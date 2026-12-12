@@ -128,8 +128,15 @@ it("uses the owner API from CLI, checks read-back, and keeps paths out of audit 
     const out = vi.spyOn(console, "log").mockImplementation(() => undefined);
     await runHostCli(["engines", "status", "--state-dir", f.root, "--json"]);
     expect(JSON.parse(String(out.mock.calls.at(-1)?.[0])).revision).toBe(legacyWrite.revision);
+    const check = vi.spyOn(hub.cliUpdates, "check").mockResolvedValue({ checkedAt: 5, updates: [], unavailable: [] });
+    await runHostCli(["engines", "updates", "--refresh", "--state-dir", f.root, "--json"]);
+    expect(check).toHaveBeenCalledWith(true);
+    expect(JSON.parse(String(out.mock.calls.at(-1)?.[0]))).toEqual({ checkedAt: 5, updates: [], unavailable: [] });
+    expect((await fetch(hub.url + "/api/settings/engines/updates")).ok).toBe(false);
     expect((await fetch(hub.url + "/api/settings/engines")).ok).toBe(false);
     await hub.store.db.run("UPDATE users SET role='member' WHERE id='owner'");
+    await expect(client.request("/api/settings/engines/updates")).rejects.toThrow();
+    expect(check).toHaveBeenCalledTimes(1);
     await expect(client.request("/api/settings/engines")).rejects.toThrow();
     await expect(client.request("/api/settings/engines", "PUT", { engine: "codex", path: null, revision: set.revision, requestId: "member" })).rejects.toThrow();
     expect(f.settings.status().revision).toBe(legacyWrite.revision);

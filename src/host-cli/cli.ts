@@ -6,6 +6,7 @@ import { runWorkbenchCommand } from "./workbench.js";
 import { runConversationsCommand, runConversationPinsCommand } from './conversations.js';
 import { runBackupsCommand } from "./backups.js";
 import { runFoldersCommand } from './folders.js';
+import { cliUpdatesSchema } from "../client-protocol/cli-updates.js";
 import { engineSettingsCommand } from "./engine-settings.js";
 import { widgetSettingsCommand } from "./widget-settings.js";
 import { runWidgetsCommand, WIDGET_PUBLISH_USAGE } from "./widgets.js";
@@ -205,6 +206,7 @@ export const HOST_CLI_HELP = `TaroBird — 同一台主机，桌面与命令行�
   engines quota [--bot BOT] [--refresh --revision REV] [--json]
     标准输出为 JSON。无当前读数的 Bot 会在标准错误说明状态、原因、刷新命令和官方查看方式；--json 时不输出这些说明。
   engines status [--request-id ID] [--json]
+  engines updates [--refresh] [--json]    检查已安装的内置 CLI 是否有新版本，不执行升级
   engines set --engine ENGINE --path ABSOLUTE_PATH --revision REV [--request-id ID]
   engines reset --engine ENGINE --revision REV [--request-id ID]
     路径属于运行主机；保存前只检查文件。新启动的 Bot 生效，已运行的 Bot 请空闲后重启。
@@ -543,6 +545,15 @@ export async function runHostCli(argv: string[]): Promise<void> {
       if (!v.json) for (const line of engineQuotaNotes(value)) console.error(line);
     }
     finally { client.close(); }
+    return;
+  }
+  if (command === "engines" && sub === "updates") {
+    if (argument || v.bot !== undefined || v.engine !== undefined || v.path !== undefined || v.revision !== undefined || v["request-id"] !== undefined) throw new Error("请使用 engines updates [--refresh] [--json]。");
+    const client = await LocalHostClient.connect(directory);
+    try {
+      if (!client.ready.serverCapabilities.includes("engines.updates.v1")) throw new Error("请更新主机后再检查 CLI 更新。");
+      await output(cliUpdatesSchema.parse(await client.request("/api/settings/engines/updates" + (v.refresh ? "?refresh=1" : ""))));
+    } finally { client.close(); }
     return;
   }
   if (command === "engines") {

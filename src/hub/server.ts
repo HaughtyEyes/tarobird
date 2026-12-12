@@ -38,6 +38,7 @@ import { ConversationBatchOperations } from './conversation-batch.js';
 import { nativeInputControlRequestSchema, STEERING_WORKBENCH_CAPABILITY } from "../client-protocol/steering.js";
 import { NATIVE_INPUT_CAPABILITY, NATIVE_REVIEW_INPUT_CAPABILITY, nativeInputControlResultSchema } from "../client-protocol/native-input.js";
 import { STEERING_OUTCOME_CAPABILITY } from "../client-protocol/steering-outcome.js";
+import { CliUpdateChecker } from "./cli-updates.js";
 import { HubEngineSettings } from "./engine-settings.js";
 import { HubCustomAgents } from "./custom-agents.js";
 import { customAgentDeleteInputSchema, customAgentProbeInputSchema, customAgentSaveInputSchema } from "../client-protocol/custom-agents.js";
@@ -236,6 +237,7 @@ export class HubServer {
   readonly workspaceFiles: HubWorkspaceFiles;
   readonly runChanges: HubRunChanges;
   readonly engineSettings: HubEngineSettings;
+  readonly cliUpdates: CliUpdateChecker;
   readonly customAgents: HubCustomAgents;
   readonly widgetSettings: HubWidgetSettings;
   private readonly sideSessions: HubSideSessions;
@@ -478,6 +480,7 @@ export class HubServer {
     this.runChanges = new HubRunChanges(store);
     this.relaySources = options.relaySources ?? new RelaySources();
     this.engineSettings = new HubEngineSettings(options.stateDir, () => options.managedBots?.env ?? process.env);
+    this.cliUpdates = new CliUpdateChecker(this.engineSettings);
     this.customAgents = new HubCustomAgents(options.stateDir, () => this.engineSettings.environment());
     this.widgetSettings = new HubWidgetSettings(options.stateDir);
     this.sideSessions = new HubSideSessions(store, auth, (botId, method, params, timeout) => this.callBot(botId, method, params, timeout), botId => this.bots.get(botId)?.audioRecording ?? false);
@@ -1117,6 +1120,7 @@ export class HubServer {
     await errors.run("workspace-diff.cancel", () => this.workspaceDiff.close());
     await errors.run("previews.stop", () => this.linkPreviews.stop());
     await errors.run("workers.close", () => this.botManager?.close());
+    await errors.run("cli-updates.close", () => this.cliUpdates.close());
     await errors.run("engine-settings.close", () => this.engineSettings.close());
     await errors.run("host-terminal.close", () => this.hostTerminal.dispose());
     await errors.run("dispatch.stop", () => this.dispatch.stop());
@@ -3301,6 +3305,12 @@ export class HubServer {
           ? await updateBackupSettings(this.store, this.options.stateDir, backupSettingsUpdateSchema.parse(await this.jsonBody(req, 4096)), session.deviceId, validateInQueue)
           : await serial(() => readBackupSettings(this.store.db, idSchema.optional().parse(url.searchParams.get("requestId") ?? undefined)));
         await reply(200, { ...view, snapshots: await automaticBackupSummary(this.options.stateDir) }); return;
+      }
+      if (route === "/api/settings/engines/updates" && req.method === "GET") {
+        await requireOwner();
+        const result = await this.cliUpdates.check(url.searchParams.get("refresh") === "1");
+        await requireOwner();
+        await reply(200, result); return;
       }
       if (route === "/api/settings/engines" && ["GET", "PUT"].includes(req.method ?? "")) {
         await requireOwner();

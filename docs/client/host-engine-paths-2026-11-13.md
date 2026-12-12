@@ -120,6 +120,27 @@ Before claiming Desktop-runtime acceptance, verify a real Windows Bot reply,
 an App tool call, and stop/restart/worker-termination cleanup. That runtime and
 installed-App acceptance remains separate from source and fixture validation.
 
+## Installed CLI updates
+
+On macOS and Windows, open a conversation workspace to check the selected
+Host's installed engines. A count beside CPU and memory opens a list showing
+the installed version and available version. The Host owner can also run
+`tarobird engines updates --json` or request a fresh check with `--refresh`.
+No install command runs and no Bot is restarted.
+
+The Host checks the effective executable for each supported built-in command
+with `--version`, at most two at once. It consults fixed public HTTPS endpoints
+for npm distribution tags, Claude Code releases or Homebrew casks, and the
+Antigravity platform manifest. The requests identify the package or platform,
+without sending credentials, workspace data, executable paths or local version
+numbers. Claude Code honors its stable channel when applicable. Unknown
+launcher names, legacy Kimi installations and failed probes are omitted from
+the badge and reported as unavailable in CLI output.
+
+Clients share the Host's cached result for four hours. A partial result can
+be checked again after ten minutes. Manual checks are coalesced and throttled
+for fifteen seconds. Older Hosts and non-owner sessions do not show this control.
+
 ## Entry points and verification
 
 - Owner API: `GET/PUT /api/settings/engines`, capability `engines.settings.v1`.
