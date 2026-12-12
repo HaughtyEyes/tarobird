@@ -1,20 +1,26 @@
-.workspace-rail-footer {
-  container-type: inline-size;
+/* Keep both readings and the update count on one line on narrow rails. */
+.workspace-rail-footer:has(.cli-updates-trigger) {
+  padding-inline: 5px;
+  gap: 2px;
 }
 
-/* Keep both readings intact when the update label has to use the shorter form. */
-.workspace-rail-footer .resources-footer-button {
-  flex-shrink: 0;
+.workspace-rail-footer:has(.cli-updates-trigger) .resources-footer-button.has-metrics {
+  padding-inline: 3px;
+  gap: 4px;
+}
+
+.workspace-rail-footer:has(.cli-updates-trigger) .resources-footer-metrics {
+  gap: 4px;
 }
 
 .cli-updates-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 0;
+  flex: none;
   height: 24px;
-  gap: 5px;
-  padding: 0 6px;
+  gap: 4px;
+  padding: 0 4px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -32,20 +38,6 @@
 .cli-updates-trigger:hover,
 .cli-updates-trigger[aria-expanded=true] {
   background: var(--surface);
-}
-
-.cli-updates-full {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.cli-updates-compact {
-  display: none;
-}
-
-@container (max-width: 248px) {
-  .cli-updates-full { display: none; }
-  .cli-updates-compact { display: inline; }
 }
 
 .desktop-menu.cli-updates-panel {

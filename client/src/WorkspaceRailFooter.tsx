@@ -121,8 +121,7 @@ export function WorkspaceRailFooter({ connection, hostName, resources }: {
             onClick={() => setOpen(value => !value)}
           >
             <Download size={14} aria-hidden="true"/>
-            <span className="cli-updates-full" aria-hidden="true">{label}</span>
-            <span className="cli-updates-compact" aria-hidden="true">{count}</span>
+            <span aria-hidden="true">{count}</span>
           </button>
           {open && (
             <DesktopMenuPortalContext.Provider value={true}>

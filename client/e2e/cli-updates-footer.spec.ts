@@ -33,7 +33,9 @@ test("shows known updates beside both metrics and checks again on demand", async
   await respond(page, 0, [codex]);
 
   await expect(badge(page)).toHaveAccessibleName("1 个 CLI 更新");
-  await expect(badge(page).locator(".cli-updates-full")).toBeVisible();
+  await expect(badge(page)).toHaveText("1");
+  await expect(badge(page)).toHaveAttribute("title", "1 个 CLI 更新");
+  await expect(badge(page).locator("svg")).toBeVisible();
   await badge(page).click();
   const details = page.getByRole("group", { name: "CLI 更新" });
   await expect(details).toContainText("主机：Alpha");
@@ -65,9 +67,9 @@ test("keeps CPU and memory visible on a narrow rail and retains the Japanese acc
   await expect.poll(() => requests(page)).toHaveLength(1);
   await respond(page, 0, [codex, claude]);
   await expect(badge(page)).toHaveAccessibleName("CLI の更新 2 件");
-  await expect(badge(page).locator(".cli-updates-compact")).toHaveText("2");
-  await expect(badge(page).locator(".cli-updates-compact")).toBeVisible();
-  await expect(badge(page).locator(".cli-updates-full")).toBeHidden();
+  await expect(badge(page)).toHaveText("2");
+  await expect(badge(page)).toHaveAttribute("title", "CLI の更新 2 件");
+  await expect(badge(page).locator("svg")).toBeVisible();
   await expect(metrics(page)).toContainText("CPU 7.5%");
   await expect(metrics(page)).toContainText("メモリ 256 MB");
   const [footer, values, button] = await Promise.all([
