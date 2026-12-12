@@ -246,8 +246,9 @@ The Electron desktop conversation header has a separate “View screen” shortc
 beside Workbench, with a selected-accent open state. It opens the current
 Workspace's Host viewer without granting access or starting capture; the viewer
 explains missing grants/service/capture permission and links to that Host's
-Connection settings. Native mobile conversations use their actions menu and
-connection settings instead of adding a header button; mobile ADHD panes do not
+Connection settings. On iOS and Android phones, More places “View screen” after
+Workbench and before “Screen control settings”. Archived conversations still
+offer “View screen” when Workbench is unavailable. Mobile ADHD panes do not
 gain screen controls. Browser-only clients do not expose the native viewer.
 This is an App entry/presentation change; the existing `tarobot screens` CLI
 and Host authorization contracts are unchanged. See [shortcut verification](client/remote-screen-entry-2026-11-03.md).
@@ -1813,8 +1814,9 @@ and the existing network/run/delete suites listed in that audit.
   conversation title; Bot browsing stays in More and conversation details.
   Desktop/ADHD headers and phone list identities keep their existing display.
   This is presentation-only, with no Host or headless CLI behavior change.
-  Android/browser phone activity sits next to the workbench action with full-size
-  touch targets; iOS keeps its separate adaptive status threshold.
+  On native phones, the multi-host quota button shows the computer name
+  and battery side by side. Long names truncate inside the button. The
+  phone browser keeps its Workbench shortcut.
   See [compact phone header](client/phone-chat-header-2026-10-31.md).
 
 - Antigravity App capabilities: `src/codex/antigravity-models.ts` parses the

@@ -74,7 +74,7 @@ async function assertPhoneHeaderUncrowded(page: Page) {
   expect(metrics.overlap).toBe(false);
 }
 
-for (const width of [390, 950]) test(`real App mobile entry swaps phone shortcuts while keeping wide/ADHD layouts unchanged (${width})`, async ({ page }, info) => {
+for (const width of [390, 950]) test(`native phone uses More while keeping wide/ADHD layouts unchanged (${width})`, async ({ page }, info) => {
   await mkdir(path.resolve("../lab"), { recursive: true });
   const root = await mkdtemp(path.resolve("../lab/screen-mobile-entry-"));
   // Only select the native presentation branch and visible lifecycle. Pairing,
@@ -97,31 +97,35 @@ for (const width of [390, 950]) test(`real App mobile entry swaps phone shortcut
     await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" }); await waitForClientOnline(page); await showDisconnectedBots(page); await selectConversation(page, chat.title);
     const header = page.locator(".host-workspace:not([hidden]) .conversation-header");
     if (width <= 760) {
-      // Phone layout (#742): View screen sits in the header slot previously used by Workbench,
-      // and no extra Files shortcut appears in the header.
-      const headerScreen = header.locator(".screen-trigger");
-      await expect(headerScreen).toHaveCount(1);
-      await expect(headerScreen).toBeVisible();
-      await expect(headerScreen).toHaveAccessibleName("查看屏幕");
-      await expect.poll(async () => (await headerScreen.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect(header.locator(".screen-trigger")).toHaveCount(0);
       await expect(header.locator(".workbench-trigger")).toHaveCount(0);
       await expect(header.locator(".files-trigger")).toHaveCount(0);
       await expect(header.getByRole("button", { name: "文件", exact: true })).toHaveCount(0);
       await assertPhoneHeaderUncrowded(page);
-      await headerScreen.click();
+      const more = header.getByRole("button", { name: "更多聊天操作", exact: true });
+      const moreDialog = page.getByRole("dialog", { name: "聊天操作", exact: true });
+      await more.click();
+      const entry = moreDialog.getByRole("button", { name: "查看屏幕", exact: true });
+      await expect(entry).toHaveCount(1);
+      // A resize across the phone breakpoint must not remove actions from an open sheet.
+      await page.setViewportSize({ width: 844, height: width });
+      await expect(moreDialog.getByRole("button", { name: "屏幕控制设置", exact: true })).toBeVisible();
+      await expect(entry).toBeVisible();
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(async () => (await entry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await entry.click();
+      await expect(moreDialog).toBeHidden();
       await expect(page.getByRole("complementary", { name: "远程屏幕", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "断开并关闭屏幕", exact: true }).click();
       await expect(page.getByRole("complementary", { name: "远程屏幕", exact: true })).toHaveCount(0);
       await expect(page.getByRole("heading", { name: chat.title, exact: true, level: 1 })).toBeVisible();
 
-      // More menu: Workbench occupies the slot above Screen control settings; View screen is no longer listed here.
-      await page.getByRole("button", { name: "更多聊天操作", exact: true }).filter({ visible: true }).click();
-      const moreDialog = page.getByRole("dialog", { name: "聊天操作", exact: true });
-      await expect(moreDialog.getByRole("button", { name: "查看屏幕", exact: true })).toHaveCount(0);
+      await expect(more).toBeFocused();
+      await more.click();
       const wbEntry = moreDialog.getByRole("button", { name: "工作台", exact: true });
       await expect(wbEntry).toBeVisible();
       await expect.poll(async () => (await wbEntry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      expect(await wbEntry.evaluate((node) => node.nextElementSibling?.textContent?.trim())).toBe("屏幕控制设置");
+      expect(await wbEntry.evaluate((node) => node.nextElementSibling?.textContent?.trim())).toBe("查看屏幕");
       await page.screenshot({ path: info.outputPath("ordinary-menu.png") });
       await wbEntry.click();
       const wbPanel = page.getByRole("complementary", { name: "工作台", exact: true });
@@ -169,7 +173,7 @@ for (const width of [390, 950]) test(`real App mobile entry swaps phone shortcut
   } finally { await page.close(); await hub.close(); await vite.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-for (const platform of ["ios", "android"] as const) test(`#742 portrait ${platform}: swapped shortcuts preserve icons, availability, return-to-chat and narrow 320px/390px headers in zh & en`, async ({ page }, info) => {
+for (const platform of ["ios", "android"] as const) test(`portrait ${platform}: More keeps both tools, return-to-chat and narrow 320px/390px headers in zh & en`, async ({ page }, info) => {
   await mkdir(path.resolve("../lab"), { recursive: true });
   const root = await mkdtemp(path.resolve(`../lab/screen-swap-${platform}-`));
   const vite = await createServer({ plugins: [{ name: `screen-swap-${platform}`, enforce: "pre", transform(code, id) {
@@ -181,12 +185,12 @@ for (const platform of ["ios", "android"] as const) test(`#742 portrait ${platfo
   const hub = await HubServer.start({ stateDir: root, origins: [new URL(url).origin] });
   try {
     await enableWorkspaceFiles(root, hub, "screen-fixture");
-    await hub.profile.update({ name: "macmini", revision: (await hub.profile.read()).revision });
+    await hub.profile.update({ name: "示例主机", revision: (await hub.profile.read()).revision });
     await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES('screen-fixture','示例助手','fixture',1)");
     const activeChat = await hub.store.createConversation("owner", ["screen-fixture"], "移动快捷入口验收对话", "active_swap");
     const archivedChat = await hub.store.createConversation("owner", ["screen-fixture"], "已归档的旧对话", "archived_swap");
     await hub.store.updateConversation("owner", archivedChat.id, { archived: true });
-    await hub.store.publishBotMessage("screen-fixture", { conversationId: activeChat.id, status: "complete", blocks: [{ type: "text", text: "可以在顶部一键查看屏幕，并在更多菜单中打开工作台。" }] });
+    await hub.store.publishBotMessage("screen-fixture", { conversationId: activeChat.id, status: "complete", blocks: [{ type: "text", text: "可以在更多菜单中打开工作台或查看屏幕。" }] });
 
     await page.addInitScript((targetPlatform) => {
       document.documentElement.dataset.platform = targetPlatform;
@@ -260,35 +264,36 @@ for (const platform of ["ios", "android"] as const) test(`#742 portrait ${platfo
 
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: width === 320 ? 669 : 844 });
-        const screenBtn = header.locator(".screen-trigger");
-        await expect(screenBtn).toBeVisible();
-        await expect(screenBtn).toHaveAccessibleName(loc.viewScreen);
-        await expect(screenBtn.locator("svg")).toHaveCount(1);
+        await expect(header.locator(".screen-trigger")).toHaveCount(0);
         await expect(header.locator(".workbench-trigger")).toHaveCount(0);
         await expect(header.locator(".files-trigger")).toHaveCount(0);
         await expect(header.getByRole("button", { name: loc.filesShort, exact: true })).toHaveCount(0);
         await assertPhoneHeaderUncrowded(page);
         await page.screenshot({ path: info.outputPath(`${platform}-${loc.code}-${width}-header.png`), animations: "disabled" });
 
-        // Path 1: View screen from header -> close -> return to the exact same chat.
+        const more = header.getByRole("button", { name: loc.more, exact: true });
+        const dialog = page.getByRole("dialog", { name: loc.chatActions, exact: true });
+        await more.click();
+        const screenBtn = dialog.getByRole("button", { name: loc.viewScreen, exact: true });
+        await expect(screenBtn).toHaveCount(1);
+        await expect(screenBtn.locator("svg")).toHaveCount(2);
+        expect(await screenBtn.evaluate(node => node.nextElementSibling?.textContent?.trim())).toBe(loc.screenControl);
         await screenBtn.click();
+        await expect(dialog).toBeHidden();
         await expect(page.getByRole("complementary", { name: loc.remoteScreen, exact: true })).toBeVisible();
         await page.getByRole("button", { name: loc.closeScreen, exact: true }).click();
         await expect(page.getByRole("complementary", { name: loc.remoteScreen, exact: true })).toHaveCount(0);
         await expect(page.getByRole("heading", { name: activeChat.title, exact: true, level: 1 })).toBeVisible();
 
-        // Path 2: Workbench from More menu (in the slot previously held by View screen) -> close -> return to the exact same chat.
-        await header.getByRole("button", { name: loc.more, exact: true }).click();
-        const dialog = page.getByRole("dialog", { name: loc.chatActions, exact: true });
-        await expect(dialog).toBeVisible();
-        await expect(dialog.getByRole("button", { name: loc.viewScreen, exact: true })).toHaveCount(0);
+        await expect(more).toBeFocused();
+        await more.click();
         const wbBtn = dialog.getByRole("button", { name: loc.workbench, exact: true });
         await expect(wbBtn).toBeVisible();
         await expect(wbBtn.locator("svg")).toHaveCount(2); // Monitor icon + ChevronRight
         expect(await wbBtn.evaluate((node) => ({
           prev: node.previousElementSibling?.textContent?.trim(),
           next: node.nextElementSibling?.textContent?.trim(),
-        }))).toEqual({ prev: loc.workspaceFiles, next: loc.screenControl });
+        }))).toEqual({ prev: loc.workspaceFiles, next: loc.viewScreen });
         await wbBtn.scrollIntoViewIfNeeded();
         await page.screenshot({ path: info.outputPath(`${platform}-${loc.code}-${width}-more.png`), animations: "disabled" });
         await wbBtn.click();
@@ -299,21 +304,20 @@ for (const platform of ["ios", "android"] as const) test(`#742 portrait ${platfo
         await expect(page.getByRole("heading", { name: activeChat.title, exact: true, level: 1 })).toBeVisible();
       }
 
-      // Archived chat availability rules: View screen remains available in the header,
-      // while Workbench is omitted from the More menu and Screen control settings remains.
+      // Archived conversations omit Workbench but keep viewing and control settings.
       await page.setViewportSize({ width: 390, height: 844 });
       await header.getByRole("button", { name: loc.more, exact: true }).click();
       await page.getByRole("dialog", { name: loc.chatActions, exact: true }).getByRole("button", { name: new RegExp(`^${loc.archivedMenu}`) }).click();
       const archivedDialog = page.getByRole("dialog", { name: loc.archivedDialog, exact: true });
       await archivedDialog.getByRole("article", { name: archivedChat.title, exact: true }).getByRole("button", { name: loc.viewRecord, exact: true }).click();
       await expect(page.getByRole("heading", { name: archivedChat.title, exact: true, level: 1 })).toBeVisible();
-      await expect(header.locator(".screen-trigger")).toBeVisible();
+      await expect(header.locator(".screen-trigger")).toHaveCount(0);
       await expect(header.locator(".workbench-trigger")).toHaveCount(0);
       await expect(header.locator(".files-trigger")).toHaveCount(0);
       await header.getByRole("button", { name: loc.more, exact: true }).click();
       const archivedMore = page.getByRole("dialog", { name: loc.chatActions, exact: true });
       await expect(archivedMore.getByRole("button", { name: loc.workbench, exact: true })).toHaveCount(0);
-      await expect(archivedMore.getByRole("button", { name: loc.viewScreen, exact: true })).toHaveCount(0);
+      await expect(archivedMore.getByRole("button", { name: loc.viewScreen, exact: true })).toBeVisible();
       await expect(archivedMore.getByRole("button", { name: loc.screenControl, exact: true })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(archivedMore).toBeHidden();
