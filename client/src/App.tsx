@@ -1712,9 +1712,10 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       // snapshot avoids blocking chat sends or steers on background registration.
       const openContext = origin ? origin.context : designOpener.contextSnapshot();
       if (!origin) timing?.mark("workbenchDoneAt");
-      if (currentSelection.current !== conversationId) { timing?.fail("conversation_changed"); return; }
+      const inOrigin = () => currentSelection.current === conversationId && (!codexDirect || connection.state.user?.id === state.user?.id && draftRevision.current === revision);
+      if (!inOrigin()) { timing?.fail("conversation_changed"); return; }
       const boundTarget = expectedTargetId ?? (codexDirect ? steeringCapability.targetId : undefined);
-      const receipt = await sendSteering(connection, conversationId, targets[0]!, text, () => currentSelection.current === conversationId, ordinarySend, immediately, openContext, boundTarget, timing);
+      const receipt = await sendSteering(connection, conversationId, targets[0]!, text, inOrigin, ordinarySend, immediately, openContext, boundTarget, timing);
       if (!receipt) { timing?.fail("conversation_changed"); return; }
       const result = receipt.blocks.find((block) => block.type === "steering");
       if (result?.outcome === "rejected") throw new SteeringNotDeliveredError(result.reason, ordinarySend);
@@ -1734,7 +1735,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
           } else timing?.skipComposerClear();
         } else timing?.skipComposerClear();
         if (receipt.clientMsgId) await clearNativeInputDraft(connection, conversationId, targets[0]!, receipt.clientMsgId);
-      } else if (currentSelection.current === conversationId && draftRevision.current === revision) {
+      } else if (inOrigin() && draftRevision.current === revision) {
         if (text) timing?.expectComposerClear();
         setDraft(""); clearSentRichDraft(true); await clearSentDraft(conversationId, text);
         if (receipt.clientMsgId) await clearSteeringDraft(connection, conversationId, targets[0]!, receipt.clientMsgId);
@@ -1951,15 +1952,16 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     const retainedSupplement = codexSupplement || (piChoice || opencodeChoice) && continueCurrent && !activeWorkbenchContext && !workbenchDraft && !steerExplicit.length;
     if (codexDirect || retainedSteerDirect) {
       const origin = selected, revision = draftRevision.current;
+      const inOrigin = () => currentSelection.current === origin && (!codexDirect || connection.state.user?.id === state.user?.id);
       const hasAttempt = await hasSteeringDraft(connection, origin, current!.botIds[0]!, draft);
-      if (currentSelection.current !== origin || sendBusy.current) { timing?.fail("aborted"); return; }
+      if (!inOrigin() || sendBusy.current) { timing?.fail("aborted"); return; }
       if (draftRevision.current !== revision) throw new Error(t("发送时内容已修改，未发送。请确认后再次发送。"));
       if (hasAttempt && (nextTurn || !retainedSupplement)) {
         sendBusy.current = true; setSteeringBusy(true);
         let recovered;
-        try { recovered = await recoverSteeringDraft(connection, origin, current!.botIds[0]!, draft, () => currentSelection.current === origin && draftRevision.current === revision); }
+        try { recovered = await recoverSteeringDraft(connection, origin, current!.botIds[0]!, draft, () => inOrigin() && draftRevision.current === revision); }
         finally { sendBusy.current = false; setSteeringBusy(false); }
-        if (currentSelection.current !== origin || sendBusy.current) { timing?.fail("aborted"); return; }
+        if (!inOrigin() || sendBusy.current) { timing?.fail("aborted"); return; }
         if (draftRevision.current !== revision) throw new Error(t("发送时内容已修改，未发送。请确认后再次发送。"));
         if (recovered === "accepted") throw new Error(t("这段文字已作为补充发送，本次未重复排队。如需发送新消息，请修改内容。"));
         if (recovered === "pending") throw new Error(t("这段文字已有引导发送记录，本次未重复排队。请先核对回执；如需发送新消息，请修改内容。"));
@@ -1967,7 +1969,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       if (!nextTurn && retainedSupplement) {
         // Keep Pi/omp/OpenCode's durable run-bound receipt. Only a definite refusal with
         // an unchanged draft may fall back to the visible Host queue.
-        const outcome = await steer(false, false, { context: workbenchContext }, codexDirect ? codexSendChoice.targetId : steeringCapability.targetId, retainedSteerDirect, timing);
+        const outcome = await steer(false, false, { context: workbenchContext }, codexDirect ? codexChoice?.targetId : steeringCapability.targetId, retainedSteerDirect, timing);
         if (outcome !== "queue") return;
       }
     }
@@ -2230,12 +2232,17 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // Only an Antigravity Bot on the ACP runtime advertises in-flight steering; print mode never shows this choice.
   const agyChoice = current?.type === "direct" && activeBot?.engine === "antigravity" && !!activeBot.online && !!replying && steeringAvailable && !!steeringCapability.targetId && steeringCapability.sendBehavior === "steer";
   const opencodeChoice = current?.type === "direct" && activeBot?.engine === "opencode" && !!activeBot.online && !!replying && steeringAvailable && !!steeringCapability.targetId && steeringCapability.sendBehavior === "steer";
-  const codexDirect = current?.type === "direct" && activeBot?.engine === "codex";
-  const codexSendChoice = useCodexSendChoice(connection, selected, current?.botIds[0], steerTargets.length === 1 && steerTargets[0] === directBotId && (!transcribingActive || !!replying) ? steeringCapability : { idle: true });
-  const codexChoice = codexDirect && !!activeBot?.online && !!replying && steeringAvailable && !nativeInput && !!steeringCapability.targetId;
+  const codexDirect = current?.type === "direct" && current.botIds.length === 1 && activeBot?.engine === "codex";
+  const codexSteerScope = codexDirect && !!state.user && !archivedHere && steerTargets.length === 1 && steerTargets[0] === directBotId && (!transcribingActive || !!replying);
+  const codexChoiceReady = codexSteerScope && !!activeBot?.online && !!replying && steeringAvailable && !nativeInput;
+  const codexSendChoice = useCodexSendChoice(connection, state.user?.id, selected, directBotId, {
+    targetId: codexChoiceReady ? steeringCapability.targetId : undefined,
+    idle: codexSteerScope && steeringCapability.idle,
+  });
+  const codexChoice = codexSteerScope ? codexSendChoice.choice : undefined;
   const richNextTurn = !!files.length || !!reply;
   const codexLockedToNext = richNextTurn || (workbenchVisible && !state.steeringWorkbenchAvailable) || !!workbenchDraft || !!steerExplicit.length;
-  const codexSupplement = codexDirect && !!codexSendChoice.targetId && !codexLockedToNext && !draft.trimStart().startsWith("/");
+  const codexSupplement = !!codexChoice && !codexChoice.next && !codexLockedToNext && !draft.trimStart().startsWith("/");
   const queueChosen = !draft.trimStart().startsWith("/") && (current?.type === "direct" && (activeBot?.engine === "claude" || activeBot?.engine === "pi" || activeBot?.engine === "omp" || activeBot?.engine === "antigravity" || activeBot?.engine === "opencode") && sendChoice.next || codexChoice && !codexSupplement);
   const showSendChoice = (claudeChoice || piChoice || agyChoice || opencodeChoice || codexChoice || codexSupplement) && !connection.isReadOnly && !recording && !draft.trimStart().startsWith("/");
   const composerQueues = queueChosen || (claudeChoice || piChoice || agyChoice || opencodeChoice || codexChoice) && richNextTurn;

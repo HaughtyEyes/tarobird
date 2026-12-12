@@ -77,7 +77,7 @@ const STEER_READINESS_DELAYS = [250, 500, 1000] as const;
 /** Capability is queried from this exact worker; engine names are not proof. */
 export function useSteeringCapability(connection: HubConnection, conversationId: string, botId: string | undefined, active: boolean, activity: string, checkNativeReadiness = false): { supported: boolean; sendBehavior?: "steer"; nativeInput?: NativeInputCapability; targetId?: string; idle?: boolean } {
   const [supported, setSupported] = useState<{ scope: string; value: boolean; sendBehavior?: "steer"; nativeInput?: NativeInputCapability; targetId?: string; idle?: boolean }>();
-  const scope = `${connection.identity.hubPublicKey}:${conversationId}:${botId}`, status = connection.state.status;
+  const scope = JSON.stringify([connection.identity.hubPublicKey, connection.state.user?.id, conversationId, botId]), status = connection.state.status;
   const readiness = useRef<{ scope: string; target: string; reads: number } | undefined>(undefined);
   useEffect(() => {
     const controller = new AbortController(); let reading = false, hasTarget = false; let timer: ReturnType<typeof setTimeout>;
