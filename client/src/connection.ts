@@ -114,7 +114,7 @@ import { screenViewerRtcAvailable } from "./mobile-screen-viewer-transport.js";
 import { canReceiveScreenRtc, type ScreenRtcSignaling } from "./screen-rtc-receiver.js";
 import { randomNonce, signChallenge, signDeviceAction, verifyHub, verifyRevocation } from "./identity.js";
 import { boundDeviceActionStatement, deviceActionSchema } from "../../src/client-protocol/device-actions.js";
-import { botMessageGrantsCommandSchema, botMessageGrantsSnapshotSchema, type BotMessageGrantsCommand, crossHostMessageGrantsCommandSchema, crossHostMessageGrantsSnapshotSchema, type CrossHostMessageGrantsCommand } from "../../src/client-protocol/bot-message-grants.js";
+import { botMessageGrantsCommandSchema, botMessageGrantsSnapshotSchema, type BotMessageGrantsCommand, crossHostMessageGrantsCommandSchema, crossHostMessageGrantsSnapshotSchema, type CrossHostMessageGrantsCommand, crossHostPairGrantCommandSchema, type CrossHostPairGrantCommand } from "../../src/client-protocol/bot-message-grants.js";
 import { botMessageSteeringCommandSchema, botMessageSteeringProofPayload, botMessageSteeringSnapshotSchema, type BotMessageSteeringCommand } from "../../src/client-protocol/bot-message-delivery.js";
 import { HubHttpError } from "./http-error.js";
 /** Bound for `screenStatus` / `screenOpen` / `screenStop` only. */
@@ -2360,6 +2360,9 @@ export class HubConnection {
   async saveCrossHostMessageGrants(raw: CrossHostMessageGrantsCommand, signal?: AbortSignal, submitting?: () => void) {
     return this.duringMutation(async () => crossHostMessageGrantsSnapshotSchema.parse(await this.performMessageGrantRequest("/api/bot-messages/cross-host-grants", crossHostMessageGrantsCommandSchema.parse(raw), signal, submitting)));
   }
+  async saveCrossHostPairGrant(raw: CrossHostPairGrantCommand, signal?: AbortSignal) {
+    return this.duringMutation(async () => crossHostMessageGrantsSnapshotSchema.parse(await this.performMessageGrantRequest("/api/bot-messages/cross-host-grants", crossHostPairGrantCommandSchema.parse(raw), signal)));
+  }
   async saveCrossHostDispatchGrants(raw: CrossHostDispatchGrantCommand, signal?: AbortSignal, submitting?: () => void) {
     return this.duringMutation(async () => crossHostDispatchGrantsSnapshotSchema.parse(await this.performMessageGrantRequest("/api/dispatch/cross-host-grants", crossHostDispatchGrantCommandSchema.parse(raw), signal, submitting)));
   }
@@ -2368,7 +2371,7 @@ export class HubConnection {
     const command = botMessageSteeringCommandSchema.parse(raw);
     return this.duringMutation(async () => botMessageSteeringSnapshotSchema.parse(await this.performMessageGrantRequest("/api/bot-messages/steering", command, signal, undefined, botMessageSteeringProofPayload(command))));
   }
-  private async performMessageGrantRequest(route: string, command: BotMessageGrantsCommand | CrossHostMessageGrantsCommand | CrossHostDispatchGrantCommand | BotMessageSteeringCommand, signal?: AbortSignal, submitting?: () => void, payload = networkCanonical(command)) {
+  private async performMessageGrantRequest(route: string, command: BotMessageGrantsCommand | CrossHostMessageGrantsCommand | CrossHostPairGrantCommand | CrossHostDispatchGrantCommand | BotMessageSteeringCommand, signal?: AbortSignal, submitting?: () => void, payload = networkCanonical(command)) {
     const token = this.token, epoch = this.httpEpoch;
     const current = () => { if (!token || this.closed || this.token !== token || this.httpEpoch !== epoch || epoch.signal.aborted || signal?.aborted) throw new HubHttpError(409, "device_action_cancelled"); };
     current();

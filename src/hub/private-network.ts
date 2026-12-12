@@ -267,11 +267,22 @@ export class PrivateNetwork {
   }
   /** Caller holds the database writer/serial guard; never nests db.serial. */
   async requireMessagePeerInTransaction(publicKey: string): Promise<void> {
-    if (publicKey === this.auth.publicKey) return;
+    if (publicKey !== this.auth.publicKey) await this.activeMessagePeer(publicKey);
+  }
+  private async activeMessagePeer(publicKey: string) {
     const state = await this.load(), manifest = this.active(state);
     const target = manifest.hosts.find(h => h.publicKey === publicKey && h.state === "active" && !h.revoked);
     if (state.retiredNetworks.includes(manifest.id) || !target
       || hostGeneration(target) <= maxRevokedHostGeneration(state.revokedHosts, manifest.id, publicKey)) throw new HubError("bot_message_peer_revoked", 403);
+    return { manifest, target };
+  }
+  /** Identical on both members. Rejoining invalidates previous consent, renaming does not. */
+  async messagePairScopeInTransaction(publicKey: string): Promise<string> {
+    if (publicKey === this.auth.publicKey) throw new HubError("bot_message_grant_local_source", 400);
+    const { manifest, target } = await this.activeMessagePeer(publicKey);
+    const own = manifest.hosts.find(h => h.publicKey === this.auth.publicKey && !h.revoked && h.state === "active")!;
+    const members = [own, target].sort((a, b) => a.publicKey < b.publicKey ? -1 : 1);
+    return hashSecret(networkCanonical(["bot-message-pair/v1", manifest.id, ...members.map(h => [h.publicKey, hostGeneration(h)])]));
   }
   private active(state: NetworkState, allowPending = false): NetworkManifest {
     const manifest = state.membership?.manifest;

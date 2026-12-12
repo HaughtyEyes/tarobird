@@ -3595,8 +3595,8 @@ export class HubServer {
         }
         return;
       }
-      // App owner devices: one-way grants from another Host's Bot to this Host's
-      // Bots. Same signed domain/storage as the local tab; the legacy loopback
+      // Owner devices sign individual grants or this Host's half of a pair.
+      // Same proof domain as the local tab. The legacy loopback
       // CLI route below keeps its own local-controller requirement.
       if (route === "/api/bot-messages/cross-host-grants" && (req.method === "GET" || req.method === "POST")) {
         await requireOwner();
