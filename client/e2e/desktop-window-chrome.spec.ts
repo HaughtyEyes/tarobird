@@ -170,6 +170,9 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     expect(await underControls(page)).toEqual([null, null, null, null, null]);
     expect(await brand.locator(":scope>*").first().evaluate(node => node.getBoundingClientRect().left)).toBeGreaterThanOrEqual(88);
     expect(await page.locator(".host-controls").filter({ visible: true }).first().evaluate(node => node.getBoundingClientRect().top)).toBeGreaterThanOrEqual(56);
+    const productName = brand.locator(".wordmark-text");
+    await expect(productName).toBeVisible();
+    expect(await productName.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     // Team work covers the window; its top bar starts after the lights too.
     await brand.getByRole("button", { name: "打开 Team work", exact: true }).click();
     const back = page.getByRole("region", { name: "Team work" }).getByRole("button", { name: "返回聊天", exact: true });
@@ -203,15 +206,22 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     await expect(menu.getByRole("button").first()).toBeFocused();
     await page.keyboard.press("Escape"); await expect(menu).toHaveCount(0);
     await expect(brand.getByRole("button", { name: "新建", exact: true })).toBeFocused();
-    // At the sidebar's supported minimum, the wordmark must not paint over
-    // the Agent Bus control after the native buttons consume their space.
+    // At minimum width the native lights and all three controls take priority.
     const separator = shell.getByRole("separator", { name: "调整侧栏宽度", exact: true });
     await separator.focus(); await page.keyboard.press("Home");
     await expect(separator).toHaveAttribute("aria-valuenow", "200");
-    const wordmark = brand.locator(".wordmark-text");
-    await expect(wordmark).toHaveCSS("overflow", "hidden");
-    await expect(wordmark).toHaveCSS("text-overflow", "ellipsis");
-    expect(await wordmark.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(await brand.getByRole("button", { name: "打开 Team work", exact: true }).evaluate(node => node.getBoundingClientRect().left));
+    await expect(productName).toBeHidden();
+    const team = brand.getByRole("button", { name: "打开 Team work", exact: true });
+    expect(await team.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(88);
+    await expect(team.locator(".teamwork-entry-label")).toBeVisible();
+    const collapse = brand.getByRole("button", { name: "收起侧栏", exact: true });
+    const right = await collapse.evaluate(el => el.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(await separator.evaluate(el => el.getBoundingClientRect().left));
+    await collapse.click();
+    await expect(brand).toBeHidden();
+    expect(await underControls(page)).toEqual([null, null, null, null, null]);
+    await shell.getByRole("button", { name: "展开侧栏", exact: true }).click();
+    await expect(brand).toBeVisible();
     await separator.dblclick();
     // Mid-width with details open hides the sidebar; the header takes the corner.
     await page.setViewportSize({ width: 1000, height: 760 });
