@@ -78,6 +78,7 @@ test("explicit steering and ordinary queueing have distinct cross-device receipt
     await expect(phone.getByText("正在调研", { exact: true })).toBeVisible();
     await expect(phone.getByRole("button", { name: "发送消息", exact: true })).toHaveCount(0);
     await expect(phone.getByRole("button", { name: "停止当前轮次", exact: true })).toBeVisible();
+    await desktop.locator(".claude-send-choice [data-mode=next]").check();
     await text(desktop).fill("调研完再做另一项"); await send(desktop);
     await expect.poll(async () => (await hub.store.db.get<{ count: number }>("SELECT COUNT(*) AS count FROM deliveries d JOIN messages m ON m.id=d.message_id WHERE m.conversation_id=? AND d.status='pending' AND d.dispatched=0", [chat.id]))?.count).toBe(1);
     expect(steers).toEqual([]); expect(calls).toHaveLength(1);
@@ -85,7 +86,7 @@ test("explicit steering and ordinary queueing have distinct cross-device receipt
     phone.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/steer")) { controlBody = request.postData()!; authorization = request.headers().authorization!; } });
     await phone.setViewportSize({width:320,height:400});
     await text(phone).fill("把范围缩小到移动端");
-    await expect(phone.getByRole("button", { name: "发送消息", exact: true })).toHaveAttribute("title", "等待当前任务结束后再处理");
+    await expect(phone.getByRole("button", { name: "发送消息", exact: true })).toHaveAttribute("title", "补充到当前任务，不改变待执行顺序");
     await expect(phone.getByRole("button",{name:"发送消息",exact:true})).toBeInViewport();
     await phone.getByRole("button", { name: "更多聊天操作", exact: true }).click();
     await expect(phone.getByRole("button",{name:"引导当前任务",exact:true})).toBeInViewport();

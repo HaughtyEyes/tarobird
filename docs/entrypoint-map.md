@@ -2471,11 +2471,15 @@ and the existing network/run/delete suites listed in that audit.
   input versus durable next-turn delivery beside the composer; `ClaudeSendChoice`
   and `use-claude-send-choice` own only UI intent, with browser `claude-send-choice`
   covering scope, focus, queue controls and uncertain-native-send protection.
-  Codex reuses that selector with **queue as the default**. Its separate
-  `use-codex-send-choice` binds an explicit supplement to the selected task;
-  idle/new targets reset it even with a draft, while unknown status retains
-  intent and requires a fresh target-checked preflight. Rich/workbench input
-  stays queued. `steering-request` persists bound Codex retry identities separately
+  Codex direct chats default to supplementing a confirmed running task. The
+  user can choose Queue for that task. `use-codex-send-choice` scopes the choice
+  to the connection, user, conversation, Bot and task. Idle/new targets reset
+  the choice even with a draft. Inconclusive polling retains the last observed
+  target and a supplement still requires a fresh target-checked preflight.
+  Attachments, quotes, commands and Workbench annotations keep their ordinary
+  delivery paths. An open Workbench tab can accompany a supplement on hosts
+  that support steering context. `steering-request` persists bound Codex retry
+  identities separately
   from native input, so switching to queue or reloading cannot duplicate an
   uncertain supplement. Queue recovery checks an old ID only after authoritative
   status proves its task ended; accepted old receipts never masquerade as a
