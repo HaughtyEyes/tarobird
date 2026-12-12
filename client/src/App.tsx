@@ -2902,7 +2902,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     reportUpdateFooterVisibility?.(workspaceHostId, true);
     return () => reportUpdateFooterVisibility?.(workspaceHostId, false);
   }, [reportUpdateFooterVisibility, updateFooterVisible, workspaceHostId]);
-  const handleWideSidebarToggle = () => {
+  const handleWideSidebarToggle = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (workspaceHidesSidebar) {
       const covered = workspaceCovers.current.get(rightModeScope);
       closeWorkspace();
@@ -2916,7 +2916,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     // Automatic collapse and the user's own collapse are independent.
     if (!panelHidesSidebar || wideSidebarCollapsed) toggleWideSidebar();
     // The control moves between the sidebar and the active header.
-    requestAnimationFrame(() => sidebarToggleRef.current?.focus({ preventScroll: true }));
+    if (event.detail === 0) requestAnimationFrame(() => sidebarToggleRef.current?.focus({ preventScroll: true }));
   };
   const sidebarToggleLabel = sidebarEffectivelyCollapsed ? t("展开侧栏") : t("收起侧栏");
   const sidebarToggleButton = groupedActions && !detailsHideSidebar ? (

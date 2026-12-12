@@ -187,10 +187,13 @@ kbd{font:500 11px/1 var(--font-sans);color:var(--muted)}
 /* Size against the space left after the native window controls. */
 @container sidebar-brand (max-width:185px){
   .brand>.sidebar-create-trigger{width:28px;flex:none;padding:0}
-  .brand>.agent-bus-entry{padding-inline:5px}
+  .brand>.sidebar-toggle{width:26px}
+  .brand>.agent-bus-entry{padding-inline:5px;gap:3px}
+  .brand>.wordmark .wordmark-text{font-size:14px}
 }
-@container sidebar-brand (max-width:164px){
-  .brand>.agent-bus-entry :is(.teamwork-entry-label,.teamwork-entry-divider){display:none}
+@container sidebar-brand (max-width:143px){
+  .brand:has(>.agent-bus-entry)>.wordmark{display:none}
+  .brand>.agent-bus-entry{padding-inline:3px}
 }
 /* Creation is one quiet toolbar, with left-aligned accent glyphs matching the
    host controls above. It stays flat on the stone so the current
