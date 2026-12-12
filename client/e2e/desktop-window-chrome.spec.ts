@@ -269,3 +269,55 @@ test("only the visible Mac image title row receives pointer input; fullscreen an
     await viewer.getByRole("button", { name: "关闭", exact: true }).click(); await expect(viewer).toHaveCount(0);
   } finally { await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+test("the Windows overlay reserves the right edge for native buttons as the visible pane changes", async ({ browser }) => {
+  const fixture = await import("./fixtures/workspace-rail.js");
+  const hub = await fixture.makeHub("zh");
+  const { page, context } = await fixture.newPage(browser, "zh", { width: 1240, height: 780 });
+  try {
+    await fixture.pair(page, hub, "zh");
+    await fixture.openConv(page, hub.mainTitle);
+    const click = (name: string) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).first().click();
+    await page.evaluate(() => {
+      document.documentElement.dataset.desktopEngine = "electron";
+      document.documentElement.dataset.windowChrome = "windows-overlay";
+    });
+    // Chromium without a native overlay uses the fallback 144px button width.
+    const covered = () => page.evaluate(() => {
+      const top = innerWidth <= 760 ? 32 : 52;
+      const hits = new Set<string>();
+      for (let y = 3; y < top; y += 6) for (let x = innerWidth - 142; x < innerWidth; x += 6) {
+        const button = document.elementFromPoint(x, y)?.closest("button, input, select, a, [role=button]");
+        if (button) hits.add(button.getAttribute("aria-label") || button.className || button.textContent || "unknown");
+      }
+      return [...hits];
+    });
+    const clear = () => expect.poll(covered, { timeout: 4000 }).toEqual([]);
+    const header = page.locator(".conversation-main>.conversation-header:visible").first();
+    await expect(header).toHaveCSS("padding-right", "160px");
+    await clear();
+    await click("会话工作区");
+    await expect(page.locator(".workspace-rail-header:visible")).toBeVisible();
+    await expect(header).toHaveCSS("padding-right", "16px");
+    await clear();
+    await click("关闭工作区");
+    await click("侧边栏");
+    await expect(page.locator(".conversation-side-panel:visible")).toBeVisible();
+    await clear();
+    await click("侧边栏");
+    await page.evaluate(() => { document.documentElement.dataset.windowFullscreen = "true"; });
+    await expect(header).toHaveCSS("padding-right", "16px");
+    await page.evaluate(() => { delete document.documentElement.dataset.windowFullscreen; });
+    for (const width of [900, 600, 1240]) {
+      await page.setViewportSize({ width, height: 780 });
+      await clear();
+    }
+    await click("打开 Team work");
+    await expect(page.locator(".teamwork-topbar")).toBeVisible();
+    await expect(page.locator(".teamwork-topbar")).toHaveCSS("margin-right", "144px");
+    await clear();
+  } finally {
+    await context.close();
+    await fixture.closeHub(hub);
+  }
+});

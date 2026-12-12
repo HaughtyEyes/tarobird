@@ -15,6 +15,12 @@ export function desktopWindowOptions({ title = 'TaroBird', preload, session, pro
     ...(platform === 'linux' && icon ? { icon } : {}),
     show: false,
     backgroundColor: '#f6f6f6',
+    // Draw the app header beneath a Windows caption overlay. Keep the system
+    // resize frame, shadow, system menu and minimize/maximize/close controls.
+    ...(platform === 'win32' ? {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { height: 52, color: '#00000000', symbolColor: '#252525' },
+    } : {}),
     // No acceptFirstMouse on macOS: the click that activates the window stays
     // with AppKit, so it never reaches the page or a paused remote screen.
     ...(platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 21 } } : {}),
