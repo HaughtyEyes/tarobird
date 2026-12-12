@@ -120,11 +120,12 @@ engine compacts by itself, and each quota window with its reset time.
 
 On a phone nothing sits beside the composer and context is not shown or asked
 for. The chat actions sheet has a "Quota" row with the number, opening the
-same details. The header shows the battery alone, without a number, whenever
-the quota can be read: under the computer's name when several computers are
-paired, alone in that place otherwise. Its charge is what is left, amber and
-red at the same marks as on the desktop; selecting it opens the details. When
-the quota cannot be read there is no battery.
+same details. When a reading is available, the header shows a battery
+without a number. With multiple paired computers, the iOS and Android phone
+apps show the computer name and battery side by side. A long name shortens
+to keep the battery visible. With a single computer the battery appears on
+its own. Its charge shows the remaining quota, with the same amber and red
+thresholds as on desktop. Tapping the indicator opens the details.
 
 **Which quota counts.** A pool that names models counts only for a Bot on one
 of them; a pool that names none counts for every Bot. Antigravity's groups all
