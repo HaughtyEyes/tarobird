@@ -8,7 +8,7 @@ export const NATIVE_REQUEST = 'tarobot:native-request:v1';
 export const NATIVE_BOOTSTRAP = 'tarobot:native-bootstrap:v1';
 export const NATIVE_EVENT = 'tarobot:native-event:v1';
 export const DESKTOP_EVENT = 'tarobot:desktop-event:v1';
-export const DESKTOP_EVENTS = Object.freeze(['focus', 'window-state', 'deep-link', 'native-state', 'tarocub-notification-action', 'github-update-progress', 'workbench-browser']);
+export const DESKTOP_EVENTS = Object.freeze(['focus', 'window-state', 'deep-link', 'native-state', 'tarocub-notification-action', 'github-update-progress', 'workbench-browser', 'tray-conversation']);
 export const DESKTOP_COMMANDS = Object.freeze([
   'screen_service_status', 'screen_service_retry', 'screen_service_permission', 'screen_service_stop', 'screen_viewer_open', 'screen_viewer_close', 'screen_viewer_visibility',
   'screen_viewer_shortcut_status', 'screen_viewer_shortcut_permission',
@@ -19,6 +19,7 @@ export const DESKTOP_COMMANDS = Object.freeze([
   'desktop_window_fullscreen', 'desktop_window_focus', 'desktop_context_menu', 'desktop_open_url', 'desktop_clipboard_image',
   'desktop_cloud_account',
   'desktop_host_wake',
+  'desktop_tray_activity',
   'desktop_launch_links', 'desktop_autostart_get', 'desktop_autostart_set', 'desktop_set_global_shortcut', 'unread_count', 'desktop_notification_settings', 'desktop_network_settings',
   // What Quit does with the local Host, and the one-shot start after "Quit and stop Host" (#814).
   'desktop_quit_host_get', 'desktop_quit_host_set', 'desktop_quit_host_launch',

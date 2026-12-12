@@ -185,6 +185,13 @@ identity, pinned transport and canonical Host control; `src-desktop-native/`
 retains OS notifications/autostart. `src-desktop-updater/` reuses the update
 policy and transactional install logic from the shared Rust modules.
 
+On Windows, `HostApp.tsx` and `windows-tray-activity.ts` project live sidebar
+activity to the tray through the current Electron document. `lifecycle.mjs`
+keeps sharing controls first, hides idle activity and routes a selection by
+host registration and conversation ID. The tray does not receive titles or
+message text. This desktop-only presentation has no CLI behavior change.
+See the renderer and Electron `windows-tray-activity` tests.
+
 For New Bot and the add-workspace form in New Conversation and Bot settings,
 `WorkspacePicker.tsx` compares the selected Host key with the desktop controller's
 local key. On a match, the Electron command `desktop_pick_workspace` opens a

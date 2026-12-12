@@ -513,9 +513,14 @@ export class HubConnection {
   private readonly pluginAgentHelloWaiters = new Map<string, { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   constructor(readonly identity: Identity, readonly cache: ClientCache = legacyCache, private readonly hostName?: () => string | undefined) { rememberRouteTrust(identity.routes, identity.hubPublicKey); }
   private authenticatedSessionEpoch = 0;
+  private authenticatedConversations = new Set<string>();
   /** Monotonic local identity for each successfully authenticated WS session.
    * Session-scoped registrations must renew even when their content is unchanged. */
   get sessionEpoch(): number { return this.authenticatedSessionEpoch; }
+  /** Cached history can outlive access granted by the current Host session. */
+  hasLiveConversation(id: string): boolean {
+    return this.state.status === "online" && !this.closed && !this.isReadOnly && this.authenticatedConversations.has(id);
+  }
   subscribe(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   subscribeConversationHistory(conversationId: string, listener: () => void): () => void {
     let listeners = this.conversationHistoryListeners.get(conversationId);
@@ -1006,6 +1011,7 @@ export class HubConnection {
           // Close can race either cache write. Draining accepted frames must not
           // restore a dead socket's token, timers, route health or online state.
           if (generation !== this.generation || this.closed || ws.readyState !== WebSocket.OPEN) return;
+          this.authenticatedConversations = new Set(ready.conversations.map(chat => chat.id));
           this.token = ready.sessionToken; this.authenticatedSessionEpoch++; this.retry = 0; this.authRejected = false; this.authRejectedCode = undefined; this.authRejectedRoutes.clear(); this.browserPeerFailures = 0; this.failedRoutes.delete(chosen.route.url);
           this.routePerformance.connected(chosen.route.url, performance.now() - handshakeStarted - signingWait);
           const reason = !this.lastConnectedUrl ? "initial" : this.lastConnectedUrl === chosen.route.url ? "reconnected" : handoff?.route.url === chosen.route.url ? "quality" : "failover";
@@ -1208,7 +1214,15 @@ export class HubConnection {
         if (frame.type === "conversation-folders.updated") { await this.acceptConversationFolders(conversationFoldersSchema.parse(frame.folders), generation); return; }
         if (frame.type === "conversation-pins.updated") { await this.acceptConversationPins(conversationPinsSchema.parse(frame.pins), generation); return; }
         if (frame.type === "cross-host-folder-order.updated") { await this.acceptCrossHostFolderOrder(crossHostFolderOrderSchema.parse(frame.order), generation); return; }
-        if (frame.type === "conversation.updated") { this.groupDiscussionRevision++; await this.cache.saveConversations([conversationSchema.parse(frame.conversation)]); if (typeof frame.clientActionId === "string") await this.ack(frame.clientActionId); this.update({}, true); return; }
+        if (frame.type === "conversation.updated") {
+          const conversation = conversationSchema.parse(frame.conversation);
+          this.groupDiscussionRevision++;
+          await this.cache.saveConversations([conversation]);
+          if (generation === this.generation) this.authenticatedConversations.add(conversation.id);
+          if (typeof frame.clientActionId === "string") await this.ack(frame.clientActionId);
+          this.update({}, true);
+          return;
+        }
         if (frame.type === "message.ack" && typeof frame.clientMsgId === "string") {
           // An earlier event/parse/cache failure invalidates the local-history
           // watermark for this socket. Keep the durable item until reconnect

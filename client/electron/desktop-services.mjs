@@ -20,6 +20,15 @@ const empty = z.object({}).strict();
 const point = z.object({ x: z.number().finite().min(-100000).max(100000), y: z.number().finite().min(-100000).max(100000) }).strict();
 const enabled = z.object({ enabled: z.boolean() }).strict();
 const menus = { Undo: 'undo', Redo: 'redo', Cut: 'cut', Copy: 'copy', Paste: 'paste', SelectAll: 'selectAll' };
+const trayName = limit => z.string().max(limit).regex(/^[^/\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u);
+const trayRow = z.object({
+  hostId: z.string().regex(/^hub_[a-f0-9]{64}$/),
+  registrationId: z.uuid(),
+  conversationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  hostName: trayName(108).min(1), botName: trayName(96),
+  kind: z.enum(['direct', 'group', 'topic']), number: z.number().int().positive(),
+  state: z.enum(['running', 'question', 'approval']),
+}).strict();
 const schemas = {
   desktop_window_read: empty, desktop_window_size: z.object({ width: z.number().finite().min(100).max(20000), height: z.number().finite().min(100).max(20000) }).strict(),
   desktop_window_side_minimum: z.object({ width: z.number().finite().min(100).max(20000).nullable() }).strict(),
@@ -28,6 +37,7 @@ const schemas = {
   desktop_open_url: z.object({ url: z.string().max(8192) }).strict(),
   desktop_launch_links: empty, desktop_autostart_get: empty, desktop_autostart_set: enabled,
   desktop_set_global_shortcut: z.object({ action: z.enum(['show_app']), accelerator: z.string().min(1).max(80) }).strict(),
+  desktop_tray_activity: z.object({ rows: z.array(trayRow).max(64), more: z.number().int().nonnegative() }).strict(),
   unread_count: z.object({ count: z.number().int().min(0).max(1000000) }).strict(), desktop_notification_settings: empty, desktop_network_settings: empty,
 };
 
@@ -40,11 +50,12 @@ export function externalURL(raw) {
 /** Main-owned OS operations. No renderer-selected executable, IPC channel,
  * filesystem root, arbitrary shell, or BrowserWindow object crosses the bridge. */
 export class DesktopServices {
-  constructor(window, electron, { platform = process.platform, launchLinks = () => [], addon, badgeChanged = () => {}, migration, autostart, setGlobalShortcut, updater, restart, reveal, devTools = false, screenService, cloudAccountOrigin, icon, quitHost } = {}) {
+  constructor(window, electron, { platform = process.platform, launchLinks = () => [], addon, badgeChanged = () => {}, trayActivityChanged, migration, autostart, setGlobalShortcut, updater, restart, reveal, devTools = false, screenService, cloudAccountOrigin, icon, quitHost } = {}) {
     this.window = window; this.electron = electron; this.platform = platform; this.launchLinks = launchLinks; this.quitHost = quitHost;
     this.files = new DesktopFiles(window, electron, { platform, ...(addon ? { mark: file => addon.markSavedFile(file) } : {}) });
     this.addon = addon; this.screenService = screenService; this.screenEpoch = 0;
     this.badgeChanged = badgeChanged; this.migration = migration; this.autostart = autostart; this.setGlobalShortcut = setGlobalShortcut;
+    this.trayActivityChanged = trayActivityChanged;
     this.updater = updater; this.installPrepared = false;
     this.updates = updater && new DesktopUpdates(window, updater, {
       beforeInstall: async () => {
@@ -216,6 +227,14 @@ export class DesktopServices {
       case 'desktop_set_global_shortcut':
         if (!this.setGlobalShortcut) throw new Error('global_shortcut_unavailable');
         return this.setGlobalShortcut(args.action, args.accelerator);
+      case 'desktop_tray_activity': {
+        if (this.platform !== 'win32' || !this.trayActivityChanged) throw new Error('desktop_tray_activity_unavailable');
+        if (this.migration && !this.migration.ready) throw new Error('migration_not_complete');
+        const keys = new Set(args.rows.map(row => `${row.hostId}:${row.conversationId}`));
+        if (keys.size !== args.rows.length || args.more && args.rows.length !== 64) throw new Error('invalid_desktop_args');
+        this.trayActivityChanged(w, args, active);
+        return null;
+      }
       case 'unread_count':
         if (this.platform === 'win32') {
           this.unreadBadge ??= windowsUnreadBadge(this.electron.nativeImage);
@@ -267,7 +286,7 @@ export class DesktopServices {
     this.sideMinimum = undefined;
   }
   retireScreen() { this.screenEpoch++; this.screenViewers?.retire(); }
-  retire() { this.restoreSideMinimum(); this.retireScreen(); this.menu?.closePopup(this.window); this.menu = undefined; this.files.retire(); this.notifications.retire(); this.migration?.retire(); this.browser.retire(); }
+  retire() { this.trayActivityChanged?.(this.window); this.restoreSideMinimum(); this.retireScreen(); this.menu?.closePopup(this.window); this.menu = undefined; this.files.retire(); this.notifications.retire(); this.migration?.retire(); this.browser.retire(); }
   dispose() { this.retire(); this.browser.dispose(); this.notifications.dispose(); for (const stop of this.cleanups.splice(0)) stop(); }
   finishInstall(installed) {
     // A verified replacement can still report Host restart failure. Retain the

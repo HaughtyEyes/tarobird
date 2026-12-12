@@ -50,6 +50,7 @@ export type LocalReset = { keyRef?: string };
 type SortTimeBackfill = { after?: string; maxAt: number; seq?: number; lineage?: string };
 // Keep receipt sequence numbers and the messages' creation times separately.
 export type ConversationActivity = { preview: string; previewStatus?: ConversationPreviewStatus | null; at: number; lastMessageAt?: number; sortTimeBackfill?: SortTimeBackfill; unread: Record<string, number>; unreadMessageTimes?: Record<string, number>; lastContentSeq: number; attention?: Record<string, MessageAttention>; replies?: Record<string, BotReply>; workingReplies?: Record<string, number> };
+export type TrayReplyAuthor = { conversationId: string; authorId: string; remoteName?: string };
 
 function addUnreadMessage(activity: ConversationActivity, message: Message, seq: number): void {
   activity.unread[message.id] = seq;
@@ -1635,6 +1636,12 @@ export class ClientCache {
   }
   async conversations(): Promise<Conversation[]> { return (await this.db).getAll("conversations"); }
   async conversation(id: string): Promise<Conversation | undefined> { return (await this.db).get("conversations", id); }
+  async trayReplyAuthor(id: string): Promise<TrayReplyAuthor | undefined> {
+    const message = await (await this.db).get("messages", id);
+    if (message?.authorType === "bot" && message.status !== "deleted" && !message.forwardedFrom) {
+      return { conversationId: message.conversationId, authorId: message.authorId, remoteName: message.botSource?.botName };
+    }
+  }
   async saveConversations(values: Conversation[]): Promise<void> { const tx = await this.write(["conversations"]); for (const value of values) await tx.objectStore("conversations").put(value); await tx.done; }
   async seedConversation(value: Conversation): Promise<Conversation> {
     // HTTP creation receipts can arrive after newer WebSocket metadata. Make

@@ -29,7 +29,8 @@ import { Sidebar } from "./Sidebar.js";
 import { BrandName } from "./BrandScenes.js";
 import { defaultNetworkName } from "./network-name.js";
 import { canOfferDesktopJoin, readDesktopJoinIntent, writeDesktopJoinIntent, type DesktopJoinIntent } from "./desktop-join-intent.js";
-import { isDesktop, isElectron } from "./desktop-bridge.js";
+import { electronBridge, invoke, isDesktop, isElectron } from "./desktop-bridge.js";
+import { buildTrayActivity, currentTrayConversation, readTrayReplyAuthors, type TrayConversationTarget, type TrayReplyAuthors } from "./windows-tray-activity.js";
 import { DesktopUpdateNotice, startDesktopUpdateChecks } from "./DesktopUpdates.js";
 import { clearWorkbenchBrowserData } from "./workbench-reset.js";
 import { clearHostWakeConfig } from "./host-wake.js";
@@ -89,7 +90,7 @@ const LocalReset = lazy(() => import("./LocalReset.js").then(module => ({ defaul
 import type { UsageOverviewHostSource } from "./UsageOverviewWorkspace.js";
 
 export type HostCommand = { serial: number; kind: "archive-selection" | "connection-settings" | "app-settings" | "bot-capabilities" | "bot-operations" | "bot-settings" | "select" | "bot" | "group" | "direct" | "schedule" | "home" | "search-history"; conversationId?: string; conversationIds?: string[]; messageId?: string; botId?: string; showGroupItems?: boolean; tab?: MobileTab; query?: string };
-export type HostDirectory = { conversations: Conversation[]; activity: Record<string, ConversationActivity>; pins: string[]; globalPins?: string[]; bots: Bot[] };
+export type HostDirectory = { conversations: Conversation[]; activity: Record<string, ConversationActivity>; pins: string[]; globalPins?: string[]; bots: Bot[]; traySession?: number; trayAuthors?: TrayReplyAuthors };
 export type ManagedWorkspace = {
   updateFooterVisibility: (hostId: string, visible: boolean) => void;
   host: RuntimeHost; active: boolean; command?: HostCommand;
@@ -184,10 +185,12 @@ export type PairingProps = {
 
 /** Directory reads never scan message bodies. Each callback retains its host and
  * registration; changing the visible host has no transport lifecycle effect. */
-function DirectoryObserver({ entry, changed }: { entry: ConnectedHost; changed: (id: string, registration: string, value: HostDirectory) => void }) {
+function DirectoryObserver({ entry, changed, windowsTray }: { entry: ConnectedHost; changed: (id: string, registration: string, value: HostDirectory) => void; windowsTray: boolean }) {
   const connection = entry.connection!;
   const requestDirectory = useRef<() => void>(() => {});
   const revision = useSyncExternalStore((f) => connection.subscribe(f), () => connection.state.cacheRevision);
+  const readTraySession = () => windowsTray && connection.state.status === "online" && !connection.state.syncProgress ? connection.sessionEpoch : undefined;
+  const traySession = useSyncExternalStore((f) => connection.subscribe(f), readTraySession);
   const bots = connection.state.bots, status = connection.state.status;
   useEffect(() => maintainSystemPush(connection), [connection]);
   useEffect(() => {
@@ -197,15 +200,21 @@ function DirectoryObserver({ entry, changed }: { entry: ConnectedHost; changed: 
     return () => { disposed = true; stop?.(); };
   }, [connection, status]);
   useEffect(() => {
-    const reader = coalescedReader(
-      () => Promise.all([connection.cache.conversations(), connection.cache.activity(), connection.cache.pins(), connection.cache.botNames(), connection.cache.pins("global")]),
-      ([conversations, activity, pins, saved, globalPins]) => changed(entry.host.id, entry.host.registrationId, { conversations, activity, pins, globalPins, bots: connection.state.bots.length || connection.state.status === "online" ? connection.state.bots : saved.filter(bot => !bot.deletedAt).map((bot) => ({ engine: "", model: "", effort: "", ...bot, online: 0 })) }),
-    );
+    let previousAuthors: TrayReplyAuthors = Object.create(null);
+    const reader = coalescedReader(async () => {
+      const traySession = readTraySession();
+      const [conversations, activity, pins, saved, globalPins] = await Promise.all([connection.cache.conversations(), connection.cache.activity(), connection.cache.pins(), connection.cache.botNames(), connection.cache.pins("global")]);
+      const trayAuthors = traySession === undefined ? undefined : await readTrayReplyAuthors(connection, conversations, activity, previousAuthors).catch(() => undefined);
+      previousAuthors = trayAuthors ?? Object.create(null);
+      return { conversations, activity, pins, globalPins, traySession, trayAuthors,
+        bots: connection.state.bots.length || connection.state.status === "online" ? connection.state.bots : saved.filter(bot => !bot.deletedAt).map((bot) => ({ engine: "", model: "", effort: "", ...bot, online: 0 })),
+      };
+    }, value => changed(entry.host.id, entry.host.registrationId, value));
     requestDirectory.current = reader.request;
     const unsubscribe = connection.cache.subscribeSortTimeBackfill(reader.request);
     return () => { unsubscribe(); reader.close(); requestDirectory.current = () => {}; };
-  }, [connection, entry.host.id, entry.host.registrationId, changed]);
-  useEffect(() => requestDirectory.current(), [connection, revision, bots, status, entry.host.id, entry.host.registrationId, changed]);
+  }, [connection, entry.host.id, entry.host.registrationId, changed, windowsTray]);
+  useEffect(() => requestDirectory.current(), [connection, revision, bots, status, traySession, entry.host.id, entry.host.registrationId, changed]);
   return null;
 }
 
@@ -225,6 +234,7 @@ export function HostApp(props: HostAppProps) {
 
 function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   useLocale();
+  const windowsTray = isElectron() && window.tarobotDesktop?.platform === "win32";
   const [registry] = useState(() => new HostRegistry());
   const subscribeBoardWindow = useCallback((notify: () => void) => {
     let frame = 0;
@@ -757,26 +767,47 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     // another attempt on the next directory or host update, as before.
     void updateBadge(globalUnreadCount).then(() => { request.applied = true; }).catch(() => undefined).finally(() => { request.pending = false; });
   }, [globalUnreadCount, directories, state.hosts]);
+  const trayActivity = useMemo(() => windowsTray
+    ? loading || pairingVisible ? { rows: [], more: 0 } : buildTrayActivity(state.hosts, directories, localHostKey)
+    : undefined, [windowsTray, loading, pairingVisible, state.hosts, directories, localHostKey]);
+  const lastTrayActivity = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!trayActivity) return;
+    const key = JSON.stringify(trayActivity);
+    if (lastTrayActivity.current === key) return;
+    lastTrayActivity.current = key;
+    void invoke("desktop_tray_activity", trayActivity).catch(() => {
+      if (lastTrayActivity.current === key) lastTrayActivity.current = undefined;
+    });
+  }, [trayActivity]);
+  useEffect(() => {
+    if (!windowsTray) return;
+    return () => { lastTrayActivity.current = undefined; void invoke("desktop_tray_activity", { rows: [], more: 0 }).catch(() => undefined); };
+  }, [windowsTray]);
   useEffect(() => {
     if (loading) return;
-    const navigate = (event: Event) => {
-      const target = (event as CustomEvent<{ conversationId?: string; messageId?: string; hostId?: string }>).detail;
+    type NavigationTarget = { conversationId?: string; messageId?: string; hostId?: string };
+    const navigate = (target: NavigationTarget, rejectNativeLink: () => void, trayTarget?: TrayConversationTarget) => {
       if (!target?.conversationId) return;
       if (pairingRef.current) return;
+      const trayTargetCurrent = () => !trayTarget || (!pairingRef.current
+        && currentTrayConversation(pool.state.hosts, directoriesRef.current, pool.localHostKey, trayTarget));
+      if (!trayTargetCurrent()) return;
       const candidates = entriesRef.current.filter((entry) => entry.host.state === "ready" && !networkHostBlocked(entry, pool.localHostKey) && (!target.hostId || entry.host.id === target.hostId));
       // Legacy links have no trustworthy host identity. Never guess among two
       // Hubs even when one cache currently lacks the requested conversation.
       if (candidates.length !== 1) {
         if (target.hostId && entriesRef.current.some((entry) => entry.host.id === target.hostId && entry.host.state === "preparing")) return;
-        setError(t("无法确定这条通知所属的主机，请从会话列表选择。")); event.preventDefault(); return;
+        setError(t("无法确定这条通知所属的主机，请从会话列表选择。")); rejectNativeLink(); return;
       }
       const entry = candidates[0]!;
       if (!entry.connection) {
-        if (entry.error) { setError(t("目标主机尚未连接，请在主机管理中重试。")); event.preventDefault(); }
+        if (entry.error) { setError(t("目标主机尚未连接，请在主机管理中重试。")); rejectNativeLink(); }
         return;
       }
       const { conversationId, messageId } = target;
       leaveTeamworkForNavigation(() => {
+        if (!trayTargetCurrent()) return;
         if (!entriesRef.current.some(current => current.host.registrationId === entry.host.registrationId
           && current.connection === entry.connection && !networkHostBlocked(current, pool.localHostKey))) {
           setError(t("目标主机尚未连接，请在主机管理中重试。"));
@@ -797,13 +828,20 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         setMobileInbox(current => current.botScope && current.botScope.hostId !== entry.host.id ? { ...current, botScope: undefined } : current);
         setCommands((old) => ({ ...old, [entry.host.id]: { serial: ++sequence.current, kind: "select", conversationId, messageId } }));
       });
-      event.preventDefault();
+      rejectNativeLink();
     };
-    window.addEventListener("tarocub-navigate", navigate);
+    const navigateLink = (event: Event) => navigate((event as CustomEvent<NavigationTarget>).detail, () => event.preventDefault());
+    window.addEventListener("tarocub-navigate", navigateLink);
+    const stopTray = windowsTray ? electronBridge().on("tray-conversation", payload => {
+      const target = payload as TrayConversationTarget | null;
+      if (typeof target?.hostId === "string" && typeof target.registrationId === "string" && typeof target.conversationId === "string") {
+        navigate(target, () => undefined, target);
+      }
+    }) : undefined;
     const scope = new ListenerScope();
     installNativeEvents(() => pool.resume(), scope); installPushActions(scope);
-    return () => { scope.close(); window.removeEventListener("tarocub-navigate", navigate); };
-  }, [loading, pool, selectHost, leaveTeamworkForNavigation, widenFilterForConversation]);
+    return () => { stopTray?.(); scope.close(); window.removeEventListener("tarocub-navigate", navigateLink); };
+  }, [loading, pool, selectHost, leaveTeamworkForNavigation, widenFilterForConversation, windowsTray]);
   useEffect(() => {
     const previous = previousPairingRegistration.current;
     if (previous && !state.hosts.some((entry) => entry.host.registrationId === previous)) { setPairing(false); setManaging(false); setConnections(false); setInitialJoin(undefined); setPairingEpoch((value) => value + 1); }
@@ -1092,7 +1130,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   if (loading) return <div className="loading-screen"><BrandMark/><span><LoaderCircle className="spin" size={16}/>{t("正在打开 TaroBird…")}</span></div>;
   if (legacyReset) return <Suspense fallback={<div className="loading-screen" role="status"><LoaderCircle className="spin"/></div>}><LocalReset complete={() => location.reload()}/></Suspense>;
   if ((error || localStartupError) && !initialized.current) return <StartupFailure message={localStartupError || error} attempts={startupAttempts}/>;
-  return <SidebarOverviewContext.Provider value={overviewControl}><LocalHostKeyContext.Provider value={localHostKey}><BotMessageHostsContext.Provider value={state.hosts}><WorkbenchLibraryContext.Provider value={{ hosts: libraryHosts, open: openLibraryFile, request: workbenchFileRequest, consumed: serial => setWorkbenchFileRequest(old => old?.serial === serial ? undefined : old) }}>{state.hosts.filter((entry) => entry.connection).map((entry) => <DirectoryObserver key={entry.host.registrationId} entry={entry} changed={changed}/>)}
+  return <SidebarOverviewContext.Provider value={overviewControl}><LocalHostKeyContext.Provider value={localHostKey}><BotMessageHostsContext.Provider value={state.hosts}><WorkbenchLibraryContext.Provider value={{ hosts: libraryHosts, open: openLibraryFile, request: workbenchFileRequest, consumed: serial => setWorkbenchFileRequest(old => old?.serial === serial ? undefined : old) }}>{state.hosts.filter((entry) => entry.connection).map((entry) => <DirectoryObserver key={entry.host.registrationId} entry={entry} changed={changed} windowsTray={windowsTray}/>)}
     {!!localStartupError && <div className="host-error" role="alert"><span className="host-error-text">{localStartupError}</span><span className="host-error-actions">{localStopped && <LocalHostStartButton control={localStartControl} className="primary"/>}<button type="button" onClick={() => setLocalStartupError("")}>{t("关闭")}</button></span>{localStopped && <LocalHostStartError control={localStartControl}/>}</div>}
     {!!error && <div className="host-error" role="alert"><span className="host-error-text">{error}</span><span className="host-error-actions"><button type="button" onClick={() => setError("")}>{t("关闭")}</button></span></div>}
     <DesktopUpdateNotice hasSidebarFooter={!!activeId && updateFooterHost === activeId && !pairingVisible && !teamworkOpen && !overviewBoardOpen && !adhd} onOpenSettings={activeId && !pairingVisible ? () => { setTeamworkOpen(false); setOverviewExpanded(false); setUsageOverviewOpen(false); setAdhd(false); command(activeId, { kind: "app-settings" }); } : undefined}/>

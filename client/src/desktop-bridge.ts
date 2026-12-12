@@ -1,6 +1,6 @@
 import { isTauri, invoke as tauriInvoke, Channel as TauriChannel } from "@tauri-apps/api/core";
 
-export type DesktopEvent = "focus" | "window-state" | "deep-link" | "native-state" | "tarocub-notification-action" | "github-update-progress" | "workbench-browser";
+export type DesktopEvent = "focus" | "window-state" | "deep-link" | "native-state" | "tarocub-notification-action" | "github-update-progress" | "workbench-browser" | "tray-conversation";
 type ElectronBridge = {
   version: 1; engine: "electron"; platform: "darwin" | "win32" | "linux";
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;

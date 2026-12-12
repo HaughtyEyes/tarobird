@@ -2,6 +2,19 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { resolveElectronLocale, pickElectronCopy } from './locale.mjs';
+import { DESKTOP_EVENT } from './contract.mjs';
+
+const trayKinds = {
+  direct: { zh: '对话', en: 'Chat', ja: '会話' },
+  group: { zh: '群组', en: 'Group', ja: 'グループ' },
+  topic: { zh: '话题', en: 'Topic', ja: 'トピック' },
+};
+const trayStates = {
+  running: { zh: '运行中', en: 'Running', ja: '実行中' },
+  question: { zh: '待回答', en: 'Waiting for an answer', ja: '回答待ち' },
+  approval: { zh: '待批准', en: 'Waiting for approval', ja: '承認待ち' },
+};
+const trayTarget = ({ hostId, registrationId, conversationId }) => ({ hostId, registrationId, conversationId });
 
 function validLinuxAppImagePath(value) {
   return typeof value === 'string' && path.posix.isAbsolute(value) && !/[\x00-\x1f\x7f]/.test(value);
@@ -70,6 +83,7 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
   // Register before ready: cold-start notification activation must not be lost.
   addon?.initializeNotifications();
   let window, creating, tray, linuxTrayHostAvailable = false, quitting = false, registered = false, restarting = false, prepared = false, preparing, sharing = [], emergency = false;
+  let trayActivity, sessionLocked = false;
   // Local Host at Quit (#814): asked once per quit attempt, before anything is
   // prepared or torn down; the Host is stopped only after every other step
   // that can still cancel this quit has agreed.
@@ -95,9 +109,15 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
   const show = async () => {
     if (window?.isDestroyed()) window = undefined;
     if (!window) {
-      if (!creating) creating = createWindow({ launchLinks: () => links.splice(0), badgeChanged: count => tray?.setToolTip(count ? `TaroBird · ${count} unread` : 'TaroBird'), reveal: () => show() })
+      if (!creating) creating = createWindow({
+        launchLinks: () => links.splice(0),
+        badgeChanged: count => tray?.setToolTip(count ? `TaroBird · ${count} unread` : 'TaroBird'),
+        reveal: () => show(),
+        ...(platform === 'win32' ? { trayActivityChanged: setTrayActivity } : {}),
+      })
         .then(value => {
           window = value;
+          if (trayActivity?.source === value && trayActivity.rows.length) trayMenu();
           window.on('close', event => {
             if (quitting) return;
             if (canCloseToTray()) { event.preventDefault(); window.hide(); return; }
@@ -132,11 +152,17 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
     }
     if (window.isMinimized()) window.restore(); window.show(); window.focus();
   };
-  /** Tray: who is viewing/controlling this Mac and a one-click stop. */
+  const openTrayConversation = async (source, active, target) => {
+    const current = () => !quitting && !sessionLocked && window === source && !source.isDestroyed() && active()
+      && trayActivity?.rows.some(row => row.hostId === target.hostId && row.registrationId === target.registrationId && row.conversationId === target.conversationId);
+    if (!current()) return;
+    await show();
+    if (current()) source.webContents.send(DESKTOP_EVENT, { name: 'tray-conversation', payload: target });
+  };
+  /** Keep screen-sharing controls first, with activity rows on Windows. */
   const trayMenu = () => {
     if (!tray) return;
     const loc = resolveElectronLocale({ app });
-    const anyAudio = sharing.some(item => item.audio);
     const shared = sharing.length ? [
       ...sharing.map(item => ({ enabled: false, label: pickElectronCopy(loc, item.audio ? {
         zh: `正在共享屏幕和声音：${item.deviceName}${item.controlling ? '（控制中）' : '（查看中）'}`,
@@ -149,13 +175,44 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
       }) })),
       { label: pickElectronCopy(loc, { zh: '停止共享屏幕', en: 'Stop screen sharing', ja: '画面共有を停止' }), accelerator: STOP_SHORTCUT, click: () => stopSharing() }, { type: 'separator' },
     ] : [];
+    const activity = !sessionLocked && trayActivity?.source === window && trayActivity?.active() ? trayActivity : undefined;
+    const working = activity?.rows.length ? [
+      { enabled: false, label: pickElectronCopy(loc, { zh: '工作中', en: 'Working', ja: '作業中' }) },
+      ...activity.rows.map(row => {
+        const target = trayTarget(row);
+        const label = [
+          row.botName || 'Bot', row.hostName, `${pickElectronCopy(loc, trayKinds[row.kind])} ${row.number}`, pickElectronCopy(loc, trayStates[row.state]),
+        ].join(' · ').replaceAll('&', '&&');
+        return { label, click: () => { void openTrayConversation(activity.source, activity.active, target).catch(() => {}); } };
+      }),
+      ...(activity.more ? [{ enabled: false, label: pickElectronCopy(loc, { zh: `另有 ${activity.more} 项`, en: `${activity.more} more`, ja: `ほか ${activity.more} 件` }) }] : []),
+      { type: 'separator' },
+    ] : [];
     tray.setContextMenu(Menu.buildFromTemplate([
       ...shared,
+      ...working,
       { label: pickElectronCopy(loc, { zh: '打开 TaroBird', en: 'Open TaroBird', ja: 'TaroBird を開く' }), click: () => void show() },
       { type: 'separator' },
       { role: 'quit', label: pickElectronCopy(loc, { zh: '退出', en: 'Quit', ja: '終了' }) },
     ]));
-    tray.setToolTip(sharing.length ? pickElectronCopy(loc, anyAudio ? {
+  };
+  const setTrayActivity = (source, snapshot, active) => {
+    if (platform !== 'win32' || (window && window !== source)) return;
+    const previous = trayActivity;
+    const key = snapshot?.rows.length ? JSON.stringify(snapshot) : undefined;
+    if (key === previous?.key) return;
+    trayActivity = key ? { ...snapshot, source, active, key } : undefined;
+    if (window === source && !sessionLocked) trayMenu();
+  };
+  const setSessionLocked = locked => {
+    if (sessionLocked === locked) return;
+    sessionLocked = locked;
+    if (trayActivity?.rows.length) trayMenu();
+  };
+  const sharingTooltip = () => {
+    const loc = resolveElectronLocale({ app });
+    const anyAudio = sharing.some(item => item.audio);
+    tray?.setToolTip(sharing.length ? pickElectronCopy(loc, anyAudio ? {
       zh: 'TaroBird · 正在共享屏幕和声音',
       en: 'TaroBird · sharing screen & sound',
       ja: 'TaroBird · 画面と音声を共有中',
@@ -171,6 +228,7 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
     if (sharing.length && !emergency) emergency = globalShortcut.register(STOP_SHORTCUT, () => stopSharing());
     else if (!sharing.length && emergency) { globalShortcut.unregister(STOP_SHORTCUT); emergency = false; }
     trayMenu();
+    sharingTooltip();
   };
   const handleArgs = args => { for (const arg of args.slice(1)) remember(arg); };
   app.on('open-url', (event, url) => { event.preventDefault(); remember(url); if (app.isReady()) void show(); });
@@ -243,6 +301,10 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
   });
   handleArgs(process.argv);
   const start = async () => {
+    if (platform === 'win32') {
+      powerMonitor?.on('lock-screen', () => setSessionLocked(true));
+      powerMonitor?.on('unlock-screen', () => setSessionLocked(false));
+    }
     linuxTrayHostAvailable = platform !== 'linux';
     if (icon && Tray && nativeImage && trayAllowed) {
       const hostReady = platform !== 'linux' || await Promise.resolve().then(() => probeLinuxTrayHost(env)).catch(() => false);
@@ -253,7 +315,7 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
           const image = nativeImage.createFromPath(icon).resize({ width: size, height: size });
           if (!image.isEmpty()) {
             if (platform === 'darwin') image.setTemplateImage(true);
-            tray = new Tray(image); tray.setToolTip('TaroBird');
+            tray = new Tray(image); sharingTooltip();
             trayMenu();
             tray.on('click', () => void show());
           }
