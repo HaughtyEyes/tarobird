@@ -842,6 +842,17 @@ and the existing network/run/delete suites listed in that audit.
   device-action proof covers the complete command. The old loopback CLI write
   endpoint remains restricted. `messages grants --cross-host` reads the same
   snapshot; existing `allow/revoke` records are reused without migration.
+  The two-way switch in `CrossHostPairGrant.tsx` requires matching owner
+  consents tied to the current network and both membership generations. Each
+  host stores its own consent separately from individual grants. The App
+  checks both and reads both back. From a headless owner controller, run
+  `messages grants --cross-host --json` to find the peer ID and
+  `messages pair --host PEER_HOST_ID --enabled on` once on each host.
+  Omit `--enabled` to inspect local consent. Turn it off on either side to
+  stop future pair-only sends, and on both to clear both consents. Only
+  current and future ordinary Bots in direct conversations qualify. The
+  signed v1 nonce attests sender eligibility without changing the envelope.
+  Workers, dispatchers, groups and device permissions receive no new grants.
   Authenticated App connections provide source Bot names through
   `bot-message-hosts.ts`; the UI never publishes a peer Bot directory or grants
   network membership. Without a connected source, the owner can enter an exact

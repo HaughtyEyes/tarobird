@@ -1,3 +1,4 @@
+import { crossHostMessageGrantsSnapshotSchema, crossHostPairGrantCommandSchema, messageHostIdSchema } from "../client-protocol/bot-message-grants.js";
 import { networkCanonical } from "../client-protocol/private-network.js";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -148,7 +149,7 @@ function replyFilename(id: string, value: string): string {
 export async function runBotMessagesCommand(directory: string, command: string, options: BotMessageOptions, signal: AbortSignal = new AbortController().signal) {
   const allow: Record<string, string[]> = {
     list: ["host", "bot", "source-bot"], send: ["to", "host", "engine", "model", "source-bot", "text-file", "file", "new-conversation", "request-id", "context-message", "delivery", "follow-up-to"],
-    wait: ["to", "source-bot", "message", "timeout", "out"], allow: ["from", "bot"], revoke: ["from", "bot"], grants: ["cross-host"], steering: ["bot", "enabled"],
+    wait: ["to", "source-bot", "message", "timeout", "out"], allow: ["from", "bot"], revoke: ["from", "bot"], grants: ["cross-host"], pair: ["host", "enabled"], steering: ["bot", "enabled"],
   };
   if (!allow[command]) throw new Error("unknown_bot_message_command");
   for (const [key, value] of Object.entries(options)) if (value !== undefined && !allow[command]!.includes(key)) throw new Error(`unsupported_option_${key}`);
@@ -162,6 +163,32 @@ export async function runBotMessagesCommand(directory: string, command: string, 
         throw new Error("请先更新接收主机；当前运行的主机尚不支持查看跨主机消息授权。 / Update the receiving host before listing cross-host message permissions.");
       }
       throw error;
+    } finally { owner.close(); }
+  }
+  if (command === "pair") {
+    if (process.env.TAROBOT_INSTANCE || process.env.TAROBOT_ACTIVE_INSTANCE) throw new Error("bot_message_grant_requires_owner_controller");
+    const sourceHost = messageHostIdSchema.parse(required(options.host, "host"));
+    if (options.enabled !== undefined && options.enabled !== "on" && options.enabled !== "off") throw new Error("enabled_must_be_on_or_off");
+    const owner = await LocalHostClient.connect(directory);
+    const route = "/api/bot-messages/cross-host-grants";
+    try {
+      const read = async () => crossHostMessageGrantsSnapshotSchema.parse(await owner.request(route));
+      const current = await read();
+      if (!current.mutual) throw new Error("bot_message_pair_unsupported_or_network_not_joined");
+      const peer = current.hosts.find(h => h.id === sourceHost && h.available && h.pairScope);
+      if (!peer) throw new Error("bot_message_host_not_found");
+      const enabled = options.enabled === "on";
+      if (options.enabled !== undefined && current.mutual.sources.includes(sourceHost) !== enabled) {
+        const change = crossHostPairGrantCommandSchema.parse({ operation: "cross-host-pair-grant", sourceHost, enabled,
+          revision: current.revision, networkId: current.mutual.networkId });
+        const proof = await owner.deviceAction({ operation: "bot-message-grant", target: createHash("sha256").update(networkCanonical(change)).digest("hex") });
+        await owner.request(route, "POST", { command: change, proof });
+      }
+      const after = options.enabled === undefined ? current : await read();
+      if (after.mutual?.networkId !== current.mutual.networkId || !after.hosts.some(h => h.id === sourceHost && h.pairScope === peer.pairScope)) {
+        throw new Error("bot_message_grants_changed");
+      }
+      return { host: after.host.id, peer: sourceHost, localConsent: after.mutual.sources.includes(sourceHost), requiresPeerConsent: true };
     } finally { owner.close(); }
   }
   if (command === "steering") {
