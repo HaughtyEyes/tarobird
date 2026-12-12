@@ -85,7 +85,7 @@ test("store installation keeps compatibility off, explains restrictions, and con
     await dialog.getByLabel("Chrome 应用商店链接或扩展 ID").fill(url); await dialog.getByRole("button",{name:"从应用商店添加",exact:true}).click();
     await expect(dialog.getByText("Example blocker",{exact:true})).toBeVisible(); await expect(dialog.getByRole("checkbox",{name:"扩展兼容模式",exact:true})).not.toBeChecked();
     await dialog.getByText("权限与兼容性",{exact:true}).click(); await expect(dialog.getByText("需先授权此浏览器",{exact:true})).toBeVisible(); await expect(dialog.getByText("已验证 Chrome 应用商店签名。",{exact:true})).toBeVisible();
-    const calls=await page.evaluate(()=>(window as any).extensionsFixture.calls); expect(calls.filter((c:any)=>c.args?.action==='install')[0].args).toEqual({action:"install",source:"store",store:url,english:false});expect(calls.some((c:any)=>c.args?.action==='compat_set')).toBe(false);
+    const calls=await page.evaluate(()=>(window as any).extensionsFixture.calls); expect(calls.filter((c:any)=>c.args?.action==='install')[0].args).toEqual({action:"install",source:"store",store:url,english:false,locale:"zh"});expect(calls.some((c:any)=>c.args?.action==='compat_set')).toBe(false);
     await dialog.getByLabel("运行位置").selectOption("all"); await expect(dialog.getByLabel("运行位置")).toHaveValue("personal");
     await dialog.getByRole("button",{name:"移除 Example blocker",exact:true}).click(); await dialog.getByRole("button",{name:"取消",exact:true}).click();await expect(dialog.getByText("Example blocker",{exact:true})).toBeVisible();
     await page.screenshot({path:info.outputPath("extension-review.png")});
