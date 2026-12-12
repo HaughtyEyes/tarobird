@@ -249,7 +249,12 @@ test("phone: nothing beside the composer and no context; quota in the more sheet
     await expect(row).toBeVisible(); await expect(row.locator(".action-value")).toHaveText("80%");
     await expect(page.locator(".usage-indicators")).toHaveCount(0);
     const rows = await page.locator(".mobile-chat-action-list").filter({ has: row }).locator("button").evaluateAll(nodes => nodes.map(node => ({ text: node.querySelector(".action-label")?.textContent, height: node.getBoundingClientRect().height, overflow: node.scrollWidth - node.clientWidth })));
-    expect(rows[0]!.text).toBe("额度"); expect(rows[1]!.text).toBe("连接状态与线路"); expect(rows[0]!.height).toBeCloseTo(rows[1]!.height, 0); expect(rows[0]!.overflow).toBeLessThanOrEqual(1);
+    // The browser has no native screen tools. Check the quota row relative to the connection action.
+    const quotaIndex = rows.findIndex(item => item.text === "额度");
+    expect(quotaIndex).toBeGreaterThanOrEqual(0);
+    expect(rows[quotaIndex + 1]?.text).toBe("连接状态与线路");
+    expect(rows[quotaIndex]!.height).toBeCloseTo(rows[quotaIndex + 1]!.height, 0);
+    expect(rows[quotaIndex]!.overflow).toBeLessThanOrEqual(1);
     await page.screenshot({ path: info.outputPath("phone-more.png"), animations: "disabled" });
     await row.click();
     const details = page.getByRole("dialog", { name: "额度", exact: true });
