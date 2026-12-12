@@ -32,6 +32,21 @@ export type SidePanelStart = {
   searchFiles?(text: string): void;
 };
 
+/** The chrome is shared across several panels. Move focus without swapping out the tab row
+ * under the keyboard user. Enter or Space activates the focused button. */
+export function navigatePanelTabs(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+  if (!keys.includes(event.key)) return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const at = tabs.findIndex(tab => tab === event.target);
+  if (at < 0) return;
+  event.preventDefault();
+  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+    : (at + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
+  tabs[next]?.focus();
+}
+
 /** The Files tab is pinned and shows only its icon until it is selected. */
 export function SidePanelFilesTab({ selected, select, controls }: { selected: boolean; select(): void; controls?: string }) {
   return <>
@@ -112,7 +127,7 @@ export function SidePanelTabRow({ chrome, controller, visible, openWorkbenchTab,
   const pages = snapshot?.ready ? snapshot.layout.tabs : [];
   return <div ref={row} className="workbench-tabrow side-panel-tabrow">
     <div className="workbench-tab-strip">
-      <div className="workbench-tabs" role="tablist" aria-label={t("侧边栏标签")}>
+      <div className="workbench-tabs" role="tablist" onKeyDown={navigatePanelTabs} aria-label={t("侧边栏标签")}>
         {chrome.files && <SidePanelFilesTab {...chrome.files}/>}
         {pages.map(tab => <button key={tab.id} type="button" role="tab" data-kind={tabKind(tab)} aria-selected={false} tabIndex={-1} title={tab.title}
           onClick={() => openWorkbenchTab(tab.id)}>{tabIcon(tab)}<span>{tab.title}</span></button>)}

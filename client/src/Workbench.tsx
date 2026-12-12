@@ -24,7 +24,7 @@ import { useBackAction } from "./back-navigation.js";
 import { WidgetComposeProvider } from "./widget-compose.js";
 import { BrowserPage } from "./BrowserPage.js";
 import { saveDesignBackup } from "./workbench-design-export.js";
-import { SidePanelExtraTabButton, SidePanelFilesTab, SidePanelStartTab, type SidePanelChrome, type SidePanelStart } from "./SidePanelTabs.js";
+import { navigatePanelTabs, SidePanelExtraTabButton, SidePanelFilesTab, SidePanelStartTab, type SidePanelChrome, type SidePanelStart } from "./SidePanelTabs.js";
 import { SidePanelStartArt } from "./side-panel-start-art.js";
 import { displayPluginIcon } from "../../src/client-protocol/plugins.js";
 import "./workbench.css";
@@ -156,7 +156,7 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
     };
     const observer = new ResizeObserver(reveal); observer.observe(strip); reveal();
     return () => observer.disconnect();
-  }, [visible, layout.active, layout.tabs.length, locale]);
+  }, [visible, layout.active, layout.tabs.length, locale, startShowing]);
   useLayoutEffect(() => {
     const element = panel.current;
     if (!element || !visible || phone || expanded) return;
@@ -297,12 +297,19 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
   const [query, setQuery] = useState("");
   const browserSearch = !!state.browser, fileSearch = !!sidePanel?.searchFiles;
   const searchLabel = browserSearch && fileSearch ? t("搜索文件或输入网址") : fileSearch ? t("搜索文件") : t("输入网址");
-  const looksLikeAddress = (value: string) => /^https?:\/\//i.test(value) || !/\s/.test(value) && /^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(value) && !/\.(md|txt|json|ts|tsx|js|py|css|html)$/i.test(value);
-  const submitSearch = () => {
-    const text = query.trim();
-    if (!text) return;
-    if (browserSearch && (looksLikeAddress(text) || !fileSearch)) { setQuery(""); action(() => controller.openBrowser(/^https?:\/\//i.test(text) ? text : `https://${text}`)); return; }
-    if (fileSearch) { setQuery(""); sidePanel!.searchFiles!(text); }
+  const address = query.trim();
+  const explicitUrl = /^https?:\/\//i.test(address);
+  // Bare file names and hostnames overlap. Never navigate a file query without an explicit choice.
+  const offerBrowse = browserSearch && fileSearch && !explicitUrl && /^[^\s/:]+(?:\.[^\s/:]+)+(?::\d+)?(?:\/\S*)?$/.test(address);
+  const submitSearch = (browse = false) => {
+    if (!address) return;
+    if (browserSearch && (explicitUrl || browse || !fileSearch)) {
+      setQuery("");
+      action(() => controller.openBrowser(explicitUrl ? address : `https://${address}`));
+    } else if (fileSearch) {
+      setQuery("");
+      sidePanel?.searchFiles?.(address);
+    }
   };
   const createTile = (kind: "side" | "slides" | "board" | "note", icon: ReactNode, name: string, run: () => void, disabled = false) =>
     <button type="button" className="side-panel-create-tile" data-kind={kind} aria-label={name} disabled={disabled} onClick={run}>
@@ -316,6 +323,7 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
   const sideStartPage = sidePanel && <div className="workbench-start side-panel-start">
     {(browserSearch || fileSearch) && <form className="side-panel-search" role="search" onSubmit={event => { event.preventDefault(); submitSearch(); }}>
       <Search size={16} aria-hidden="true"/><input value={query} onChange={event => setQuery(event.target.value)} placeholder={searchLabel} aria-label={searchLabel} enterKeyHint="go"/>
+      {offerBrowse && <button className="side-panel-start-link" type="button" onClick={() => submitSearch(true)}>{t("打开网址")}</button>}
     </form>}
     <section aria-label={t("新建")}>
       <h3><span>{t("新建")}</span><button type="button" className="side-panel-start-link" data-workbench-menu aria-haspopup="menu" aria-expanded={menu === "import"} onClick={event => toggleMenu("import", event.currentTarget)}><FileInput size={14} aria-hidden="true"/>{t("导入")}</button>
@@ -348,14 +356,14 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
     <SidePanelResize panel={panel} visible={visible && !phone && !expanded} controls={id} label={t("调整工作台宽度")}/>
     <div className="workbench-tabrow">
       <div className="workbench-tab-strip">
-      <div className="workbench-tabs" role="tablist" aria-label={t("工作台标签")} ref={tabbar}>
+      <div className="workbench-tabs" role="tablist" aria-label={t("工作台标签")} ref={tabbar} onKeyDown={sidePanel ? navigatePanelTabs : undefined}>
         {sidePanel?.files && <SidePanelFilesTab selected={false} select={sidePanel.files.select}/>}
         {layout.tabs.map(tab => <button key={tab.id} role="tab" data-kind={tabKind(tab)} data-tab-id={tab.id} aria-selected={layout.active === tab.id && !startShowing} aria-controls={`${id}-pane-${tab.id}`} tabIndex={layout.active === tab.id && !startShowing ? 0 : -1}
           onClick={() => { setStartOpen(false); action(() => controller.change({ type: "select", id: tab.id })); }}
           onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openTabMenu(tab, event.currentTarget, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined); }}
           onKeyDown={event => {
             if (event.key === "ContextMenu" || event.key === "F10" && event.shiftKey) { event.preventDefault(); event.stopPropagation(); openTabMenu(tab, event.currentTarget); return; }
-            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return; event.preventDefault();
+            if (sidePanel || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return; event.preventDefault();
             const index = layout.tabs.findIndex(value => value.id === tab.id), next = event.key === "Home" ? 0 : event.key === "End" ? layout.tabs.length - 1 : (index + (event.key === "ArrowLeft" ? -1 : 1) + layout.tabs.length) % layout.tabs.length;
             const target = layout.tabs[next]; setStartOpen(false); action(() => controller.change({ type: "select", id: target.id })); tabbar.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(target.id)}"]`)?.focus();
           }}>{tabIcon(tab)}<span>{tab.title}</span></button>)}

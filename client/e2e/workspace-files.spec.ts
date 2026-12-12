@@ -673,3 +673,30 @@ test("phone workspace files hand binary, previewable, and confirmed-sensitive fi
     await f.close();
   }
 });
+
+test("side panel keyboard access and a file query leave the previous preview", async ({ page }) => {
+  const f = await createFixture(page);
+  try {
+    await selectConversation(page, f.convA.title);
+    await page.getByRole("button", { name: "侧边栏", exact: true }).click();
+    const start = page.locator(".side-panel-start:visible");
+    await expect(start).toBeVisible();
+    await page.getByRole("tab", { name: "新标签页", exact: true }).press("Home");
+    const files = page.getByRole("tab", { name: "文件", exact: true }).filter({ visible: true });
+    await expect(files).toBeFocused();
+    await files.press("Enter");
+    const panel = page.locator("aside.workspace-files-panel");
+    await panel.getByRole("button", { name: /README\.md/ }).first().click();
+    await expect(panel.getByRole("button", { name: "返回目录", exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "新标签页", exact: true }).click();
+    const query = start.getByRole("textbox");
+    await query.fill("My Notes.md");
+    await query.press("Enter");
+    await expect(panel.getByRole("searchbox", { name: "筛选文件" })).toHaveValue("My Notes.md");
+    await expect(panel.getByText("My Notes.md", { exact: true })).toBeVisible();
+    await expect(panel.getByText("README.md", { exact: true })).toHaveCount(0);
+    await selectConversation(page, f.convB.title);
+    await openFilesTab(page);
+    await expect(panel.getByRole("searchbox", { name: "筛选文件" })).toHaveValue("");
+  } finally { await f.close(); }
+});

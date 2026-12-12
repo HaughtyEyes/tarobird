@@ -213,7 +213,7 @@ export function WorkspaceFilesPanel({
   /** Desktop side panel: the shared tab row replaces this panel's own close button. */
   tabRow?: ReactNode;
   /** Text typed into the side panel's search box. */
-  filterRequest?: { text: string; token: number };
+  filterRequest?: { text: string };
   connection: HubConnection;
   conversationId: string;
   botId: string;
@@ -255,7 +255,6 @@ export function WorkspaceFilesPanel({
   const [changedFiles, setChangedFiles] = useState<WorkspaceTreeResponse["changedFiles"]>([]);
   const [changedOnly, setChangedOnly] = useState(false);
   const [filter, setFilter] = useState("");
-  useEffect(() => { if (filterRequest) setFilter(filterRequest.text); }, [filterRequest?.token]);
   const [rootError, setRootError] = useState("");
   const [rootErrorHint, setRootErrorHint] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -636,6 +635,14 @@ export function WorkspaceFilesPanel({
       externalSeqRef.current += 1;
     };
   }, [conversationId, botId, connection]);
+
+  // Applying a start-page query must reveal the tree even when a preview or the changes filter was open.
+  useEffect(() => {
+    if (!filterRequest) return;
+    closePreview();
+    setChangedOnly(false);
+    setFilter(filterRequest.text);
+  }, [filterRequest, closePreview]);
 
   // Cancel any in-flight external-app handoff when hiding the panel or leaving the selected file.
   useEffect(() => {
