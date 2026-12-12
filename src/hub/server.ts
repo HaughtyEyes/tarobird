@@ -202,6 +202,8 @@ import { ShutdownErrors } from "./shutdown.js";
 
 const SNAPSHOT_WINDOW_MESSAGES = 32, SNAPSHOT_WINDOW_BYTES = 1024 * 1024;
 const BOT_RPC_TIMEOUT_MS = 10_000;
+// Only this fixed, data-free reply may use the independent session reader.
+const CLIENT_PONG = Object.freeze({ v: 1, type: "pong" });
 /** Model/effort reads and saves may run an explicit DeepSeek catalog refresh (12 s budget)
  * or Antigravity `agy models` discovery (15 s budget). The RPC outlives both, so a slow
  * but successful catalog read is not reported as an unconfirmed save. */
@@ -1258,8 +1260,10 @@ export class HubServer {
   private async sendClient(client: Client, value: unknown): Promise<void> {
     if (client.rejected) throw new HubError(client.rejected, 401);
     if (!client.session || client.ws.readyState !== WebSocket.OPEN) throw new HubError("sync_disconnected", 503);
-    try { await this.auth.validateSession(client.session); }
-    catch (error) {
+    try {
+      if (value === CLIENT_PONG && client.readySent) await this.auth.validateHeartbeat(client.session);
+      else await this.auth.validateSession(client.session);
+    } catch (error) {
       if (error instanceof HubError && error.status === 401) this.endClientSession(client, error.code === "device_revoked" ? "device_revoked" : "session_expired");
       throw error;
     }
@@ -1521,7 +1525,7 @@ export class HubServer {
         try {
           const probe = parseClientFrame(data.toString());
           if ("frame" in probe && probe.frame.type === "ping") {
-            this.publishClient(client, { v: 1, type: "pong" });
+            this.publishClient(client, CLIENT_PONG);
             return;
           }
           if ("frame" in probe && probe.frame.type === "snapshot.ack") {
@@ -1823,7 +1827,7 @@ export class HubServer {
         break;
       }
       case "presence": client.foreground = frame.foreground; break;
-      case "ping": await this.sendClient(client, { v: 1, type: "pong" }); break;
+      case "ping": await this.sendClient(client, CLIENT_PONG); break;
       case "message.send": case "message.forward": {
         const priorWorkbenchMessage = frame.type === "message.send" && frame.workbench ? await this.store.db.serial(() => this.store.db.get("SELECT 1 FROM messages WHERE author_id=? AND client_msg_id=?", [userId, frame.clientMsgId])) : undefined;
         if (frame.type === "message.send" && frame.workbench && !priorWorkbenchMessage) {
