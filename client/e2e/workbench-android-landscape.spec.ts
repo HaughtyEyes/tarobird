@@ -53,12 +53,12 @@ const layout = test.extend<{ fourHosts: void }>({
         await page.getByRole("button", { name: "配对此设备", exact: true }).click();
         await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
         await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
-        await expect(workspace(page).locator(".connection-pill.online")).toBeVisible();
+        await expect(workspace(page).locator(".connection-pill.online")).toBeAttached();
       }
       await expect(sidebar(page).getByLabel("筛选运行主机", { exact: true }).locator("option")).toHaveCount(5);
       await page.evaluate(() => sessionStorage.setItem("androidPresentation", "1"));
       await page.reload();
-      await expect(workspace(page).locator(".connection-pill.online")).toBeVisible();
+      await expect(workspace(page).locator(".connection-pill.online")).toBeAttached();
       await sidebar(page).locator(".conversation-row").filter({ hasText: chatTitle }).tap();
       await expect(workspace(page).getByRole("heading", { name: chatTitle, exact: true })).toBeVisible();
       await expect(page.locator("html")).toHaveAttribute("data-platform", "android");

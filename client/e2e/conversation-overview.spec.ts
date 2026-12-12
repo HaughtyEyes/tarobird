@@ -24,7 +24,7 @@ async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
-  await expect(workspace(page).locator(".connection-pill.online")).toBeVisible();
+  await expect(workspace(page).locator(".connection-pill.online")).toBeAttached();
 }
 
 const question = (title: string) => [{ type: "card", title, elements: [{ type: "form", extra: { tarocub_questions: { version: 1, requestId: title, questions: [{ header: "决定", question: title, multiSelect: false, required: true, allowFreeText: true, options: [{ label: "继续" }] }] } }, children: [{ type: "button", name: "askq_submit", actionId: "askq_submit", text: "提交", extra: { form_action_type: "submit" } }] }] }] as never;

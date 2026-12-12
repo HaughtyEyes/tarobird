@@ -6,6 +6,7 @@ import { HubServer } from "../../src/hub/server.js";
 import { PERSONAL_BROWSER_SCOPE } from "../shared/personal-browser.mjs";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { openWebPageFromStart } from "./fixtures/side-panel.js";
 
 test.use({ serviceWorkers: "block" });
 async function fixture(page: Page, personal = false) {
@@ -53,8 +54,8 @@ async function fixture(page: Page, personal = false) {
     }});
   });
   if (personal) { await page.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click(); await page.locator(".adhd-toolbar .adhd-browser-entry").click(); }
-  else { await page.getByRole("button", { name: "工作台", exact: true }).click(); await page.getByRole("complementary", { name: "工作台", exact: true }).getByRole("button", { name: "网页", exact: true }).click(); }
-  const pane = page.getByRole("tabpanel", { name: "扩展测试网页", exact: true }); await expect(pane).toBeVisible();
+  else await openWebPageFromStart(page);
+  const pane = page.getByRole("tabpanel", { name: "扩展测试网页", exact: true }); await expect(pane).toBeVisible({ timeout: 10_000 });
   const open = async () => { await pane.getByRole("button", { name: "网页工具与下载", exact: true }).click(); await page.getByRole("menu", { name: "网页工具", exact: true }).getByRole("button", { name: "扩展程序", exact: true }).click(); return page.getByRole("dialog", { name: "扩展程序", exact: true }); };
   return { pane, open, conversation, close: async () => { await page.close(); await hub.close(); await rm(directory, { recursive: true, force: true }); } };
 }

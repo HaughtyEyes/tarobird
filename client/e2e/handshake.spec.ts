@@ -77,7 +77,7 @@ for (const failure of ["forged-signature", "wrong-hub", "old-nonce", "other-devi
       });
     });
     await page.reload(); await expect.poll(() => injected).toBe(true);
-    await expect(page.locator(".connection-pill.online")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".connection-pill.online")).toBeAttached({ timeout: 10_000 });
     await expect(page.getByText("此设备已被吊销，请重新配对", { exact: true })).toHaveCount(0);
     await page.reload(); await waitForClientOnline(page);
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }

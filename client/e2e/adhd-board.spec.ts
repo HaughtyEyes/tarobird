@@ -26,7 +26,7 @@ async function pair(page: Page, hub: HubServer, name: string) {
   await preparePairing(page, hub); await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
-  await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeVisible();
+  await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeAttached();
 }
 async function bot(hub: HubServer, root: string, id: string, name: string, received: string[], handle?: CoreBridgeLike["handleAuthorizedMessage"]) {
   const stateDir = path.join(root, id); await mkdir(stateDir, { recursive: true }); await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ engine: "codex", locale: "zh" }));
@@ -1817,7 +1817,7 @@ test("ADHD reuses the folder inbox and isolates persisted text size and four-to-
       const req = store.get("preferences"); req.onsuccess = () => store.put(JSON.stringify({ ...JSON.parse(req.result ?? "{}"), fontSize: 18, sidebarLayout: "conversations" }), "preferences");
       await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); }); db.close();
     });
-    await page.reload(); await expect(page.locator(".connection-pill.online")).toBeVisible();
+    await page.reload(); await expect(page.locator(".connection-pill.online")).toBeAttached();
     const normal = page.locator(".host-workspace:not([hidden])");
     await normal.locator(`[data-conversation-id="${chats[0]!.id}"]`).click();
     await normal.locator(".composer textarea").fill("保留在原列表里的草稿");

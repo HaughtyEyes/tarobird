@@ -18,7 +18,7 @@ async function pair(page: Page, hub: HubServer, name: string, origin: string, ad
   await preparePairing(page, hub); await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
-  await expect(workspace(page).locator(".connection-pill.online")).toBeVisible();
+  await expect(workspace(page).locator(".connection-pill.online")).toBeAttached();
 }
 async function bounded(row: Locator, badge: Locator) {
   await expect(badge).toBeVisible();

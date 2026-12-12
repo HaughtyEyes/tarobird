@@ -18,7 +18,7 @@ async function pair(page: Page, hub: HubServer) {
   await page.goto(hub.url); await preparePairing(page, hub); await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
-  await expect((page.viewportSize()?.width ?? 1360) <=760 ? mobileHome(page) : page.locator(".connection-pill.online")).toBeVisible();
+  await expect((page.viewportSize()?.width ?? 1360) <=760 ? mobileHome(page) : page.locator(".connection-pill.online")).toBeAttached();
 }
 async function select(page: Page, title: string) {
   const menu = page.getByRole("button", { name: "打开会话列表", exact: true }); if (await menu.isVisible()) await menu.click();
@@ -126,7 +126,7 @@ test("explicit steering and ordinary queueing have distinct cross-device receipt
       await expect(text(phone)).toHaveValue("保留这条草稿");
     }
     for (const page of [desktop, phone]) {
-      await page.reload(); await expect((page.viewportSize()?.width ?? 1360) <=760 ? mobileHome(page) : page.locator(".connection-pill.online")).toBeVisible(); await select(page, chat.title);
+      await page.reload(); await expect((page.viewportSize()?.width ?? 1360) <=760 ? mobileHome(page) : page.locator(".connection-pill.online")).toBeAttached(); await select(page, chat.title);
       await expect(page.getByText("CLI 已接收引导", { exact: true })).toBeVisible();
       await expect(page.locator(".steering-receipt.rejected")).toContainText("这条消息仍在排队");
     }
@@ -343,7 +343,7 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
     // The same view after a reload, from the stored records.
     for (const page of [desktop, phone]) {
       await page.reload();
-      await expect((page.viewportSize()?.width ?? 1360) <= 760 ? mobileHome(page) : page.locator(".connection-pill.online")).toBeVisible();
+      await expect((page.viewportSize()?.width ?? 1360) <= 760 ? mobileHome(page) : page.locator(".connection-pill.online")).toBeAttached();
       await select(page, chat.title);
       await assertInside(page, "补充已进入模型上下文", false);
     }

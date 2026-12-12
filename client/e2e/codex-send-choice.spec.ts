@@ -220,7 +220,7 @@ test('opening a Workbench whiteboard keeps Codex Add selectable, preserves board
     await expect(next).toBeChecked();
 
     // Open Workbench and open a whiteboard tab without altering the turn or draft.
-    await page.getByRole('button', { name: '工作台', exact: true }).click();
+    await page.getByRole('button', { name: '侧边栏', exact: true }).click();
     const panel = page.getByRole('complementary', { name: '工作台', exact: true });
     await expect(panel).toBeVisible();
     await panel.getByRole('button', { name: '白板', exact: true }).click();
@@ -267,7 +267,7 @@ test('opening a Workbench whiteboard keeps Codex Add selectable, preserves board
     await expect(current).toBeEnabled();
 
     // Closing Workbench keeps Add selectable and delivers plain text without board context metadata.
-    await page.getByRole('button', { name: '工作台', exact: true }).click();
+    await page.getByRole('button', { name: '侧边栏', exact: true }).click();
     await expect(panel).toBeHidden();
     await expect(current).toBeEnabled();
     await current.check();

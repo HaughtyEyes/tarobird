@@ -53,7 +53,6 @@ import { TeamworkEntryBadge } from "./teamwork/TeamworkEntryIcon.js";
 import { WorkspaceFilesPanel, WORKSPACE_FILE_DRAG_MIME, formatWorkspaceFileMention } from "./WorkspaceFilesPanel.js";
 import { recordedRunChanges } from "./DiffViewerTrigger.js";
 import { RunChangesEntryContext } from "./run-changes-entry.js";
-import { useFilesChangesSeen } from "./use-files-changes-seen.js";
 import { TurnStopContext, useTurnStop } from "./use-turn-stop.js";
 import { timeoutSignal } from "./abort-signals.js";
 import { DisconnectedBotsSwitch, SidebarLayoutSwitch, SidebarUnreadFilter } from "./SidebarLayoutSwitch.js";
@@ -154,12 +153,13 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEff
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { createReadingScroll } from "./reading-scroll.js";
 import { useConnectionSelection } from "./connection-selection.js";
-import { CalendarClock, Activity, Archive, ArrowLeft, AtSign, Folder, FolderInput, FolderOpen, ArrowUp, CornerDownLeft, Compass, Bot as BotIcon, Check, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Copy, Forward, Hash, Info, LoaderCircle, MoreHorizontal, MessageSquare, MessageSquarePlus, Monitor, MonitorPlay, PanelLeftClose, PanelLeftOpen, PanelRight, Pencil, Pin, Plug, Plus, Puzzle, ShieldAlert, Store, RotateCcw, Search, Settings, ShieldCheck, Trash2, Users, Wifi, WifiOff, X, MonitorCog, Zap } from "lucide-react";
+import { CalendarClock, Activity, Archive, ArrowLeft, AtSign, Folder, FolderInput, FolderOpen, ArrowUp, CornerDownLeft, Compass, Bot as BotIcon, Check, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Copy, Forward, Hash, Info, LoaderCircle, MoreHorizontal, MessageSquare, MessageSquarePlus, Monitor, MonitorPlay, PanelLeftClose, PanelLeftOpen, PanelRight, Pencil, Plug, Plus, ShieldAlert, RotateCcw, Search, Settings, ShieldCheck, Trash2, Users, Wifi, WifiOff, X, MonitorCog, Zap } from "lucide-react";
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from "./plugin-registry.js";
 import { PluginsModal, PluginGlyph, InstalledPluginGlyph } from "./PluginsPanel.js";
+import { SidePanelTabRow, type SidePanelChrome, type SidePanelExtraTab } from "./SidePanelTabs.js";
 import { PluginSandboxFrame, isPluginSandboxSupported } from "./PluginSandboxFrame.js";
 import { MobilePluginSheet } from "./MobilePluginSheet.js";
-import { MAX_PINNED_PLUGINS, pinnedPluginKeys, pluginEntryKey, savedPluginPins, storePluginPins, togglePinnedPlugin } from "./plugin-pins.js";
+import { pluginEntryKey } from "./plugin-pins.js";
 import { SidePanelResize } from "./SidePanelResize.js";
 import { BrandName } from "./BrandScenes.js";
 import { DirectEmpty, WelcomeHome } from "./ChatEmpty.js";
@@ -376,14 +376,13 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const updateMobileInbox = shell?.updateMobileInbox ?? setLocalMobileInbox;
   const mobileScroll = shell?.mobileScrollPositions ?? localMobileScroll;
   const chatMoreTrigger = useRef<HTMLButtonElement>(null);
-  const pluginMenuTrigger = useRef<HTMLButtonElement>(null);
   const [settingsFromMenu, setSettingsFromMenu] = useState(false);
   const [chatActions, setChatActions] = useState(false), [archives, setArchives] = useState(false), [conversationModelDialog, setConversationModelDialog] = useState(false), [conversationEffortDialog, setConversationEffortDialog] = useState(false);
   const [movingConversation, setMovingConversation] = useState<string>();
   const chatActionNote = useId();
   // Desktop popovers (create, workspace tools, chat details, group recipients).
   // At most one is open; each is closed when its chat, host or layout changes.
-  const [menu, setMenu] = useState<"create" | "workspace" | "chat" | "recipients" | "plugins">();
+  const [menu, setMenu] = useState<"create" | "workspace" | "chat" | "recipients">();
   const closeMenu = () => setMenu(undefined), toggleMenu = (kind: NonNullable<typeof menu>) => setMenu((open) => open === kind ? undefined : kind);
   const menuId = useId(), createTrigger = useRef<HTMLButtonElement>(null), workspaceTrigger = useRef<HTMLButtonElement>(null), recipientTrigger = useRef<HTMLButtonElement>(null);
   const chatVisible = visible && (!phone || !sidebar) && !usageOverviewOpen; const [scheduledTasks, setScheduledTasks] = useState<"create" | "list">(); const [newBot, setNewBot] = useState(false); const [newChat, setNewChat] = useState<ConversationCreation>();
@@ -579,9 +578,10 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const rightModeScope = JSON.stringify([connection.identity.hubPublicKey, state.user?.id, selected]);
   // "workspace": the workspace rail is in front. A side conversation or the remote screen underneath stays
   // alive, as under the Workbench, and shows again when the rail closes.
-  const [rightModes, setRightModes] = useState<ReadonlyMap<string, "side" | "workbench" | "files" | "screen" | "workspace" | "terminal" | "plugin">>(() => new Map());
+  // "closed": the desktop side panel was closed with a side conversation still alive in one of its tabs.
+  const [rightModes, setRightModes] = useState<ReadonlyMap<string, "side" | "workbench" | "files" | "screen" | "workspace" | "terminal" | "plugin" | "closed">>(() => new Map());
   const rightMode = rightModes.get(rightModeScope) ?? "side";
-  const setRightMode = useCallback((mode: "side" | "workbench" | "files" | "screen" | "workspace" | "terminal" | "plugin") => {
+  const setRightMode = useCallback((mode: "side" | "workbench" | "files" | "screen" | "workspace" | "terminal" | "plugin" | "closed") => {
     setRightModes(previous => {
       if ((previous.get(rightModeScope) ?? "side") === mode) return previous;
       const next = new Map(previous);
@@ -650,8 +650,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const screenTrigger = useRef<HTMLButtonElement>(null);
   const workbenchTrigger = useRef<HTMLButtonElement>(null);
   const workbenchId = `conversation-workbench-${useId()}`;
-  const filesTrigger = useRef<HTMLButtonElement>(null);
   const filesId = `conversation-files-panel-${useId()}`;
+  // Desktop side panel: requests to show the start page / an open page in the Workbench, and the Files filter
+  // typed into the start page's search box.
+  const [sidePanelStart, setSidePanelStart] = useState(0), [sidePanelPage, setSidePanelPage] = useState(0);
+  const [filesFilterRequest, setFilesFilterRequest] = useState<{ text: string; token: number }>();
   const [paneWorkbenchCompact, setPaneWorkbenchCompact] = useState(true);
   const workbenchEligible = !!selected && !!state.user && !connection.isReadOnly && !current?.archived;
   const workbenchVisible = !usageOverviewOpen && !!workbenchEligible && rightMode === "workbench" && visible && (!pane || pane.expanded) && !details && searchResults === undefined && (!sidebar || !!pane);
@@ -674,16 +677,6 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const filesBotId = filesChangesMessage?.authorId ?? current?.botIds[0];
   const filesEligible = !pane && !!selected && !!filesBotId && !!state.user && state.user.role === "owner" && !connection.isReadOnly && !current?.archived && !!state.workspaceFilesAvailable;
   const filesVisible = !usageOverviewOpen && filesEligible && rightMode === "files" && visible && !details && searchResults === undefined && !sidebar;
-  const latestFilesSummary = latestRunChanges && recordedRunChanges(latestRunChanges).summary;
-  const latestChangedFiles = latestFilesSummary?.files ?? 0;
-  const latestFilesRunId = latestFilesSummary?.runId;
-  const latestFilesMark = useMemo(() => filesEligible && latestRunChanges && latestFilesRunId && latestChangedFiles > 0
-    ? { id: latestRunChanges.id, createdAt: latestRunChanges.createdAt, version: latestRunChanges.version, runId: latestFilesRunId, files: latestChangedFiles }
-    : undefined, [filesEligible, latestRunChanges, latestFilesRunId, latestChangedFiles]);
-  const filesSeenScope = latestFilesMark ? JSON.stringify([connection.identity.hubPublicKey, connection.identity.deviceId, state.user?.id, selected]) : undefined;
-  const { seen: latestFilesSeen, markSeen: markLatestFilesSeen } = useFilesChangesSeen(filesSeenScope, selected, latestFilesMark);
-  const unseenChangedFiles = latestFilesSeen ? 0 : latestChangedFiles;
-  const onFilesChangesSeen = latestFilesMark && filesChangesMessage?.id === latestRunChanges?.id ? markLatestFilesSeen : undefined;
   const workbench = useWorkbench(connection, selected, state.user?.id, workbenchVisible);
   const workbenchLibrary = useContext(WorkbenchLibraryContext);
   const [localLibraryRequest, setLocalLibraryRequest] = useState<WorkbenchFileRequest>();
@@ -790,7 +783,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // Desktop (owner, 2026-11-29): an open remote screen belongs to this Host, not to one conversation. It is the
   // right column of every conversation here until it is closed. A panel chosen in a conversation (a side
   // conversation included) shows instead, and closing that panel shows the screen again.
-  const screenFollowsHost = screenOpened && !pane && !phone && !isMobileScreenApp() && !!current && rightMode === "side" && !sideVisible;
+  const screenFollowsHost = screenOpened && !pane && !phone && !isMobileScreenApp() && !!current && (rightMode === "side" || rightMode === "closed") && !sideVisible;
   const screenVisible = !usageOverviewOpen && screenOpened && (rightMode === "screen" || screenFollowsHost) && visible && (!phone || isMobileScreenApp()) && (!pane || !isMobileScreenApp() && pane.expanded) && !details && searchResults === undefined && !settings;
   const workspaceRailTrigger = useRef<HTMLButtonElement>(null);
   const workspaceTakesFocus = useRef(false);
@@ -853,7 +846,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     setDesktopWorkspaceOpen(true);
   }, [workspaceVisible, workbenchVisible, filesVisible, sideVisible, screenVisible, terminalVisible, pluginSideVisible, details, designOpener, rightModeScope, setRightMode, closeWorkspace, setDesktopWorkspaceOpen]);
   const toggleSide = useCallback(() => {
-    if (sideVisible) { void side.close(); sideTrigger.current?.focus(); }
+    if (sideVisible) { void side.close(); (sideTrigger.current ?? workbenchTrigger.current)?.focus(); }
     else { setRightMode("side"); setDetails(false); closeSearch(); void side.open(); }
   }, [sideVisible, side.shown, side.close, side.open, closeSearch, setRightMode]);
   useEffect(() => {
@@ -1827,7 +1820,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   };
   const exitHistorySearch = () => {
     if (phone) openMobileHome();
-    else { closeSearch(); requestAnimationFrame(() => conversationSearchTrigger.current?.focus({ preventScroll: true })); }
+    else { closeSearch(); requestAnimationFrame(() => (conversationSearchTrigger.current ?? composer.current)?.focus({ preventScroll: true })); }
   };
   const browseBotConversations = (botId: string) => {
     mobileScroll.current.messages = 0;
@@ -2657,72 +2650,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       setDetails(false); closeSearch(); setActivePluginPanel({ pluginId, contributionId, title }); setRightMode("plugin");
     }
   };
-  // Pinned side panels get their own icons. Puzzle opens the enabled contributions or the market.
   const pluginLabel = (contribution: { title: string; titleZh?: string }) => locale === "zh" ? contribution.titleZh ?? contribution.title : contribution.title;
-  const workbenchItemPlugins = pluginRuntimeAvailable && !phone ? activePluginRegistry.enabledContributions("desktop", "workbench-item") : [];
-  const hasPluginMenuItems = sidePanelPlugins.length > 0 || workbenchItemPlugins.length > 0;
-  const pluginMenuOpen = hasPluginMenuItems && menu === "plugins";
-  useLayoutEffect(() => {
-    if (menu === "plugins" && !hasPluginMenuItems) {
-      setMenu(undefined);
-      pluginMenuTrigger.current?.focus({ preventScroll: true });
-    }
-  }, [hasPluginMenuItems, menu]);
-  const pinnedPlugins = pinnedPluginKeys(sidePanelPlugins.map(({ plugin, contribution }) => ({ key: pluginEntryKey(plugin.manifest.id, contribution.id), installedAt: plugin.installedAt })), savedPluginPins(preferences, pluginScope));
-  const toggleSidePanelPlugin = (pluginId: string, contributionId: string, label: string) => {
-    const isOpen = pluginSideVisible && activePluginPanel?.pluginId === pluginId && activePluginPanel?.contributionId === contributionId;
-    if (isOpen) { setRightMode("side"); setActivePluginPanel(undefined); }
-    else { setDetails(false); closeSearch(); setActivePluginPanel({ pluginId, contributionId, title: label }); setRightMode("plugin"); }
-  };
-  const pinnedPluginButtons = !pane && !phone && pinnedPlugins.flatMap(key => {
-    const entry = sidePanelPlugins.find(({ plugin, contribution }) => pluginEntryKey(plugin.manifest.id, contribution.id) === key);
-    if (!entry) return [];
-    const { plugin, contribution } = entry, label = pluginLabel(contribution);
-    const isOpen = pluginSideVisible && activePluginPanel?.pluginId === plugin.manifest.id && activePluginPanel?.contributionId === contribution.id;
-    return [<button key={key} type="button" className={`plugin-panel-trigger is-pinned${isOpen ? " is-active" : ""}`} aria-label={label} title={label} aria-expanded={isOpen}
-      onClick={() => toggleSidePanelPlugin(plugin.manifest.id, contribution.id, label)}><PluginGlyph icon={contribution.icon} fallbackIcon={plugin.manifest.icon} size={16}/></button>];
-  });
-  const pinPlugin = (key: string) => {
-    const next = togglePinnedPlugin(pinnedPlugins, key);
-    if (next) setPreferences(storePluginPins(preferences, pluginScope, next));
-  };
-  const openHeaderPluginMarket = () => {
-    pluginMenuTrigger.current?.focus({ preventScroll: true });
-    closeMenu();
-    setPluginsOpen(true);
-  };
-  const pluginHeaderLabel = hasPluginMenuItems ? t("插件") : t("打开插件市场");
-  const pluginMenu = !pane && !phone && <span className="plugin-menu-anchor">
-    <button ref={pluginMenuTrigger} type="button" className={`icon-button plugin-menu-trigger${pluginMenuOpen ? " is-open" : ""}`} aria-label={pluginHeaderLabel} title={pluginHeaderLabel}
-      aria-haspopup={hasPluginMenuItems ? undefined : "dialog"} aria-expanded={hasPluginMenuItems ? pluginMenuOpen : undefined}
-      aria-controls={pluginMenuOpen ? `${menuId}-plugins` : undefined} onClick={hasPluginMenuItems ? () => toggleMenu("plugins") : openHeaderPluginMarket}>
-      <Puzzle size={16} aria-hidden="true"/>
-    </button>
-    <DesktopMenu id={`${menuId}-plugins`} label={t("插件")} open={pluginMenuOpen} close={closeMenu} trigger={pluginMenuTrigger} placement="down-end" className="plugin-menu">
-      <p className="desktop-menu-heading"><span>{t("已装插件")}</span></p>
-      {sidePanelPlugins.map(({ plugin, contribution }) => {
-        const key = pluginEntryKey(plugin.manifest.id, contribution.id), label = pluginLabel(contribution), pinned = pinnedPlugins.includes(key);
-        const full = !pinned && pinnedPlugins.length >= MAX_PINNED_PLUGINS;
-        return <div className="plugin-menu-row" key={key}>
-          <button type="button" className="plugin-menu-open" onClick={() => { closeMenu(); toggleSidePanelPlugin(plugin.manifest.id, contribution.id, label); }}>
-            <PluginGlyph icon={contribution.icon} fallbackIcon={plugin.manifest.icon} size={16}/><span className="desktop-menu-label">{label}</span>
-          </button>
-          <button type="button" className={`plugin-menu-pin${pinned ? " is-pinned" : ""}`} aria-pressed={pinned} disabled={full}
-            aria-label={pinned ? t("取消固定「{0}」", label) : t("固定「{0}」到顶栏", label)} title={full ? t("最多固定 {0} 个", MAX_PINNED_PLUGINS) : undefined}
-            onClick={() => pinPlugin(key)}><Pin size={12} aria-hidden="true"/>{pinned ? t("已固定") : t("固定")}</button>
-        </div>;
-      })}
-      {workbenchItemPlugins.map(({ plugin, contribution }) => {
-        const label = pluginLabel(contribution);
-        return <button type="button" key={pluginEntryKey(plugin.manifest.id, contribution.id)} disabled={!workbenchEligible}
-          onClick={() => { closeMenu(); openPluginContribution(plugin.manifest.id, contribution.id, "workbench-item", label); }}>
-          <PluginGlyph icon={contribution.icon} fallbackIcon={plugin.manifest.icon} size={16}/><span className="desktop-menu-label">{label}</span><span className="desktop-menu-value">{t("在工作台打开")}</span>
-        </button>;
-      })}
-      <hr/>
-      <button type="button" onClick={openHeaderPluginMarket}><Store size={16} aria-hidden="true"/><span className="desktop-menu-label">{t("插件市场…")}</span></button>
-    </DesktopMenu>
-  </span>;
   const openFiles = () => {
     designOpener.revoke();
     setSettings(false);
@@ -2739,11 +2667,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     openFiles();
     return true;
   } : undefined;
-  // Option A (owner, 2026-11-28): a labelled 「文件」 button like 「工作区」, with this turn's changed-file count after it.
-  const filesLabel = unseenChangedFiles > 0 ? t("文件，本轮改动 {0} 个", unseenChangedFiles) : t("文件");
-  const filesButton = !phone && filesEligible && <button ref={filesTrigger} className="workspace-rail-trigger files-trigger" aria-label={filesLabel} title={unseenChangedFiles > 0 ? filesLabel : t("工作区文件")} aria-expanded={filesVisible} aria-controls={filesId} onClick={() => { if (filesVisible) setRightMode("side"); else { setFilesFocus(undefined); openFiles(); } }}><Folder size={16}/><span className="workspace-rail-trigger-label">{t("文件")}</span>{unseenChangedFiles > 0 && <span className="workspace-rail-trigger-badge" aria-hidden="true">{unseenChangedFiles}</span>}</button>;
-  // Two ordinary header icons, spaced like the others: no shared frame around them.
-  const rightPanelSwitcher = <>{workbenchButton}{filesButton}</>;
+  // Phone and split-pane headers keep their own Workbench button; desktop uses the side panel's tabs instead.
+  const rightPanelSwitcher = workbenchButton;
   const mentionWorkspaceFile = useCallback((relativePath: string) => {
     const token = formatWorkspaceFileMention(relativePath);
     const next = draft ? `${draft}${/\s$/.test(draft) ? "" : " "}${token} ` : `${token} `;
@@ -2756,6 +2681,69 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const sideButton = sideCanOpen && <button ref={sideTrigger} className="icon-button side-trigger" aria-label={t("侧边对话")} title={`${t("侧边对话")} (${formatShortcut(shortcuts.toggle_side, macKeyboard)})`} aria-keyshortcuts={shortcutAriaKey(shortcuts.toggle_side, macKeyboard)} aria-expanded={sideVisible} aria-controls="side-conversation" disabled={!side.shown && (state.status !== "online" || !activeBot?.online)} onClick={toggleSide}><PanelRight size={18}/></button>;
   const workspaceBadgeCount = workspaceNeedsApproval > 0 ? workspaceNeedsApproval : workspaceActiveComms;
   const workspaceButton = workspaceEligible && <button ref={workspaceRailTrigger} className="workspace-rail-trigger" aria-label={t("会话工作区")} title={t("会话工作区")} aria-expanded={workspaceVisible} aria-controls={workspaceId} onClick={toggleWorkspace}><Layers size={16}/><span className="workspace-rail-trigger-label">{t("工作区")}</span>{workspaceBadgeCount > 0 && <span className={`workspace-rail-trigger-badge${workspaceNeedsApproval > 0 ? " is-alert" : ""}`}>{workspaceBadgeCount}</span>}</button>;
+  // Desktop side panel (owner-approved mockups, 2026-12-12): one 「侧边栏」 button replaces 工作台 · 文件 and the
+  // side-conversation and plugin buttons. Files is a pinned tab; the Workbench's pages, the side conversation and a
+  // plugin's panel are tabs of the same row; its start page creates content and opens installed plugins.
+  const sidePanelLayout = !phone && !pane;
+  const sidePanelVisible = workbenchVisible || filesVisible || sideVisible || pluginSideVisible;
+  const leaveWorkbench = () => { if (workbenchVisible) designOpener.revoke(); };
+  // Closing the showing tab or the whole panel removes the focused control; the 侧边栏 button takes focus instead.
+  const focusSidePanelToggle = () => requestAnimationFrame(() => (workbenchTrigger.current ?? chatMoreTrigger.current)?.focus({ preventScroll: true }));
+  const closeSidePanel = () => {
+    leaveWorkbench(); setFilesFocus(undefined);
+    // A side conversation keeps its session behind a closed panel, as it does behind the other tabs.
+    setRightMode(side.shown ? "closed" : "side");
+    focusSidePanelToggle();
+  };
+  const openSidePanel = () => {
+    if (workbenchEligible) void openWorkbench().catch(reportWorkbenchOpenError);
+    else if (filesEligible) { setFilesFocus(undefined); openFiles(); }
+    else if (side.shown) { setDetails(false); closeSearch(); setRightMode("side"); }
+  };
+  const sidePanelButton = sidePanelLayout && (workbenchEligible || filesEligible || side.shown) && <button ref={workbenchTrigger} type="button" className="icon-button side-panel-trigger"
+    aria-label={t("侧边栏")} title={t("侧边栏")} aria-expanded={sidePanelVisible} onClick={() => { if (sidePanelVisible) closeSidePanel(); else openSidePanel(); }}><PanelRight size={18}/></button>;
+  const sideTab: SidePanelExtraTab | undefined = sidePanelLayout && side.shown && sideEligible ? {
+    key: "side", icon: <PanelRight size={14} aria-hidden="true"/>, title: t("侧边对话"), closeLabel: t("关闭侧边对话"), selected: sideVisible,
+    select: () => { leaveWorkbench(); setDetails(false); closeSearch(); setRightMode("side"); },
+    close: () => {
+      const showing = sideVisible; void side.close();
+      if (!showing) return;
+      if (workbenchEligible) void openWorkbench().catch(reportWorkbenchOpenError);
+      focusSidePanelToggle();
+    },
+  } : undefined;
+  const pluginTab: SidePanelExtraTab | undefined = sidePanelLayout && pluginRuntimeAvailable && activePluginPanel && activePluginRecord?.enabled ? {
+    key: `plugin:${activePluginPanel.pluginId}:${activePluginPanel.contributionId}`, title: activePluginPanel.title, closeLabel: t("关闭插件面板"), selected: pluginSideVisible,
+    icon: <InstalledPluginGlyph plugin={activePluginRecord} contributionId={activePluginPanel.contributionId} size={14}/>,
+    select: () => { leaveWorkbench(); setDetails(false); closeSearch(); setRightMode("plugin"); },
+    close: () => {
+      const showing = pluginSideVisible; setActivePluginPanel(undefined);
+      if (!showing) return;
+      if (workbenchEligible) void openWorkbench().catch(reportWorkbenchOpenError); else setRightMode(side.shown ? "closed" : "side");
+      focusSidePanelToggle();
+    },
+  } : undefined;
+  const sidePanelChrome: SidePanelChrome | undefined = sidePanelLayout ? {
+    files: filesEligible ? { selected: filesVisible, select: () => { setFilesFocus(undefined); openFiles(); } } : undefined,
+    extraTabs: [sideTab, pluginTab].filter((tab): tab is SidePanelExtraTab => !!tab),
+    startRequest: sidePanelStart, pageRequest: sidePanelPage, close: closeSidePanel,
+  } : undefined;
+  const sidePanelStartPage = sidePanelChrome && {
+    ...sidePanelChrome,
+    openSide: sideCanOpen ? { open: () => { leaveWorkbench(); setDetails(false); closeSearch(); setRightMode("side"); void side.open(); }, disabled: !side.shown && (state.status !== "online" || !activeBot?.online) } : undefined,
+    sidePlugins: sidePanelPlugins.map(({ plugin, contribution }) => {
+      const label = pluginLabel(contribution);
+      return { key: pluginEntryKey(plugin.manifest.id, contribution.id), icon: contribution.icon, fallbackIcon: plugin.manifest.icon, label, open: () => openPluginContribution(plugin.manifest.id, contribution.id, "side-panel", label) };
+    }),
+    searchFiles: filesEligible ? (text: string) => { setFilesFilterRequest({ text, token: Date.now() }); setFilesFocus(undefined); openFiles(); } : undefined,
+  };
+  const sidePanelTabRow = (shown: boolean) => sidePanelChrome && <SidePanelTabRow chrome={sidePanelChrome} controller={workbench.controller} visible={shown}
+    openWorkbenchTab={id => { setSidePanelPage(value => value + 1); void openWorkbench().then(controller => controller.change({ type: "select", id })).catch(reportWorkbenchOpenError); }}
+    newTab={() => { setSidePanelStart(value => value + 1); void openWorkbench().catch(reportWorkbenchOpenError); }}/>;
+  // The other tabs list the Workbench's pages too.
+  useEffect(() => {
+    if (sidePanelLayout && workbenchEligible && (filesVisible || sideVisible || pluginSideVisible)) void workbench.ensure().catch(() => undefined);
+  }, [sidePanelLayout, workbenchEligible, filesVisible, sideVisible, pluginSideVisible, workbench.ensure]);
   const rowActionsRef = useRef({
     copyReadableMessage,
     report,
@@ -2893,8 +2881,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const connectionTitle = state.status === "online" ? [t("到主机的往返延迟"), state.route?.url].filter(Boolean).join(" · ") : state.route?.url;
   const connectionButton = <button className={`connection-pill ${state.status}`} title={connectionTitle} aria-label={t("打开连接设置")} onClick={(event) => { event.currentTarget.focus(); setSettingsFromMenu(false); setSettingsSection("connection"); setSettings(true); }}>{state.status === "online" ? <Wifi size={14}/> : <WifiOff size={14}/>}<span>{connectionSummary}</span></button>;
   const moreButton = (phone || current) && <button ref={chatMoreTrigger} className="icon-button mobile-chat-more" aria-label={t("更多聊天操作")} aria-expanded={phone ? undefined : menu === "chat"} aria-controls={!phone && menu === "chat" ? `${menuId}-chat` : undefined} onClick={(event) => { event.currentTarget.focus(); history.refresh(); if (phone) setChatActions(true); else toggleMenu("chat"); }}><MoreHorizontal size={phone ? 24 : 18}/></button>;
-  // Desktop header (owner-approved mockups 25a-c): the three right panels share one icon-only slider, then plugins, then tools.
-  // Every icon is 18px with 18px between glyphs; dividers sit 14px from the glyphs (from the slider's edge on its side).
+  // Desktop header (owner-approved mockups, 2026-12-12): 查看屏幕 · 工作区 · 侧边栏 · ⋯. Searching this conversation moved
+  // into ⋯ (and ⌘F); the connection shows only while it is not online.
   const groupedActions = !phone && !pane;
   const detailsVisible = Boolean(details && current && chatVisible && !searching);
   const detailsHideSidebar = groupedActions && narrowDesktop && detailsVisible;
@@ -2928,8 +2916,6 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   };
   const sidebarToggleLabel = sidebarEffectivelyCollapsed ? t("展开侧栏") : t("收起侧栏");
   const sidebarToggleButton = groupedActions && !detailsHideSidebar ? <button type="button" className="icon-button sidebar-toggle" aria-expanded={!sidebarEffectivelyCollapsed} aria-label={sidebarToggleLabel} title={sidebarToggleLabel} onClick={handleWideSidebarToggle}>{sidebarEffectivelyCollapsed ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}</button> : null;
-  const panelSlider = groupedActions && (workbenchButton || filesButton || workspaceButton) ? <span className="header-panel-slider" role="group" aria-label={t("右侧面板")}>{workbenchButton}{filesButton}{workspaceButton}</span> : null;
-  const pluginGroup = groupedActions && ((pinnedPluginButtons && pinnedPluginButtons.length > 0) || pluginMenu) ? <span className="header-action-group header-plugin-group">{pinnedPluginButtons}{pluginMenu}</span> : null;
   const showConnectionNotice = !connection.isReadOnly && state.status !== "online";
   const showSyncNotice = state.status === "online" && !!state.syncProgress;
   const showNoticeError = Boolean(error || !connection.isNetworkBlocked && !duplicatePaneRetry && connectionError);
@@ -3010,8 +2996,9 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   </div>{!phone && groupActivity && <div className="desktop-group-activity">{groupActivity}</div>}{hasConversationNotices && <button ref={conversationNoticesTrigger} type="button" className="icon-button ime-notices-trigger" aria-label={noticeSummary} title={noticeSummary} aria-haspopup="dialog" onClick={() => setConversationNoticesOpen(true)}>
     {showConnectionNotice ? <WifiOff size={17}/> : showSyncNotice ? <Hourglass size={17}/> : <Info size={17}/>}
   </button>}{shell?.multiHost && phoneQuota ? <button type="button" className="header-host-source header-host-usage" aria-label={`${t("运行于 {0}", shell.host.name)}${t("，")}${quotaMarkLabel(phoneQuota.left, phoneQuota.stale, phoneQuota.observedAt, locale)}`} onClick={openQuotaDetails}><HostSourceBadge name={shell.host.name} header/><QuotaBattery left={phoneQuota.left} stale={phoneQuota.stale} height={11}/></button>
-    : shell?.multiHost ? <HostSourceBadge name={shell.host.name} header/> : phoneQuota ? <QuotaMark left={phoneQuota.left} stale={phoneQuota.stale} observedAt={phoneQuota.observedAt} onOpen={openQuotaDetails}/> : null}{!phone && visible && searchResults === undefined && group && current && <TopicSwitcher compact={!!pane} connection={connection} key={`topic:${current.id}`} group={group} current={current} conversations={conversations} activity={activity} select={selectChat} create={() => setNewChat({ kind: "topic", group })}/>}{groupedActions ? <div className="header-actions" onFocus={revealHeaderAction}>{panelSlider}{panelSlider && <span className="header-divider" aria-hidden="true"/>}{pluginGroup}{pluginGroup && <span className="header-divider" aria-hidden="true"/>}<span className="header-action-group">{terminalButton}{screenButton}{sideButton}{searchButton}{connectionButton}{moreButton}</span></div> : <>{sideButton}{rightPanelSwitcher}{terminalButton}{pinnedPluginButtons}{pluginMenu}{screenButton}{workspaceButton}{searchButton}{connectionButton}{mobileSpeedControl}{moreButton}</>}
+    : shell?.multiHost ? <HostSourceBadge name={shell.host.name} header/> : phoneQuota ? <QuotaMark left={phoneQuota.left} stale={phoneQuota.stale} observedAt={phoneQuota.observedAt} onOpen={openQuotaDetails}/> : null}{!phone && visible && searchResults === undefined && group && current && <TopicSwitcher compact={!!pane} connection={connection} key={`topic:${current.id}`} group={group} current={current} conversations={conversations} activity={activity} select={selectChat} create={() => setNewChat({ kind: "topic", group })}/>}{groupedActions ? <div className="header-actions" onFocus={revealHeaderAction}><span className="header-action-group">{terminalButton}{screenButton}{workspaceButton}{sidePanelButton}{connectionButton}{moreButton}</span></div> : <>{sideButton}{rightPanelSwitcher}{terminalButton}{screenButton}{workspaceButton}{searchButton}{connectionButton}{mobileSpeedControl}{moreButton}</>}
       {pane?.headerTrailing}{!phone && current && <DesktopMenu id={`${menuId}-chat`} label={t("聊天操作")} open={menu === "chat"} close={closeMenu} trigger={chatMoreTrigger} placement="down-end" className="chat-menu">
+        {groupedActions && <><button onClick={searchCurrentConversation}><Search size={16}/><span className="desktop-menu-label">{t("搜索当前对话")}</span><span className="desktop-menu-value">{formatShortcut(shortcuts.search_conversation, macKeyboard)}</span></button><hr/></>}
         {mobileScreenActions && <button className="screen-mobile-entry" onClick={()=>{closeMenu();openScreen();}}><MonitorPlay size={16}/><span className="desktop-menu-label">{t("查看屏幕")}</span></button>}
         {mobileScreenActions && <button className="screen-mobile-entry" onClick={()=>{closeMenu();setSettingsFromMenu(true);setSettingsSection("screen");setSettings(true);}}><MonitorCog size={16}/><span className="desktop-menu-label">{t("屏幕控制设置")}</span></button>}
         {current.botIds.length === 1 && !current.archived && !group?.archived && searchResults === undefined && state.engineTasksAvailable && <button onClick={() => { closeMenu(); setTaskListRequest({ conversationId: selected, id: Date.now() }); }}><ListOrdered size={16}/><span className="desktop-menu-label">{t("子代理与后台任务")}</span></button>}
@@ -3196,12 +3183,12 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   </main>
   {terminalEligible && <TerminalPanel connection={connection} conversationId={selected} hostName={hostName} visible={terminalVisible && sideWindowLayout !== "pending"} close={() => setRightMode("side")} onUnauthorized={() => setTerminalAccess({ connection, allowed: false })}/>}
   {screenOpened && <RemoteScreenPanel connection={connection} hostName={hostName} visible={screenVisible && (!!pane || sideWindowLayout !== "pending")} close={() => { closeScreen(); (screenTrigger.current ?? chatMoreTrigger.current)?.focus({ preventScroll: true }); }} openSettings={() => { setSettingsFromMenu(false); setSettingsSection("screen"); setSettings(true); }}/> }
-  {workbench.controller ? <Suspense fallback={workbenchLoading}><Workbench id={workbenchId} compact={!!pane && paneWorkbenchCompact} controller={workbench.controller} pluginRegistry={activePluginRegistry ?? undefined} visible={workbenchVisible && (phone || sideWindowLayout !== "pending")} phone={phone} onManageFiles={() => { setSettingsFromMenu(false); setSettingsSection("workbench"); setSettings(true); }} onOpenPlugins={() => setPluginsOpen(true)} onAnnotate={annotateWorkbench} onDesignCompose={composeDesign} onCompose={dispatchWidgetCompose} onRequestInstallPlugin={(pluginId) => { setPluginInstallId(pluginId); setPluginsOpen(true); }} onClose={returnFromWorkbench}/></Suspense> : !phone && !pane ? workbenchLoading : null}
-  {filesEligible && selected && filesBotId && <WorkspaceFilesPanel id={filesId} connection={connection} conversationId={selected} botId={filesBotId} visible={filesVisible && (phone || sideWindowLayout !== "pending")} phone={phone} turnVersion={messages.length + connection.conversationRevision(selected)} onMentionFile={mentionWorkspaceFile} changesMessage={filesChangesMessage} focusChanges={focusedRunChanges ? filesFocus?.token : undefined} onChangesSeen={onFilesChangesSeen} onClose={() => { setFilesFocus(undefined); setRightMode("side"); filesTrigger.current?.focus({ preventScroll: true }); }}/>}
-  {pluginSideVisible && activePluginRecord && activePluginPanel && <aside id={pluginSidePanelId} ref={pluginSidePanelRef} className="conversation-side-panel plugin-side-panel" hidden={sideWindowLayout === "pending"} aria-label={activePluginPanel.title}><SidePanelResize panel={pluginSidePanelRef} visible={pluginSideVisible && sideWindowLayout !== "pending"} controls={pluginSidePanelId} label={t("调整插件面板宽度")}/><header className="plugin-side-panel-header"><span className="plugin-side-panel-title"><InstalledPluginGlyph plugin={activePluginRecord} contributionId={activePluginPanel.contributionId} size={16}/><strong>{activePluginPanel.title}</strong></span><button type="button" className="icon-button" aria-label={t("关闭侧边面板")} onClick={() => { setRightMode("side"); setActivePluginPanel(undefined); }}><X size={16}/></button></header><div className="plugin-side-panel-body"><PluginSandboxFrame plugin={activePluginRecord} title={activePluginPanel.title} registry={activePluginRegistry} connection={connection} conversationId={current?.id} pluginAgentVisible={sideWindowLayout !== "pending"}/></div></aside>}
+  {workbench.controller ? <Suspense fallback={workbenchLoading}><Workbench id={workbenchId} compact={!!pane && paneWorkbenchCompact} sidePanel={sidePanelStartPage} controller={workbench.controller} pluginRegistry={activePluginRegistry ?? undefined} visible={workbenchVisible && (phone || sideWindowLayout !== "pending")} phone={phone} onManageFiles={() => { setSettingsFromMenu(false); setSettingsSection("workbench"); setSettings(true); }} onOpenPlugins={() => setPluginsOpen(true)} onAnnotate={annotateWorkbench} onDesignCompose={composeDesign} onCompose={dispatchWidgetCompose} onRequestInstallPlugin={(pluginId) => { setPluginInstallId(pluginId); setPluginsOpen(true); }} onClose={sidePanelChrome ? closeSidePanel : returnFromWorkbench}/></Suspense> : !phone && !pane ? workbenchLoading : null}
+  {filesEligible && selected && filesBotId && <WorkspaceFilesPanel id={filesId} tabRow={sidePanelTabRow(filesVisible)} filterRequest={filesFilterRequest} connection={connection} conversationId={selected} botId={filesBotId} visible={filesVisible && (phone || sideWindowLayout !== "pending")} phone={phone} turnVersion={messages.length + connection.conversationRevision(selected)} onMentionFile={mentionWorkspaceFile} changesMessage={filesChangesMessage} focusChanges={focusedRunChanges ? filesFocus?.token : undefined} onClose={sidePanelChrome ? closeSidePanel : () => { setFilesFocus(undefined); setRightMode("side"); }}/>}
+  {pluginSideVisible && activePluginRecord && activePluginPanel && <aside id={pluginSidePanelId} ref={pluginSidePanelRef} className="conversation-side-panel plugin-side-panel" hidden={sideWindowLayout === "pending"} aria-label={activePluginPanel.title}><SidePanelResize panel={pluginSidePanelRef} visible={pluginSideVisible && sideWindowLayout !== "pending"} controls={pluginSidePanelId} label={t("调整插件面板宽度")}/>{sidePanelTabRow(pluginSideVisible) ?? <header className="plugin-side-panel-header"><span className="plugin-side-panel-title"><InstalledPluginGlyph plugin={activePluginRecord} contributionId={activePluginPanel.contributionId} size={16}/><strong>{activePluginPanel.title}</strong></span><button type="button" className="icon-button" aria-label={t("关闭侧边面板")} onClick={() => { setRightMode("side"); setActivePluginPanel(undefined); }}><X size={16}/></button></header>}<div className="plugin-side-panel-body"><PluginSandboxFrame plugin={activePluginRecord} title={activePluginPanel.title} registry={activePluginRegistry} connection={connection} conversationId={current?.id} pluginAgentVisible={sideWindowLayout !== "pending"}/></div></aside>}
   {pluginRuntimeAvailable && phone && !pane && visible && mobilePluginPanel && mobilePluginRecord?.enabled && <MobilePluginSheet plugin={mobilePluginRecord} contributionId={mobilePluginPanel.contributionId} title={mobilePluginPanel.title} registry={activePluginRegistry} connection={connection} conversationId={current?.id} close={() => setMobilePluginPanel(undefined)}/>}
   {pluginsOpen && <PluginsModal platform={phone ? "phone" : "desktop"} registry={activePluginRegistry} connection={connection} initialInstallId={pluginInstallId} close={() => { setPluginsOpen(false); setPluginInstallId(undefined); }} onOpenContribution={openPluginContribution}/>}
-  {side.shown && sideEligible && <SideConversation key={side.scope} side={side} appearance={`${preferences.palette}:${preferences.fontSize}`} mainRecording={recording} recordingChanged={setSideRecording} online={state.status === "online" && !!activeBot?.online} visible={sideVisible && sideWindowLayout !== "pending"} trigger={sideTrigger} close={() => { void side.close(); }} returnToComposer={() => composer.current?.focus({ preventScroll: true })} insert={text => { changeDraft(`${draft}${draft ? "\n\n" : ""}${text.split("\n").map(line => `> ${line}`).join("\n")}`); composer.current?.focus({ preventScroll: true }); }}/>}
+  {side.shown && sideEligible && <SideConversation key={side.scope} tabRow={sidePanelTabRow(sideVisible)} side={side} appearance={`${preferences.palette}:${preferences.fontSize}`} mainRecording={recording} recordingChanged={setSideRecording} online={state.status === "online" && !!activeBot?.online} visible={sideVisible && sideWindowLayout !== "pending"} trigger={sideTrigger} close={() => { void side.close(); }} returnToComposer={() => composer.current?.focus({ preventScroll: true })} insert={text => { changeDraft(`${draft}${draft ? "\n\n" : ""}${text.split("\n").map(line => `> ${line}`).join("\n")}`); composer.current?.focus({ preventScroll: true }); }}/>}
   {workspaceVisible && current && <ConversationWorkspace id={workspaceId} connection={connection} conversation={current} group={group} bots={state.bots} botLabels={labels} hostName={hostName} connectionSummary={connectionSummary} contextUsage={current.type === "direct" && current.botIds.length === 1 ? usage.context : undefined} quotaUsage={current.type === "direct" && current.botIds.length === 1 ? usage.quota : undefined} streamingBots={streamingBots} messages={messages} messagesReady={messagesReady} comms={workspaceComms.data} commsLoading={workspaceComms.loading} commsError={workspaceComms.error} onRefreshComms={() => { void workspaceComms.refresh(); }} returnFocus={workspaceRailTrigger} takeFocus={workspaceTakesFocus} onClose={closeWorkspace} onJumpConversation={(conversationId, messageId) => {
     // The rail can be a little behind: the other conversation may have been deleted or left since it was read.
     if (!conversations.some(item => item.id === conversationId)) { setError(t("协作对话已不存在，或当前不可访问。")); void workspaceComms.refresh(); return; }

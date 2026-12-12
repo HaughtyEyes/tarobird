@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import type { ViteDevServer } from "vite";
 import { createServer } from "./fixtures/vite.js";
+import { closeSidePanel, openSideConversation } from "./fixtures/side-panel.js";
 let server: ViteDevServer;
 test.beforeAll(async()=>{server=await createServer({server:{host:"127.0.0.1",port:0}});await server.listen();});
 test.afterAll(async()=>{await server?.close();});
@@ -54,16 +55,17 @@ test("an open viewer follows the Host into its other conversations until it is c
 test("a side conversation opened in a conversation takes the column there; closing it shows the Host viewer again",async({page})=>{
  await page.goto(server.resolvedUrls!.local[0]+"e2e/fixtures/screen-entry.html?two");
  const conv=async(title:string)=>{await page.locator(".conversation-row").filter({has:page.getByText(title,{exact:true})}).first().click();await expect(page.getByRole("heading",{name:title,exact:true,level:1})).toBeVisible();};
- const side=page.locator(".conversation-header").getByRole("button",{name:"侧边对话",exact:true});
+ const side=page.getByRole("complementary",{name:"侧边对话",exact:true});
  await entry(page).click();await expect(panel(page)).toBeVisible();
  await conv("主机 A 的第二个对话");await expect(panel(page)).toBeVisible();
- await side.click();await expect(side).toHaveAttribute("aria-expanded","true");await expect(panel(page)).toBeHidden();
+ await openSideConversation(page);await expect(side).toBeVisible();await expect(panel(page)).toBeHidden();
  await conv("主机 A 的工作对话");await expect(panel(page)).toBeVisible();
- await conv("主机 A 的第二个对话");await expect(side).toHaveAttribute("aria-expanded","true");await expect(panel(page)).toBeHidden();
+ await conv("主机 A 的第二个对话");await expect(side).toBeVisible();await expect(panel(page)).toBeHidden();
  // The viewer button brings the viewer in front of the side conversation, which stays open underneath.
- await entry(page).click();await expect(panel(page)).toBeVisible();await expect(side).toHaveAttribute("aria-expanded","false");
- await side.click();await expect(side).toHaveAttribute("aria-expanded","true");await expect(panel(page)).toBeHidden();
- await side.click();await expect(side).toHaveAttribute("aria-expanded","false");await expect(panel(page)).toBeVisible();
+ await entry(page).click();await expect(panel(page)).toBeVisible();await expect(side).toBeHidden();
+ await openSideConversation(page);await expect(side).toBeVisible();await expect(panel(page)).toBeHidden();
+ // Closing the side panel leaves the side conversation alive behind it and shows the Host viewer again.
+ await closeSidePanel(page);await expect(side).toBeHidden();await expect(panel(page)).toBeVisible();
 });
 
 test("unready shortcut stays discoverable, explains readiness and opens settings without granting access",async({page})=>{

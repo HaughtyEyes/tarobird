@@ -3,12 +3,12 @@ import { revealDesktopAction, dismissReplyBots } from './desktop-actions.js';
 export const mobileHome = (page: Page) => page.locator('.host-workspace:not([hidden]) .mobile-home');
 export const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1360) <= 760;
 /** Connection state remains available in the mounted workspace; the phone
- * deliberately keeps its desktop header hidden while showing the IM inbox. */
+ * deliberately keeps its desktop header hidden while showing the IM inbox, and
+ * the desktop header only shows the pill while connecting or offline. */
 export async function waitForClientOnline(page: Page) {
   const workspace = page.locator('.host-workspace:not([hidden])');
   await expect(workspace.locator('.connection-pill.online')).toBeAttached();
   await expect(workspace.locator('.app-shell')).toBeVisible();
-  if (!isPhone(page)) await expect(workspace.locator('.connection-pill.online')).toBeVisible();
 }
 export async function openMobileHome(page: Page) {
   if (!isPhone(page)) return;

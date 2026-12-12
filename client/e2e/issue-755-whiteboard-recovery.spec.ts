@@ -10,6 +10,7 @@ import { singleHostCacheName } from "./fixtures/cache.js";
 import { selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { workbenchContentTargets } from "./fixtures/workbench-targets.js";
 import { imageViewerFixture } from "./fixtures/image-viewer.js";
+import { createFromStartPage } from "./fixtures/side-panel.js";
 
 test.use({ serviceWorkers: "block" });
 const panel = (page: Page) => page.getByRole("complementary", { name: "工作台", exact: true });
@@ -28,7 +29,7 @@ async function startAnnotatedFixture(page: Page) {
   await showDisconnectedBots(page);
   await selectConversation(page, conversation.title);
 
-  await page.getByRole("button", { name: "工作台", exact: true }).click();
+  await page.getByRole("button", { name: "侧边栏", exact: true }).click();
   const broker = (hub as unknown as { workbench: WorkbenchBroker }).workbench;
   const actor = { userId: "owner", conversationId: conversation.id, validate: async () => undefined };
   await expect.poll(async () => (await workbenchContentTargets(broker, actor)).length).toBe(1);
@@ -372,7 +373,7 @@ test("stale-layout second window preserves newer workbenchDraft on focus and rec
     await waitForClientOnline(secondPage);
     await showDisconnectedBots(secondPage);
     await selectConversation(secondPage, fixture.conversation.title);
-    await secondPage.getByRole("button", { name: "工作台", exact: true }).click();
+    await secondPage.getByRole("button", { name: "侧边栏", exact: true }).click();
     await expect(panel(secondPage)).toBeVisible();
     await expect(panel(secondPage).getByRole("tab", { name: "原图白板", exact: true })).toBeVisible();
     // Keep secondPage's workbench controller loaded with board #1, while closing its panel.
@@ -380,8 +381,7 @@ test("stale-layout second window preserves newer workbenchDraft on focus and rec
 
     // Window A creates a brand new board #2 (not broadcast to secondPage's layout) and annotates it.
     await page.bringToFront();
-    await panel(page).getByRole("button", { name: "新建内容", exact: true }).click();
-    await panel(page).getByRole("menu").getByRole("button", { name: "新建白板", exact: true }).click();
+    await createFromStartPage(page, "白板");
     await expect(panel(page).locator(".workbench-pane-active .workbench-canvas")).not.toHaveAttribute("data-board-id", fixture.boardId);
     const board2Id = (await panel(page).locator(".workbench-pane-active .workbench-canvas").getAttribute("data-board-id"))!;
     expect(board2Id).toBeTruthy();

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   AtSign,
@@ -11,6 +11,7 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
+  Files,
   Folder,
   FolderOpen,
   GitBranch,
@@ -195,6 +196,8 @@ function decodeBase64Blob(base64: string, mime: string): Blob {
 
 export function WorkspaceFilesPanel({
   id,
+  tabRow,
+  filterRequest,
   connection,
   conversationId,
   botId,
@@ -205,9 +208,12 @@ export function WorkspaceFilesPanel({
   onClose,
   changesMessage,
   focusChanges,
-  onChangesSeen,
 }: {
   id: string;
+  /** Desktop side panel: the shared tab row replaces this panel's own close button. */
+  tabRow?: ReactNode;
+  /** Text typed into the side panel's search box. */
+  filterRequest?: { text: string; token: number };
   connection: HubConnection;
   conversationId: string;
   botId: string;
@@ -221,7 +227,6 @@ export function WorkspaceFilesPanel({
   changesMessage?: Message;
   /** Changes when a reply's 「本轮改动」 opens the panel: the panel shows the tree and scrolls to 「这轮改动」. */
   focusChanges?: number;
-  onChangesSeen?: () => void;
 }) {
   useLocale();
   const panelRef = useRef<HTMLElement>(null);
@@ -250,6 +255,7 @@ export function WorkspaceFilesPanel({
   const [changedFiles, setChangedFiles] = useState<WorkspaceTreeResponse["changedFiles"]>([]);
   const [changedOnly, setChangedOnly] = useState(false);
   const [filter, setFilter] = useState("");
+  useEffect(() => { if (filterRequest) setFilter(filterRequest.text); }, [filterRequest?.token]);
   const [rootError, setRootError] = useState("");
   const [rootErrorHint, setRootErrorHint] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -974,28 +980,6 @@ export function WorkspaceFilesPanel({
   const showingChanges = !showingPreview && !changedOnly && !normalizedFilter
     && changesMessage && summary && summary.files > 0;
 
-  // A visible panel can still show a preview or have the change summary
-  // outside its scroll viewport. Acknowledge only when the summary appears.
-  useEffect(() => {
-    const section = changesSection.current;
-    if (!visible || !showingChanges || !section || !onChangesSeen) return;
-    let active = true, inView = false;
-    const acknowledge = () => {
-      if (active && inView && document.visibilityState === "visible") onChangesSeen();
-    };
-    const observer = new IntersectionObserver(entries => {
-      const entry = entries.at(-1);
-      inView = entry?.isIntersecting === true && entry.intersectionRect.height > 0;
-      acknowledge();
-    }, { threshold: 0.01 });
-    observer.observe(section);
-    document.addEventListener("visibilitychange", acknowledge);
-    return () => {
-      active = false;
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", acknowledge);
-    };
-  }, [visible, showingChanges, onChangesSeen]);
 
   return <aside
     ref={panelRef}
@@ -1006,9 +990,10 @@ export function WorkspaceFilesPanel({
     aria-label={t("工作区文件")}
   >
     {!phone && <SidePanelResize panel={panelRef} visible={visible} controls={id} label={t("调整文件面板宽度")}/>}
+    {tabRow}
     <header className="wf-header">
       <div className="wf-header-title">
-        <Folder size={16} aria-hidden="true"/>
+        <Files size={16} aria-hidden="true"/>
         <h2>{t("文件")}</h2>
         <span className="wf-readonly-badge">{t("只读")}</span>
       </div>
@@ -1022,7 +1007,7 @@ export function WorkspaceFilesPanel({
         >
           <RefreshCw size={15} className={refreshing ? "spin" : undefined}/>
         </button>
-        <button
+        {!tabRow && <button
           type="button"
           className="icon-button"
           aria-label={t("关闭文件面板")}
@@ -1030,7 +1015,7 @@ export function WorkspaceFilesPanel({
           onClick={onClose}
         >
           <X size={16}/>
-        </button>
+        </button>}
       </div>
     </header>
 

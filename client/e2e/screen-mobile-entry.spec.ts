@@ -134,17 +134,19 @@ for (const width of [390, 950]) test(`native phone uses More while keeping wide/
       await expect(wbPanel).toBeHidden();
       await expect(page.getByRole("heading", { name: chat.title, exact: true, level: 1 })).toBeVisible();
     } else {
-      // Wide / tablet layout stays unchanged: Workbench stays in the header, View screen stays in More.
+      // Wide / tablet layout: the side panel stays in the header, View screen stays in More.
       await expect(header.locator(".screen-trigger")).toHaveCount(0);
-      await expect(header.locator(".workbench-trigger")).toHaveCount(1);
+      await expect(header.locator(".side-panel-trigger")).toHaveCount(1);
       await page.getByRole("button", { name: "更多聊天操作", exact: true }).filter({ visible: true }).click();
       const entry = page.getByRole("button", { name: "查看屏幕", exact: true }); await expect(entry).toBeVisible(); await expect.poll(async () => (await entry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await expect(page.locator(".chat-menu").getByRole("button", { name: "工作台", exact: true })).toHaveCount(0);
       await page.screenshot({ path: info.outputPath("ordinary-menu.png") }); await entry.click();
       await expect(page.getByRole("complementary", { name: "远程屏幕", exact: true })).toBeVisible(); await page.getByRole("button", { name: "断开并关闭屏幕", exact: true }).click();
     }
-    if (width <= 760) await page.getByRole("button", { name: "更多聊天操作", exact: true }).filter({ visible: true }).click();
-    await page.getByRole("button", { name: "打开连接设置", exact: true }).filter({ visible: true }).click();
+    if (width <= 760) {
+      await page.getByRole("button", { name: "更多聊天操作", exact: true }).filter({ visible: true }).click();
+      await page.getByRole("button", { name: "打开连接设置", exact: true }).filter({ visible: true }).click();
+    } else await openWorkspacePage(page, "连接状态与线路"); // Online, the desktop header keeps the pill out of the way.
     // The connection page keeps one row to Screen control, now its own page.
     const settings = page.getByRole("dialog", { name: "连接状态与线路", exact: true }); await expect(settings.locator(".screen-settings")).toHaveCount(0);
     await settings.getByRole("button", { name: /^屏幕控制设置/ }).click();
@@ -339,7 +341,7 @@ test("#742 desktop layout keeps Workbench, Files and Workspace unchanged in zh &
     await hub.profile.update({ name: "macmini", revision: (await hub.profile.read()).revision });
     await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES('screen-fixture','示例助手','fixture',1)");
     const chat = await hub.store.createConversation("owner", ["screen-fixture"], "桌面布局保持不变", "desktop_unchanged");
-    await hub.store.publishBotMessage("screen-fixture", { conversationId: chat.id, status: "complete", blocks: [{ type: "text", text: "桌面端顶栏仍保留工作台、文件与工作区入口。" }] });
+    await hub.store.publishBotMessage("screen-fixture", { conversationId: chat.id, status: "complete", blocks: [{ type: "text", text: "桌面端顶栏保留侧边栏与工作区入口。" }] });
 
     await page.setViewportSize({ width: 1360, height: 900 });
     await page.goto(hub.url);
@@ -352,8 +354,8 @@ test("#742 desktop layout keeps Workbench, Files and Workspace unchanged in zh &
 
     const header = page.locator(".host-workspace:not([hidden]) .conversation-header");
     for (const loc of [
-      { code: "zh" as const, workbench: "工作台", files: "文件", workspace: "会话工作区" },
-      { code: "en" as const, workbench: "Workbench", files: "Files", workspace: "Conversation Workspace" },
+      { code: "zh" as const, panel: "侧边栏", workspace: "会话工作区" },
+      { code: "en" as const, panel: "Side panel", workspace: "Conversation Workspace" },
     ]) {
       if (loc.code === "en") {
         await openWorkspacePage(page, "设置");
@@ -364,9 +366,9 @@ test("#742 desktop layout keeps Workbench, Files and Workspace unchanged in zh &
         if (await backCategories.isVisible()) await backCategories.click();
         await page.getByRole("button", { name: "Close settings", exact: true }).click();
       }
-      await expect(header.locator(".header-panel-slider > .workbench-trigger")).toHaveAccessibleName(loc.workbench);
-      await expect(header.locator(".header-panel-slider > .files-trigger")).toHaveAccessibleName(loc.files);
-      await expect(header.locator(".header-panel-slider > .workspace-rail-trigger:not(.files-trigger)")).toHaveAccessibleName(loc.workspace);
+      await expect(header.locator(".header-action-group > .side-panel-trigger")).toHaveAccessibleName(loc.panel);
+      await expect(header.locator(".header-action-group > .workspace-rail-trigger")).toHaveAccessibleName(loc.workspace);
+      await expect(header.locator(".workbench-trigger, .files-trigger")).toHaveCount(0);
       await page.screenshot({ path: info.outputPath(`desktop-${loc.code}-1360.png`), animations: "disabled" });
     }
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }

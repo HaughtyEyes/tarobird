@@ -23,7 +23,7 @@ async function annotatedDraft(page: Page, blank = false) {
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
   await waitForClientOnline(page); await showDisconnectedBots(page); await selectConversation(page, conversation.title);
-  await page.getByRole("button", { name: "工作台", exact: true }).click();
+  await page.getByRole("button", { name: "侧边栏", exact: true }).click();
   const broker = (hub as unknown as { workbench: WorkbenchBroker }).workbench;
   const actor = { userId: "owner", conversationId: conversation.id, validate: async () => undefined };
   await expect.poll(async () => (await workbenchContentTargets(broker, actor)).length).toBe(1);
@@ -145,7 +145,7 @@ test("restored annotation rebinds its original board after reload, never the act
     expect(alternate.status).toBe("applied");
     await page.reload(); await waitForClientOnline(page); await selectConversation(page, fixture.conversation.title);
     await expect(page.locator(".workbench-draft-notice")).toBeVisible();
-    await page.getByRole("button", { name: "工作台", exact: true }).click();
+    await page.getByRole("button", { name: "侧边栏", exact: true }).click();
     await expect(panel(page).getByRole("tab", { name: "另一张白板", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect.poll(async () => (await workbenchContentTargets(fixture.broker, fixture.actor)).filter(target => target.visible).length).toBe(1);
     const live = (await workbenchContentTargets(fixture.broker, fixture.actor)).find(target => target.visible)!;
