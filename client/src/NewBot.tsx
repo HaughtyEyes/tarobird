@@ -11,7 +11,7 @@ import { permissionOptions, type PermissionChoice } from "../../src/state/permis
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AlertTriangle, Bot as BotIcon, Folder, FolderOpen, LoaderCircle, Plus, SquareTerminal } from "lucide-react";
 import { BOT_CATALOG_DEFER_DEEPSEEK_QUERY, BOT_CATALOG_FAILURE_REASON_QUERY, BOT_CATALOG_WORKSPACE_METADATA_QUERY, type BotCatalog, type CreateBotInput } from "../../src/client-protocol/bots.js";
-import { HostFolderBrowser, savedWorkspaceAddError, useSavedWorkspaces } from "./WorkspacePicker.js";
+import { HostFolderBrowser, savedWorkspaceAddError, useSavedWorkspaces, useWorkspaceFolderPicker } from "./WorkspacePicker.js";
 import { collectNewBotWorkspaceChoices, normalizeWorkspaceKey, otherBotsUsingWorkspace, privateWorkspaceOwners } from "./new-bot-workspace.js";
 import type { Bot, HubConnection } from "./connection.js";
 import { Avatar } from "./Avatar.js";
@@ -35,8 +35,6 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
   const cliHelp = useId();
   const [catalog, setCatalog] = useState<BotCatalog>(), [catalogLoading, setCatalogLoading] = useState(true); const [name, setName] = useState("");
   const [engine, setEngine] = useState<CreateBotInput["engine"]>("codex"), [customAgentId, setCustomAgentId] = useState<string>(""), [model, setModel] = useState(""), [effort, setEffort] = useState<CreateBotInput["effort"]>(""); const [workspace, setWorkspace] = useState("");
-  const [browsingWorkspace, setBrowsingWorkspace] = useState(false);
-  const [browseSeed, setBrowseSeed] = useState<{ key: number; path?: string }>({ key: 0 });
   const [saveAsWorkspace, setSaveAsWorkspace] = useState(false);
   const [deepseekSource, setDeepseekSource] = useState<DeepSeekConfigSource>("web");
   const [permission, setPermission] = useState<PermissionChoice>("bypass");
@@ -210,6 +208,11 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
     selectionOnRefresh.current = shown.current.catalog ? { connection, engine: shown.current.engine, customAgentId: shown.current.customAgentId } : undefined;
     setCatalogAttempt(value => value + 1);
   };
+  const selectWorkspace = (picked: string) => {
+    setWorkspace(picked);
+    if ((engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && !pending.current) reloadCatalog();
+  };
+  const picker = useWorkspaceFolderPicker(connection, !canBrowseWorkspaces || busy || pathsBusy || !!pending.current, workspace, selectWorkspace);
   const selectRegisteredAgent = (agentId: string) => {
     changeEngine("custom-acp", undefined, agentId);
     selectionOnRefresh.current = { connection, engine: "custom-acp", customAgentId: agentId };
@@ -333,10 +336,9 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
           className={`workspace-chip${!selectedWorkspaceKey ? " is-selected" : ""}`}
           aria-pressed={!selectedWorkspaceKey}
           onClick={() => {
-            setWorkspace("");
             setSaveAsWorkspace(false);
-            setBrowsingWorkspace(false);
-            if ((engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && !pending.current) reloadCatalog();
+            picker.close();
+            selectWorkspace("");
           }}
         >
           <Folder size={13} aria-hidden="true"/>
@@ -353,10 +355,9 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
               aria-pressed={active}
               title={item.path}
               onClick={() => {
-                setWorkspace(item.path);
                 setSaveAsWorkspace(false);
-                setBrowsingWorkspace(false);
-                if ((engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && !pending.current) reloadCatalog();
+                picker.close();
+                selectWorkspace(item.path);
               }}
             >
               <Folder size={13} aria-hidden="true"/>
@@ -376,9 +377,8 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
               aria-pressed={active}
               title={item.path}
               onClick={() => {
-                setWorkspace(item.path);
-                setBrowsingWorkspace(false);
-                if ((engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && !pending.current) reloadCatalog();
+                picker.close();
+                selectWorkspace(item.path);
               }}
             >
               <Folder size={13} aria-hidden="true"/>
@@ -390,37 +390,25 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
         {canBrowseWorkspaces && (
           <button
             type="button"
-            className={`workspace-chip workspace-chip-browse${browsingWorkspace ? " is-selected" : ""}`}
-            aria-expanded={browsingWorkspace}
-            onClick={() => {
-              if (browsingWorkspace) {
-                setBrowsingWorkspace(false);
-                return;
-              }
-              setBrowseSeed((old) => ({ key: old.key + 1, path: workspace.trim() || undefined }));
-              setBrowsingWorkspace(true);
-            }}
+            className={`workspace-chip workspace-chip-browse${picker.browse ? " is-selected" : ""}`}
+            disabled={picker.choosing}
+            {...picker.buttonProps}
           >
             <FolderOpen size={13} aria-hidden="true"/>
-            <span>{browsingWorkspace ? t("收起目录") : t("浏览文件夹…")}</span>
+            <span>{picker.browse ? t("收起目录") : t("浏览文件夹…")}</span>
           </button>
         )}
       </div>
-      {browsingWorkspace && canBrowseWorkspaces && (
+      {picker.browse && canBrowseWorkspaces && (
         <HostFolderBrowser
-          key={browseSeed.key}
           connection={connection}
-          initialPath={browseSeed.path}
+          initialPath={picker.browse.path}
           disabled={busy || pathsBusy || !!pending.current}
           actionLabel={t("选择")}
           useCurrentLabel={t("选择此目录")}
           usedByPath={workspaceUsersForPath}
           warningForPath={privateWorkspaceWarning}
-          onPick={(picked) => {
-            setWorkspace(picked);
-            setBrowsingWorkspace(false);
-            if ((engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && !pending.current) reloadCatalog();
-          }}
+          onPick={picked => { picker.close(); selectWorkspace(picked); }}
         />
       )}
       {privateOwner && <div role="status" className="new-bot-shared-workspace"><AlertTriangle size={15} aria-hidden="true"/><span>{privateWorkspaceWarning(workspace)}</span></div>}

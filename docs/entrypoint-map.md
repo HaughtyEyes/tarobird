@@ -185,6 +185,17 @@ identity, pinned transport and canonical Host control; `src-desktop-native/`
 retains OS notifications/autostart. `src-desktop-updater/` reuses the update
 policy and transactional install logic from the shared Rust modules.
 
+For New Bot and the add-workspace form in New Conversation and Bot settings,
+`WorkspacePicker.tsx` compares the selected Host key with the desktop controller's
+local key. On a match, the Electron command `desktop_pick_workspace` opens a
+single native directory dialog. It accepts no paths or options from the renderer
+and grants no file access. Cancel leaves the draft intact. Changing Hosts or
+losing the original session discards a late selection. Remote Hosts, phones,
+browsers and unavailable native dialogs use the Host folder browser. Saving,
+workspace validation and the headless CLI are unchanged. Regressions cover
+Electron `files` and `contract` and the client `workspace-picker`,
+`new-bot-workspace` and `saved-workspaces` suites.
+
 `electron/lifecycle.mjs` clears global shortcuts on exit only after Electron is
 ready. A rejected second instance can quit before that point; it must exit
 without calling ready-only APIs. Lifecycle regressions cover early exit,
