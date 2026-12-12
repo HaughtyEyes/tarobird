@@ -3140,6 +3140,11 @@ test("the sidebar brand row renders the Flow · TW pill cleanly across themes an
     const entry = brand.getByRole("button", { name: "打开 Team work", exact: true });
     const create = brand.getByRole("button", { name: "新建", exact: true });
     const wordmark = brand.locator(".wordmark");
+    const collapse = brand.getByRole("button", { name: "收起侧栏", exact: true });
+    const header = page.locator(".host-workspace:not([hidden]) .conversation-main > .conversation-header");
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    await expect(collapse.locator("svg")).toHaveAttribute("width", "16");
+    await expect(header.locator(".sidebar-toggle")).toHaveCount(0);
     await expect(entry).toBeVisible();
     await expect(entry.locator(".teamwork-flow-glyph")).toBeVisible();
     await expect(entry.locator(".teamwork-entry-divider")).toBeVisible();
@@ -3147,16 +3152,19 @@ test("the sidebar brand row renders the Flow · TW pill cleanly across themes an
     await expect(entry.locator(".teamwork-entry-label")).toHaveAttribute("aria-hidden", "true");
 
     const checkNoOverlap = async () => {
-      const [wmBox, entryBox, createBox, brandBox] = await Promise.all([
+      const [wmBox, entryBox, createBox, collapseBox, brandBox] = await Promise.all([
         wordmark.boundingBox(),
         entry.boundingBox(),
         create.boundingBox(),
+        collapse.boundingBox(),
         brand.boundingBox(),
       ]);
-      expect(wmBox && entryBox && createBox && brandBox).toBeTruthy();
+      expect(wmBox && entryBox && createBox && collapseBox && brandBox).toBeTruthy();
       expect(wmBox!.x + wmBox!.width).toBeLessThanOrEqual(entryBox!.x + 0.5);
       expect(entryBox!.x + entryBox!.width).toBeLessThanOrEqual(createBox!.x + 0.5);
-      expect(createBox!.x + createBox!.width).toBeLessThanOrEqual(brandBox!.x + brandBox!.width + 1);
+      expect(createBox!.x + createBox!.width).toBeLessThanOrEqual(collapseBox!.x + 0.5);
+      expect(collapseBox!.x + collapseBox!.width).toBeLessThanOrEqual(brandBox!.x + brandBox!.width + 1);
+      expect(Math.abs(collapseBox!.y + collapseBox!.height / 2 - entryBox!.y - entryBox!.height / 2)).toBeLessThan(1);
     };
 
     // The pill reads as a light hairline chip that sits right next to ＋, not a raised button.
@@ -3189,6 +3197,16 @@ test("the sidebar brand row renders the Flow · TW pill cleanly across themes an
     expect(await glyphGap()).toBeLessThanOrEqual(8);
     const wmLeft = await wordmark.evaluate(node => node.getBoundingClientRect().left);
     expect(wmLeft).toBeGreaterThanOrEqual(88);
+
+    await collapse.focus();
+    await page.keyboard.press("Enter");
+    await expect(brand).toBeHidden();
+    const expand = header.getByRole("button", { name: "展开侧栏", exact: true });
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await expect(expand).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(collapse).toBeFocused();
+    await expect(expand).toHaveCount(0);
 
     await entry.click();
     await expect(page.getByRole("region", { name: "Team work", exact: true })).toBeVisible();

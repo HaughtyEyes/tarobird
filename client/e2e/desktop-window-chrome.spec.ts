@@ -212,6 +212,14 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     await expect(wordmark).toHaveCSS("overflow", "hidden");
     await expect(wordmark).toHaveCSS("text-overflow", "ellipsis");
     expect(await wordmark.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(await brand.getByRole("button", { name: "打开 Team work", exact: true }).evaluate(node => node.getBoundingClientRect().left));
+    const collapse = brand.getByRole("button", { name: "收起侧栏", exact: true });
+    const right = await collapse.evaluate(el => el.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(await separator.evaluate(el => el.getBoundingClientRect().left));
+    await collapse.click();
+    await expect(brand).toBeHidden();
+    expect(await underControls(page)).toEqual([null, null, null, null, null]);
+    await shell.getByRole("button", { name: "展开侧栏", exact: true }).click();
+    await expect(brand).toBeVisible();
     await separator.dblclick();
     // Mid-width with details open hides the sidebar; the header takes the corner.
     await page.setViewportSize({ width: 1000, height: 760 });
