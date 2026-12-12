@@ -38,6 +38,7 @@ import { BotName } from "./BotName.js";
 import type { Bot, HubConnection } from "./connection.js";
 import { DiffViewerTrigger } from "./DiffViewerTrigger.js";
 import { useConnectionSelection } from "./connection-selection.js";
+import { WorkspaceRailFooter } from "./WorkspaceRailFooter.js";
 import { WorkspaceRunChanges } from "./WorkspaceRunChanges.js";
 import { engineTaskStatus } from "./EngineTasks.js";
 import {
@@ -1632,11 +1633,7 @@ export function ConversationWorkspace({
         </div>
       </header>
       {content}
-      {footerTools && (
-        <footer className="workspace-rail-footer">
-          {footerTools}
-        </footer>
-      )}
+      <WorkspaceRailFooter connection={connection} hostName={hostName} resources={footerTools}/>
     </aside>
   );
 }

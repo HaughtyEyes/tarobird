@@ -1,0 +1,164 @@
+import { readFile, realpath, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { cliUpdatesSchema, cliVersionSchema, type CliUpdates } from "../client-protocol/cli-updates.js";
+import type { HostEngine } from "../client-protocol/engine-settings.js";
+import { probeExecutableVersion } from "../host-cli/engine-discovery.js";
+import { ENGINE_COMMANDS } from "../runtime/host-engine-settings.js";
+import type { HubEngineSettings } from "./engine-settings.js";
+
+const CACHE_MS = 4 * 60 * 60_000;
+const RETRY_MS = 10 * 60_000;
+const MAX_BYTES = 128 * 1024;
+const packages = {
+  codex: "@openai/codex", claude: "@anthropic-ai/claude-code", kimi: "@moonshot-ai/kimi-code",
+  deepseek: "@deepseek-ai/dsh", pi: "@earendil-works/pi-coding-agent", omp: "@oh-my-pi/pi-coding-agent",
+  opencode: "opencode-ai",
+} as const;
+
+// Accept the version printed by these CLIs, not an arbitrary number in a diagnostic.
+export function installedVersion(engine: HostEngine, output: string | null): string | undefined {
+  if (!output) return;
+  const value = output.trim().replace(/\x1b\[[\d;]*m/g, "");
+  const match = /^(?:([a-z]+)(?:-cli)?[ /]+)?v?([\d.]+(?:-[\w.-]+)?)(?:\+[\w.-]+)?(?:\s+\([^)]*\))?$/i.exec(value);
+  if (!match || (match[1] && match[1].toLowerCase() !== ENGINE_COMMANDS[engine])) return;
+  return cliVersionSchema.safeParse(match[2]).data;
+}
+
+/** SemVer precedence, including numeric prerelease identifiers such as rc.10. */
+export function newerRelease(candidate: string, current: string): boolean {
+  const [next = "", nextPreview] = candidate.split(/-(.*)/);
+  const [installed = "", currentPreview] = current.split(/-(.*)/);
+  const a = next.split("."), b = installed.split(".");
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return Number(a[i]) > Number(b[i]);
+  if (!nextPreview || !currentPreview) return !nextPreview && !!currentPreview;
+  const left = nextPreview.split("."), right = currentPreview.split(".");
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    const x = left[i]!, y = right[i]!;
+    if (x === y) continue;
+    const xn = /^\d+$/.test(x), yn = /^\d+$/.test(y);
+    if (xn && yn) return BigInt(x) > BigInt(y);
+    return xn === yn ? x > y : yn;
+  }
+  return left.length > right.length;
+}
+
+type Target = { url: string; text?: boolean };
+// No user-supplied URL, credential, path or installed version in a release request.
+export function releaseTarget(engine: HostEngine, installed: string, file: string, stableClaude = false,
+  platform: NodeJS.Platform = process.platform, arch: string = process.arch): Target | undefined {
+  if (engine === "antigravity") {
+    const cpu = arch === "x64" ? "amd64" : arch === "arm64" ? "arm64" : null;
+    const system = platform === "win32" ? "windows" : platform === "darwin" || platform === "linux" ? platform : null;
+    if (!cpu || !system) return;
+    return { url: `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/${system}_${cpu}.json` };
+  }
+  if (engine === "kimi" && Number(installed.split(".")[0]) < 2) return; // Legacy Python CLI.
+  if (engine === "claude") {
+    const cask = /\/Caskroom\/(claude-code(?:@latest)?)\//.exec(file);
+    if (cask) return { url: `https://formulae.brew.sh/api/cask/${cask[1]}.json` };
+    if (!/[\\/]node_modules[\\/]/i.test(file) && !/\.cmd$/i.test(file)) {
+      return { url: "https://downloads.claude.ai/claude-code-releases/" + (stableClaude ? "stable" : "latest"), text: true };
+    }
+  }
+  const name = engine === "opencode" && !installed.startsWith("1.") ? "@opencode/cli" : packages[engine];
+  const tag = engine === "claude" && stableClaude ? "stable" : "latest";
+  return { url: `https://registry.npmjs.org/${name.replace("/", "%2f")}/${tag}` };
+}
+
+async function stableChannel(env: NodeJS.ProcessEnv): Promise<boolean> {
+  const dir = env.CLAUDE_CONFIG_DIR || path.join(env.HOME || env.USERPROFILE || os.homedir(), ".claude");
+  try {
+    const file = path.join(dir, "settings.json");
+    const info = await stat(file);
+    if (!info.isFile() || info.size > MAX_BYTES) return false;
+    return JSON.parse(await readFile(file, "utf8")).autoUpdatesChannel === "stable";
+  } catch { return false; }
+}
+
+export async function publishedVersion(target: Target, signal: AbortSignal, request = fetch): Promise<string> {
+  const response = await request(target.url, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]), redirect: "error", credentials: "omit",
+  });
+  if (!response.ok || !response.body || Number(response.headers.get("content-length")) > MAX_BYTES) {
+    await response.body?.cancel();
+    throw new Error("cli_update_feed_unavailable");
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    size += chunk.value.byteLength;
+    if (size > MAX_BYTES) {
+      await reader.cancel();
+      throw new Error("cli_update_feed_too_large");
+    }
+    chunks.push(chunk.value);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  return cliVersionSchema.parse(target.text ? raw : JSON.parse(raw).version);
+}
+
+type Discovery = Pick<HubEngineSettings, "refresh" | "status" | "environment">;
+
+/** One check shared by the owner's workspaces and CLI. No timer or network work at Host startup. */
+export class CliUpdateChecker {
+  private readonly stop = new AbortController();
+  private running?: Promise<CliUpdates>;
+  private cached?: CliUpdates;
+  private refreshedAt = -Infinity;
+  constructor(private readonly discovery: Discovery, private readonly readVersion = probeExecutableVersion,
+    private readonly lookup = publishedVersion, private readonly now = Date.now) {}
+
+  check(refresh = false): Promise<CliUpdates> {
+    this.stop.signal.throwIfAborted();
+    if (this.running) return this.running;
+    const age = this.cached && this.now() - this.cached.checkedAt;
+    if (this.cached && age !== undefined && age >= 0 && (refresh
+      ? this.now() >= this.refreshedAt && this.now() - this.refreshedAt < 15_000
+      : age < (this.cached.unavailable.length ? RETRY_MS : CACHE_MS))) return Promise.resolve(this.cached);
+    if (refresh) this.refreshedAt = this.now();
+    this.running = this.scan(refresh).then(result => this.cached = result).finally(() => { this.running = undefined; });
+    return this.running;
+  }
+
+  async close(): Promise<void> {
+    this.stop.abort();
+    await this.running?.catch(() => undefined);
+  }
+
+  private async scan(refresh: boolean): Promise<CliUpdates> {
+    const signal = AbortSignal.any([this.stop.signal, AbortSignal.timeout(19_000)]);
+    await this.discovery.refresh(refresh);
+    const env = this.discovery.environment();
+    const installed = this.discovery.status().engines.filter(e => e.available && e.executable && !e.platformUnsupported);
+    const updates: CliUpdates["updates"] = [], unavailable: HostEngine[] = [];
+    // Limit concurrent local processes, especially on Windows. Release lookups do not keep a process slot.
+    const lookups: Promise<void>[] = [];
+    const probe = async () => {
+      for (let row; (row = installed.shift());) {
+        const { id, executable } = row;
+        if (!executable) continue;
+        try {
+          signal.throwIfAborted();
+          const name = path.basename(executable).replace(/\.(?:cmd|bat|exe)$/i, "").toLowerCase();
+          if (name !== ENGINE_COMMANDS[id]) { unavailable.push(id); continue; }
+          const output = await this.readVersion(executable, env, undefined, { signal, forceRefresh: true, timeoutMs: 4000 });
+          const current = installedVersion(id, output);
+          if (!current) { unavailable.push(id); continue; }
+          const target = releaseTarget(id, current, await realpath(executable).catch(() => executable), id === "claude" && await stableChannel(env));
+          if (!target) { unavailable.push(id); continue; }
+          lookups.push(this.lookup(target, signal).then(latest => {
+            if (newerRelease(latest, current)) updates.push({ engine: id, installed: current, latest });
+          }).catch(() => { unavailable.push(id); }));
+        } catch { unavailable.push(id); }
+      }
+    };
+    await Promise.all([probe(), probe()]);
+    await Promise.all(lookups);
+    this.stop.signal.throwIfAborted();
+    return cliUpdatesSchema.parse({ checkedAt: this.now(), updates: updates.sort((a, b) => a.engine.localeCompare(b.engine)), unavailable: unavailable.sort() });
+  }
+}
