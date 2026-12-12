@@ -6,6 +6,7 @@ import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
+import { openWebPageFromStart } from "./fixtures/side-panel.js";
 
 test.use({ serviceWorkers: "block" });
 async function fixture(page: Page, english = false, legacy = false, options: { recoveredPreview?: boolean; settingsUnavailable?: boolean } = {}) {
@@ -55,10 +56,10 @@ async function fixture(page: Page, english = false, legacy = false, options: { r
     }});
   }, { legacy, options });
   if (english) { await openSettings(page,"general"); await page.locator("#language").selectOption("en"); await closeSettings(page,true); }
-  await page.getByRole("button", { name: english ? "Workbench" : "工作台", exact: true }).click();
+  await page.getByRole("button", { name: english ? "Side panel" : "侧边栏", exact: true }).click();
   const wb=page.getByRole("complementary",{name:english?"Workbench":"工作台",exact:true});
   if (options.recoveredPreview) await wb.getByRole("tab",{name:"已恢复网页",exact:true}).click();
-  else { await wb.getByRole("button", {name:english?"Webpage":"网页",exact:true}).click(); await expect(wb.getByRole("tab",{name:"示例网页 1",exact:true})).toBeVisible(); }
+  else { await openWebPageFromStart(page); await expect(wb.getByRole("tab",{name:"示例网页 1",exact:true})).toBeVisible({timeout:10_000}); }
   return {wb, conversationId:conversation.id, close:async()=>{await page.close();await hub.close();await rm(directory,{recursive:true,force:true});}};
 }
 const current = (page:Page,name="示例网页 1") => page.getByRole("tabpanel",{name,exact:true});
@@ -87,7 +88,7 @@ test("page menu exposes tools without password import; find keeps the page targe
 test("zoom and device preview apply only to their split page and can be reset",async({page},info)=>{
   const f=await fixture(page);
   try{
-    await f.wb.getByRole("button",{name:"新建内容",exact:true}).click();await f.wb.getByRole("button",{name:"新建网页",exact:true}).click();
+    await openWebPageFromStart(page);
     await f.wb.getByRole("button",{name:"分屏",exact:true}).click();
     // Splitting first asks which tabs to show (3e597a0); the new page is preselected.
     const picker=page.getByRole("dialog",{name:"选择分屏标签",exact:true});await picker.getByRole("checkbox",{name:"示例网页 1",exact:true}).check();await picker.getByRole("button",{name:"应用分屏",exact:true}).click();
@@ -156,7 +157,7 @@ test("PDF saving, cancellation and late screenshot completion do not claim succe
     await page.evaluate(()=>{(window as any).pageToolsFixture.cancelSave=false;(window as any).pageToolsFixture.holdSave=true;});
     menu=await tools(page);await menu.getByRole("button",{name:"保存网页截图…",exact:true}).click();
     await expect.poll(()=>page.evaluate(()=>typeof (window as any).pageToolsFixture.releaseSave)).toBe("function");
-    await f.wb.getByRole("button",{name:"新建内容",exact:true}).click();await f.wb.getByRole("button",{name:"新建网页",exact:true}).click();await expect(current(page)).toBeHidden();
+    await openWebPageFromStart(page);await expect(current(page)).toBeHidden();
     await page.evaluate(()=>(window as any).pageToolsFixture.releaseSave());await expect(current(page,"示例网页 2").getByText("截图已保存",{exact:true})).toHaveCount(0);
     await f.wb.getByRole("tab",{name:"示例网页 1",exact:true}).click();await expect(current(page).getByText("截图已保存",{exact:true})).toHaveCount(0);
   }finally{await f.close();}

@@ -9,6 +9,7 @@ import type { WorkbenchBroker } from "../../src/hub/workbench.js";
 import type { WorkbenchRequest, WorkbenchTarget } from "../../src/client-protocol/workbench.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { createFromStartPage } from "./fixtures/side-panel.js";
 
 test.use({ serviceWorkers: "block" });
 async function fixture(page: Page, secondConversation = false) {
@@ -29,12 +30,12 @@ async function fixture(page: Page, secondConversation = false) {
   return { hub, conversation, messages, targets, command, context: (messageId: string) => broker.contextForMessage("owner", messageId, conversation.id), close: async () => { await page.close(); await hub.close(); await rm(directory, { recursive: true, force: true }); } };
 }
 const panel = (page: Page) => page.getByRole("complementary", { name: "工作台", exact: true });
-async function open(page: Page) { await page.getByRole("button", { name: "工作台", exact: true }).click(); await expect(panel(page)).toBeVisible(); }
+async function open(page: Page) { await page.getByRole("button", { name: "侧边栏", exact: true }).click(); await expect(panel(page)).toBeVisible(); }
 
 for (const phone of [false, true]) test(`workbench open state belongs to each conversation (${phone ? "phone" : "desktop"})`, async ({ page }, info) => {
   if (phone) await page.setViewportSize({ width: 390, height: 844 });
   const f = await fixture(page, true);
-  const toggle = page.getByRole("button", { name: "工作台", exact: true });
+  const toggle = page.getByRole("button", { name: "侧边栏", exact: true });
   const composer = page.locator(".conversation-main textarea").last();
   const select = async (title: string) => {
     // Navigate away without closing the phone's workbench first.
@@ -187,7 +188,7 @@ test("real Host commands edit and undo one saved board, freeze the target, and r
     await panel(page).getByRole("tab", { name: "流程白板", exact: true }).click();
     await page.locator(".conversation-main textarea").last().fill("在当前白板继续画审核步骤");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
-    await panel(page).getByRole("button", { name: "新建内容", exact: true }).click(); await panel(page).getByRole("button", { name: "新建白板", exact: true }).click();
+    await createFromStartPage(page, "白板");
     await expect.poll(async () => (await f.hub.store.db.get<{ id: string }>("SELECT id FROM messages WHERE conversation_id=? AND author_type='user' ORDER BY created_at DESC LIMIT 1", [f.conversation.id]))?.id).toBeTruthy();
     const sent = await f.hub.store.db.get<{ id: string }>("SELECT id FROM messages WHERE conversation_id=? AND author_type='user' ORDER BY created_at DESC LIMIT 1", [f.conversation.id]);
     expect(await f.context(sent!.id)).toMatchObject({ target: { tabId }, revision: baseRevision + 3 });

@@ -672,32 +672,27 @@ test("an installed plugin shows its own icon in the side panel, Workbench and ph
     await openWorkspacePage(desktop, "插件市场");
     await expect(desktop.locator('dialog.plugins-modal-dialog[open] [data-plugin-id="tarobird.icon-sketch"]').first()).toBeVisible({ timeout: 15_000 });
     await desktop.getByRole("button", { name: "关闭插件页", exact: true }).click();
-    await desktop.getByRole("button", { name: "工作台", exact: true }).click();
-    const wb = desktop.getByRole("complementary", { name: "工作台", exact: true }), start = wb.locator(".workbench-start");
-    await expect(glyph(start.locator('.workbench-start-row:has([data-workbench-plugin-download="tarobird.icon-sketch"]) .workbench-kind-icon'))).toHaveClass(/lucide-palette/);
-    await wb.getByRole("button", { name: "新建内容", exact: true }).click();
-    const addMenu = desktop.locator(".workbench-new-menu");
-    await expect(glyph(addMenu.locator('[data-workbench-plugin-download="tarobird.icon-sketch"]'))).toHaveClass(/lucide-palette/);
-    await expect(glyph(addMenu.getByRole("button", { name: "浏览插件市场…", exact: true }))).toHaveClass(/lucide-puzzle/);
-    await desktop.keyboard.press("Escape");
+    await desktop.getByRole("button", { name: "侧边栏", exact: true }).click();
+    const wb = desktop.getByRole("complementary", { name: "工作台", exact: true }), start = wb.locator(".side-panel-start");
+    // The side panel's start page lists installed plugins only; the market is behind 「添加」.
+    await expect(start).toBeVisible();
+    await expect(start.locator("[data-workbench-plugin-download]")).toHaveCount(0);
+    await expect(start.getByRole("button", { name: "添加插件", exact: true })).toBeVisible();
 
     await openWorkspacePage(desktop, "插件市场");
     await install(desktop, "tarobird.icon-weather", "天气");
     await install(desktop, "tarobird.icon-sketch", "速写板");
     await desktop.getByRole("button", { name: "关闭插件页", exact: true }).click();
 
-    // Workbench: the start row, the 新建内容 menu and the opened tab use the item's own icon.
+    // Workbench: the start page tile and the opened tab use the item's own icon.
     const installedRow = start.locator('[data-workbench-plugin="tarobird.icon-sketch"]');
     await expect(glyph(installedRow)).toHaveClass(/lucide-palette/);
-    await wb.getByRole("button", { name: "新建内容", exact: true }).click();
-    await expect(glyph(addMenu.locator('[data-workbench-plugin="tarobird.icon-sketch"]'))).toHaveClass(/lucide-palette/);
-    await desktop.keyboard.press("Escape");
     await installedRow.click();
     const tab = wb.getByRole("tab", { name: /速写板/ });
     await expect(tab).toBeVisible();
     await expect(glyph(tab)).toHaveClass(/lucide-palette/);
     await desktop.screenshot({ path: info.outputPath("workbench-tab.png") });
-    await desktop.getByRole("button", { name: "工作台", exact: true }).click();
+    await desktop.getByRole("button", { name: "侧边栏", exact: true }).click();
 
     // Side panel header: the plugin's icon, since its panel declares none.
     const header = desktop.locator(".conversation-header");

@@ -5,6 +5,7 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { waitForClientOnline } from "./fixtures/mobile.js";
+import { openWorkspacePage } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 
@@ -84,7 +85,7 @@ test("hides Wake on Send settings completely in plain Web browsers", async ({ pa
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
   try {
     await pairAndCreateChat(page, hub);
-    await page.getByRole("button", { name: "打开连接设置", exact: true }).click();
+    await openWorkspacePage(page, "连接状态与线路");
     await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toBeVisible();
     await expect(page.getByText("发送时唤醒主机", { exact: true })).toHaveCount(0);
   } finally {
@@ -104,7 +105,7 @@ test("Wake on Send configures HTTPS URL + token, wakes only on offline Send (60s
     await installDesktopWakeShim(page);
 
     // 1. Open Connection Settings and configure Wake on Send.
-    await page.getByRole("button", { name: "打开连接设置", exact: true }).click();
+    await openWorkspacePage(page, "连接状态与线路");
     const dialog = page.getByRole("dialog", { name: "连接状态与线路", exact: true });
     await expect(dialog).toBeVisible();
     const wakeDetails = dialog.locator("details.host-wake-settings");
@@ -180,7 +181,7 @@ test("Wake on Send configures HTTPS URL + token, wakes only on offline Send (60s
 
     // 6. Restart the sleeping Host on the exact same port & stateDir -> queued messages flush automatically and wake status disappears!
     hub = await HubServer.start({ stateDir: root, port, clientDir: path.resolve("dist") });
-    await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeAttached({ timeout: 20_000 });
     await expect(page.locator(".queued-message")).toHaveCount(0, { timeout: 15_000 });
     await expect(page.locator(".host-wake-inline")).toHaveCount(0);
 

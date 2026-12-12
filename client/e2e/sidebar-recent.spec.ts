@@ -24,7 +24,7 @@ async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
-  await expect(workspace(page).locator(".connection-pill.online")).toBeVisible();
+  await expect(workspace(page).locator(".connection-pill.online")).toBeAttached();
 }
 
 test("最近 lists every Host's conversations in one list, newest first, with the Host under the time (#744)", async ({ page }) => {

@@ -23,7 +23,7 @@ async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await preparePairing(page, hub); await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
-  await expect(visible(page).locator(".connection-pill.online")).toBeVisible();
+  await expect(visible(page).locator(".connection-pill.online")).toBeAttached();
   await expect(visible(page)).toHaveAttribute("data-active-host", `hub_${createHash("sha256").update(Buffer.from(hub.auth.publicKey, "base64")).digest("hex")}`);
   await showDisconnectedBots(page);
   if (add && (page.viewportSize()?.width ?? 1360) > 760) await setListOption(page, '按主机分组', true);

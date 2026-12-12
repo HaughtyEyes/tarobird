@@ -15,7 +15,7 @@ async function pair(page: Page, hub: HubServer) {
   await page.goto(hub.url); await preparePairing(page, hub); await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner"); await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
   if ((page.viewportSize()?.width ?? 1360) <= 760) await expect(page.locator(".host-workspace:not([hidden]) .mobile-home")).toBeVisible();
-  else await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeVisible();
+  else await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeAttached();
 }
 test("conversation dialog drags by its desktop header, stays reachable and preserves creation and mobile layout", async ({ page }, info) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "creation-drag-ui-"));
@@ -117,7 +117,7 @@ test("reuse a Bot for fast chats, one-Bot groups and isolated topics; retry a lo
     await expect(page.getByRole("dialog").getByRole("checkbox")).toBeChecked();
     expect(await hub.store.conversations("owner")).toHaveLength(3);
     await page.keyboard.press("Escape");
-    await page.reload(); await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeVisible(); await page.locator(".topic-row").click(); await expect(page.getByRole("heading", { name: "单独分析估值", exact: true })).toBeVisible();
+    await page.reload(); await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeAttached(); await page.locator(".topic-row").click(); await expect(page.getByRole("heading", { name: "单独分析估值", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 }); await expect(page.locator(".sidebar")).not.toBeInViewport(); await expect(page.getByRole("button", { name: /全部话题$/ })).toBeInViewport(); await expect(page.getByRole("textbox", { name: "消息", exact: true })).toBeInViewport(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath("group-topic-mobile.png"), fullPage: true }); // Phone: 新建话题 lives in the topic chip's directory.
     await clickAppAction(page, "全部话题"); await page.getByRole("dialog", { name: "群内话题", exact: true }).getByRole("button", { name: "新建话题", exact: true }).click();

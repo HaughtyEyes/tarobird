@@ -129,7 +129,7 @@ test('desktop composer controls stay inside the input and receive separate click
     await page.setViewportSize({ width: 1360, height: 900 });
     await sidebarSplitter.dblclick();
 
-    await page.getByRole('button', { name: '工作台', exact: true }).click();
+    await page.getByRole('button', { name: '侧边栏', exact: true }).click();
     const workbench = page.getByRole('complementary', { name: '工作台', exact: true });
     await expect(workbench).toBeVisible();
     const splitter = workbench.getByRole('separator', { name: '调整工作台宽度', exact: true });

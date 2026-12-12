@@ -10,6 +10,7 @@ import { HubServer } from "../../src/hub/server.js";
 import { hashSecret } from "../../src/hub/auth.js";
 import { prepareHtmlPreviewDocument } from "../src/html-preview.js";
 import { showDisconnectedBots, enterMobileChat, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
+import { openFilesTab } from "./fixtures/side-panel.js";
 
 test.use({ serviceWorkers: "block" });
 
@@ -590,7 +591,7 @@ test("Workspace Files panel renders HTML preview by default and toggles cleanly 
   try {
     await pairClient(page, hub);
     await selectConversation(page, conv.title);
-    await page.locator(".host-workspace:not([hidden]) .conversation-header").getByRole("button", { name: "文件", exact: true }).click();
+    await openFilesTab(page);
 
     const panel = page.locator("aside.workspace-files-panel");
     await expect(panel).toBeVisible();
@@ -630,7 +631,7 @@ test("Workspace Files panel renders HTML preview by default and toggles cleanly 
     await expect(panel).toBeHidden();
     await expect(panel.locator("iframe.html-preview-frame")).toHaveCount(0);
 
-    await page.locator(".host-workspace:not([hidden]) .conversation-header").getByRole("button", { name: "文件", exact: true }).click();
+    await openFilesTab(page);
     await expect(panel).toBeVisible();
     await expect(panel.locator("iframe.html-preview-frame")).toHaveCount(1);
     await expect(panel.locator("iframe.html-preview-frame")).toHaveAttribute("sandbox", "");
@@ -705,7 +706,7 @@ test("HTML preview runs no guest script until 运行脚本, then only in the har
     });
     const reports = () => page.evaluate(() => (window as unknown as { probeReports: string[] }).probeReports.slice());
 
-    await page.locator(".host-workspace:not([hidden]) .conversation-header").getByRole("button", { name: "文件", exact: true }).click();
+    await openFilesTab(page);
     const panel = page.locator("aside.workspace-files-panel");
     await expect(panel).toBeVisible();
     const bar = panel.locator(".wf-preview-bar");
