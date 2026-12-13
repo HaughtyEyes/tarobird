@@ -3209,38 +3209,22 @@ html[data-keyboard-resize="overlay"][data-keyboard-motion] .teamwork-replace-pop
   height: 36px;
   padding: 0 16px;
   border-radius: 10px;
-  border: 1px solid #111827;
-  color: #ffffff;
+  background: var(--mono-control-bg, var(--primary-bg, #111827));
+  border: 1px solid transparent;
+  color: var(--mono-control-ink, var(--on-primary, #fff));
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: filter 130ms ease, transform 120ms ease;
-}
-/* Override the shared button hover fill without overriding mobile sizing. */
-.teamwork-focus-submit-btn,
-.teamwork-focus-submit-btn:hover:not(:disabled) {
-  background: #111827;
+  transition: background-color 130ms ease, transform 120ms ease;
 }
 .teamwork-focus-submit-btn:hover:not(:disabled) {
-  filter: brightness(1.12);
+  background: var(--mono-control-hover, var(--primary-hover, #1f2937));
 }
 .teamwork-focus-submit-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
-}
-:root[data-theme="dark"] .teamwork-focus-submit-btn {
-  background: #f3f4f6;
-  border-color: #f3f4f6;
-  color: #111827;
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="system"] .teamwork-focus-submit-btn {
-    background: #f3f4f6;
-    border-color: #f3f4f6;
-    color: #111827;
-  }
 }
 
 /* A node paused on a plain-text question: the Bot's reply and the owner's answer. */

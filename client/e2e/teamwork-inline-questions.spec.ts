@@ -247,12 +247,12 @@ test.describe("Team work inline question & confirmation answering (Scheme C)", (
 
       // Single-click "提交并继续" submits all answers via real owner interaction.submit!
       const submitBtn = card.getByRole("button", { name: labels.submitContinue });
+      // The warm-grey accent pairs a pale fill with dark text, including on hover.
+      await expect(submitBtn).toHaveCSS("background-color", "rgb(231, 226, 220)");
       await submitBtn.hover();
-      await submitBtn.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
-      const ink = theme ? "rgb(17, 24, 39)" : "rgb(255, 255, 255)";
-      await expect(submitBtn).toHaveCSS("background-color", theme ? "rgb(243, 244, 246)" : "rgb(17, 24, 39)");
-      await expect(submitBtn.locator("span")).toHaveCSS("color", ink);
-      await expect(submitBtn.locator("svg")).toHaveCSS("stroke", ink);
+      await expect(submitBtn).toHaveCSS("background-color", "rgb(219, 213, 206)");
+      await expect(submitBtn.locator("span")).toHaveCSS("color", "rgb(81, 76, 69)");
+      await expect(submitBtn.locator("svg")).toHaveCSS("stroke", "rgb(81, 76, 69)");
       await submitBtn.click();
 
       await expect.poll(async () => (await readSubmits()).length).toBe(1);
@@ -657,6 +657,13 @@ test.describe("Team work inline question & confirmation answering (Scheme C)", (
     await pill.click();
     const card = page.getByTestId("teamwork-focus-card");
     await expect(card).toBeVisible();
+
+    const submit = card.getByRole("button", { name: "提交并继续" });
+    await page.evaluate(() => { document.documentElement.dataset.monoAccent = "sage"; });
+    await expect(submit).toHaveCSS("background-color", "rgb(220, 228, 214)");
+    await submit.hover();
+    await expect(submit).toHaveCSS("background-color", "rgb(203, 215, 196)");
+    await expect(submit).toHaveCSS("color", "rgb(67, 81, 61)");
 
     const roTab = card.getByRole("tab", { name: /Windows 编译测试/ });
     await expect(roTab).toContainText("只读模式");
