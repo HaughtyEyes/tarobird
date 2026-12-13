@@ -12,6 +12,10 @@ test("toolbar opens the current Host without capture; close/reopen and Host swit
  await page.goto(server.resolvedUrls!.local[0]+"e2e/fixtures/screen-entry.html");
  const draft=page.getByRole("textbox",{name:"消息",exact:true});await draft.fill("保留主聊天草稿");
  await expect(entry(page)).toBeVisible();await expect(entry(page)).toHaveAttribute("aria-expanded","false");
+ const icon = entry(page).locator("svg");
+ await expect(icon).toHaveAttribute("aria-hidden","true");
+ await expect(icon).toHaveCSS("width","18px");
+ await expect(icon.locator("path[fill=currentColor]")).toHaveCount(1);
  const toolbar=page.locator(".conversation-header");await toolbar.screenshot({path:info.outputPath("screen-shortcut-header.png")});
  await entry(page).click();await expect(panel(page)).toBeVisible();await expect(entry(page)).toHaveAttribute("aria-expanded","true");
  await expect(panel(page).getByRole("button",{name:"连接屏幕",exact:true})).toBeEnabled();
