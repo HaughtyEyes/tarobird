@@ -5,7 +5,7 @@
 <h3 align="center">An open-source ADE that works like a messaging app.<br>Chat with the AI agents on your computer, from desktop or phone. Built for developers and everyday people.</h3>
 
 <p align="center">
-  Codex · Claude Code · Kimi Code · DeepSeek Harness · Antigravity · Pi · oh-my-pi (omp)
+  Codex · Claude Code · Kimi Code · DeepSeek Harness · Antigravity · Pi · oh-my-pi (omp) · OpenCode
 </p>
 
 <p align="center">
@@ -138,6 +138,9 @@ Team work workflows can use conversations on every connected host in your privat
 - **Layouts and live connections.** Drag cards freely with snap guides, or switch to the Horizontal, Vertical, Ring or Tidy layout. Lines animate while a step runs and show running, completed, missing permission, failed and disconnected states.
 - **Cross-host permissions in place.** A missing Bot/Host direction is flagged on its connection and can be allowed with a checkbox inside Team work; the permission bar turns green once every direction is allowed.
 - **Autonomous `AskUserQuestion` resolution.** The default workflow policy answers supported question cards and records assumptions for review. Choose the pause policy when a human should answer. [Team work design](docs/teamwork-design.md)
+- **Long jobs hand off their files.** A step keeps waiting while its conversation is still working or queued. Video and file tasks pass their attachments to the next step, and you can open the original conversation to check progress.
+- **Your answer before the handoff.** When a step pauses on a question or confirmation, answer on the card or reply in plain text. The next handoff waits for you, and confirmed attachments stay with the final answer.
+- **Faster editing.** Click a card to replace its agent in place, reuse a past goal from the goal menu, and work with the edit assistant in a resizable chat panel.
 
 <p align="center"><sub>Actual UI with demonstration data · <a href="assets/product/README.md">Screenshot provenance</a> · <a href="docs/client/adhd-board-2026-10-17.md">ADHD design and verification</a></sub></p>
 
@@ -265,6 +268,15 @@ Team work workflows can use conversations on every connected host in your privat
 - **Pick the right tool.** A Superagent plans and delegates; Team work runs a workflow you define; ADHD keeps several conversations in view.
 
 <a id="whats-new"></a>
+### New since 1.8
+
+- **Team work.** Steps wait for long video and file tasks and pass their attachments to the next step. A workflow can pause for your answer before the next handoff, and confirmed attachments stay with the final result. Click a card to replace its agent in place, or reuse a past goal. [More](#teamwork-workspace)
+- **OpenCode.** OpenCode joins the native engines. Choose any `provider/model` it is set up for, and a Superagent can hand it tickets.
+- **Bots talk across hosts.** Turn on two-way messaging for ordinary Bots on two selected hosts, including Bots added later. Forward a message and its attachments to a conversation on another host and choose whether its Bot replies.
+- **Remote screen.** Controls recover more reliably after short interruptions and route changes. Desktop viewers get a compact fullscreen toolbar and optional remote audio on supported hosts, and phones can open the screen from a conversation.
+- **Desktop.** On Mac and Windows, updates download in the background and install when you restart. The side panel reopens recent documents and previews HTML, the Windows tray lists active conversations, and the workspace checks installed CLIs for updates.
+- **Phone and new Bots.** Tap the host name in Messages to see one host's conversations. When creating a Bot, browse the host's folders and see which Bots already use a directory.
+
 ### New in 1.8
 
 - **Team work.** Build reusable [workflows](#teamwork-workspace) from conversations on any of your hosts, or have a Bot design one with you.
@@ -300,15 +312,17 @@ Right-click a folder name or an empty area of the desktop list to group by host,
 
 ## Supported engines
 
-<p align="center"><img src="assets/product/engines.png" width="100%" alt="Supported engines: Codex (codex), Claude Code (claude), Kimi Code (kimi), DeepSeek Harness (dsh), Antigravity (agy), Pi (pi), oh-my-pi (omp)"></p>
+<p align="center"><img src="assets/product/engines.png" width="100%" alt="Supported engines: Codex (codex), Claude Code (claude), Kimi Code (kimi), DeepSeek Harness (dsh), Antigravity (agy), Pi (pi), oh-my-pi (omp), OpenCode (opencode)"></p>
 
-**Built on official native CLIs.** TaroBird does not reimplement agents. It runs the official command-line tools of Codex, Claude Code, Kimi Code, DeepSeek Harness, Antigravity, Pi and oh-my-pi (omp). A harness is the execution system around a model — its agent loop, tool use, context and session management — and the harness a provider builds and tunes for its own model brings out the best in it. TaroBird adds desktop and phone access, multi-Bot collaboration and a unified workspace on top.
+**Built on official native CLIs.** TaroBird does not reimplement agents. It runs the official command-line tools of Codex, Claude Code, Kimi Code, DeepSeek Harness, Antigravity, Pi, oh-my-pi (omp) and OpenCode. A harness is the execution system around a model — its agent loop, tool use, context and session management — and the harness a provider builds and tunes for its own model brings out the best in it. TaroBird adds desktop and phone access, multi-Bot collaboration and a unified workspace on top.
 
 **Improves as the CLIs evolve.** When a host's CLI is updated, its gains in execution, context handling and reliability carry straight into TaroBird's Bots. Available capabilities depend on the installed CLI, account and adapter, and new interfaces may require further TaroBird adaptation. [Engine capabilities](docs/client/capability-map.md)
 
 Install and sign in to any one engine on the computer that runs your Bots to get started; TaroBird does not include AI engines, model accounts or credits. See the [engine comparison](docs/details.md#engine-comparison) for adapter differences.
 
 **Pi, from 1.6.0:** [Pi native integration](docs/client/pi-engine.md) adds provider-aware model selection and native conversation controls for ordinary Bots. Pi is excluded from Superagent dispatch.
+
+**OpenCode, from 1.10.0:** TaroBird runs `opencode acp` as its own engine. Models are chosen as `provider/model`. OpenCode has no unified account quota, so TaroBird tracks each session's tokens and cost. A Superagent can dispatch tickets to OpenCode.
 
 **oh-my-pi (`omp`):** [oh-my-pi native integration](docs/client/omp-engine.md) connects directly to `omp --mode rpc-ui` via its dedicated v2 RPC protocol (per-prompt `prompt_result` + `session_settled`, `steer` / `follow_up` / `aside` queues, and native subagent task tracking) as a separate engine alongside Pi.
 
@@ -443,7 +457,7 @@ One Bot can hold many independent conversations that share its persona, model an
 <details>
 <summary><b>What is TaroBird?</b></summary>
 
-TaroBird is an open-source, self-hosted IM for AI agents, a chat-style ADE (agentic development environment). It runs the official CLIs of Codex, Claude Code, Kimi Code, DeepSeek Harness, Antigravity and Pi, plus oh-my-pi (omp), on computers or servers you control, and turns each one into a Bot you chat with from desktop or phone. Bots, conversations and files stay on your own hosts.
+TaroBird is an open-source, self-hosted IM for AI agents, a chat-style ADE (agentic development environment). It runs the official CLIs of Codex, Claude Code, Kimi Code, DeepSeek Harness, Antigravity, Pi and OpenCode, plus oh-my-pi (omp), on computers or servers you control, and turns each one into a Bot you chat with from desktop or phone. Bots, conversations and files stay on your own hosts.
 
 </details>
 
@@ -462,9 +476,9 @@ Yes. Install and sign in to both official CLIs on the host; each becomes a Bot i
 </details>
 
 <details>
-<summary><b>Does it work with Kimi Code, DeepSeek Harness, Antigravity and Pi?</b></summary>
+<summary><b>Does it work with Kimi Code, DeepSeek Harness, Antigravity, Pi and OpenCode?</b></summary>
 
-Yes. TaroBird runs the official `kimi`, `dsh`, `agy` and `pi` CLIs, plus oh-my-pi (`omp`), the same way it runs Codex and Claude Code. You install and sign in to each one yourself.
+Yes. TaroBird runs the official `kimi`, `dsh`, `agy`, `pi` and `opencode` CLIs, plus oh-my-pi (`omp`), the same way it runs Codex and Claude Code. You install and sign in to each one yourself.
 
 </details>
 

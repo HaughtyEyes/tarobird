@@ -563,10 +563,10 @@
     },
     {
       "path": "assets/product/engines.png",
-      "sha256": "1d8aae70c40b35cb3011ae7b7e7da90dcc346f1877ca3368013251ccbba213f4",
+      "sha256": "b36c16103cf5c2646e439acbf3c86ed10767b5c14709322a701716ff294e31e9",
       "reviewer": "claude",
       "method": "visual-review",
-      "note": "Reviewed synthetic product UI and documentation artwork for the 1.7.0 README refresh (zh/en/ja): visual review of every still and sampled animation frames on contact sheets, OCR of all stills and of six frames per animation, and metadata. Disposable Hubs, fictional hosts, conversations and data; no personal account, device, chat, path, address or credential data."
+      "note": "Reviewed documentation artwork for the 1.10 README update (zh/en/ja): the engine strip gains an OpenCode card drawn from the App's own opencode mark, and the covers' engine line ends with OpenCode; pixel diff against the previous files is limited to those additions. Visual review and metadata; no personal account, device, chat, path, address or credential data."
     },
     {
       "path": "assets/product/feature-changes-en.png",
@@ -1053,17 +1053,17 @@
     },
     {
       "path": "assets/tarobot-cover-zh.png",
-      "sha256": "605bedef69212626f83df1cf00fac7fb56f2da4825c4e32eec64052ed2070c80",
+      "sha256": "ca0439922989184e567389de99a8f211abbb5250f0266203522238832f932941",
       "reviewer": "claude",
       "method": "visual-review",
-      "note": "Reviewed synthetic product UI and documentation artwork for the 1.7.0 README refresh (zh/en/ja): visual review of every still and sampled animation frames on contact sheets, OCR of all stills and of six frames per animation, and metadata. Disposable Hubs, fictional hosts, conversations and data; no personal account, device, chat, path, address or credential data."
+      "note": "Reviewed documentation artwork for the 1.10 README update (zh/en/ja): the engine strip gains an OpenCode card drawn from the App's own opencode mark, and the covers' engine line ends with OpenCode; pixel diff against the previous files is limited to those additions. Visual review and metadata; no personal account, device, chat, path, address or credential data."
     },
     {
       "path": "assets/tarobot-cover.png",
-      "sha256": "009347d4a7c8652eedb590a16ecd7ef4f8dd5e9cf6efcc89abff760e61937910",
+      "sha256": "837b44da738925adf5d9a801ee5d84b7ff636e7d6a730f7a3a0017f8c2293a49",
       "reviewer": "claude",
       "method": "visual-review",
-      "note": "Reviewed synthetic product UI and documentation artwork for the 1.7.0 README refresh (zh/en/ja): visual review of every still and sampled animation frames on contact sheets, OCR of all stills and of six frames per animation, and metadata. Disposable Hubs, fictional hosts, conversations and data; no personal account, device, chat, path, address or credential data."
+      "note": "Reviewed documentation artwork for the 1.10 README update (zh/en/ja): the engine strip gains an OpenCode card drawn from the App's own opencode mark, and the covers' engine line ends with OpenCode; pixel diff against the previous files is limited to those additions. Visual review and metadata; no personal account, device, chat, path, address or credential data."
     },
     {
       "path": "client/android/app/src/main/res/mipmap-hdpi/ic_launcher.png",
@@ -3832,10 +3832,10 @@
     },
     {
       "path": "assets/tarobot-cover-ja.png",
-      "sha256": "bff8621830abaf1271a1d5c5c99b5b64f891d08afc69296a021e89bd1512a29e",
+      "sha256": "d33546d164faacd4d1d42bbddb8e17bbbe4c03158649c6625f9bd91b865eeb89",
       "reviewer": "claude",
       "method": "visual-review",
-      "note": "Reviewed synthetic product UI and documentation artwork for the 1.7.0 README refresh (zh/en/ja): visual review of every still and sampled animation frames on contact sheets, OCR of all stills and of six frames per animation, and metadata. Disposable Hubs, fictional hosts, conversations and data; no personal account, device, chat, path, address or credential data."
+      "note": "Reviewed documentation artwork for the 1.10 README update (zh/en/ja): the engine strip gains an OpenCode card drawn from the App's own opencode mark, and the covers' engine line ends with OpenCode; pixel diff against the previous files is limited to those additions. Visual review and metadata; no personal account, device, chat, path, address or credential data."
     },
     {
       "path": "assets/product/plugins-zh.png",
