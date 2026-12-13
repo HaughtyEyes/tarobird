@@ -50,7 +50,7 @@ test("desktop header: 工作区 · 侧边栏 · ⋯ are plain 18px icons, evenly
     const group = actions.locator("> .header-action-group");
     const header = page.locator(".host-workspace:not([hidden]) .conversation-main > .conversation-header");
     await expect(header).toHaveCSS("height", "48px");
-    await expect(header.locator(".header-heading-row h1")).toHaveCSS("font-size", "15.5px");
+    await expect(header.locator(".header-heading-row h1")).toHaveCSS("font-size", "16px");
     await expect(group.locator("> .workspace-rail-trigger")).toHaveCount(1);
     await expect(group.locator("> .side-panel-trigger")).toHaveAccessibleName("侧边栏");
     await expect(actions.locator(".workbench-trigger, .files-trigger, .side-trigger, .conversation-search-trigger, .plugin-menu-trigger, .plugin-panel-trigger, .header-divider")).toHaveCount(0);
