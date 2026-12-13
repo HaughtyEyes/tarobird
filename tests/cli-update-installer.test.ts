@@ -99,3 +99,37 @@ it("drains a cancelled installer before closing the Host", async () => {
   await expect(pending).rejects.toThrow("cli_update_timeout");
   expect(() => f.installer.install(f.request, async () => {})).toThrow("cli_update_busy");
 });
+
+it.skipIf(process.platform === "win32")("lets a native updater find its own launcher without importing the caller's PATH", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cli native bin "));
+  roots.push(root);
+  const file = path.join(root, "omp");
+  await writeFile(file, [
+    "#!/bin/sh", "set -eu",
+    '[ "$(command -v omp)" = "$0" ]',
+    '[ "$(command -v sh)" = "/usr/bin/sh" ] || [ "$(command -v sh)" = "/bin/sh" ]',
+    'case "$PATH" in *unexpected*|*/opt/homebrew/bin*|*/usr/local/bin*) exit 8 ;; esac',
+    '[ -z "${NODE_OPTIONS:-}" ]',
+    '[ -z "${CODEX_NON_INTERACTIVE:-}" ]',
+  ].join("\n"), { mode: 0o755 });
+  await writeFile(path.join(root, "sh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  await runCliInstall({ file, args: ["update"], kind: "native" }, { PATH: "unexpected", NODE_OPTIONS: "private" },
+    AbortSignal.timeout(5000), os.tmpdir());
+});
+
+it.skipIf(process.platform === "win32")("disables interactive setup for standalone Codex", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cli codex bin "));
+  roots.push(root);
+  const file = path.join(root, "codex");
+  await writeFile(file, '#!/bin/sh\n[ "$CODEX_NON_INTERACTIVE" = 1 ]\n', { mode: 0o755 });
+  await runCliInstall({ file, args: ["update"], kind: "native" }, { CODEX_NON_INTERACTIVE: "0" },
+    AbortSignal.timeout(5000), os.tmpdir());
+});
+
+it("rejects an installation that stops being managed while the owner check yields", async () => {
+  const f = await fixture();
+  await expect(f.installer.install(f.request, async () => {
+    f.plan.mockImplementation(async () => ({ kind: "different", file: process.execPath, args: [] }));
+  })).rejects.toThrow("cli_update_changed");
+  expect(f.run).not.toHaveBeenCalled();
+});

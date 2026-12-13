@@ -252,3 +252,69 @@ describe("official native installations", () => {
     await expect(cliInstallPlan("antigravity", agy, "1.5.0", "1.5.1", env)).resolves.toBeUndefined();
   });
 });
+
+describe.skipIf(platform.value === "win32")("managed macOS self-updaters", () => {
+  it("binds standalone Codex to the active package, architecture and manifest", async () => {
+    Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+    const launcher = path.join(temp, ".local", "bin", "codex");
+    const root = path.join(temp, ".codex", "packages", "standalone");
+    const target = process.arch === "arm64" ? "x86_64-apple-darwin" : "aarch64-apple-darwin";
+    const pkg = { layoutVersion: 1, variant: "codex", version: "0.177.3", target, entrypoint: "bin/codex" };
+    const release = path.join(root, "releases", pkg.version + "-" + target);
+    const manifest = path.join(release, "codex-package.json");
+    await write(path.join(release, "bin", "codex"), macho);
+    await link(path.join(root, "current"), release);
+    await link(launcher, path.join(root, "current", "bin", "codex"));
+    const plan = () => cliInstallPlan("codex", launcher, pkg.version, "0.177.4", { HOME: temp });
+    await expect(plan()).resolves.toBeUndefined();
+    await write(manifest, JSON.stringify(pkg));
+    await expect(plan()).resolves.toEqual({ file: launcher, kind: "native", args: ["update"] });
+    for (const invalid of [{ version: "0.177.2" }, { variant: "server" }, { target: "wrong" }, { entrypoint: "bin/other" }, { layoutVersion: 2 }]) {
+      await write(manifest, JSON.stringify({ ...pkg, ...invalid }));
+      await expect(plan()).resolves.toBeUndefined();
+    }
+    await write(manifest, JSON.stringify(pkg));
+    await rm(launcher);
+    await link(launcher, path.join(release, "bin", "codex"));
+    await expect(plan()).resolves.toBeUndefined();
+  });
+
+  it("recognizes Claude's managed bundle through both links but leaves custom launchers alone", async () => {
+    Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+    const launcher = path.join(temp, ".local", "bin", "claude");
+    const pinned = path.join(temp, ".local", "share", "claude", "versions", "2.1.345");
+    const bundle = "bundles/2.1.345@0123456789ab.01234567/claude.app/Contents/MacOS/claude";
+    const real = path.join(path.dirname(pinned), bundle);
+    await write(real, macho);
+    await link(pinned, bundle);
+    await link(launcher, pinned);
+    const plan = () => cliInstallPlan("claude", launcher, "2.1.345", "2.1.346", { HOME: temp });
+    await expect(plan()).resolves.toEqual({ file: launcher, kind: "native", args: ["update"] });
+    await expect(cliInstallPlan("claude", launcher, "2.1.344", "2.1.346", { HOME: temp })).resolves.toBeUndefined();
+    await rm(launcher);
+    await link(launcher, real);
+    await expect(plan()).resolves.toBeUndefined();
+  });
+
+  it("declines a native path containing a PATH separator", async () => {
+    Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+    const home = path.join(temp, "first:second");
+    const omp = path.join(home, ".local", "bin", "omp");
+    await write(omp, macho);
+    await expect(cliInstallPlan("omp", omp, "19.5.1", "19.6.0", { HOME: home })).resolves.toBeUndefined();
+  });
+
+  it("limits npm 12 install scripts to the exact packages that require them", async () => {
+    for (const [engine, name, entry] of [
+      ["claude", "@anthropic-ai/claude-code", "bin/claude.exe"],
+      ["kimi", "@moonshot-ai/kimi-code", "dist/main.mjs"],
+      ["opencode", "@opencode/cli", "bin/opencode.exe"],
+      ["pi", "@earendil-works/pi-coding-agent", "dist/cli.js"],
+    ] as const) {
+      const { npm, env, launcher } = await npmFixture(engine, name, entry, "2.3.0");
+      await write(path.resolve(npm, "../../package.json"), JSON.stringify({ name: "npm", version: "12.0.0", bin: "bin/npm-cli.js" }));
+      const plan = await cliInstallPlan(engine, launcher, "2.3.0", "2.3.1", env);
+      expect(plan?.args.slice(-2)).toEqual([engine === "pi" ? "--ignore-scripts" : "--allow-scripts=" + name + "@2.3.1", name + "@2.3.1"]);
+    }
+  });
+});

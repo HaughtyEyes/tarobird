@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, open, realpath } from "node:fs/promises";
+import { access, open, readlink, realpath } from "node:fs/promises";
 import path from "node:path";
 import { cliVersionSchema } from "../client-protocol/cli-updates.js";
 import type { HostEngine } from "../client-protocol/engine-settings.js";
@@ -60,7 +60,7 @@ async function nativeFile(file: string): Promise<boolean> {
     0xcafebabf, 0xbfbafeca].includes(bytes.readUInt32BE(0));
 }
 
-async function binEntry(root: string, name: string, command: string, version?: string): Promise<string | undefined> {
+async function binEntry(root: string, name: string, command: string, version?: string): Promise<{ entry: string; version: string } | undefined> {
   const manifest = path.join(root, "package.json");
   if (!samePath(await realpath(manifest), manifest)) return;
   const raw = await readLocal(manifest, 128 * 1024);
@@ -73,7 +73,7 @@ async function binEntry(root: string, name: string, command: string, version?: s
   const relative = bin.replace(/^\.\//, "");
   if (!/^[\w.@-]+(?:\/[\w.@-]+)*$/.test(relative) || relative.split("/").some(part => part === ".." || part === ".")) return;
   const entry = path.join(root, relative);
-  if (samePath(await realpath(entry), entry) && await readLocal(entry, 1, true)) return entry;
+  if (samePath(await realpath(entry), entry) && await readLocal(entry, 1, true)) return { entry, version: json.version };
 }
 
 function shimLines(text: string): string[] {
@@ -118,7 +118,7 @@ function envPath(env: NodeJS.ProcessEnv, key: string): string | undefined {
   return localAbsolute(file) ? path.normalize(file) : undefined;
 }
 
-async function npmRuntime(prefix: string, env: NodeJS.ProcessEnv): Promise<{ node: string; npm: string } | undefined> {
+async function npmRuntime(prefix: string, env: NodeJS.ProcessEnv): Promise<{ node: string; npm: string; npmVersion: string } | undefined> {
   const windows = process.platform === "win32";
   const home = envPath(env, windows ? "USERPROFILE" : "HOME");
   const standard = windows
@@ -147,7 +147,7 @@ async function npmRuntime(prefix: string, env: NodeJS.ProcessEnv): Promise<{ nod
       if (!samePath(node, realNode) && (windows || !/^node(?:@\d+)?\/[\w.-]+\/bin\/node$/.test(cellar))) continue;
       if (!await nativeFile(realNode)) continue;
       const npm = await binEntry(path.join(root, ...(windows ? [] : ["lib"]), "node_modules", "npm"), "npm", "npm");
-      if (npm && path.basename(npm) === "npm-cli.js") return { node, npm };
+      if (npm && path.basename(npm.entry) === "npm-cli.js") return { node, npm: npm.entry, npmVersion: npm.version };
     } catch { /* Try the other standard Node installations. */ }
   }
 }
@@ -162,7 +162,7 @@ async function npmPlan(engine: HostEngine, executable: string, current: string, 
   const prefix = windows ? dir : path.dirname(dir);
   if (prefix === path.parse(prefix).root) return;
   const root = path.join(prefix, ...(windows ? [] : ["lib"]), "node_modules", ...name.split("/"));
-  const entry = await binEntry(root, name, command, current);
+  const entry = (await binEntry(root, name, command, current))?.entry;
   if (!entry) return;
   if (windows) {
     if (!samePath(await realpath(executable), path.join(dir, path.basename(executable)))) return;
@@ -173,7 +173,11 @@ async function npmPlan(engine: HostEngine, executable: string, current: string, 
   if (!runtime) return;
   // These official packages ship a postinstall step. Claude and OpenCode use it
   // to replace a stub with their platform binary.
-  const scripts = engine === "claude" || engine === "kimi" || engine === "opencode" ? [] : ["--ignore-scripts"];
+  // npm 12 blocks postinstall by default. Permit just this publisher package,
+  // without changing the user's policy or authorizing dependency scripts.
+  const needsScripts = engine === "claude" || engine === "kimi" || engine === "opencode";
+  const scripts = !needsScripts ? ["--ignore-scripts"]
+    : Number(runtime.npmVersion.split(".")[0]) >= 12 ? ["--allow-scripts=" + name + "@" + latest] : [];
   // npm resolves these against the updater's fresh temporary working directory.
   return { file: runtime.node, kind: "npm", args: [
     runtime.npm, "install", "--global", "--prefix", prefix, "--registry", "https://registry.npmjs.org/",
@@ -196,6 +200,43 @@ async function brewClaude(executable: string, resolved: string, current: string)
   }
 }
 
+// A self-updater must manage the same installation the Host actually launches.
+// Do not infer ownership merely from a binary's name or the presence of a link.
+async function linksTo(file: string, expected: string) {
+  return path.resolve(path.dirname(file), await readlink(file)) === expected;
+}
+
+async function standaloneCodex(home: string, launcher: string, real: string, current: string) {
+  if (newerRelease("0.126.0", current) || current.includes("-")) return false;
+  const root = path.join(home, ".codex", "packages", "standalone");
+  // A translated Host and the selected package may have different architectures.
+  const target = ["aarch64-apple-darwin", "x86_64-apple-darwin"].find(arch =>
+    real === path.join(root, "releases", current + "-" + arch, "bin", "codex"));
+  if (!target) return false;
+  const active = path.join(root, "current");
+  const release = path.join(root, "releases", current + "-" + target);
+  if (!await linksTo(launcher, path.join(active, "bin", "codex")) || !await linksTo(active, release)) return false;
+  const manifest = path.join(release, "codex-package.json");
+  if (await realpath(manifest) !== manifest) return false;
+  const raw = await readLocal(manifest, 16 * 1024);
+  if (!raw) return false;
+  const pkg = JSON.parse(raw.toString("utf8"));
+  return pkg?.layoutVersion === 1 && pkg.variant === "codex" && pkg.version === current
+    && pkg.target === target && pkg.entrypoint === "bin/codex";
+}
+
+async function managedClaude(home: string, launcher: string, real: string, current: string) {
+  const versions = path.join(home, ".local", "share", "claude", "versions");
+  const pinned = path.join(versions, current);
+  if (real === pinned) return true;
+  // Recent installs keep the version link but point it into a versioned app bundle.
+  const bundles = path.join(versions, "bundles");
+  const bundle = path.relative(bundles, real).split(path.sep)[0]!;
+  return bundle.startsWith(current + "@") && /^[a-f0-9]{12}\.[a-f0-9]{8}$/.test(bundle.slice(current.length + 1))
+    && real === path.join(bundles, bundle, "claude.app", "Contents", "MacOS", "claude")
+    && await linksTo(launcher, pinned) && await linksTo(pinned, real);
+}
+
 async function nativePlan(engine: HostEngine, executable: string, current: string, latest: string, env: NodeJS.ProcessEnv): Promise<CliInstallPlan | undefined> {
   const windows = process.platform === "win32";
   const real = await realpath(executable);
@@ -211,6 +252,12 @@ async function nativePlan(engine: HostEngine, executable: string, current: strin
   let bin: string;
   let args: string[];
   switch (engine) {
+    case "codex":
+      if (windows) return;
+      // Only the official macOS standalone layout supports this update route.
+      bin = path.join(home, ".local", "bin");
+      args = ["update"];
+      break;
     case "claude":
       bin = path.join(home, ".local", "bin");
       args = ["update"];
@@ -236,11 +283,11 @@ async function nativePlan(engine: HostEngine, executable: string, current: strin
       return;
   }
   const launcher = path.join(bin, command);
-  if (!samePath(executable, launcher) || !samePath(await realpath(bin), bin)) return;
-  const expected = engine === "claude" && !windows
-    ? path.join(home, ".local", "share", "claude", "versions", current)
-    : launcher;
-  if (samePath(real, expected)) return { file: launcher, args, kind: "native" };
+  if (bin.includes(windows ? ";" : ":") || !samePath(executable, launcher) || !samePath(await realpath(bin), bin)) return;
+  const managed = engine === "codex" ? await standaloneCodex(home, launcher, real, current)
+    : engine === "claude" && !windows ? await managedClaude(home, launcher, real, current)
+    : samePath(real, launcher);
+  if (managed) return { file: launcher, args, kind: "native" };
 }
 
 /** Plan only from the Host-selected executable and normalized publisher versions. */

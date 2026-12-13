@@ -136,9 +136,27 @@ installation, the published version and owner access before starting one
 update at a time. It runs the updater in a temporary directory and verifies
 the installed version afterwards. Running Bots are not forcibly restarted.
 
+On macOS the Host recognizes OpenAI's standalone Codex release through its
+active package links and manifest. It checks OpenAI's standalone release feed
+and runs the selected launcher's non-interactive updater. The npm installation
+continues to use npm. Claude Code's versioned native app bundles are recognized
+through the managed version link. A custom wrapper or a link pinned directly
+to a release stays manual.
+
+Native updaters can find the selected launcher on a restricted search path
+after the operating system tools. A shell profile or Bot workspace cannot add
+entries to that path. For npm 12 and newer, the installer grants postinstall
+permission only to the exact Claude, Kimi or OpenCode package being installed.
+Other supported npm update plans keep lifecycle scripts disabled.
+
+DeepSeek checks the publisher's distribution tags together. An installed
+release candidate newer than the default tag can follow a newer release
+candidate on the preview tag. An installation matching the default tag stays
+there. Stable versions never switch to a preview through this check.
+
 The Host checks the effective executable for each supported built-in command
 with `--version`, at most two at once. It consults fixed public HTTPS endpoints
-for npm distribution tags, Claude Code releases or Homebrew casks, and the
+for npm distribution tags, standalone Codex, Claude Code, Homebrew casks and the
 Antigravity platform manifest. The requests identify the package or platform,
 without sending credentials, workspace data, executable paths or local version
 numbers. Claude Code honors its stable channel when applicable. Unknown

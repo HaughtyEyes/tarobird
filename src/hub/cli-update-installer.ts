@@ -23,10 +23,21 @@ function installEnvironment(plan: CliInstallPlan, source: NodeJS.ProcessEnv) {
     if (/^(?:home|userprofile|user|username|logname|systemroot|windir|programdata|programfiles|appdata|localappdata|homedrive|homepath|tmp|temp|tmpdir|lang|lc_all|https?_proxy|no_proxy|claude_config_dir)$/i.test(key)) env[key] = value;
   }
   const systemRoot = process.env.SystemRoot || "C:\\Windows";
-  const standard = process.platform === "win32"
+  // Native updaters can look themselves up by name. Keep OS utilities first,
+  // then the verified install ahead of secondary copies, never the caller's PATH.
+  const dirs = process.platform === "win32"
     ? [path.join(systemRoot, "System32"), systemRoot, path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0")]
-    : ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/opt/homebrew/bin", "/usr/local/bin"];
-  env.PATH = (plan.kind === "npm" ? [path.dirname(plan.file), ...standard] : standard).join(path.delimiter);
+    : ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+  const bin = path.dirname(plan.file);
+  if (plan.kind === "native") {
+    dirs.push(bin);
+    if (path.basename(plan.file) === "codex") env.CODEX_NON_INTERACTIVE = "1";
+  }
+  if (plan.kind === "npm") dirs.unshift(bin);
+  // A native updater should not discover a separate global package manager
+  // and try to migrate an unrelated installation.
+  if (process.platform !== "win32" && plan.kind !== "native") dirs.push("/opt/homebrew/bin", "/usr/local/bin");
+  env.PATH = [...new Set(dirs)].join(path.delimiter);
   if (process.platform === "win32") env.ComSpec = path.join(systemRoot, "System32", "cmd.exe");
   env.CI = "1";
   env.HOMEBREW_NO_AUTO_UPDATE = "1";
@@ -120,12 +131,15 @@ export class CliUpdateInstaller {
         AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
       if (published !== latest) throw changed();
       cwd = await mkdtemp(path.join(os.tmpdir(), "cli-install-"));
-      const confirmed = await this.offer(request, file, env);
-      if (confirmed?.installId !== installId) throw changed();
       await authorize();
+      // An owner check can yield. Verify the launcher chain again even if a
+      // replacement link points at the very same resolved binary.
+      const launchEnv = this.settings.environment();
+      const confirmed = await this.offer(request, file, launchEnv);
+      if (confirmed?.installId !== installId) throw changed();
       signal.throwIfAborted();
       if (file !== this.executable(engine) || realpathSync(file) !== confirmed.resolved) throw changed();
-      await this.run(confirmed.plan, env, signal, cwd);
+      await this.run(confirmed.plan, launchEnv, signal, cwd);
       await this.settings.refresh(true);
       if (this.executable(engine) !== file) throw changed();
       const version = await this.checker.probe(engine, file, this.settings.environment(), signal);
