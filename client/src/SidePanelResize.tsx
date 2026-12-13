@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { SIDE_PANEL_WIDTH_PROPERTY } from "./side-window-expansion.js";
+import { SIDE_DIVIDER_COMMITTED, SIDE_PANEL_WIDTH_PROPERTY } from "./side-window-expansion.js";
 import "./side-conversation.css";
 
 /** Shared width allocation and keyboard/pointer behavior for both right-hand surfaces. */
@@ -29,13 +29,19 @@ export function SidePanelResize({panel,visible,controls,label}: {panel:RefObject
     liveStyle()?.removeProperty(SIDE_PANEL_WIDTH_PROPERTY);
     document.documentElement.style.setProperty(SIDE_PANEL_WIDTH_PROPERTY, `${width}px`);
   };
+  // ResizeObserver can run after the next native resize. Finish a divider
+  // gesture synchronously so its updated chat width is the next baseline.
+  const commitDivider = useCallback(() => {
+    panel.current?.parentElement?.dispatchEvent(new Event(SIDE_DIVIDER_COMMITTED));
+  }, [panel]);
   const stopDrag = useCallback(() => {
     const pointer = drag.current?.pointer;
     if (pointer === undefined) return;
     drag.current = undefined;
     delete document.documentElement.dataset.sideResizing;
     if (splitter.current?.hasPointerCapture(pointer)) splitter.current.releasePointerCapture(pointer);
-  }, []);
+    commitDivider();
+  }, [commitDivider]);
   const resetWidth = () => {
     stopDrag();
     liveStyle()?.removeProperty(SIDE_PANEL_WIDTH_PROPERTY);
@@ -52,7 +58,7 @@ export function SidePanelResize({panel,visible,controls,label}: {panel:RefObject
   }, [visible, bounds, stopDrag]);
   return (
     <div ref={splitter} className="side-resize-handle" role="separator" aria-orientation="vertical" aria-controls={controls} aria-label={label} aria-valuemin={Math.round(size.min)} aria-valuemax={Math.round(size.max)} aria-valuenow={size.width} tabIndex={visible ? 0 : -1}
-      onDoubleClick={resetWidth}
+      onDoubleClick={() => { resetWidth(); commitDivider(); }}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0) return;
         event.preventDefault();
@@ -85,6 +91,7 @@ export function SidePanelResize({panel,visible,controls,label}: {panel:RefObject
           restoreDragWidth(drag.current);
           stopDrag();
         } else return;
+        commitDivider();
         event.preventDefault();
         event.stopPropagation();
       }}/>

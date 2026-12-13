@@ -72,7 +72,7 @@ test("manual reopen shows conversation-local previews and switching preserves th
     await recent.click();
     await expect(input).toHaveValue("# Alpine Road\n\n- [x] Review");
     await panel(page).getByRole("tab", { name: "笔记.md", exact: true }).click({ button: "right" });
-    await panel(page).getByRole("button", { name: "关闭标签", exact: true }).click();
+    await page.getByRole("menu", { name: "标签选项", exact: true }).getByRole("button", { name: "关闭标签", exact: true }).click();
     await expect(start).toBeVisible();
     await expect(recent).toHaveCount(1);
     await recent.click();
@@ -151,7 +151,7 @@ test("chart tabs split 1/2/3/4, maximize and dock without losing the main draft"
       await page.locator(".message-scroll").getByRole("button", { name: "在工作台打开", exact: true }).nth(index).click();
       await expect(panel(page).getByRole("tab", { name: `趋势图 ${index + 1}`, exact: true })).toBeVisible();
     }
-    const tabs = panel(page).getByRole("tab"); await expect(tabs).toHaveCount(4);
+    const tabs = panel(page).locator("[role=tab][data-tab-id]"); await expect(tabs).toHaveCount(4);
     await expect(panel(page).locator(".workbench-pane-header, .report-header, .workbench-status")).toHaveCount(0);
     const dock = await panel(page).evaluate(node => {
       const bounds = node.getBoundingClientRect(), main = document.querySelector(".conversation-main")!.getBoundingClientRect(), row = node.querySelector(".workbench-tabrow")!.getBoundingClientRect();
@@ -257,7 +257,7 @@ test("chart updates retain the tab and refuse invalid or deleted source data", a
     const tabId = (opened.result as { tabId: string }).tabId, target = { ...opened.target, tabId };
     const updatedSource = { messageId: f.messages[1].id, blockIndex: 0, version: f.messages[1].version };
     expect(await f.command({ requestId: "change-chart", operation: "chart.update", target, payload: { previousSource: source, source: updatedSource } })).toMatchObject({ status: "applied", saved: true, result: { tabId } });
-    await expect(panel(page).locator(".inline-report")).toHaveAttribute("aria-label", "趋势图 2"); await expect(panel(page).getByRole("tab")).toHaveCount(1);
+    await expect(panel(page).locator(".inline-report")).toHaveAttribute("aria-label", "趋势图 2"); await expect(panel(page).locator("[role=tab][data-tab-id]")).toHaveCount(1);
     expect(await f.command({ requestId: "wrong-source", operation: "chart.update", target, payload: { previousSource: updatedSource, source: { messageId: "missing", blockIndex: 0, version: 0 } } })).toMatchObject({ status: "not_executed" });
     await expect(panel(page).locator(".inline-report")).toHaveAttribute("aria-label", "趋势图 2");
     const failed = await f.hub.store.publishBotMessage("alpha", { conversationId: f.conversation.id, status: "complete", blocks: [widgetBlock({ title: "失败候选", summary: "验证错误回滚", html: "<main><h3>失败候选</h3><script>throw new Error('workbench-fixture-failure')</script></main>" })] });
@@ -281,9 +281,11 @@ test("one local board has only one writable window and reopens after the owner l
     expect(await f.command({ requestId: "owned-board", operation: "whiteboard.create", payload: { title: "同机白板" } })).toMatchObject({ status: "applied", saved: true });
     await expect(panel(page).locator(".workbench-canvas-status")).toContainText("已保存在本机");
     other = await context.newPage(); await other.goto(f.hub.url); await waitForClientOnline(other); await selectConversation(other, f.conversation.title); await open(other);
+    await panel(other).locator(".side-recents").getByRole("button", { name: "同机白板" }).click();
     await expect(panel(other).locator(".workbench-canvas-status")).toContainText("另一窗口正在编辑");
     await panel(page).getByRole("button", { name: "返回聊天", exact: true }).click(); await expect(panel(page)).toBeHidden();
     await other.reload(); await waitForClientOnline(other); await selectConversation(other, f.conversation.title); await open(other);
+    await panel(other).locator(".side-recents").getByRole("button", { name: "同机白板" }).click();
     await expect(panel(other).locator(".workbench-canvas-status")).toContainText("已保存在本机");
   } finally { await other?.close(); await f.close(); }
 });
@@ -292,7 +294,7 @@ test("phone single-page viewing preserves desktop split layout and the original 
   const f = await fixture(page);
   try {
     for (let index = 0; index < 2; index++) await page.locator(".message-scroll").getByRole("button", { name: "在工作台打开", exact: true }).nth(index).click();
-    await panel(page).getByRole("tab").first().click({ button: "right" }); await page.getByRole("menu", { name: "标签选项", exact: true }).getByRole("button", { name: "加入分屏", exact: true }).click();
+    await panel(page).locator("[role=tab][data-tab-id]").first().click({ button: "right" }); await page.getByRole("menu", { name: "标签选项", exact: true }).getByRole("button", { name: "加入分屏", exact: true }).click();
     await expect(panel(page).locator(".workbench-panes")).toHaveAttribute("data-count", "2");
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(panel(page).locator(".workbench-pane:visible")).toHaveCount(1); await expect(page.locator(".conversation-main .composer-wrap")).toBeVisible();
@@ -315,7 +317,7 @@ test("phone workbench stays aligned after returning from the conversation list",
     const composer = page.locator(".conversation-main textarea").last();
     await composer.fill("返回后仍保留的草稿");
     await composer.blur();
-    await open(page);
+    await page.getByRole("button", { name: "工作台", exact: true }).click();
     await panel(page).getByRole("button", { name: "白板", exact: true }).click();
     const board = panel(page).locator(".workbench-canvas");
     await expect(board).toHaveAttribute("data-board-saved", "true");

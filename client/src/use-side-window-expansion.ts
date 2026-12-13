@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { isDesktop, isElectron, invoke } from "./desktop-bridge.js";
-import { createSideWindowExpansion, SIDE_PANEL_WIDTH_PROPERTY, sideWindowLivePanelWidth, sideWindowOpeningPanelWidth, type SideWindowPort } from "./side-window-expansion.js";
+import { createSideWindowExpansion, SIDE_DIVIDER_COMMITTED, SIDE_PANEL_WIDTH_PROPERTY, sideWindowLivePanelWidth, sideWindowOpeningPanelWidth, type SideWindowPort } from "./side-window-expansion.js";
 
 async function nativeWindow(): Promise<SideWindowPort> {
   if (isElectron()) return {
@@ -87,6 +87,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
       stableBase = readBase();
       protect();
     };
+    shell.addEventListener(SIDE_DIVIDER_COMMITTED, protect);
     const observer = new ResizeObserver(protect);
     let observedSide: HTMLElement | undefined;
     const observeSide = () => {
@@ -202,6 +203,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
     } });
     window.addEventListener("resize", resized);
     return () => {
+      shell.removeEventListener(SIDE_DIVIDER_COMMITTED, protect);
       active = false; observer.disconnect(); panelObserver.disconnect(); clearTimeout(revealTimeout); clearTimeout(modeTimeout); clearResizeHold(); window.removeEventListener("resize", resized);
       resetLiveAllocation.current = undefined;
       shell.style.removeProperty(SIDE_PANEL_WIDTH_PROPERTY);

@@ -15,6 +15,7 @@ export type SideWindowRequest = {
   changed(state: { expanded: boolean; viewport: number; panel: number; sidebar: number }): void;
 };
 export const SIDE_PANEL_WIDTH_PROPERTY = "--side-panel-width";
+export const SIDE_DIVIDER_COMMITTED = "side-divider-committed";
 const MINIMUM_EXPANDED_PANEL = 320;
 
 export function sideWindowOpeningPanelWidth(viewport: number, preferred?: number): number {
