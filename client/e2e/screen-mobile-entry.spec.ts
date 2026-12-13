@@ -107,6 +107,8 @@ for (const width of [390, 950]) test(`native phone uses More while keeping wide/
       await more.click();
       const entry = moreDialog.getByRole("button", { name: "查看屏幕", exact: true });
       await expect(entry).toHaveCount(1);
+      await expect(entry.locator("svg").first()).toHaveAttribute("width", "20");
+      await expect(entry.locator("svg path[fill=currentColor]")).toHaveCount(1);
       // A resize across the phone breakpoint must not remove actions from an open sheet.
       await page.setViewportSize({ width: 844, height: width });
       await expect(moreDialog.getByRole("button", { name: "屏幕控制设置", exact: true })).toBeVisible();
