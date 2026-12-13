@@ -5,7 +5,7 @@
 <h3 align="center">开源 ADE + IM：像聊天一样指挥电脑上的 AI 智能体。<br>开发者顺手，普通人也会用；桌面与手机，延续同一段对话。</h3>
 
 <p align="center">
-  Codex · Claude Code · Kimi Code · DeepSeek Harness · Antigravity · Pi · oh-my-pi (omp)
+  Codex · Claude Code · Kimi Code · DeepSeek Harness · Antigravity · Pi · oh-my-pi (omp) · OpenCode
 </p>
 
 <p align="center">
@@ -138,6 +138,9 @@ Team work 工作流可以用到私有网络内每台已连接主机上的对话�
 - **排布与动态连线。** 卡片可自由拖动、带磁吸对齐，也可一键切换横向流、竖向流、环形围坐或自由微整。步骤运行时连线会流动，并区分运行中、已完成、未授权、失败和断开连接等状态。
 - **跨主机授权就地完成。** 缺少的 `源 Host/Bot → 目标 Host/Bot` 方向会标在对应连线上，在 Team work 里勾选即可放行；所有方向都已允许时，权限栏显示为绿色。
 - **工作流内自主回答 `AskUserQuestion`。** 默认策略会自动回答受支持的提问卡，并保留假设供事后查阅。需要人工回答时，可选暂停策略。[Team work 设计文档](docs/teamwork-design.md)
+- **长任务也能接力。** 对话还在工作或排队时，步骤会一直等；生成视频、文件这类任务会把附件交给下一步，中途可以打开原对话看进度。
+- **先等你回答，再交接。** 步骤因提问或确认而暂停时，可以在卡片上直接选，也可以直接回一句话；下一步会等你回答后再开始，确认过的附件会和最终答案一起保留。
+- **改流程更顺手。** 点卡片可以原地替换 Bot 或对话，过去的总体目标可以从目标菜单里复用，让 Bot 帮你改流程时用的是可调大小的对话面板。
 
 <p align="center"><sub>截图为真实界面，使用演示数据 · <a href="assets/product/README.md">截图来源</a> · <a href="docs/client/adhd-board-2026-10-17.md">ADHD 设计与验证</a></sub></p>
 
@@ -265,6 +268,15 @@ Team work 工作流可以用到私有网络内每台已连接主机上的对话�
 - **各有分工。** 幕僚长负责拆解与派发；Team work 执行你预先定义的流程；ADHD 用于同时查看多个对话。
 
 <a id="whats-new"></a>
+### 1.8 之后的新功能
+
+- **Team work。** 生成视频、文件这类长任务会等它完成，再把附件交给下一步。流程可以停下来等你回答再交接，确认过的附件会和最终结果一起保留。点卡片可以原地替换 Bot，以前用过的总体目标也能直接再选。[详细](#teamwork-workspace)
+- **OpenCode。** 新增 OpenCode 原生引擎：按 `provider/model` 选择已配置的模型，幕僚长也可以把工单派给它。
+- **跨主机 Bot 互通。** 可以为两台选定主机上的普通 Bot 开启双向消息，之后新加的 Bot 也包括在内。消息连同附件可以转发到另一台主机的对话，并选择是否让那边的 Bot 回复。
+- **远程看屏。** 短暂中断或线路切换后，操作恢复更可靠。桌面端全屏时工具栏更紧凑，支持的主机可选传输远程声音；手机也可以直接从对话里打开屏幕。
+- **桌面端。** Mac 和 Windows 可在后台下载更新，重启时再安装。侧边面板可以重新打开最近的文档、预览 HTML；Windows 托盘会列出进行中的对话；工作区可以检查已安装 CLI 的更新。
+- **手机与新建 Bot。** 在「消息」页点顶部主机名，即可只看这台主机的对话。新建 Bot 时可以浏览主机上的目录，并看到哪些 Bot 已在使用该目录。
+
 ### 1.8 新功能
 
 - **Team work。** 用任意主机上的对话搭建可复用的[工作流](#teamwork-workspace)，也可以让 Bot 和你一起设计。
@@ -300,15 +312,17 @@ Team work 工作流可以用到私有网络内每台已连接主机上的对话�
 
 ## 支持的引擎
 
-<p align="center"><img src="assets/product/engines.png" width="100%" alt="支持的引擎：Codex（codex）、Claude Code（claude）、Kimi Code（kimi）、DeepSeek Harness（dsh）、Antigravity（agy）、Pi（pi）、oh-my-pi（omp）"></p>
+<p align="center"><img src="assets/product/engines.png" width="100%" alt="支持的引擎：Codex（codex）、Claude Code（claude）、Kimi Code（kimi）、DeepSeek Harness（dsh）、Antigravity（agy）、Pi（pi）、oh-my-pi（omp）、OpenCode（opencode）"></p>
 
-**基于官方原生 CLI 构建。** TaroBird 不重新实现智能体，而是直接调用 Codex、Claude Code、Kimi Code、DeepSeek Harness、Antigravity、Pi 与 oh-my-pi（omp）的官方命令行工具。Harness 是模型背后的执行系统，涵盖智能体循环、工具调用、上下文与会话管理；由模型厂商亲自打磨的 harness，最能发挥模型的能力。TaroBird 在此之上提供桌面与手机入口、多 Bot 协作与统一的对话界面。
+**基于官方原生 CLI 构建。** TaroBird 不重新实现智能体，而是直接调用 Codex、Claude Code、Kimi Code、DeepSeek Harness、Antigravity、Pi、oh-my-pi（omp）与 OpenCode 的官方命令行工具。Harness 是模型背后的执行系统，涵盖智能体循环、工具调用、上下文与会话管理；由模型厂商亲自打磨的 harness，最能发挥模型的能力。TaroBird 在此之上提供桌面与手机入口、多 Bot 协作与统一的对话界面。
 
 **随上游演进持续增强。** 主机上的 CLI 升级后，其在执行、上下文处理与稳定性方面的改进会直接惠及 TaroBird 中的 Bot。具体能力取决于所安装的 CLI、账号与适配器，新增接口可能需要 TaroBird 进一步适配。[引擎能力对照](docs/client/capability-map.md)
 
 在运行 Bot 的电脑上安装并登录任意一种引擎即可开始使用；TaroBird 不附带 AI 引擎、模型账号或额度。各引擎的适配差异见[引擎对照](docs/details.zh-CN.md#引擎对照)。
 
 **1.6.0 起支持 Pi：** [Pi 原生接入](docs/client/pi-engine.md)，按提供商选择模型，并支持原生对话控制。Pi 仅作为普通 Bot，不加入幕僚长及其派工引擎。
+
+**1.10.0 起支持 OpenCode：** TaroBird 以独立引擎运行 `opencode acp`。模型按 `provider/model` 选择；OpenCode 没有统一的账号额度接口，TaroBird 统计每个会话的 token 用量和费用。幕僚长可以把工单派给 OpenCode。
 
 **oh-my-pi（`omp`）原生接入：** [oh-my-pi 引擎接入说明](docs/client/omp-engine.md)，作为独立引擎接入 `omp --mode rpc-ui` 协议（支持 v2 协议协商、`prompt_result` + `session_settled` 轮次边界、三队列 `steer` / `follow_up` / `aside` 及原生子代理任务面板），与 Pi 并存且互不混淆。
 
@@ -443,7 +457,7 @@ Dot、Grok 等能够执行命令的助手，也可以通过 CLI 调用 TaroBird 
 <details>
 <summary><b>TaroBird 是什么？</b></summary>
 
-TaroBird 是开源、自托管的 AI 智能体 IM，也是一个聊天式的 ADE（智能体开发环境）。它在你自己的电脑或服务器上运行 Codex、Claude Code、Kimi Code、DeepSeek Harness、Antigravity、Pi 的官方 CLI，以及 oh-my-pi（omp），把每个 CLI 变成一个 Bot，在桌面或手机上像聊天一样使用。Bot、对话和文件都留在你自己的主机上。
+TaroBird 是开源、自托管的 AI 智能体 IM，也是一个聊天式的 ADE（智能体开发环境）。它在你自己的电脑或服务器上运行 Codex、Claude Code、Kimi Code、DeepSeek Harness、Antigravity、Pi、OpenCode 的官方 CLI，以及 oh-my-pi（omp），把每个 CLI 变成一个 Bot，在桌面或手机上像聊天一样使用。Bot、对话和文件都留在你自己的主机上。
 
 </details>
 
@@ -462,9 +476,9 @@ TaroBird 是开源、自托管的 AI 智能体 IM，也是一个聊天式的 ADE
 </details>
 
 <details>
-<summary><b>支持 Kimi Code、DeepSeek Harness、Antigravity（反重力）和 Pi 吗？</b></summary>
+<summary><b>支持 Kimi Code、DeepSeek Harness、Antigravity（反重力）、Pi 和 OpenCode 吗？</b></summary>
 
-支持。TaroBird 运行官方的 `kimi`、`dsh`、`agy`、`pi` CLI，以及 oh-my-pi（`omp`），用法和 Codex、Claude Code 一样。各家 CLI 需要你自己安装并登录。
+支持。TaroBird 运行官方的 `kimi`、`dsh`、`agy`、`pi`、`opencode` CLI，以及 oh-my-pi（`omp`），用法和 Codex、Claude Code 一样。各家 CLI 需要你自己安装并登录。
 
 </details>
 

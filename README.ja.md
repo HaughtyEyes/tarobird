@@ -5,7 +5,7 @@
 <h3 align="center">メッセージアプリのように使える、オープンソースの ADE。<br>コンピュータ上の AI エージェントと、デスクトップからもスマートフォンからもチャットできます。開発者にも一般のユーザーにも向けて作られています。</h3>
 
 <p align="center">
-  Codex · Claude Code · Kimi Code · DeepSeek Harness · Antigravity · Pi · oh-my-pi (omp)
+  Codex · Claude Code · Kimi Code · DeepSeek Harness · Antigravity · Pi · oh-my-pi (omp) · OpenCode
 </p>
 
 <p align="center">
@@ -138,6 +138,9 @@ Team work のワークフローでは、プライベートネットワーク内�
 - **レイアウトと動く接続線。** カードはスナップ付きで自由に動かせるほか、横フロー、縦フロー、リング、微調整のレイアウトに切り替えられます。実行中のステップでは線が流れ、実行中、完了、権限不足、失敗、切断の状態を区別して表示します。
 - **ホストをまたぐ権限をその場で。** 足りない Bot/Host の方向は接続線に表示され、Team work 内のチェックボックスで許可できます。すべての方向が許可されると権限バーは緑色になります。
 - **`AskUserQuestion` に自動で回答。** 既定のポリシーは対応する質問カードに自動で回答し、置いた前提を記録します。人が答えるべき場合は一時停止ポリシーを選べます。[Team work の設計](docs/teamwork-design.md)
+- **長いジョブもファイルを引き継ぐ。** 会話が作業中またはキュー待ちの間、ステップは完了を待ちます。動画やファイルを作るタスクは添付ファイルを次のステップに渡し、途中で元の会話を開いて進捗を確認できます。
+- **引き継ぎの前にあなたの回答を。** ステップが質問や確認で一時停止したら、カード上で答えるか、テキストでそのまま返信できます。次の引き継ぎはあなたの回答を待ち、確認済みの添付ファイルは最終回答と一緒に残ります。
+- **編集がもっと手軽に。** カードをクリックしてエージェントをその場で差し替え、過去のゴールをゴールメニューから再利用し、サイズを変えられるチャットパネルで編集アシスタントと相談できます。
 
 <p align="center"><sub>実際の UI とデモデータ · <a href="assets/product/README.md">スクリーンショットの出典</a> · <a href="docs/client/adhd-board-2026-10-17.md">ADHD の設計と検証</a></sub></p>
 
@@ -265,6 +268,15 @@ Team work のワークフローでは、プライベートネットワーク内�
 - **用途に合ったツールを。** Superagent は計画と委任を担い、Team work はあなたが定義したワークフローを実行し、ADHD は複数の会話を同時に表示します。
 
 <a id="whats-new"></a>
+### 1.8 以降の新機能
+
+- **Team work。** 動画やファイルを作る長いタスクの完了を待ち、添付ファイルを次のステップに渡します。ワークフローは一時停止して、あなたの回答を待ってから引き継げます。確認済みの添付ファイルは最終結果と一緒に残ります。カードをクリックしてエージェントをその場で差し替えたり、過去のゴールを再利用したりできます。[詳しく](#teamwork-workspace)
+- **OpenCode。** OpenCode がネイティブエンジンに加わりました。設定済みのモデルを `provider/model` 形式で選べ、Superagent からチケットを割り当てることもできます。
+- **ホストをまたいだ Bot 同士のやり取り。** 選んだ 2 台のホスト上の通常の Bot 同士で双方向メッセージを有効にできます。後から追加した Bot も対象です。メッセージを添付ファイルごと別のホストの会話に転送し、その Bot に返信させるかどうかを選べます。
+- **リモート画面。** 短い中断や経路の切り替えのあとも、操作がより確実に復帰します。デスクトップのビューアーには全画面用のコンパクトなツールバーと、対応ホストでのリモート音声（任意）が加わり、スマートフォンでは会話から画面を開けます。
+- **デスクトップ。** Mac と Windows では、更新をバックグラウンドでダウンロードし、再起動時にインストールします。サイドパネルから最近のドキュメントを開き直したり HTML をプレビューしたりでき、Windows のトレイには作業中の会話が表示され、ワークスペースからインストール済み CLI の更新を確認できます。
+- **スマートフォンと Bot の作成。** 「メッセージ」上部のホスト名をタップすると、そのホストの会話だけを表示します。Bot の作成時にはホスト上のフォルダを参照でき、そのディレクトリを使っている Bot も確認できます。
+
 ### 1.8 の新機能
 
 - **Team work。** どのホストの会話からでも再利用できる[ワークフロー](#teamwork-workspace)を組み立てられ、Bot と一緒に設計することもできます。
@@ -300,15 +312,17 @@ Team work のワークフローでは、プライベートネットワーク内�
 
 ## 対応エンジン
 
-<p align="center"><img src="assets/product/engines.png" width="100%" alt="対応エンジン：Codex（codex）、Claude Code（claude）、Kimi Code（kimi）、DeepSeek Harness（dsh）、Antigravity（agy）、Pi（pi）、oh-my-pi（omp）"></p>
+<p align="center"><img src="assets/product/engines.png" width="100%" alt="対応エンジン：Codex（codex）、Claude Code（claude）、Kimi Code（kimi）、DeepSeek Harness（dsh）、Antigravity（agy）、Pi（pi）、oh-my-pi（omp）、OpenCode（opencode）"></p>
 
-**公式のネイティブ CLI 上に構築。** TaroBird はエージェントを再実装しません。Codex、Claude Code、Kimi Code、DeepSeek Harness、Antigravity、Pi、oh-my-pi（omp）の公式コマンドラインツールをそのまま実行します。ハーネスとは、エージェントループ、ツールの使用、コンテキストやセッションの管理など、モデルを取り巻く実行システムのことです。提供元が自社モデルのために構築・調整したハーネスこそが、そのモデルの力を最大限に引き出します。TaroBird はその上に、デスクトップとスマートフォンからのアクセス、複数 Bot の共同作業、統一されたワークスペースを加えます。
+**公式のネイティブ CLI 上に構築。** TaroBird はエージェントを再実装しません。Codex、Claude Code、Kimi Code、DeepSeek Harness、Antigravity、Pi、oh-my-pi（omp）、OpenCode の公式コマンドラインツールをそのまま実行します。ハーネスとは、エージェントループ、ツールの使用、コンテキストやセッションの管理など、モデルを取り巻く実行システムのことです。提供元が自社モデルのために構築・調整したハーネスこそが、そのモデルの力を最大限に引き出します。TaroBird はその上に、デスクトップとスマートフォンからのアクセス、複数 Bot の共同作業、統一されたワークスペースを加えます。
 
 **CLI の進化とともに向上。** ホスト上の CLI が更新されると、実行、コンテキスト処理、信頼性の改善がそのまま TaroBird の Bot に反映されます。利用できる機能はインストールされた CLI、アカウント、アダプターによって異なり、新しいインターフェースには TaroBird 側の追加対応が必要になる場合があります。[エンジンの機能](docs/client/capability-map.md)
 
 使い始めるには、Bot を実行するコンピュータにいずれか 1 つのエンジンをインストールしてサインインしてください。TaroBird には AI エンジン、モデルのアカウント、クレジットは含まれていません。アダプターごとの違いは[エンジン比較](docs/details.md#engine-comparison)をご覧ください。
 
 **Pi（1.6.0 から）：** [Pi のネイティブ統合](docs/client/pi-engine.md)により、通常の Bot で、プロバイダーに応じたモデル選択とネイティブの会話操作を使えます。Pi は Superagent の割り当て対象には含まれません。
+
+**OpenCode（1.10.0 から）：** TaroBird は `opencode acp` を独立したエンジンとして実行します。モデルは `provider/model` 形式で選びます。OpenCode にはアカウント共通のクォータ API がないため、TaroBird はセッションごとのトークン数と費用を記録します。Superagent から OpenCode にチケットを割り当てることもできます。
 
 **oh-my-pi（`omp`）：** [oh-my-pi のネイティブ統合](docs/client/omp-engine.md)は、Pi とは別のエンジンとして、専用の v2 RPC プロトコル（プロンプトごとの `prompt_result` + `session_settled`、`steer` / `follow_up` / `aside` キュー、ネイティブのサブエージェントタスク追跡）で `omp --mode rpc-ui` に直接接続します。
 
@@ -441,7 +455,7 @@ Dot や Grok のようにコマンドを実行できるアシスタントも、C
 <details>
 <summary><b>TaroBird とは何ですか？</b></summary>
 
-TaroBird は、AI エージェントのためのオープンソース・セルフホスト型 IM であり、チャット形式の ADE（エージェント開発環境）です。あなたが管理するコンピュータやサーバー上で、Codex、Claude Code、Kimi Code、DeepSeek Harness、Antigravity、Pi の公式 CLI と oh-my-pi（omp）を実行し、それぞれをデスクトップやスマートフォンからチャットできる Bot にします。Bot、会話、ファイルはすべて自分のホストに保存されます。
+TaroBird は、AI エージェントのためのオープンソース・セルフホスト型 IM であり、チャット形式の ADE（エージェント開発環境）です。あなたが管理するコンピュータやサーバー上で、Codex、Claude Code、Kimi Code、DeepSeek Harness、Antigravity、Pi、OpenCode の公式 CLI と oh-my-pi（omp）を実行し、それぞれをデスクトップやスマートフォンからチャットできる Bot にします。Bot、会話、ファイルはすべて自分のホストに保存されます。
 
 </details>
 
@@ -460,9 +474,9 @@ TaroBird は、AI エージェントのためのオープンソース・セル�
 </details>
 
 <details>
-<summary><b>Kimi Code、DeepSeek Harness、Antigravity、Pi にも対応していますか？</b></summary>
+<summary><b>Kimi Code、DeepSeek Harness、Antigravity、Pi、OpenCode にも対応していますか？</b></summary>
 
-はい。TaroBird は、Codex や Claude Code と同じように、公式の `kimi`、`dsh`、`agy`、`pi` CLI と oh-my-pi（`omp`）を実行します。それぞれのインストールとサインインはご自身で行います。
+はい。TaroBird は、Codex や Claude Code と同じように、公式の `kimi`、`dsh`、`agy`、`pi`、`opencode` CLI と oh-my-pi（`omp`）を実行します。それぞれのインストールとサインインはご自身で行います。
 
 </details>
 
