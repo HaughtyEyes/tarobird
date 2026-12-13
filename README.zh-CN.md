@@ -128,7 +128,7 @@ Team work 工作流可以用到私有网络内每台已连接主机上的对话�
 <p align="center">从侧栏打开 Flow · TW，把任意已连接主机上的对话或 Bot 拖进画布，再把各步骤连起来。<br>给工作流写好总任务目标即可运行；保存后可以换一份新简报再次运行。</p>
 
 <p align="center">
-  <a href="assets/product/teamwork-zh.png"><img src="assets/product/teamwork-demo-zh.gif" width="100%" alt="Team work 演示：从侧栏的 Flow · TW 进入 Team work；已保存的「产品简报」工作流用交接连线和审阅回环连起两台主机上的四个对话；填写总目标后开始执行，卡片依次从运行中变为已完成"></a>
+  <a href="assets/product/teamwork-zh.png"><img src="assets/product/teamwork-demo-zh.gif" width="100%" alt="Team work 演示：从侧栏的 Flow · TW 进入 Team work；已保存的「产品简报」工作流用交接连线和审阅回环连起两台主机上的四个对话；从「历史目标」里选出总目标后开始执行，卡片依次从运行中变为已完成"></a>
 </p>
 <p align="center"><sub>桌面端 · macOS / Windows · 真实界面与演示数据；Bot 回复为预设脚本，未运行模型 · <a href="assets/product/teamwork-zh.png">查看原图</a> · <a href="docs/teamwork-design.md">Team work 设计文档</a></sub></p>
 

@@ -128,7 +128,7 @@ Team work のワークフローでは、プライベートネットワーク内�
 <p align="center">サイドバーの Flow · TW を開き、接続中のどのホストの会話や Bot でもキャンバスにドラッグして、ステップをつなぎます。<br>ワークフローに全体目標を入れて実行し、保存すれば新しい指示で何度でも実行できます。</p>
 
 <p align="center">
-  <a href="assets/product/teamwork-ja.png"><img src="assets/product/teamwork-demo-ja.gif" width="100%" alt="Team work のデモ：サイドバーの Flow · TW から Team work を開く。保存済みの「プロダクトブリーフ」ワークフローが、2 台のホストにある 4 つの会話を受け渡しの線とレビューループでつなぐ。全体目標を入力して実行すると、各カードが実行中から完了へ進む"></a>
+  <a href="assets/product/teamwork-ja.png"><img src="assets/product/teamwork-demo-ja.gif" width="100%" alt="Team work のデモ：サイドバーの Flow · TW から Team work を開く。保存済みの「プロダクトブリーフ」ワークフローが、2 台のホストにある 4 つの会話を受け渡しの線とレビューループでつなぐ。「過去の目標」から全体目標を選んで実行すると、各カードが実行中から完了へ進む"></a>
 </p>
 <p align="center"><sub>デスクトップ専用 · macOS / Windows · 実際の画面とデモデータ。Bot の返信は台本で、モデルは実行していません · <a href="assets/product/teamwork-ja.png">原寸画像</a> · <a href="docs/teamwork-design.md">Team work 仕様</a></sub></p>
 
