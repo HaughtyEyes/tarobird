@@ -15,6 +15,7 @@
   <a href="https://testflight.apple.com/join/ByFWEfFW"><b>iOS TestFlight beta</b></a> &nbsp;·&nbsp;
   <a href="docs/client/web-client.md"><b>Web</b></a> &nbsp;·&nbsp;
   <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
+  <a href="#whats-new">What’s new</a> &nbsp;·&nbsp;
   <a href="#connection-options">Connection options</a> &nbsp;·&nbsp;
   <a href="docs/details.md">Details</a> &nbsp;·&nbsp;
   <a href="#faq">FAQ</a> &nbsp;·&nbsp;
@@ -450,11 +451,12 @@ Right-click a folder name or an empty area of the desktop list to group by host,
 <a id="whats-new"></a>
 ## What's new
 
+- **Relay certificate reminders in 1.10.1.** Close a reminder on this device without dismissing it elsewhere. If the risk increases, you’ll see a new reminder that you can also close. Even an expanded reminder leaves the first message visible.
 - **Team work.** Steps wait for long video and file tasks and pass their attachments to the next step. A workflow can pause for your answer before the next handoff, and confirmed attachments stay with the final result. Click a card to replace its agent in place, or reuse a past goal. [More](#teamwork-workspace)
 - **OpenCode.** OpenCode joins the native engines. Choose any `provider/model` it is set up for, and a Superagent can hand it tickets.
 - **Bots talk across hosts.** Turn on two-way messaging for ordinary Bots on two selected hosts, including Bots added later. Forward a message and its attachments to a conversation on another host and choose whether its Bot replies.
 - **Remote screen.** Controls recover more reliably after short interruptions and route changes. Desktop viewers get a compact fullscreen toolbar and optional remote audio on supported hosts, and phones can open the screen from a conversation.
-- **Desktop.** On Mac and Windows, updates download in the background and install when you restart. The side panel reopens recent documents and previews HTML, the Windows tray lists active conversations, and the workspace checks installed CLIs for updates.
+- **Desktop.** On Mac and Windows, updates download in the background and install when you restart. The side panel reopens recent documents and previews HTML, the Windows tray lists active conversations, and the workspace lets you check installed CLIs for updates and update supported installations.
 - **Phone and new Bots.** Tap the host name in Messages to see one host's conversations. When creating a Bot, browse the host's folders and see which Bots already use a directory.
 
 Earlier updates are in [Releases](https://github.com/cloveric/tarobird/releases); the [feature list](docs/details.md#features) covers everything.
@@ -478,6 +480,7 @@ One Bot can hold many independent conversations that share its persona, model an
 | :--- | :--- |
 | [Details](docs/details.md) | Features, engines and permissions, private network, cross-host tasks, CLI, prompt queue, isolation and sharing, architecture, where data goes, updating, building from source, project status, naming and compatibility |
 | [Documentation index](docs/README.en.md) | Every design, setup and verification document |
+| [Website](https://cloveric.github.io/tarobird-site/) | Product tour and platform downloads |
 | [Releases](https://github.com/cloveric/tarobird/releases/latest) | Installers and release notes |
 
 ## FAQ

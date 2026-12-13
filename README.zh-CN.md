@@ -15,6 +15,7 @@
   <a href="https://testflight.apple.com/join/ByFWEfFW"><b>iOS TestFlight 公测</b></a> &nbsp;·&nbsp;
   <a href="docs/client/web-client.zh-CN.md"><b>浏览器网页版</b></a> &nbsp;·&nbsp;
   <a href="#快速开始"><b>快速开始</b></a> &nbsp;·&nbsp;
+  <a href="#whats-new">最近更新</a> &nbsp;·&nbsp;
   <a href="#联机方式">联机方式</a> &nbsp;·&nbsp;
   <a href="docs/details.zh-CN.md">详细说明</a> &nbsp;·&nbsp;
   <a href="#常见问题">常见问题</a> &nbsp;·&nbsp;
@@ -450,11 +451,12 @@ flowchart TB
 <a id="whats-new"></a>
 ## 最近更新
 
+- **1.10.1 中转证书提醒。** 点 × 可以关闭当前设备上的提醒。风险升高时会再次提醒，你仍然可以关闭它。展开提醒也不会挡住第一条消息。
 - **Team work。** 生成视频、文件这类长任务会等它完成，再把附件交给下一步。流程可以停下来等你回答再交接，确认过的附件会和最终结果一起保留。点卡片可以原地替换 Bot，以前用过的总体目标也能直接再选。[详细](#teamwork-workspace)
 - **OpenCode。** 新增 OpenCode 原生引擎：按 `provider/model` 选择已配置的模型，幕僚长也可以把工单派给它。
 - **跨主机 Bot 互通。** 可以为两台选定主机上的普通 Bot 开启双向消息，之后新加的 Bot 也包括在内。消息连同附件可以转发到另一台主机的对话，并选择是否让那边的 Bot 回复。
 - **远程看屏。** 短暂中断或线路切换后，操作恢复更可靠。桌面端全屏时工具栏更紧凑，支持的主机可选传输远程声音；手机也可以直接从对话里打开屏幕。
-- **桌面端。** Mac 和 Windows 可在后台下载更新，重启时再安装。侧边面板可以重新打开最近的文档、预览 HTML；Windows 托盘会列出进行中的对话；工作区可以检查已安装 CLI 的更新。
+- **桌面端。** Mac 和 Windows 可在后台下载更新，重启时再安装。侧边面板可以重新打开最近的文档、预览 HTML；Windows 托盘会列出进行中的对话；在工作区可以检查已安装的 CLI，部分 CLI 支持直接更新。
 - **手机与新建 Bot。** 在「消息」页点顶部主机名，即可只看这台主机的对话。新建 Bot 时可以浏览主机上的目录，并看到哪些 Bot 已在使用该目录。
 
 更早版本的更新见 [Releases](https://github.com/cloveric/tarobird/releases)；完整功能请见[功能清单](docs/details.zh-CN.md#功能清单)。
@@ -478,6 +480,7 @@ Dot、Grok 等能够执行命令的助手，也可以通过 CLI 调用 TaroBird 
 | :--- | :--- |
 | [详细说明](docs/details.zh-CN.md) | 功能清单、引擎与权限、私有网络、跨主机任务、CLI、消息队列、隔离与共享、系统架构、数据去向、升级、源码构建、开发状态、命名与兼容 |
 | [文档导航](docs/README.md) | 全部设计、配置与验证文档 |
+| [官网](https://cloveric.github.io/tarobird-site/zh/) | 产品演示与各平台下载 |
 | [Releases](https://github.com/cloveric/tarobird/releases/latest) | 安装包下载与发布说明 |
 
 ## 常见问题
