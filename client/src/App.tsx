@@ -153,7 +153,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEff
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { createReadingScroll } from "./reading-scroll.js";
 import { useConnectionSelection } from "./connection-selection.js";
-import { CalendarClock, Activity, Archive, ArrowLeft, AtSign, Folder, FolderInput, FolderOpen, ArrowUp, CornerDownLeft, Compass, Bot as BotIcon, Check, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Copy, Forward, Hash, Info, LoaderCircle, MoreHorizontal, MessageSquare, MessageSquarePlus, Monitor, MonitorPlay, ChevronsLeft, ChevronsRight, PanelRight, Pencil, Plug, Plus, ShieldAlert, RotateCcw, Search, Settings, ShieldCheck, Trash2, Users, Wifi, WifiOff, X, MonitorCog, Zap } from "lucide-react";
+import { CalendarClock, Activity, Archive, ArrowLeft, AtSign, Folder, FolderInput, FolderOpen, ArrowUp, CornerDownLeft, Compass, Bot as BotIcon, Check, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Copy, Forward, Hash, Info, LoaderCircle, MoreHorizontal, MessageSquare, MessageSquarePlus, Monitor, MonitorPlay, PanelRight, Pencil, Plug, Plus, ShieldAlert, RotateCcw, Search, Settings, ShieldCheck, Trash2, Users, Wifi, WifiOff, X, MonitorCog, Zap } from "lucide-react";
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from "./plugin-registry.js";
 import { PluginsModal, PluginGlyph, InstalledPluginGlyph } from "./PluginsPanel.js";
 import { SidePanelTabRow, type SidePanelChrome, type SidePanelExtraTab } from "./SidePanelTabs.js";
@@ -2900,6 +2900,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // Desktop header (owner-approved mockups, 2026-12-12): 查看屏幕 · 工作区 · 侧边栏 · ⋯. Searching this conversation moved
   // into ⋯ (and ⌘F); the connection shows only while it is not online.
   const groupedActions = !phone && !pane;
+  const compactDesktopTitle = groupedActions && desktopDevice && !coarseTouch;
   const detailsVisible = Boolean(details && current && chatVisible && !searching);
   const detailsHideSidebar = groupedActions && narrowDesktop && detailsVisible;
   const workspaceHidesSidebar = narrowDesktop && workspaceVisible;
@@ -2937,7 +2938,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     <button ref={sidebarToggleRef} type="button" className="icon-button sidebar-toggle"
       aria-expanded={!sidebarEffectivelyCollapsed} aria-label={sidebarToggleLabel} title={sidebarToggleLabel}
       onClick={handleWideSidebarToggle}>
-      {sidebarEffectivelyCollapsed ? <ChevronsRight size={16} aria-hidden="true"/> : <ChevronsLeft size={16} aria-hidden="true"/>}
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.85}>
+        {!sidebarEffectivelyCollapsed && <path d="M9 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3z" stroke="none" fill="currentColor" fillOpacity={0.78}/>}
+        <rect x="2.5" y="3.5" width="19" height="17" rx="3.25"/>
+        <path d="M9.35 3.75v16.5"/>
+      </svg>
     </button>
   ) : null;
   const expandSidebarButton = sidebarEffectivelyCollapsed && !usageOverviewOpen && sidebarToggleButton;
@@ -3012,7 +3017,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     {phone ? <button className="icon-button" aria-label={t("打开会话列表")} onClick={exitHistorySearch}><ChevronLeft size={24}/></button> : <>{expandSidebarButton}<Search className="history-search-symbol" size={20} aria-hidden="true"/></>}
     {pane?.headerLeading}<div className="header-title"><h1>{searchConversation ? t("搜索当前对话") : t("搜索历史消息")}</h1><span title={searchScope}>{searchScope}</span></div>{side.shown && sideButton}{pane?.headerTrailing}
   </header> : <header className="conversation-header"><button className="icon-button mobile-menu" aria-label={t("打开会话列表")} onClick={openMobileHome}><ChevronLeft size={24}/></button>{expandSidebarButton}{!phone && group && current?.parentId && <button className="icon-button header-group-back" aria-label={t("返回群组「{0}」", group.title)} title={t("返回群组「{0}」", group.title)} onClick={() => selectChat(group.id)}><ArrowLeft size={18}/></button>}{pane?.headerLeading}<div className="header-title">
-    <div className="header-heading-row"><h1 aria-label={current?.title}>{current ? <button ref={detailTrigger} className="chat-identity" aria-label={t("查看对话详情")} aria-expanded={details} onClick={() => setDetails(value => !value)}><ConversationAvatar conversation={current} size={30}/><span title={current.title}>{current.title}</span><ChevronDown size={14}/></button> : t("欢迎回来")}</h1>
+    <div className="header-heading-row"><h1 className={compactDesktopTitle ? "desktop-chat-title" : undefined} aria-label={current?.title}>{current ? <button ref={detailTrigger} className="chat-identity" aria-label={t("查看对话详情")} aria-expanded={details} onClick={() => setDetails(value => !value)}><ConversationAvatar conversation={current} size={compactDesktopTitle ? 24 : 30}/><span title={current.title}>{current.title}</span><ChevronDown size={14}/></button> : t("欢迎回来")}</h1>
       {pane?.headerMeta}
       {!phone && directBotName && <span className="header-bot-name" title={directBotName}><BotName id={directBotId!} name={directBotName} compact/></span>}
       {phone && groupActivity}
