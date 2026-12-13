@@ -211,6 +211,17 @@
       "location": "client/src/assets/model-brands/pi.svg, assets/product/engines.png"
     },
     {
+      "id": "opencode-mark",
+      "name": "OpenCode Mark",
+      "category": "asset",
+      "repository": "https://github.com/anomalyco/opencode",
+      "version": "monochrome mark",
+      "license": "MIT",
+      "licenseFile": "third-party/licenses/opencode-mark.txt",
+      "usage": "Monochrome mark identifying the supported OpenCode engine in the App and product documentation artwork",
+      "location": "client/src/assets/model-brands/opencode.svg, assets/product/engines.png"
+    },
+    {
       "id": "bricolage-grotesque",
       "name": "Bricolage Grotesque",
       "category": "asset",

@@ -20,7 +20,7 @@ import type { WorkbenchContext, WorkbenchSource } from "../../src/client-protoco
 import type { BoardAnnotation } from "./workbench-board.js";
 import { ConnectionNotice } from "./ConnectionNotice.js";
 import { RELAY_CERT_ALERT_CONVERSATION_ID } from "../../src/client-protocol/relay-cert-alerts.js";
-import { relayCertAlertMessage, relayCertAlertTone } from "./relay-cert-alert-text.js";
+import { RelayCertBanner } from "./RelayCertBanner.js";
 import { routeDiagnosisMessage } from "./route-diagnostics.js";
 import { conversationPendingQuestionTotal, conversationUnreadTotal, isUnreadSelectionTarget, sidebarWorkingTotal, type InboxFilter } from './conversation-unread.js';
 import { WidgetComposeProvider, widgetComposeText, appendWidgetDraft } from "./widget-compose.js";
@@ -153,7 +153,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEff
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { createReadingScroll } from "./reading-scroll.js";
 import { useConnectionSelection } from "./connection-selection.js";
-import { CalendarClock, Activity, Archive, ArrowLeft, AtSign, Folder, FolderInput, FolderOpen, ArrowUp, CornerDownLeft, Compass, Bot as BotIcon, Check, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Copy, Forward, Hash, Info, LoaderCircle, MoreHorizontal, MessageSquare, MessageSquarePlus, Monitor, PanelRight, Pencil, Plug, Plus, ShieldAlert, RotateCcw, Search, Settings, ShieldCheck, Trash2, Users, Wifi, WifiOff, X, MonitorCog, Zap } from "lucide-react";
+import { CalendarClock, Activity, Archive, ArrowLeft, AtSign, Folder, FolderInput, FolderOpen, ArrowUp, CornerDownLeft, Compass, Bot as BotIcon, Check, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Copy, Forward, Hash, Info, LoaderCircle, MoreHorizontal, MessageSquare, MessageSquarePlus, Monitor, PanelRight, Pencil, Plug, Plus, RotateCcw, Search, Settings, ShieldCheck, Trash2, Users, Wifi, WifiOff, X, MonitorCog, Zap } from "lucide-react";
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from "./plugin-registry.js";
 import { PluginsModal, PluginGlyph, InstalledPluginGlyph } from "./PluginsPanel.js";
 import { SidePanelTabRow, type SidePanelChrome, type SidePanelExtraTab } from "./SidePanelTabs.js";
@@ -2966,11 +2966,9 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const conversationNotices = <>
     {showConnectionNotice && (phone ? <ConnectionNotice key={connection.identity.hubPublicKey} host={hostName} pending={offlinePending} retrying={!connection.isNetworkBlocked && (state.status === "connecting" || duplicatePaneRetry)} reason={!connection.isNetworkBlocked ? routeDiagnosisText : undefined}/> : <div className="offline-banner"><WifiOff size={15}/>{t("与「{0}」的连接已断开，已缓存的消息仍可阅读。", hostName)}{offlinePending > 0 && t("{0} 条消息将在重连后发送。", offlinePending)}{!!pane && !connection.isNetworkBlocked && duplicatePaneRetry && routeDiagnosisText ? ` ${routeDiagnosisText}` : ""}</div>)}
     {relayCertAlerts.map((alert) => (
-      <div key={alert.id} role="alert" className={`relay-cert-banner is-${relayCertAlertTone(alert.status)}`} data-relay-cert-status={alert.status}>
-        <ShieldAlert size={15} aria-hidden="true"/>
-        <span className="relay-cert-banner-text">{relayCertAlertMessage(alert, locale)}</span>
-        <button type="button" className="text-button" onClick={() => { setConversationNoticesOpen(false); setSettingsFromMenu(false); setSettingsSection("connection"); setSettings(true); }}>{t("检查连接状态与线路")}</button>
-      </div>
+      <RelayCertBanner key={alert.id} alert={alert}
+        onCheck={() => { setConversationNoticesOpen(false); setSettingsFromMenu(false); setSettingsSection("connection"); setSettings(true); }}
+        onDismiss={() => { connection.dismissRelayCertAlert(alert.id); if (relayCertAlerts.length === 1) setConversationNoticesOpen(false); }}/>
     ))}
     {showSyncNotice && state.syncProgress && <div className="history-sync-status" role="status"><span>{syncLabel}</span><progress aria-label={syncLabel} value={state.syncProgress.indeterminate ? undefined : state.syncProgress.completed} max={state.syncProgress.total}/></div>}
     {showNoticeError && <div role="alert" className="error-banner">{mentionProblem && error === mentionProblem ? <div className="mention-send-recovery"><span>{error}</span>{!ambiguousMentions && <button type="button" className="text-button" disabled={sending || connection.isReadOnly} onClick={() => report(send(false, true))}>{t("将未识别的 @ 作为正文发送")}</button>}</div> : error || connectionError}{!error && !connection.isReadOnly && !connection.isClosed && state.status !== "online" && state.error && <button type="button" className="text-button" onClick={() => { setConversationNoticesOpen(false); setSettingsFromMenu(true); setSettingsSection("connection"); setSettings(true); }}>{t("检查连接状态与线路")}</button>}{!error && !connection.isNetworkBlocked && (connection.isRevoked || connection.isPairingRequired || connection.isAuthRejected || connection.isClosed || state.routeDiagnosis?.code === "identity-mismatch") && shell?.manageConnections && <button type="button" className="text-button" onClick={() => { setConversationNoticesOpen(false); shell.manageConnections(); }}>{t("此设备的连接")}</button>}<button className="icon-button" aria-label={t("关闭提示")} onClick={() => { setError(""); connection.clearError(); }}><X size={14}/></button></div>}
@@ -3070,7 +3068,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     {searchResults === undefined && group && current && <GroupDiscussionBar key={`${connection.identity.hubPublicKey}:${current.id}`} connection={connection} conversation={current} group={group} active={visible && chatVisible} select={selectChat} modeChanged={setGroupReplyMode} activityChanged={setGroupActivityRun} participants={discussionParticipants} participantNames={labels} discussionBindings={sharedRoomActivity?.data?.discussionBindings}
       phoneTopics={phone && visible ? <GroupTopics connection={connection} key={group.id} group={group} current={current} conversations={conversations} activity={activity} select={selectChat} create={() => setNewChat({ kind: "topic", group })}/> : undefined}/>}
     {searchResults === undefined && group && current && visible && chatVisible && live && !archivedHere && !connection.isReadOnly && <GroupApprovalDock key={`${connection.identity.hubPublicKey}:${state.user?.id}:${current.id}`} connection={connection} groupId={group.id} conversationId={current.id} topicTitle={current.title} messages={messages} labels={labels} conversations={conversations} activity={activity} locate={locateMessage}/>}
-    <div className="conversation-notices"><div className="conversation-notices-content">{!conversationNoticesOpen && conversationNotices}</div></div>
+    <div className={`conversation-notices${relayCertAlerts.length && !conversationNoticesOpen ? " has-relay-alert" : ""}`}><div className="conversation-notices-content">{!conversationNoticesOpen && conversationNotices}</div></div>
     {conversationNoticesOpen && <CreationDialog title={t("会话提示")} showHost={false} closeLabel={t("关闭会话提示")} returnFocus={conversationNoticesTrigger} close={() => setConversationNoticesOpen(false)}>
       {hasConversationNotices ? conversationNotices : <p>{t("暂无会话提示")}</p>}
     </CreationDialog>}
