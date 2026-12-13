@@ -107,8 +107,7 @@
   flex: 0 0 64px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 4px;
   padding: 0 14px 0 16px;
   border-bottom: 1px solid var(--border);
 }
@@ -135,14 +134,8 @@
   flex-shrink: 0;
 }
 
-.workspace-rail-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
+.workspace-rail-header > .icon-button {
   flex-shrink: 0;
-}
-
-.workspace-rail-actions .icon-button {
   width: 28px;
   height: 28px;
   min-height: 28px;

@@ -20,7 +20,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Users,
-  X,
   XCircle,
 } from "lucide-react";
 import { type Conversation, type Message } from "../../src/client-protocol/index.js";
@@ -1610,27 +1609,16 @@ export function ConversationWorkspace({
           <Layers size={15} aria-hidden="true"/>
           <h2>{t("工作区")}</h2>
         </div>
-        <div className="workspace-rail-actions">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("刷新工作区")}
-            title={t("刷新工作区")}
-            disabled={commsLoading}
-            onClick={handleRefreshAll}
-          >
-            <RefreshCw size={14} className={commsLoading ? "spin" : undefined}/>
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("关闭工作区")}
-            title={t("关闭工作区")}
-            onClick={close}
-          >
-            <X size={15}/>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("刷新工作区")}
+          title={t("刷新工作区")}
+          disabled={commsLoading}
+          onClick={handleRefreshAll}
+        >
+          <RefreshCw size={14} className={commsLoading ? "spin" : undefined}/>
+        </button>
       </header>
       {content}
       <WorkspaceRailFooter connection={connection} hostName={hostName} resources={footerTools}/>

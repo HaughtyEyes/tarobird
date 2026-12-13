@@ -152,12 +152,12 @@ layout("keeps the draft and Send reachable beside Workbench at 882 × 344", asyn
   await expect(files(page)).toBeHidden();
   await expectDraftAndSend(page);
 
-  // The rail's own Close still restores the covered panel. Expanding the
+  // The chat toggle restores the covered panel. Expanding the
   // directory gives it room even when the rail was covering Workbench.
   await button(page, "会话工作区").tap();
   await expect(rail(page)).toBeVisible();
   await expect(workbench(page)).toBeHidden();
-  await button(page, "关闭工作区").tap();
+  await button(page, "会话工作区").tap();
   await expectWorkbenchOpen(page);
   await button(page, "会话工作区").tap();
   await expect(rail(page)).toBeVisible();

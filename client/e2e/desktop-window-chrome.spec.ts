@@ -300,7 +300,9 @@ test("the Windows overlay reserves the right edge for native buttons as the visi
     await expect(page.locator(".workspace-rail-header:visible")).toBeVisible();
     await expect(header).toHaveCSS("padding-right", "16px");
     await clear();
-    await click("关闭工作区");
+    await click("刷新工作区");
+    await click("会话工作区");
+    await expect(page.locator(".workspace-rail-header:visible")).toHaveCount(0);
     await click("侧边栏");
     const sidePanel = page.locator(".conversation-side-panel:visible");
     await expect(sidePanel).toBeVisible();
