@@ -286,6 +286,10 @@ export class HubServer {
   private effortOperations = new Map<string, Promise<void>>();
   private readonly activeBotDispatches = new Map<string, Set<Promise<void>>>();
   private readonly deferredQueuePullBots = new Set<string>();
+  private readonly queueWakeRetries = new Map<BotConnection, {
+    timer: ReturnType<typeof setTimeout>;
+    waiting: Set<string>;
+  }>();
   private workspaceOperations = new Map<string, Promise<void>>();
   private pendingRpc = new Map<string, Rpc>();
   private actionDispatch = new Set<string>();
@@ -1098,6 +1102,8 @@ export class HubServer {
    * Once accepted, an expired/cancelled CLI drain must never resume work. */
   beginShutdown(): void {
     this.stopping = true;
+    for (const retry of this.queueWakeRetries.values()) clearTimeout(retry.timer);
+    this.queueWakeRetries.clear();
     this.teamworkRunner.close();
     this.workbench.close(); this.designSharing.close();
     this.hostTerminal.beginShutdown();
@@ -2021,15 +2027,59 @@ export class HubServer {
     if (connection.deferredDeliveries) connection.deferredDeliveries.add(messageId);
     else connection.replayQueue = true;
   }
-  private dispatchBot(id: string): Promise<void> {
+  private clearQueueWake(connection: BotConnection, conversationId?: string): void {
+    const retry = this.queueWakeRetries.get(connection);
+    if (!retry) return;
+    if (conversationId && (!retry.waiting.delete(conversationId) || retry.waiting.size > 0)) return;
+    clearTimeout(retry.timer);
+    this.queueWakeRetries.delete(connection);
+  }
+
+  // A successful socket write does not mean the replacement worker could take
+  // the prompt. Recheck through normal dispatch, never replay a claimed input.
+  // Coalesce conversations per connection and stop as soon as they are taken.
+  private watchQueueWake(connection: BotConnection, waiting: Set<string>, attempt: number): void {
+    if (waiting.size === 0) { this.clearQueueWake(connection); return; }
+    if (this.stopping || !connection.ready || !connection.queuePull || !connection.queueCapable) return;
+    const existing = this.queueWakeRetries.get(connection);
+    if (existing) { existing.waiting = waiting; return; }
+    const delay = [2_000, 8_000][attempt];
+    if (!delay) return;
+    const timer = setTimeout(() => {
+      this.queueWakeRetries.delete(connection);
+      const id = connection.botId;
+      if (this.stopping || this.bots.get(id) !== connection || connection.ws.readyState !== WebSocket.OPEN) return;
+      this.trackTask(this.dispatchBot(id, { connection, attempt: attempt + 1 }).catch(() => this.options.onWarning?.("queue_dispatch_failed")));
+    }, delay);
+    timer.unref();
+    this.queueWakeRetries.set(connection, { timer, waiting });
+  }
+
+  private dispatchBot(id: string, retry?: { connection: BotConnection; attempt: number }): Promise<void> {
     // One slow socket must not block other Bots. Each Bot still claims/sends in
     // order, and every accepted dispatch remains part of shutdown's task set.
     const work = (this.dispatchTails.get(id) ?? Promise.resolve()).then(async () => {
       const releaseDispatch = await this.acquireBotDispatch(id);
       try {
       // Hold queued turns until any pending global override clear settles authoritatively (#343).
-      const reconciled = await this.reconcilePendingGlobalOverrides(id, { probeIfUnchanged: true }).catch(() => false);
-      if (!reconciled) return;
+      const owner = this.bots.get(id);
+      if (retry && owner !== retry.connection) return;
+      const reconciled = await this.reconcilePendingGlobalOverrides(id, { probeIfUnchanged: true }).catch(async () => {
+        this.options.onWarning?.("queue_dispatch_failed");
+        // Dispatch can be triggered for every Bot. On a transient probe error,
+        // only schedule a recheck for a live pull worker with pending input.
+        // This query cannot grant admission or replace a known wake.
+        if (!owner?.ready || !owner.queuePull || !owner.queueCapable || this.queueWakeRetries.has(owner)) return false;
+        const pending = await this.store.db.serial(() => this.store.db.all<{ conversation_id: string }>(
+          `SELECT DISTINCT m.conversation_id FROM deliveries d JOIN messages m ON m.id=d.message_id
+           WHERE d.bot_id=? AND d.status='pending' AND d.dispatched=0 AND d.queue_paused=0 AND m.status!='deleted'`, [id],
+        ));
+        if (this.bots.get(id) === owner && pending.length) {
+          this.watchQueueWake(owner, new Set(pending.map(row => row.conversation_id)), retry?.attempt ?? 0);
+        }
+        return false;
+      });
+      if (!reconciled || (retry && this.bots.get(id) !== retry.connection)) return;
       if (this.stopping || this.hostDrainStatus().draining || this.botManager?.isRestartPending(id)) return;
       const connection = this.bots.get(id); if (!connection) return;
       const queue = new HubPromptQueue(this.store, messageId => {
@@ -2056,6 +2106,7 @@ export class HubServer {
         return;
       }
       connection.replayQueue = false;
+      if (pull) this.watchQueueWake(connection, new Set(pull.ready), retry?.attempt ?? 0);
       // Consume this batch before sending anything. A subsequent deferral
       // reported for a resend must survive for the next dispatch pass.
       for (const message of messages) if (deferred.has(message.id)) connection.deferredDeliveries?.delete(message.id);
@@ -2431,6 +2482,8 @@ export class HubServer {
           const connection: BotConnection = { teamworkInputStatus: frame.capabilities?.includes(TEAMWORK_INPUT_STATUS_CAPABILITY) ?? false, teamworkStop: frame.capabilities?.includes(TEAMWORK_STOP_CAPABILITY) ?? false, codexPicker: frame.capabilities?.includes(CODEX_PICKER_CATALOG_CAPABILITY) ?? false, modelRefresh: frame.capabilities?.includes(MODEL_REFRESH_CAPABILITY) ?? false, externalRouteAlertUnconfigured: frame.capabilities?.includes(EXTERNAL_ROUTE_ALERT_UNCONFIGURED) ?? false, canvasAgent: frame.capabilities?.includes(CANVAS_AGENT_HOST_CAPABILITY) ?? false, pluginAgent: frame.capabilities?.includes(PLUGIN_AGENT_HOST_CAPABILITY) ?? false, audioRecording: frame.capabilities?.includes(AUDIO_RECORDING_CAPABILITY) ?? false, botSteer: frame.capabilities?.includes(BOT_MESSAGE_STEER_CAPABILITY) ?? false, steeringWorkbench: frame.capabilities?.includes(STEERING_WORKBENCH_CAPABILITY) ?? false, engineQuota: frame.capabilities?.includes(ENGINE_QUOTA_CAPABILITY) ?? false, engineQuotaAccountMatch: frame.capabilities?.includes(ENGINE_QUOTA_ACCOUNT_MATCH_CAPABILITY) ?? false, contextUsage: frame.capabilities?.includes(CONTEXT_USAGE_CAPABILITY) ?? false, history: frame.capabilities?.includes(CONVERSATION_HISTORY_CAPABILITY) ?? false, designOpen: frame.capabilities?.includes(WORKBENCH_DESIGN_OPEN_CAPABILITY) ?? false, nativeInput: frame.capabilities?.includes(NATIVE_INPUT_CAPABILITY) ?? false, nativeReviewInput: (frame.capabilities?.includes(NATIVE_INPUT_CAPABILITY) && frame.capabilities.includes(NATIVE_REVIEW_INPUT_CAPABILITY)) ?? false, engineTasks: frame.capabilities?.includes(ENGINE_TASKS_CAPABILITY) ?? false, engineTaskDetails: frame.capabilities?.includes(ENGINE_TASK_DETAILS_CAPABILITY) ?? false, piSession: frame.engine === "pi" && (frame.capabilities?.includes(PI_SESSION_CAPABILITY) ?? false), speedSettings: frame.capabilities?.includes(SPEED_SETTINGS_CAPABILITY) ?? false, ws, botId, widgetPolicy: frame.capabilities?.includes(WIDGET_POLICY_CAPABILITY) ?? false, voicePolicy: frame.capabilities?.includes(VOICE_POLICY_CAPABILITY) ?? false, ...(frame.capabilities?.includes(DEFERRED_DELIVERY_CAPABILITY) ? { deferredDeliveries: new Set<string>() } : {}), queueAdvertised, queueCapable, queuePull: frame.capabilities?.includes(PROMPT_QUEUE_PULL_CAPABILITY) ?? false, botMessages: frame.capabilities?.includes("bot-messages.v1") ?? false, agentBus: frame.capabilities?.includes(AGENT_BUS_WORKER_CAPABILITY) ?? false, groupProjectTasks: frame.capabilities?.includes(GROUP_PROJECT_TASKS_CAPABILITY) ?? false, groupHandoffs: frame.capabilities?.includes(GROUP_HANDOFFS_CAPABILITY) ?? false, groupRoomMemberIdentity: frame.capabilities?.includes(GROUP_ROOM_MEMBER_IDENTITY_CAPABILITY) ?? false, groupDiscussion: frame.capabilities?.includes(GROUP_DISCUSSION_WORKER_CAPABILITY) ?? false, remoteGroupDiscussion: frame.capabilities?.includes(GROUP_DISCUSSION_REMOTE_WORKER_CAPABILITY) ?? false, replayQueue: true, ready: false };
           // Reserve socket ownership before awaiting SQLite. Concurrent hellos
           // must replace this exact socket, not both replace its predecessor.
+          const previous = this.bots.get(botId);
+          if (previous) this.clearQueueWake(previous);
           this.bots.set(botId, connection);
           this.quotaAccountProofs.delete(botId);
           const ownsConnection = () => active() && this.bots.get(botId!) === connection;
@@ -2579,6 +2632,8 @@ export class HubServer {
     ws.on("close", () => {
       clearTimeout(timeout); reader.clear();
       for (const [id, lease] of this.nativeTurns) if (lease.connection.ws === ws) this.nativeTurns.delete(id);
+      const closing = botId && this.bots.get(botId);
+      if (closing && closing.ws === ws) this.clearQueueWake(closing);
       if (botId && this.bots.get(botId)?.ws === ws) { this.bots.delete(botId); this.quotaAccountProofs.delete(botId); this.deferredQueuePullBots.delete(botId); this.trackTask(this.store.botStatus(botId, { online: 0 }).then(() => this.broadcastBotStatus(botId!)).catch(() => undefined)); }
       for (const [id, rpc] of this.pendingRpc) if (rpc.ws === ws) { clearTimeout(rpc.timer); this.pendingRpc.delete(id); rpc.reject(new HubError("bot_offline", 503)); }
     });
@@ -2770,6 +2825,7 @@ export class HubServer {
       for (;;) {
         const message = await queue.take(botId, conversationId, active, connection.botMessages, connection.groupProjectTasks);
         if (!message) return null;
+        this.clearQueueWake(connection, conversationId);
         const conversation = await this.store.conversationForBot(botId, conversationId);
         const localBinding = await this.crossHostGroups.localDispatchBinding(botId, message, conversation, connection.groupHandoffs, connection.groupProjectTasks, connection.botMessages, connection.groupRoomMemberIdentity);
         if (localBinding.blocked) {

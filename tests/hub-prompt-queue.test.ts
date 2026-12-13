@@ -86,6 +86,74 @@ describe("durable host prompt queue", () => {
     expect(peer.messages[1]!.blocks).toEqual(hidden.blocks);
   });
 
+  it("recovers a missed first queue wake on a replacement worker without another user message", async () => {
+    const old = await worker();
+    const done = await send("Already finished");
+    await waitSent(old, 1);
+    await ack(old, done.id);
+    old.ws.terminate();
+    await until(async () => (await hub.store.bots("owner"))[0]?.online === 0 || undefined);
+
+    const first = await send("First queued"), second = await send("Second queued"), paused = await send("Keep paused");
+    await change({ type: "pause", messageId: paused.id });
+    await change({ type: "move", messageId: second.id, beforeId: first.id });
+    await change({ type: "edit", messageId: second.id, text: "Revised head" });
+    const stateDir = path.join(directory, "replacement");
+    await mkdir(stateDir);
+    await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ engine: "codex", locale: "en" }));
+    const seen: string[] = [];
+    let pausedAtWake = true;
+    const gateway = await attachGateway({
+      stateDir, url: hub.instanceUrl.replace(/^http/, "ws") + "/instance", botId: "bot", secret, engine: "codex",
+      runtime: createCoreServiceRuntime(), isQueueAdmissionPaused: () => pausedAtWake,
+      bridge: { handleAuthorizedMessage: async input => { seen.push(input.text); return { text: "Done" }; } },
+    });
+    channels.push(gateway);
+    const wake = gateway.transport.onQueue!;
+    let ignored = false;
+    gateway.transport.onQueue = id => {
+      wake(id);
+      if (id === chatId && pausedAtWake) { ignored = true; pausedAtWake = false; }
+    };
+    await until(() => ignored || undefined);
+    const transport = gateway.transport as unknown as { ws: WebSocket };
+    const originalSocket = transport.ws;
+    expect(originalSocket.readyState).toBe(WebSocket.OPEN);
+    expect(seen).toEqual([]);
+    await until(() => seen.length === 2 || undefined);
+    const remaining = await waitItems(1);
+    expect(transport.ws).toBe(originalSocket);
+    expect(originalSocket.readyState).toBe(WebSocket.OPEN);
+    expect(seen).toEqual(["Revised head", "First queued"]);
+    expect(remaining.items[0]).toMatchObject({ message: { id: paused.id }, paused: true, state: "queued" });
+    for (const input of [done, first, second]) {
+      expect(await hub.store.db.get("SELECT status FROM deliveries WHERE message_id=?", [input.id])).toEqual({ status: "accepted" });
+    }
+  });
+
+  it("rechecks a failed settings probe only for a worker with waiting input and cancels the retry on take", async () => {
+    const peer = await worker([PROMPT_QUEUE_CAPABILITY, PROMPT_QUEUE_PULL_CAPABILITY]);
+    const api = hub as unknown as {
+      dispatchBot(id: string): Promise<void>;
+      reconcilePendingGlobalOverrides(id: string, options?: { probeIfUnchanged?: boolean }): Promise<boolean>;
+      queueWakeRetries: Map<unknown, unknown>;
+    };
+    await api.dispatchBot("bot");
+    const probe = vi.spyOn(api, "reconcilePendingGlobalOverrides");
+    probe.mockRejectedValueOnce(new Error("transient probe failure"));
+    await api.dispatchBot("bot");
+    expect(api.queueWakeRetries.size).toBe(0);
+    probe.mockRejectedValueOnce(new Error("transient probe failure"));
+    const entry = await send("Pending through probe failure");
+    await until(() => api.queueWakeRetries.size === 1 || undefined);
+    expect(peer.frames.some(frame => frame.type === "instance.queue")).toBe(false);
+    expect((await peer.next("instance.queue")).conversationId).toBe(chatId);
+    peer.send({ type: "instance.request", id: "take_after_probe", method: "queue.take", params: { conversationId: chatId } });
+    expect((await peer.next("instance.result")).result.message.id).toBe(entry.id);
+    expect(api.queueWakeRetries.size).toBe(0);
+    await ack(peer, entry.id);
+  });
+
   it("pulls only the latest editable head and recovers a lost claim without unlocking or claiming a second input", async () => {
     const peer = await worker([PROMPT_QUEUE_CAPABILITY, PROMPT_QUEUE_PULL_CAPABILITY]);
     const a = await send("First"), b = await send("Second");
@@ -554,7 +622,7 @@ describe("durable host prompt queue", () => {
   it("appends forwards behind existing inputs and preserves unique positions when moved in both directions", async () => {
     const peer = await worker(), a = await send("Running"); await waitSent(peer, 1);
     const b = await send("Second"), c = await send("Third");
-    const forwarded = (await hub.store.forwardMessage("owner", { conversationId: chatId, sourceMessageId: b.id, clientMsgId: "forward_queue", mentions: ["bot"] }, async () => {})).message;
+    const forwarded = (await hub.store.forwardMessage("owner", { v: 1, type: "message.forward", conversationId: chatId, sourceMessageId: b.id, clientMsgId: "forward_queue", mentions: ["bot"] }, async () => {})).message;
     const assertOrder = async (ids: string[]) => {
       expect((await read()).items.map(item => item.message.id)).toEqual(ids);
       expect(await hub.store.db.all("SELECT bot_id,queue_position,COUNT(*) AS count FROM deliveries WHERE status='pending' GROUP BY bot_id,queue_position HAVING COUNT(*)>1")).toEqual([]);
