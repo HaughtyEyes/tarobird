@@ -57,7 +57,8 @@ export function releaseTarget(engine: HostEngine, installed: string, file: strin
   if (engine === "claude") {
     const cask = /\/Caskroom\/(claude-code(?:@latest)?)\//.exec(file);
     if (cask) return { url: `https://formulae.brew.sh/api/cask/${cask[1]}.json` };
-    if (!/[\\/]node_modules[\\/]/i.test(file) && !/\.cmd$/i.test(file)) {
+    const npmLauncher = /\.cmd$/i.test(file) || (platform === "win32" && /\.ps1$/i.test(file));
+    if (!/[\\/]node_modules[\\/]/i.test(file) && !npmLauncher) {
       return { url: "https://downloads.claude.ai/claude-code-releases/" + (stableClaude ? "stable" : "latest"), text: true };
     }
   }
@@ -153,7 +154,9 @@ export class CliUpdateChecker {
     const signal = AbortSignal.any([this.stop.signal, AbortSignal.timeout(19_000)]);
     await this.discovery.refresh(refresh);
     const env = this.discovery.environment();
-    const installed = this.discovery.status().engines.filter(e => e.available && e.executable && !e.platformUnsupported);
+    const { engines, platform } = this.discovery.status();
+    const launcherExtension = platform === "win32" ? /\.(?:cmd|bat|exe|ps1)$/i : /\.(?:cmd|bat|exe)$/i;
+    const installed = engines.filter(e => e.available && e.executable && !e.platformUnsupported);
     const updates: CliUpdates["updates"] = [], unavailable: HostEngine[] = [];
     // Limit concurrent local processes, especially on Windows. Release lookups do not keep a process slot.
     const lookups: Promise<void>[] = [];
@@ -163,7 +166,7 @@ export class CliUpdateChecker {
         if (!executable) continue;
         try {
           signal.throwIfAborted();
-          const name = path.basename(executable).replace(/\.(?:cmd|bat|exe)$/i, "").toLowerCase();
+          const name = path.basename(executable).replace(launcherExtension, "").toLowerCase();
           if (name !== ENGINE_COMMANDS[id]) { unavailable.push(id); continue; }
           const current = await this.probe(id, executable, env, signal);
           if (!current) { unavailable.push(id); continue; }
