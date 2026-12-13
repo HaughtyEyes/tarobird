@@ -6127,7 +6127,6 @@
   "当前筛选下没有匹配的通信记录。": "No matching communications for this filter.",
   "这个对话里还没有 Bot 之间的往来。Bot 互相委托、跨主机调用和多 Bot 协作会自动显示在这里。": "No messages between Bots in this conversation yet. Delegations, calls to another host and multi-Bot work will show here.",
   "文件与改动": "Files & Changes",
-  "关闭工作区": "Close workspace",
   "刷新工作区": "Refresh workspace",
   "后台命令": "Shell task",
   "附件与文档": "Files & docs",
