@@ -50,7 +50,13 @@ test("desktop header: 工作区 · 侧边栏 · ⋯ are plain 18px icons, evenly
     const group = actions.locator("> .header-action-group");
     const header = page.locator(".host-workspace:not([hidden]) .conversation-main > .conversation-header");
     await expect(header).toHaveCSS("height", "48px");
-    await expect(header.locator(".header-heading-row h1")).toHaveCSS("font-size", "16px");
+    await expect(header.locator(".header-heading-row h1")).toHaveCSS("font-size", "14px");
+    const identity = header.getByRole("button", { name: "查看对话详情", exact: true });
+    await expect(identity).toHaveCSS("font-size", "14px");
+    await expect(identity).toHaveCSS("gap", "7px");
+    await expect(identity).toHaveCSS("min-height", "40px");
+    await expect(identity.locator(":scope > .profile-avatar")).toHaveCSS("width", "24px");
+    await expect(identity.locator(":scope > .profile-avatar")).toHaveCSS("height", "24px");
     await expect(group.locator("> .workspace-rail-trigger")).toHaveCount(1);
     await expect(group.locator("> .side-panel-trigger")).toHaveAccessibleName("侧边栏");
     await expect(actions.locator(".workbench-trigger, .files-trigger, .side-trigger, .conversation-search-trigger, .plugin-menu-trigger, .plugin-panel-trigger, .header-divider")).toHaveCount(0);

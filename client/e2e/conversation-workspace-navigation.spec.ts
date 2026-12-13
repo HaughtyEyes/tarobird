@@ -185,11 +185,18 @@ layout("desktop mouse keeps both columns above 1100px and can recover a manually
   await page.setViewportSize({ width: 1101, height: 720 });
   await toggle.click();
   await expect(sidebar).toBeVisible();
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await expect(collapse.locator("svg")).toHaveCSS("width", "16px");
+  await expect(collapse.locator("svg path[fill=currentColor]")).toHaveCount(1);
   await collapse.click();
   await expect(sidebar).toBeHidden();
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expect(expand.locator("svg rect")).toBeVisible();
+  await expect(expand.locator("svg path[fill=currentColor]")).toHaveCount(0);
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await page.setViewportSize({ width: 1100, height: 720 });
   await expand.click({ timeout: 4_000 });
+  await expect(collapse.locator("svg path[fill=currentColor]")).toHaveCount(1);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(sidebar).toBeVisible();
   await sidebar.locator(".conversation-row").filter({ has: page.getByText(secondTitle, { exact: true }) }).click();
