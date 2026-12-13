@@ -1,5 +1,5 @@
 /* macOS desktop: the content runs under a transparent title bar. The traffic
-   lights sit in the sidebar's top row (Electron trafficLightPosition 18,21: 14px buttons from x 18 to 77, centred 28px down), so reserve
+   lights sit in the sidebar's top row (Electron trafficLightPosition 18,17: 14px buttons from x 18 to 77, centred 24px down), so reserve
    their room wherever the window's top-left corner is something else. Full
    screen hides them. */
 :root[data-window-chrome=mac-overlay]:not([data-window-fullscreen]){--window-controls-width:88px}
@@ -28,7 +28,7 @@
 /* That strip beside the lights is part of the Team work title bar, so it moves
    the window like the bar does. A modal suspends it like every other handle. */
 :root[data-desktop-engine="electron"][data-window-chrome=mac-overlay]:not([data-window-fullscreen]):not(:has(dialog:modal)) .teamwork-shell::before{-webkit-app-region:drag;app-region:drag}
-/* The phone layout keeps the traffic lights (21-34px) in a strip above its headers via the shared top inset. */
+/* The phone layout keeps the traffic lights (17-30px) in a strip above its headers via the shared top inset. */
 @media(max-width:760px){
   :root[data-window-chrome=mac-overlay]:not([data-window-fullscreen]){--app-safe-top:40px}
 }
