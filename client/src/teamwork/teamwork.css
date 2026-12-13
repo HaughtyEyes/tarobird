@@ -3210,7 +3210,6 @@ html[data-keyboard-resize="overlay"][data-keyboard-motion] .teamwork-replace-pop
   padding: 0 16px;
   border-radius: 10px;
   border: 1px solid #111827;
-  background: #111827;
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
@@ -3218,6 +3217,11 @@ html[data-keyboard-resize="overlay"][data-keyboard-motion] .teamwork-replace-pop
   flex-shrink: 0;
   cursor: pointer;
   transition: filter 130ms ease, transform 120ms ease;
+}
+/* Override the shared button hover fill without overriding mobile sizing. */
+.teamwork-focus-submit-btn,
+.teamwork-focus-submit-btn:hover:not(:disabled) {
+  background: #111827;
 }
 .teamwork-focus-submit-btn:hover:not(:disabled) {
   filter: brightness(1.12);
@@ -3322,7 +3326,8 @@ html[data-keyboard-resize="overlay"][data-keyboard-motion] .teamwork-replace-pop
 .teamwork-focus-action-btn:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent, #2563eb) 42%, var(--border));
 }
-.teamwork-focus-action-btn.is-primary {
+.teamwork-focus-action-btn.is-primary,
+.teamwork-focus-action-btn.is-primary:hover:not(:disabled) {
   background: #111827;
   border-color: #111827;
   color: #ffffff;

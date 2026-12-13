@@ -247,6 +247,12 @@ test.describe("Team work inline question & confirmation answering (Scheme C)", (
 
       // Single-click "提交并继续" submits all answers via real owner interaction.submit!
       const submitBtn = card.getByRole("button", { name: labels.submitContinue });
+      await submitBtn.hover();
+      await submitBtn.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+      const ink = theme ? "rgb(17, 24, 39)" : "rgb(255, 255, 255)";
+      await expect(submitBtn).toHaveCSS("background-color", theme ? "rgb(243, 244, 246)" : "rgb(17, 24, 39)");
+      await expect(submitBtn.locator("span")).toHaveCSS("color", ink);
+      await expect(submitBtn.locator("svg")).toHaveCSS("stroke", ink);
       await submitBtn.click();
 
       await expect.poll(async () => (await readSubmits()).length).toBe(1);
@@ -442,6 +448,10 @@ test.describe("Team work inline question & confirmation answering (Scheme C)", (
     await expect(denyBtn).toBeVisible();
 
     // Owner confirms Node 2 directly inside Team work.
+    await allowBtn.hover();
+    await allowBtn.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    await expect(allowBtn).toHaveCSS("background-color", "rgb(17, 24, 39)");
+    await expect(allowBtn).toHaveCSS("color", "rgb(255, 255, 255)");
     await allowBtn.click();
     await expect.poll(async () => (await readSubmits()).length).toBe(2);
     expect((await readSubmits())[1]).toMatchObject({
