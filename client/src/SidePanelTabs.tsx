@@ -13,10 +13,6 @@ export type SidePanelChrome = {
   /** The Files tab, pinned first. Absent when this conversation has no readable workspace. */
   files?: { selected: boolean; select(): void };
   extraTabs: SidePanelExtraTab[];
-  /** Incremented to show the start page («新标签页») in front of the open pages. */
-  startRequest: number;
-  /** Incremented when another tab chose one of the Workbench's pages: leave the start page. */
-  pageRequest: number;
   /** Close the whole side panel; open tabs stay as they are. */
   close(): void;
 };
@@ -28,8 +24,8 @@ export type SidePanelPluginItem = { key: string; icon?: string; fallbackIcon?: s
 export type SidePanelStart = {
   openSide?: { open(): void; disabled: boolean };
   sidePlugins: SidePanelPluginItem[];
-  /** Open the Files tab filtered to this text. */
-  searchFiles?(text: string): void;
+  /** Open the Files tab and focus its search field. */
+  searchFiles?(): void;
 };
 
 /** The chrome is shared across several panels. Move focus without swapping out the tab row

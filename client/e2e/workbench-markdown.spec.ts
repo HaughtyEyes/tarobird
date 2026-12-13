@@ -63,6 +63,7 @@ test("Vditor local resources, exact import/export, formatting, safe preview and 
     await panel(page).getByRole("button", { name: "编辑", exact: true }).click(); await input(page).fill("# 本地笔记\n\n- 自动保存\n- Bot 可协助修改\n"); await saved(page);
     await page.screenshot({ path: info.outputPath("markdown-desktop.png") });
     await page.reload(); await waitForClientOnline(page); await selectConversation(page, f.conversation.title); await page.getByRole("button", { name: "侧边栏", exact: true }).click();
+    await panel(page).locator(".side-recents").getByRole("button", { name: "import.md", exact: true }).click();
     await expect(input(page)).toHaveValue("# 本地笔记\n\n- 自动保存\n- Bot 可协助修改\n");
     await page.setViewportSize({ width: 390, height: 844 }); await expect(input(page)).toBeVisible();
     expect(await panel(page).evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
@@ -103,9 +104,11 @@ test("failed save survives hiding, a second window is read only, and reopening a
     await input(page).fill("Unsaved but retained"); await expect(panel(page).getByRole("alert")).toBeVisible();
     await input(page).fill("First extra typing"); await input(page).fill("Retained after more typing");
     await panel(page).getByRole("button", { name: "返回聊天", exact: true }).click(); await page.getByRole("button", { name: "侧边栏", exact: true }).click();
+    await panel(page).locator(".side-recents").getByRole("button", { name: "Retained.md", exact: true }).click();
     await expect(input(page)).toHaveValue("Retained after more typing");
     await page.evaluate(() => (window as any).restoreNotePut()); await panel(page).getByRole("button", { name: "重新保存", exact: true }).click(); await saved(page);
     const second = await context.newPage(); await second.goto(f.hub.url); await waitForClientOnline(second); await showDisconnectedBots(second); await selectConversation(second, f.conversation.title); await second.getByRole("button", { name: "侧边栏", exact: true }).click();
+    await panel(second).locator(".side-recents").getByRole("button", { name: "Retained.md", exact: true }).click();
     await expect(input(second)).toHaveAttribute("readonly", ""); await expect(input(second)).toHaveValue("Retained after more typing");
     await input(second).focus(); await expect(input(second)).toBeFocused();
     await input(second).evaluate(node => { const data = new DataTransfer(); data.setData("text/plain", "Should not paste"); node.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data })); });
@@ -114,6 +117,7 @@ test("failed save survives hiding, a second window is read only, and reopening a
     await panel(second).getByRole("button", { name: "编辑", exact: true }).click();
     await panel(page).getByRole("button", { name: "返回聊天", exact: true }).click();
     await panel(second).getByRole("button", { name: "返回聊天", exact: true }).click(); await second.getByRole("button", { name: "侧边栏", exact: true }).click();
+    await panel(second).locator(".side-recents").getByRole("button", { name: "Retained.md", exact: true }).click();
     await expect(input(second)).not.toHaveAttribute("readonly", ""); await input(second).fill("Second owns now"); await saved(second); await second.close();
     expect(target.tabId).toBeTruthy();
   } finally { await f.close(); }

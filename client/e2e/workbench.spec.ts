@@ -32,10 +32,62 @@ async function fixture(page: Page, secondConversation = false) {
 const panel = (page: Page) => page.getByRole("complementary", { name: "工作台", exact: true });
 async function open(page: Page) { await page.getByRole("button", { name: "侧边栏", exact: true }).click(); await expect(panel(page)).toBeVisible(); }
 
+test("manual reopen shows conversation-local previews and switching preserves the active draft and width", async ({ page }) => {
+  const f = await fixture(page, true);
+  const start = panel(page).locator(".side-panel-start");
+  const toggle = page.locator(".conversation-main .side-panel-trigger");
+  const recent = start.locator(".side-recent-file");
+  const input = panel(page).getByRole("textbox", { name: "笔记内容", exact: true });
+  const width = () => panel(page).evaluate(node => node.clientWidth);
+  try {
+    await open(page);
+    await expect(start).toBeVisible();
+    await expect(recent).toHaveCount(0);
+    const original = await width();
+    await panel(page).locator(".side-resize-handle").press("ArrowLeft");
+    await expect.poll(width).toBeGreaterThan(original);
+    const preferred = await width();
+    await createFromStartPage(page, "笔记");
+    await input.fill("# Alpine Road\n\n- [x] Review");
+    await selectConversation(page, "另一个对话");
+    await expect(panel(page)).toBeHidden();
+    await open(page);
+    await expect(start).toBeVisible();
+    await expect(recent).toHaveCount(0);
+    await expect.poll(width).toBe(preferred);
+    await selectConversation(page, f.conversation.title);
+    await expect(input).toHaveValue("# Alpine Road\n\n- [x] Review");
+    await expect.poll(width).toBe(preferred);
+    await toggle.click();
+    await expect(panel(page)).toBeHidden();
+    await open(page);
+    await expect(start).toBeVisible();
+    await expect(recent.locator("svg.side-panel-file-preview")).toContainText("Alpine Road");
+    await expect.poll(async () => (await f.targets()).map(item => item.activeTabId ?? null)).toEqual([null]);
+    await selectConversation(page, "另一个对话");
+    await expect(start).toBeVisible();
+    await expect(recent).toHaveCount(0);
+    await selectConversation(page, f.conversation.title);
+    await expect(start).toBeVisible();
+    await recent.click();
+    await expect(input).toHaveValue("# Alpine Road\n\n- [x] Review");
+    await panel(page).getByRole("tab", { name: "笔记.md", exact: true }).click({ button: "right" });
+    await panel(page).getByRole("button", { name: "关闭标签", exact: true }).click();
+    await expect(start).toBeVisible();
+    await expect(recent).toHaveCount(1);
+    await recent.click();
+    await expect(input).toHaveValue("# Alpine Road\n\n- [x] Review");
+    await panel(page).getByRole("button", { name: "新标签页", exact: true }).click();
+    await start.getByRole("button", { name: "搜索文件", exact: true }).click();
+    await expect(page.getByRole("searchbox", { name: "筛选文件" })).toBeFocused();
+    await expect.poll(() => page.locator(".conversation-side-panel:visible").evaluate(node => node.clientWidth)).toBe(preferred);
+  } finally { await f.close(); }
+});
+
 for (const phone of [false, true]) test(`workbench open state belongs to each conversation (${phone ? "phone" : "desktop"})`, async ({ page }, info) => {
   if (phone) await page.setViewportSize({ width: 390, height: 844 });
   const f = await fixture(page, true);
-  const toggle = page.getByRole("button", { name: "侧边栏", exact: true });
+  const toggle = page.getByRole("button", { name: phone ? "工作台" : "侧边栏", exact: true });
   const composer = page.locator(".conversation-main textarea").last();
   const select = async (title: string) => {
     // Navigate away without closing the phone's workbench first.
@@ -58,8 +110,8 @@ for (const phone of [false, true]) test(`workbench open state belongs to each co
     await composer.fill("B 的草稿"); await composer.blur();
     await page.screenshot({ path: info.outputPath("b-stays-closed.png") });
 
-    await open(page);
-    await expect(panel(page).getByRole("tab")).toHaveCount(0);
+    await toggle.click(); await expect(panel(page)).toBeVisible();
+    await expect(panel(page).locator("[role=tab][data-tab-id]")).toHaveCount(0);
     // The phone hides history under the workbench; close it to use B's message entry.
     await toggle.click();
     await page.locator(".message-scroll").getByRole("button", { name: "在工作台打开", exact: true }).click();
@@ -68,7 +120,7 @@ for (const phone of [false, true]) test(`workbench open state belongs to each co
 
     await select(f.conversation.title);
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(panel(page).getByRole("tab")).toHaveCount(1);
+    await expect(panel(page).locator("[role=tab][data-tab-id]")).toHaveCount(1);
     await expect(panel(page).getByRole("tab", { name: "趋势图 1", exact: true })).toBeVisible();
     if (!phone) await expect(panel(page).getByRole("button", { name: "返回右侧", exact: true })).toBeVisible();
     await expect(composer).toHaveValue("A 的草稿");
@@ -77,9 +129,10 @@ for (const phone of [false, true]) test(`workbench open state belongs to each co
     await select("另一个对话");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(panel(page)).toBeHidden(); await expect(composer).toHaveValue("B 的草稿");
-    await open(page);
-    await expect(panel(page).getByRole("tab")).toHaveCount(1);
+    await toggle.click(); await expect(panel(page)).toBeVisible();
+    await expect(panel(page).locator("[role=tab][data-tab-id]")).toHaveCount(1);
     await expect(panel(page).getByRole("tab", { name: "B 的图表", exact: true })).toBeVisible();
+    if (!phone) await expect(panel(page).locator(".side-panel-start")).toBeVisible();
     await select(f.conversation.title); await toggle.click();
     await select("另一个对话"); await expect(panel(page)).toBeVisible();
     await select(f.conversation.title); await expect(panel(page)).toBeHidden();

@@ -689,14 +689,23 @@ test("side panel keyboard access and a file query leave the previous preview", a
     await panel.getByRole("button", { name: /README\.md/ }).first().click();
     await expect(panel.getByRole("button", { name: "返回目录", exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "新标签页", exact: true }).click();
-    const query = start.getByRole("textbox");
+    await start.getByRole("button", { name: "搜索文件", exact: true }).click();
+    const query = panel.getByRole("searchbox", { name: "筛选文件" });
+    await expect(query).toBeFocused();
     await query.fill("My Notes.md");
-    await query.press("Enter");
     await expect(panel.getByRole("searchbox", { name: "筛选文件" })).toHaveValue("My Notes.md");
     await expect(panel.getByText("My Notes.md", { exact: true })).toBeVisible();
     await expect(panel.getByText("README.md", { exact: true })).toHaveCount(0);
     await selectConversation(page, f.convB.title);
     await openFilesTab(page);
     await expect(panel.getByRole("searchbox", { name: "筛选文件" })).toHaveValue("");
+    await selectConversation(page, f.convA.title);
+    await expect(query).toHaveValue("My Notes.md");
+    await panel.getByRole("button", { name: /My Notes\.md/ }).first().click();
+    await expect(panel.getByRole("button", { name: "返回目录", exact: true })).toBeVisible();
+    await selectConversation(page, f.convB.title);
+    await expect(query).toHaveValue("");
+    await selectConversation(page, f.convA.title);
+    await expect(panel.getByRole("button", { name: "返回目录", exact: true })).toBeVisible();
   } finally { await f.close(); }
 });

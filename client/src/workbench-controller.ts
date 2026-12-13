@@ -22,7 +22,7 @@ import { canonicalBoardJson, type BoardController, type BoardResult, type BoardI
 import { designEditorLocks, exportStoredDesign, workbenchEditorLock, type WorkbenchLibraryTarget } from "./workbench-library.js";
 import { WorkbenchBrowserClient, BrowserDispatchRejected, browserAddress, browserPayload, scheduleBrowserLayout, type BrowserEvent, type BrowserTabState, type PreparedBrowserAction } from "./workbench-browser.js";
 
-export type WorkbenchSnapshot = { layout: WorkbenchLayout; ready: boolean; error?: string; browser: boolean; windowId: string; generation: string; boards: ReadonlyMap<string, BoardDocument>; notes: ReadonlyMap<string, MarkdownDocument>; browserTabs: ReadonlyMap<string, BrowserTabState>; chartVersion: number };
+export type WorkbenchSnapshot = { startPage?: boolean; layout: WorkbenchLayout; ready: boolean; error?: string; browser: boolean; windowId: string; generation: string; boards: ReadonlyMap<string, BoardDocument>; notes: ReadonlyMap<string, MarkdownDocument>; browserTabs: ReadonlyMap<string, BrowserTabState>; chartVersion: number };
 const fingerprint = (value: unknown) => bytesToHex(sha256(new TextEncoder().encode(JSON.stringify(value))));
 const stableId = (kind: string, requestId?: string) => `${kind}_${requestId ? fingerprint(requestId).slice(0, 40) : crypto.randomUUID().replaceAll("-", "")}`;
 const errorCode = (error: unknown) => error instanceof Error ? error.message.slice(0, 256) : "workbench_failed";
@@ -92,6 +92,10 @@ export class WorkbenchController {
   getSnapshot = (): WorkbenchSnapshot => this.snapshot;
   private publish(changes: Partial<WorkbenchSnapshot> = {}): void {
     this.snapshot = { ...this.snapshot, ...changes }; this.listeners.forEach(listener => listener()); scheduleBrowserLayout();
+  }
+  // Transient, per conversation. Showing Home must not rewrite the stored split or close tabs.
+  setStartPage(startPage: boolean): void {
+    if (!this.disposed && !!this.snapshot.startPage !== startPage) this.publish({ startPage });
   }
   setError(error?: string): void { this.publish({ error }); }
   private check(): void {
@@ -223,9 +227,10 @@ export class WorkbenchController {
     return { windowId: this.snapshot.windowId, conversationId: this.conversationId, generation: this.snapshot.generation,
       capabilities: [...(this.connection.state.workbenchDesignCommentsAvailable ? ["design.comments.v1" as const] : []), ...(this.connection.state.workbenchDesignHistoryAvailable ? ["design.history.v1" as const] : []), ...(this.connection.state.workbenchSlidesAvailable ? ["design.slides.v1" as const] : []), ...(this.connection.state.workbenchDesignAvailable && this.connection.state.workbenchSlidesAvailable ? ["design.v1" as const] : []), "whiteboard.v1", "charts.v1", ...(this.connection.state.workbenchMarkdownAvailable ? ["markdown.v1" as const] : []), ...(this.snapshot.browser ? ["browser.v1" as const] : [])],
       tabs: layout.tabs.filter((tab): tab is WorkbenchTab & { kind: Exclude<WorkbenchTab["kind"], "plugin"> } => Boolean(tab.kind !== "plugin" && (tab.kind !== "design" || tab.designFormat === "slides" && this.connection.state.workbenchSlidesAvailable) && (tab.kind !== "markdown" || this.connection.state.workbenchMarkdownAvailable))).map(tab => ({ id: tab.id, kind: tab.kind, title: tab.title, ...(tab.designFormat && this.connection.state.workbenchSlidesAvailable ? {designFormat: tab.designFormat} : {}), ...(tab.source ? { source: tab.source } : {}), ...(tab.kind === "design" && this.designSessions.has(tab.id) ? { revision: this.designSessions.get(tab.id)!.document.revision } : {}), ...(tab.kind === "markdown" && this.snapshot.notes.has(tab.id) ? { revision: this.snapshot.notes.get(tab.id)!.revision, readOnly: this.noteSessions.get(tab.id)?.readOnly } : {}), ...(tab.kind === "whiteboard" && this.snapshot.boards.has(tab.id) ? { revision: this.snapshot.boards.get(tab.id)!.revision } : {}) })),
-      ...(layout.active && layout.tabs.find(tab => tab.id === layout.active)?.kind !== "plugin" && (layout.tabs.find(tab => tab.id === layout.active)?.kind !== "design" || layout.tabs.find(tab => tab.id === layout.active)?.designFormat === "slides" && this.connection.state.workbenchSlidesAvailable) && (this.connection.state.workbenchMarkdownAvailable || layout.tabs.find(tab => tab.id === layout.active)?.kind !== "markdown") ? { activeTabId: layout.active } : {}), visible: this.isVisible };
+      ...(!this.snapshot.startPage && layout.active && layout.tabs.find(tab => tab.id === layout.active)?.kind !== "plugin" && (layout.tabs.find(tab => tab.id === layout.active)?.kind !== "design" || layout.tabs.find(tab => tab.id === layout.active)?.designFormat === "slides" && this.connection.state.workbenchSlidesAvailable) && (this.connection.state.workbenchMarkdownAvailable || layout.tabs.find(tab => tab.id === layout.active)?.kind !== "markdown") ? { activeTabId: layout.active } : {}), visible: this.isVisible };
   }
   async context(): Promise<WorkbenchContext | undefined> {
+    if (this.snapshot.startPage) return;
     if (this.chartApplying) throw new Error("workbench_chart_updating");
     this.check(); const tab = this.snapshot.layout.tabs.find(tab => tab.id === this.snapshot.layout.active);
     if (!tab || !this.isVisible || tab.kind === "plugin" || tab.kind === "design" && (tab.designFormat !== "slides" || !this.connection.state.workbenchSlidesAvailable)) return;
@@ -238,6 +243,7 @@ export class WorkbenchController {
     if (tab.kind === "markdown") { if (!this.connection.state.workbenchMarkdownAvailable) return; try { const note = await this.ensureMarkdown(tab.id); const current = await note.read(); revision = current.document.revision; }
       catch { this.setError("markdown_context_not_saved"); return; } }
     this.check();
+    if (!this.isVisible || this.snapshot.startPage || this.snapshot.layout.active !== tab.id) return;
     return { target: { deviceId: this.connection.identity.deviceId, windowId: this.snapshot.windowId, tabId: tab.id }, kind: tab.kind, title: tab.title,
       ...(revision !== undefined ? { revision } : {}), ...(selection ? { selection } : {}), ...(tab.source ? { source: structuredClone(tab.source) } : {}) };
   }
@@ -348,7 +354,8 @@ export class WorkbenchController {
       if (this.hasPendingHostCopyEdits(copyToReuse.id, copyToReuse.kind, copyToReuse.revision)) throw new Error("workbench_host_copy_local_changed");
       await this.connection.cache.saveWorkbench(this.scope, old.revision, next, copyToReuse);
     } else await this.connection.cache.saveWorkbench(this.scope, old.revision, next);
-    this.check(); this.publish({ layout: next, error: undefined }); assertActive?.();
+    const showTab = ["open", "select", "reopen", "set-visible", "split", "single", "tile", "maximize"].includes(action.type);
+    this.check(); this.publish({ layout: next, error: undefined, ...(showTab && { startPage: false }) }); assertActive?.();
     this.pruneBoards(); this.pruneMarkdown();
   }
   async closeTab(id: string): Promise<void> {
@@ -457,7 +464,7 @@ export class WorkbenchController {
       const old = this.snapshot.layout, layout = changeWorkbench(old, { type: "open", tab: { id, kind: "design", title, designFormat: "slides" } });
       await this.flushLeavingEditors(layout, assertActive); this.check(); assertActive?.();
       await this.connection.cache.createWorkbenchDesignAndLayout(this.scope, document, old.revision, layout, importedBackup);
-      this.check(); this.publish({ layout }); assertActive?.(); await this.ensureDesign(id);
+      this.check(); this.publish({ layout, startPage: false }); assertActive?.(); await this.ensureDesign(id);
     });
     return id;
   }
@@ -664,7 +671,7 @@ export class WorkbenchController {
     await this.flushLeavingEditors(layout, assertActive);
     if (hostLink) await this.connection.cache.createWorkbenchBoardAndLayout(this.scope, document, old.revision, layout, hostLink);
     else await this.connection.cache.createWorkbenchBoardAndLayout(this.scope, document, old.revision, layout);
-    this.check(); this.savedBoards.set(document.id, document.revision); this.boardDocument(document); this.publish({ layout, error: undefined }); assertActive?.();
+    this.check(); this.savedBoards.set(document.id, document.revision); this.boardDocument(document); this.publish({ layout, error: undefined, startPage: false }); assertActive?.();
     this.pruneBoards(); this.pruneMarkdown();
   }
   private async openMarkdownDocument(document: MarkdownDocument, title: string, { existing, assertActive, hostLink }: {
@@ -676,7 +683,7 @@ export class WorkbenchController {
     if (existing) await this.connection.cache.saveWorkbench(this.scope, old.revision, layout);
     else if (hostLink) await this.connection.cache.createWorkbenchMarkdownAndLayout(this.scope, document, old.revision, layout, hostLink);
     else await this.connection.cache.createWorkbenchMarkdownAndLayout(this.scope, document, old.revision, layout);
-    this.check(); this.markdownDocument(document); this.publish({ layout }); assertActive?.(); this.pruneBoards();
+    this.check(); this.markdownDocument(document); this.publish({ layout, startPage: false }); assertActive?.(); this.pruneBoards();
   }
   async createMarkdown(title = "笔记.md", content = "", requestId?: string, assertActive?: () => void): Promise<string> {
     await this.initialize(); assertActive?.(); this.check();
@@ -845,7 +852,7 @@ export class WorkbenchController {
       check(); const old = this.snapshot.layout, current = this.tab(id, "chart");
       if (JSON.stringify(current.source) === JSON.stringify(source)) return;
       const candidate = changeWorkbench(old, { type: "chart", id, source, previous });
-      this.chartApplying = true; this.committedChartLayout = old; this.chartRenders.delete(id); this.publish({ layout: candidate });
+      this.chartApplying = true; this.committedChartLayout = old; this.chartRenders.delete(id); this.publish({ layout: candidate, startPage: false });
       try {
         await this.waitChart(id, source, signal); await this.source(source); check();
         await this.connection.cache.saveWorkbench(this.scope, old.revision, candidate); this.publish({ layout: candidate });
