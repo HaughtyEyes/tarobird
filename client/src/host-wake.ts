@@ -50,6 +50,16 @@ export type HostWakeStatus = {
 const IDLE_STATE: HostWakeStatus = Object.freeze({ status: "idle" });
 
 const nativePlugin = registerPlugin<HostWakeBridge>("HostWake");
+// A Capacitor plugin proxy synthesizes a callable "then". Returning the raw
+// proxy from resolveBridge would leave every caller waiting for a native
+// method that does not exist, including cleanup when a host is removed.
+const nativeBridge: HostWakeBridge = {
+  capabilities: () => nativePlugin.capabilities(),
+  load: input => nativePlugin.load(input),
+  save: input => nativePlugin.save(input),
+  clear: input => nativePlugin.clear(input),
+  wake: input => nativePlugin.wake(input),
+};
 const desktopBridge: HostWakeBridge = {
   capabilities: () => invoke("desktop_host_wake", { action: "capabilities" }),
   load: ({ hostId }) => invoke("desktop_host_wake", { action: "load", hostId }),
@@ -132,7 +142,7 @@ async function resolveBridge(): Promise<HostWakeBridge | undefined> {
   if (testBridgeOverride) return testBridgeOverride;
   if (!hostWakeSupported()) return undefined;
   return resolvedBridge ??= (async () => {
-    const candidate = isElectron() ? desktopBridge : nativePlugin;
+    const candidate = isElectron() ? desktopBridge : nativeBridge;
     const cap = await candidate.capabilities();
     return cap?.available ? candidate : undefined;
   })().catch(() => {
