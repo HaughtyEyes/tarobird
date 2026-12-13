@@ -1,8 +1,10 @@
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { canvasNetworkRequest } from './canvas-network.mjs';
 import { z } from 'zod';
 import { WINDOWS_CAPTION_HEIGHT } from './window-options.mjs';
-import { DESKTOP_EVENT } from './contract.mjs';
+import { DESKTOP_EVENT, DESKTOP_MEMORY_PRESSURE } from './contract.mjs';
 import { DesktopFiles, FILE_COMMANDS } from './files.mjs';
 import { DesktopNotifications, NOTIFICATION_COMMANDS } from './notifications.mjs';
 import { MIGRATION_COMMANDS } from './migration-service.mjs';
@@ -31,6 +33,7 @@ const trayRow = z.object({
   state: z.enum(['running', 'question', 'approval']),
 }).strict();
 const schemas = {
+  [DESKTOP_MEMORY_PRESSURE]: empty,
   desktop_window_read: empty, desktop_window_size: z.object({ width: z.number().finite().min(100).max(20000), height: z.number().finite().min(100).max(20000) }).strict(),
   desktop_window_caption: z.object({ dark: z.boolean(), compact: z.boolean() }).strict(),
   desktop_window_side_minimum: z.object({ width: z.number().finite().min(100).max(20000).nullable() }).strict(),
@@ -48,6 +51,46 @@ export function externalURL(raw) {
   if (!['https:', 'http:', 'mailto:', 'tel:'].includes(url.protocol) || url.username || url.password) throw new Error('invalid_external_url');
   return url.href;
 }
+
+const execFileAsync = promisify(execFile);
+
+export function createMemoryPressureProbe({
+  platform = process.platform,
+  readMemory = () => process.getSystemMemoryInfo(),
+  runSysctl = execFileAsync,
+  now = () => performance.now(),
+} = {}) {
+  let macSample;
+  let refreshAfter = -Infinity;
+  return async () => {
+    try {
+      if (platform === 'darwin') {
+        if (!macSample || now() >= refreshAfter) {
+          // Use the kernel pressure level Chromium reads on macOS. Share one
+          // bounded sample across windows and coalesce concurrent requests.
+          const pending = runSysctl('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], {
+            timeout: 500, maxBuffer: 1024, env: {},
+          });
+          refreshAfter = Infinity;
+          macSample = pending.then(({ stdout }) => ['2', '4'].includes(stdout.trim()))
+            .finally(() => { refreshAfter = now() + 1000; });
+        }
+        return await macSample;
+      }
+      if (platform !== 'linux' && platform !== 'win32') return false;
+      const { total, available, free } = readMemory();
+      // Linux MemAvailable and Windows ullAvailPhys include reclaimable pages.
+      // Only signal when both the remaining fraction and absolute size are low.
+      const remaining = platform === 'linux' ? available : free;
+      return Number.isFinite(total) && total > 0 && Number.isFinite(remaining)
+        && remaining >= 0 && remaining <= Math.min(total * 0.05, 512 * 1024);
+    } catch {
+      return false;
+    }
+  };
+}
+
+const readMemoryPressure = createMemoryPressureProbe();
 
 /** Main-owned OS operations. No renderer-selected executable, IPC channel,
  * filesystem root, arbitrary shell, or BrowserWindow object crosses the bridge. */
@@ -178,6 +221,7 @@ export class DesktopServices {
     if (!checked.success) throw new Error('invalid_desktop_args');
     const args = checked.data, w = this.window, { screen, app, shell, Menu } = this.electron;
     switch (command) {
+      case DESKTOP_MEMORY_PRESSURE: return readMemoryPressure();
       case 'desktop_window_caption':
         if (this.platform === 'win32') w.setTitleBarOverlay({
           symbolColor: args.dark ? '#f2f2f2' : '#252525', height: args.compact ? 32 : WINDOWS_CAPTION_HEIGHT,

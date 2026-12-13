@@ -1076,6 +1076,7 @@ export function PluginsView({
           <button type="button" className="icon-button" aria-label={t("取消")} onClick={closeReview}><X size={16}/></button>
         </header>
         <p className="muted">
+          {reviewIsUpdate && platform === "desktop" && <>{t("此插件在所有对话中的面板都会重新加载，请先保存进度。")} </>}
           {reviewTarget.kind === "local-dev"
             ? t("安装前会校验本地入口文件的 SHA-256（{0}…）。本地开发插件不由 TaroBird 签名，运行在独立 opaque-origin iframe 沙箱中，无法读取 App 令牌或调用主机 API；启动脚本会禁用 WebRTC 构造器并用 CSP 限制常规网络请求（非系统级防火墙）。请仅加载你信任的本地目录。", reviewManifest.artifact.sha256.slice(0, 12))
             : t("安装前会校验构建产物的 大小和 SHA-256（{0}…）。插件运行在独立 opaque-origin iframe 沙箱中，无法读取 App 令牌或调用主机 API；启动脚本会禁用 WebRTC 构造器并用 CSP 限制常规网络请求（非系统级防火墙）。",

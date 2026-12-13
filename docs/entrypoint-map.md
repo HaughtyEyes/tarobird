@@ -5776,3 +5776,15 @@ Local plugin file installs enter through the desktop plugin marketplace in
   Unlisted previews use the owner-authenticated `/api/plugins/local-file-proof`
   endpoint and the desktop updater public key. See the
   [file installation and packaging guide](client/official-plugin-catalog-publishing.md#install-a-plugin-received-as-a-file).
+
+### Desktop plugin panel sessions
+
+- `client/src/App.tsx` and `HostApp.tsx` own tab identity and visibility.
+  `DesktopPluginPanel.tsx` and `plugin-panel-pool.ts` manage the window
+  budget. The sandbox protocol and limits are in
+  [Sandboxed plugin system](security-boundaries.md#sandboxed-plugin-system).
+- `PluginSandboxFrame.tsx` and `plugin-panel-runtime.ts` handle visibility
+  and checkpoint messages. Electron exposes a local pressure signal through
+  `desktop-services.mjs`. This UI lifecycle adds no Host or CLI operation.
+- Regressions cover the pool in `tests/plugin-panel-pool.test.ts` and the
+  live UI in `client/e2e/plugin-side-panel-session.spec.ts`.

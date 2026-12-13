@@ -157,7 +157,8 @@ import { CalendarClock, Activity, Archive, ArrowLeft, AtSign, Folder, FolderInpu
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from "./plugin-registry.js";
 import { PluginsModal, PluginGlyph, InstalledPluginGlyph } from "./PluginsPanel.js";
 import { SidePanelTabRow, type SidePanelChrome, type SidePanelExtraTab } from "./SidePanelTabs.js";
-import { PluginSandboxFrame, isPluginSandboxSupported } from "./PluginSandboxFrame.js";
+import { DesktopPluginPanel } from "./DesktopPluginPanel.js";
+import { isPluginSandboxSupported } from "./PluginSandboxFrame.js";
 import { MobilePluginSheet } from "./MobilePluginSheet.js";
 import { pluginEntryKey } from "./plugin-pins.js";
 import { SidePanelResize } from "./SidePanelResize.js";
@@ -586,8 +587,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // The panel choice belongs to this conversation, just like its workbench
   // contents. Resolve it during render so navigation never opens B using A's mode.
   const panelScope = useCallback((conversationId: string) =>
-    JSON.stringify([connection.identity.hubPublicKey, state.user?.id, conversationId]),
-  [connection.identity.hubPublicKey, state.user?.id]);
+    JSON.stringify([connection.identity.hubPublicKey, connection.identity.deviceId, state.user?.id, conversationId]),
+  [connection.identity.hubPublicKey, connection.identity.deviceId, state.user?.id]);
   const rightModeScope = panelScope(selected);
   // "workspace": the workspace rail is in front. A side conversation or the remote screen underneath stays
   // alive, as under the Workbench, and shows again when the rail closes.
@@ -608,11 +609,29 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   type ConversationPlugin = SidePlugin & { conversationId: string };
   const [pluginPanels, setPluginPanels] = useState(() => new Map<string, ConversationPlugin>());
   const activePluginPanel = pluginPanels.get(rightModeScope);
+  const [replacement, setReplacement] = useState<{ previous: ConversationPlugin; next: SidePlugin }>();
+  useEffect(() => { if (replacement && replacement.previous !== activePluginPanel) setReplacement(undefined); }, [activePluginPanel, replacement]);
   const setActivePluginPanel = (item?: SidePlugin) => setPluginPanels(previous => {
     const next = new Map(previous);
     if (item) next.set(rightModeScope, { ...item, conversationId: selected }); else next.delete(rightModeScope);
     return next;
   });
+  const closePluginPanel = (scope: string, expected: ConversationPlugin) => {
+    if (pluginPanels.get(scope) !== expected) return;
+    setPluginPanels(previous => {
+      if (previous.get(scope) !== expected) return previous;
+      const next = new Map(previous);
+      next.delete(scope);
+      return next;
+    });
+    if (workspaceCovers.current.get(scope) === "plugin") workspaceCovers.current.delete(scope);
+    setRightModes(previous => {
+      if (previous.get(scope) !== "plugin") return previous;
+      const next = new Map(previous);
+      next.delete(scope);
+      return next;
+    });
+  };
   const [mobilePluginPanel, setMobilePluginPanel] = useState<SidePlugin>();
   const pluginSidePanelRef = useRef<HTMLElement>(null);
   const pluginSidePanelId = `plugin-side-panel-${useId()}`;
@@ -622,10 +641,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const pluginStore = useSyncExternalStore(activePluginRegistry.subscribe, activePluginRegistry.getSnapshot);
   const pluginRuntimeAvailable = isPluginSandboxSupported();
   const sidePanelPlugins = pluginRuntimeAvailable ? activePluginRegistry.enabledContributions(phone ? "phone" : "desktop", "side-panel") : [];
+  const canRetainPanel = !connection.isClosed && !connection.isReadOnly;
   const panelAvailable = useCallback((scope: string, panel: ConversationPlugin) =>
-    scope === panelScope(panel.conversationId) && (!panel.conversationId || conversationIdSet.has(panel.conversationId))
+    canRetainPanel && scope === panelScope(panel.conversationId) && (!panel.conversationId || conversationIdSet.has(panel.conversationId))
     && !!pluginStore.installed[panel.pluginId]?.enabled,
-  [panelScope, conversationIdSet, pluginStore.installed]);
+  [canRetainPanel, panelScope, conversationIdSet, pluginStore.installed]);
   const activePluginRecord = activePluginPanel && panelAvailable(rightModeScope, activePluginPanel)
     ? pluginStore.installed[activePluginPanel.pluginId] : undefined;
   const mobilePluginRecord = mobilePluginPanel ? pluginStore.installed[mobilePluginPanel.pluginId] : undefined;
@@ -2645,7 +2665,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   useEffect(() => () => releaseMicrophone?.(), [releaseMicrophone]);
   useLayoutEffect(() => { paneBusyChanged?.(paneBusy, anyDraftFailed, pendingSave); return () => paneBusyChanged?.(false, false, false); }, [paneBusyChanged, paneBusy, anyDraftFailed, pendingSave]);
   const shellLifecycle = shell?.lifecycleChanged, registration = shell?.host.registrationId;
-  useLayoutEffect(() => { if (registration) shellLifecycle?.(registration, paneBusy, anyDraftFailed, pendingSave); return () => { if (registration) shellLifecycle?.(registration, false, false, false); }; }, [shellLifecycle, registration, paneBusy, anyDraftFailed, pendingSave]);
+  const hasDesktopPanels = pluginPanels.size > 0;
+  useLayoutEffect(() => {
+    if (registration) shellLifecycle?.(registration, paneBusy, anyDraftFailed, pendingSave, hasDesktopPanels);
+    return () => { if (registration) shellLifecycle?.(registration, false, false, false, false); };
+  }, [shellLifecycle, registration, paneBusy, anyDraftFailed, pendingSave, hasDesktopPanels]);
   const dropDisabledMessage = !selected ? t("请先打开一个对话，再拖入文件。")
     : current?.archived || group?.archived ? t("对话已归档，恢复后可重新发送。")
     : connection.isReadOnly ? t("当前为只读模式，无法添加附件。")
@@ -2681,7 +2705,12 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     } else if (phone) {
       setDetails(false); closeSearch(); setMobilePluginPanel({ pluginId, contributionId, title });
     } else {
-      setDetails(false); closeSearch(); setActivePluginPanel({ pluginId, contributionId, title }); setRightMode("plugin");
+      const item = { pluginId, contributionId, title };
+      if (activePluginPanel && (activePluginPanel.pluginId !== pluginId || activePluginPanel.contributionId !== contributionId)) {
+        setReplacement({ previous: activePluginPanel, next: item });
+        return;
+      }
+      setDetails(false); closeSearch(); setActivePluginPanel(item); setRightMode("plugin");
     }
   };
   const pluginLabel = (contribution: { title: string; titleZh?: string }) => locale === "zh" ? contribution.titleZh ?? contribution.title : contribution.title;
@@ -3240,10 +3269,10 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   {filesEligible && selected && filesBotId && <WorkspaceFilesPanel key={JSON.stringify([rightModeScope, filesBotId])} navigation={phone ? undefined : filesNavigation} id={filesId} tabRow={sidePanelTabRow(filesVisible)} filterRequest={filesFilterRequest?.scope === rightModeScope ? filesFilterRequest : undefined} connection={connection} conversationId={selected} botId={filesBotId} visible={filesVisible && (phone || sideWindowLayout !== "pending")} phone={phone} turnVersion={messages.length + connection.conversationRevision(selected)} onMentionFile={mentionWorkspaceFile} changesMessage={filesChangesMessage} focusChanges={focusedRunChanges ? filesFocus?.token : undefined} onClose={sidePanelChrome ? closeSidePanel : () => { setFilesFocus(undefined); setRightMode("side"); }}/>}
   {/* Keep each open desktop tab in its original conversation. Hiding the guest
       suspends live tools but keeps in-memory work and pending Bot replies. */}
-  {sidePanelLayout && pluginRuntimeAvailable && [...pluginPanels].map(([scope, panel]) => {
+  {pluginRuntimeAvailable && [...pluginPanels].map(([scope, panel]) => {
     const record = pluginStore.installed[panel.pluginId];
     if (!record || !panelAvailable(scope, panel)) return null;
-    const showing = scope === rightModeScope && pluginSideVisible;
+    const showing = sidePanelLayout && scope === rightModeScope && pluginSideVisible;
     const foreground = showing && sideWindowLayout !== "pending";
     return <aside key={JSON.stringify([scope, panel.pluginId, panel.contributionId])}
       id={showing ? pluginSidePanelId : undefined} ref={showing ? pluginSidePanelRef : undefined}
@@ -3251,12 +3280,23 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       {showing && <SidePanelResize panel={pluginSidePanelRef} visible={foreground} controls={pluginSidePanelId} label={t("调整插件面板宽度")}/>}
       {showing && sidePanelTabRow(true)}
       <div className="plugin-side-panel-body">
-        <PluginSandboxFrame plugin={record} title={panel.title} registry={activePluginRegistry} connection={connection}
+        <DesktopPluginPanel key={JSON.stringify([record.installedAt, record.manifest.artifact.sha256, record.grantedCapabilities, record.grantedDomains])}
+          label={[hostName, conversationTitles.get(panel.conversationId), panel.title].filter(Boolean).join(" · ")}
+          closePanel={() => closePluginPanel(scope, panel)} hidePanel={closeSidePanel}
+          plugin={record} title={panel.title} registry={activePluginRegistry} connection={connection}
           conversationId={panel.conversationId || undefined} pluginAgentVisible={foreground}/>
       </div>
     </aside>;
   })}
   {pluginRuntimeAvailable && phone && !pane && visible && mobilePluginPanel && mobilePluginRecord?.enabled && <MobilePluginSheet plugin={mobilePluginRecord} contributionId={mobilePluginPanel.contributionId} title={mobilePluginPanel.title} registry={activePluginRegistry} connection={connection} conversationId={current?.id} close={() => setMobilePluginPanel(undefined)}/>}
+  {visible && replacement && replacement.previous === activePluginPanel && <CreationDialog title={t("关闭「{0}」并打开「{1}」？", replacement.previous.title, replacement.next.title)}
+    close={() => setReplacement(undefined)} showHost={false}>
+    <p>{t("关闭后，未保存的进度将丢失。")}</p>
+    <button type="button" onClick={() => setReplacement(undefined)}>{t("取消")}</button>
+    <button type="button" onClick={() => {
+      setDetails(false); closeSearch(); setActivePluginPanel(replacement.next); setRightMode("plugin"); setReplacement(undefined);
+    }}>{t("关闭并继续")}</button>
+  </CreationDialog>}
   {pluginsOpen && <PluginsModal platform={phone ? "phone" : "desktop"} registry={activePluginRegistry} connection={connection} initialInstallId={pluginInstallId} close={() => { setPluginsOpen(false); setPluginInstallId(undefined); }} onOpenContribution={openPluginContribution}/>}
   {side.shown && sideEligible && <SideConversation key={side.scope} tabRow={sidePanelTabRow(sideVisible)} side={side} appearance={`${preferences.palette}:${preferences.fontSize}`} mainRecording={recording} recordingChanged={setSideRecording} online={state.status === "online" && !!activeBot?.online} visible={sideVisible && sideWindowLayout !== "pending"} trigger={sideTrigger} close={() => { void side.close(); }} returnToComposer={() => composer.current?.focus({ preventScroll: true })} insert={text => { changeDraft(`${draft}${draft ? "\n\n" : ""}${text.split("\n").map(line => `> ${line}`).join("\n")}`); composer.current?.focus({ preventScroll: true }); }}/>}
   {workspaceVisible && current && <ConversationWorkspace id={workspaceId} connection={connection} conversation={current} group={group} bots={state.bots} botLabels={labels} hostName={hostName} connectionSummary={connectionSummary} contextUsage={current.type === "direct" && current.botIds.length === 1 ? usage.context : undefined} quotaUsage={current.type === "direct" && current.botIds.length === 1 ? usage.quota : undefined} streamingBots={streamingBots} messages={messages} messagesReady={messagesReady} comms={workspaceComms.data} commsLoading={workspaceComms.loading} commsError={workspaceComms.error} onRefreshComms={() => { void workspaceComms.refresh(); }} returnFocus={workspaceRailTrigger} takeFocus={workspaceTakesFocus} onClose={closeWorkspace} onJumpConversation={(conversationId, messageId) => {

@@ -1431,3 +1431,17 @@ dialog.plugin-mobile-sheet::backdrop {
 .plugin-menu-pin:disabled {
   opacity: 0.45;
 }
+
+.plugin-panel-limit {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  height: 100%;
+  overflow: auto;
+  padding: 20px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.plugin-panel-limit p { margin: 0; color: var(--muted); }
+.plugin-panel-limit button { white-space: normal; text-align: start; padding: 9px 12px; }

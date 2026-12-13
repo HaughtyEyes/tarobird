@@ -8,6 +8,7 @@ export const NATIVE_REQUEST = 'tarobot:native-request:v1';
 export const NATIVE_BOOTSTRAP = 'tarobot:native-bootstrap:v1';
 export const NATIVE_EVENT = 'tarobot:native-event:v1';
 export const DESKTOP_EVENT = 'tarobot:desktop-event:v1';
+export const DESKTOP_MEMORY_PRESSURE = 'desktop_memory_pressure';
 export const DESKTOP_EVENTS = Object.freeze(['focus', 'window-state', 'deep-link', 'native-state', 'tarocub-notification-action', 'github-update-progress', 'workbench-browser', 'tray-conversation']);
 export const DESKTOP_COMMANDS = Object.freeze([
   'screen_service_status', 'screen_service_retry', 'screen_service_permission', 'screen_service_stop', 'screen_viewer_open', 'screen_viewer_close', 'screen_viewer_visibility',
@@ -18,6 +19,7 @@ export const DESKTOP_COMMANDS = Object.freeze([
   'desktop_canvas_network', 'desktop_recover', 'desktop_native_state', 'desktop_window_read', 'desktop_window_size', 'desktop_window_position', 'desktop_window_side_minimum',
   'desktop_window_caption',
   'desktop_window_fullscreen', 'desktop_window_focus', 'desktop_context_menu', 'desktop_open_url', 'desktop_clipboard_image',
+  DESKTOP_MEMORY_PRESSURE,
   'desktop_cloud_account',
   'desktop_host_wake',
   'desktop_tray_activity',

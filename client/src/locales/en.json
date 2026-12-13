@@ -1,4 +1,10 @@
 {
+  "此插件在所有对话中的面板都会重新加载，请先保存进度。": "This plugin will reload in all conversations. Save your progress first.",
+  "关闭「{0}」并打开「{1}」？": "Close “{0}” and open “{1}”?",
+  "已打开 {0} 个插件面板": "{0} plugin panels are open",
+  "这些面板可能有未保存的内容。可以切回原对话保存，或选择一个面板关闭。": "These panels may have unsaved changes. Return to the original chat to save, or choose a panel to close.",
+  "关闭后，未保存的进度将丢失。": "Closing this panel will discard unsaved progress.",
+  "关闭并继续": "Close and continue",
   "转发记录与此次请求不一致，请前往目标对话查看。": "This request conflicts with an existing forward. Check the destination conversation.",
   "转发结果尚未确认，消息可能已送达。可以重试确认。": "Forwarding is unconfirmed. The message may have been delivered. Retry to confirm.",
   "重试确认转发": "Retry confirmation",

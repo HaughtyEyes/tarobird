@@ -1,3 +1,5 @@
+import { PANEL_RUNTIME, SCRATCHPAD_PANEL_RUNTIME } from "./plugin-panel-runtime.js";
+import { QUICK_SCRATCHPAD_BUNDLE_HTML } from "./plugin-bundles.js";
 import { Capacitor } from "@capacitor/core";
 import type { BotBridgeAdapter, BotBridgeSendResult } from "./plugin-bot-bridge.js";
 import type { PluginAgentState, PluginAgentToolDefinition } from "../../src/client-protocol/plugin-agent.js";
@@ -624,6 +626,7 @@ export function sanitizePluginDomain(raw: string): string | null {
 }
 
 export interface PluginCspOptions {
+  desktopPanel?: boolean;
   allowWasm?: boolean;
 }
 
@@ -814,7 +817,9 @@ export function wrapSandboxedDocument(
   options?: PluginCspOptions,
 ): string {
   const csp = buildPluginCsp(grantedDomains, options);
-  const headPrefix = `<meta charset="utf-8"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="${csp}"><script>${PLUGIN_SANDBOX_BOOTSTRAP_SCRIPT}</script>`;
+  const bootstrap = PLUGIN_SANDBOX_BOOTSTRAP_SCRIPT + (options?.desktopPanel
+    ? PANEL_RUNTIME + (bundleHtml === QUICK_SCRATCHPAD_BUNDLE_HTML ? SCRATCHPAD_PANEL_RUNTIME : "") : "");
+  const headPrefix = `<meta charset="utf-8"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="${csp}"><script>${bootstrap}</script>`;
   if (typeof DOMParser !== "undefined") {
     const doc = new DOMParser().parseFromString(bundleHtml, "text/html");
     stripDisallowedMetaAndBase(doc);
@@ -837,7 +842,7 @@ export function wrapSandboxedDocument(
     dnsMeta.setAttribute("http-equiv", "x-dns-prefetch-control");
     dnsMeta.setAttribute("content", "off");
     const bootstrapScript = doc.createElement("script");
-    bootstrapScript.textContent = PLUGIN_SANDBOX_BOOTSTRAP_SCRIPT;
+    bootstrapScript.textContent = bootstrap;
     doc.head.prepend(charsetMeta, referrerMeta, cspMeta, dnsMeta, bootstrapScript);
     return `<!doctype html>${doc.documentElement.outerHTML}`;
   }
