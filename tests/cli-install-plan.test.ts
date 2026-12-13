@@ -155,6 +155,37 @@ describe("Windows npm CLI shims", () => {
     await expect(cliInstallPlan("codex", executable, "1.0.0", "1.0.1", env)).resolves.toBeUndefined();
   });
 
+  it("accepts both npm Node PowerShell templates but refuses any changed commands", async () => {
+    const { env, node, prefix } = await windowsFixture();
+    const root = path.join(prefix, "node_modules", "@openai", "codex");
+    const executable = path.join(prefix, "codex.ps1");
+    await write(path.join(root, "package.json"), JSON.stringify({ name: "@openai/codex", version: "1.0.0", bin: { codex: "bin/codex.js" } }));
+    await write(path.join(root, "bin", "codex.js"), "#!/usr/bin/env node\n");
+    const ps = [
+      "#!/usr/bin/env pwsh", "$basedir=Split-Path $MyInvocation.MyCommand.Definition -Parent",
+      '$exe=""', 'if ($PSVersionTable.PSVersion -lt "6.0" -or $IsWindows) {',
+      "# Fix case when both the Windows and Linux builds of Node",
+      "# are installed in the same directory", '$exe=".exe"', "}", "$ret=0",
+      'if (Test-Path "$basedir/node$exe") {', "  # Support pipeline input", "  if ($MyInvocation.ExpectingInput) {",
+      '    $input | & "$basedir/node$exe"  "$basedir/node_modules/@openai/codex/bin/codex.js" $args',
+      '  } else {', '    & "$basedir/node$exe"  "$basedir/node_modules/@openai/codex/bin/codex.js" $args',
+      "  }", "  $ret=$LASTEXITCODE", "} else {", "  # Support pipeline input", "  if ($MyInvocation.ExpectingInput) {",
+      '    $input | & "node$exe"  "$basedir/node_modules/@openai/codex/bin/codex.js" $args',
+      '  } else {', '    & "node$exe"  "$basedir/node_modules/@openai/codex/bin/codex.js" $args',
+      "  }", "  $ret=$LASTEXITCODE", "}", "exit $ret",
+    ].join("\r\n");
+    const plan = () => cliInstallPlan("codex", executable, "1.0.0", "1.0.1", env);
+    const second = "} else {\r\n  # Support pipeline input";
+    for (const template of [ps, ps.replace(second, "} else {")]) {
+      await write(executable, template);
+      await expect(plan()).resolves.toMatchObject({ file: node, kind: "npm" });
+    }
+    for (const changed of [ps.replace(second, "} else {\r\n  Write-Host custom"), ps.replace("codex.js", "other.js")]) {
+      await write(executable, changed);
+      await expect(plan()).resolves.toBeUndefined();
+    }
+  });
+
   it("recognizes npm-generated binary CMD and PowerShell launchers", async () => {
     const { env, node, prefix } = await windowsFixture();
     const root = path.join(prefix, "node_modules", "@anthropic-ai", "claude-code");

@@ -95,9 +95,11 @@ function npmShim(text: string, extension: string, target: string): boolean {
   const cmdNode = [...cmdHead, 'IF EXIST "%dp0%\\node.exe" (', 'SET "_prog=%dp0%\\node.exe"', ") ELSE (",
     'SET "_prog=node"', "SET PATHEXT=%PATHEXT:;.JS;=;%", ")",
     'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" ' + batchTarget + " %*"];
-  const psNode = [...psHead, "$ret=0", 'if (Test-Path "$basedir/node$exe") {', "# Support pipeline input",
+  // npm versions differ on whether the fallback branch repeats this exact comment.
+  const psNode = (repeatComment: boolean) => [...psHead, "$ret=0", 'if (Test-Path "$basedir/node$exe") {', "# Support pipeline input",
     "if ($MyInvocation.ExpectingInput) {", '$input | & "$basedir/node$exe" ' + psTarget + " $args",
     "} else {", '& "$basedir/node$exe" ' + psTarget + " $args", "}", "$ret=$LASTEXITCODE", "} else {",
+    ...(repeatComment ? ["# Support pipeline input"] : []),
     "if ($MyInvocation.ExpectingInput) {", '$input | & "node$exe" ' + psTarget + " $args",
     "} else {", '& "node$exe" ' + psTarget + " $args", "}", "$ret=$LASTEXITCODE", "}", "exit $ret"];
   const native = /\.exe$/i.test(relative);
@@ -105,8 +107,10 @@ function npmShim(text: string, extension: string, target: string): boolean {
   const psNative = [...psHead, "# Support pipeline input", "if ($MyInvocation.ExpectingInput) {",
     "$input | & " + psTarget + " $args", "} else {", "& " + psTarget + " $args", "}", "exit $LASTEXITCODE"];
   // Compare the entire shim before using it as evidence of the selected installation.
-  const expected = extension === ".cmd" ? (native ? cmdNative : cmdNode) : (native ? psNative : psNode);
-  return shimLines(text).join("\n") === expected.join("\n");
+  const source = shimLines(text).join("\n");
+  if (extension === ".cmd") return source === (native ? cmdNative : cmdNode).join("\n");
+  if (native) return source === psNative.join("\n");
+  return source === psNode(true).join("\n") || source === psNode(false).join("\n");
 }
 
 function envPath(env: NodeJS.ProcessEnv, key: string): string | undefined {
