@@ -122,11 +122,19 @@ installed-App acceptance remains separate from source and fixture validation.
 
 ## Installed CLI updates
 
-On macOS and Windows, open a conversation workspace to check the selected
-Host's installed engines. A count beside CPU and memory opens a list showing
-the installed version and available version. The Host owner can also run
-`tarobird engines updates --json` or request a fresh check with `--refresh`.
-No install command runs and no Bot is restarted.
+In a desktop conversation workspace, the Host owner can open the update icon
+to the left of CPU and memory. The icon stays in place when the count drops
+to zero. The list shows installed and available versions on the selected Host.
+Opening the list, refreshing it and running `tarobird engines updates --json`
+with or without `--refresh` only check for updates.
+
+Choose **Update** beside a CLI to update that installation on the selected
+Host. The Host supports recognized global npm installs, selected native
+installers and Claude Code casks on macOS. Other installations and older
+Hosts with check-only support show manual guidance. The Host rechecks the
+installation, the published version and owner access before starting one
+update at a time. It runs the updater in a temporary directory and verifies
+the installed version afterwards. Running Bots are not forcibly restarted.
 
 The Host checks the effective executable for each supported built-in command
 with `--version`, at most two at once. It consults fixed public HTTPS endpoints

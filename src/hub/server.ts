@@ -39,6 +39,8 @@ import { nativeInputControlRequestSchema, STEERING_WORKBENCH_CAPABILITY } from "
 import { NATIVE_INPUT_CAPABILITY, NATIVE_REVIEW_INPUT_CAPABILITY, nativeInputControlResultSchema } from "../client-protocol/native-input.js";
 import { STEERING_OUTCOME_CAPABILITY } from "../client-protocol/steering-outcome.js";
 import { CliUpdateChecker } from "./cli-updates.js";
+import { CliUpdateInstaller } from "./cli-update-installer.js";
+import { cliInstallRequestSchema } from "../client-protocol/cli-updates.js";
 import { HubEngineSettings } from "./engine-settings.js";
 import { HubCustomAgents } from "./custom-agents.js";
 import { customAgentDeleteInputSchema, customAgentProbeInputSchema, customAgentSaveInputSchema } from "../client-protocol/custom-agents.js";
@@ -240,6 +242,7 @@ export class HubServer {
   readonly runChanges: HubRunChanges;
   readonly engineSettings: HubEngineSettings;
   readonly cliUpdates: CliUpdateChecker;
+  readonly cliInstaller: CliUpdateInstaller;
   readonly customAgents: HubCustomAgents;
   readonly widgetSettings: HubWidgetSettings;
   private readonly sideSessions: HubSideSessions;
@@ -483,6 +486,7 @@ export class HubServer {
     this.relaySources = options.relaySources ?? new RelaySources();
     this.engineSettings = new HubEngineSettings(options.stateDir, () => options.managedBots?.env ?? process.env);
     this.cliUpdates = new CliUpdateChecker(this.engineSettings);
+    this.cliInstaller = new CliUpdateInstaller(this.engineSettings, this.cliUpdates);
     this.customAgents = new HubCustomAgents(options.stateDir, () => this.engineSettings.environment());
     this.widgetSettings = new HubWidgetSettings(options.stateDir);
     this.sideSessions = new HubSideSessions(store, auth, (botId, method, params, timeout) => this.callBot(botId, method, params, timeout), botId => this.bots.get(botId)?.audioRecording ?? false);
@@ -1122,7 +1126,7 @@ export class HubServer {
     await errors.run("workspace-diff.cancel", () => this.workspaceDiff.close());
     await errors.run("previews.stop", () => this.linkPreviews.stop());
     await errors.run("workers.close", () => this.botManager?.close());
-    await errors.run("cli-updates.close", () => this.cliUpdates.close());
+    await errors.run("cli-updates.close", () => Promise.all([this.cliInstaller.close(), this.cliUpdates.close()]).then(() => undefined));
     await errors.run("engine-settings.close", () => this.engineSettings.close());
     await errors.run("host-terminal.close", () => this.hostTerminal.dispose());
     await errors.run("dispatch.stop", () => this.dispatch.stop());
@@ -3312,8 +3316,17 @@ export class HubServer {
       }
       if (route === "/api/settings/engines/updates" && req.method === "GET") {
         await requireOwner();
-        const result = await this.cliUpdates.check(url.searchParams.get("refresh") === "1");
+        const refresh = url.searchParams.get("refresh") === "1";
+        // The original v1 response is strict. Old clients and the CLI never see install fields.
+        const result = url.searchParams.get("actions") === "1"
+          ? await this.cliInstaller.list(refresh) : await this.cliUpdates.check(refresh);
+        await reply(200, result); return;
+      }
+      if (route === "/api/settings/engines/updates/install" && req.method === "POST") {
         await requireOwner();
+        const request = cliInstallRequestSchema.parse(await this.jsonBody(req, 2048));
+        const result = await this.cliInstaller.install(request, requireOwner);
+        this.botManager?.checkCliUpdates();
         await reply(200, result); return;
       }
       if (route === "/api/settings/engines" && ["GET", "PUT"].includes(req.method ?? "")) {

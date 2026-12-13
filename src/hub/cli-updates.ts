@@ -124,6 +124,26 @@ export class CliUpdateChecker {
     return this.running;
   }
 
+  /** Drain a read that may have raced the install before dropping its version snapshot. */
+  async invalidate(): Promise<void> {
+    await this.running?.catch(() => undefined);
+    this.cached = undefined;
+    this.refreshedAt = -Infinity;
+  }
+
+  async probe(engine: HostEngine, executable: string, env: NodeJS.ProcessEnv, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const output = await this.readVersion(executable, env, undefined, { signal, forceRefresh: true, timeoutMs: 4000 });
+    return installedVersion(engine, output);
+  }
+
+  async release(engine: HostEngine, executable: string, current: string, env: NodeJS.ProcessEnv, signal: AbortSignal) {
+    const target = releaseTarget(engine, current, await realpath(executable).catch(() => executable),
+      engine === "claude" && await stableChannel(env));
+    if (!target) throw new Error("cli_update_unavailable");
+    return this.lookup(target, signal);
+  }
+
   async close(): Promise<void> {
     this.stop.abort();
     await this.running?.catch(() => undefined);
@@ -145,12 +165,9 @@ export class CliUpdateChecker {
           signal.throwIfAborted();
           const name = path.basename(executable).replace(/\.(?:cmd|bat|exe)$/i, "").toLowerCase();
           if (name !== ENGINE_COMMANDS[id]) { unavailable.push(id); continue; }
-          const output = await this.readVersion(executable, env, undefined, { signal, forceRefresh: true, timeoutMs: 4000 });
-          const current = installedVersion(id, output);
+          const current = await this.probe(id, executable, env, signal);
           if (!current) { unavailable.push(id); continue; }
-          const target = releaseTarget(id, current, await realpath(executable).catch(() => executable), id === "claude" && await stableChannel(env));
-          if (!target) { unavailable.push(id); continue; }
-          lookups.push(this.lookup(target, signal).then(latest => {
+          lookups.push(this.release(id, executable, current, env, signal).then(latest => {
             if (newerRelease(latest, current)) updates.push({ engine: id, installed: current, latest });
           }).catch(() => { unavailable.push(id); }));
         } catch { unavailable.push(id); }
