@@ -376,7 +376,12 @@ kbd{font:500 11px/1 var(--font-sans);color:var(--muted)}
 /* ---------- Conversation header, banners, topic navigation ---------- */
 /* One continuous reading plane, separated from navigation by a single rule. */
 .conversation-main{margin:0;border-radius:0;background:var(--bg);box-shadow:none;overflow:clip;border-left:1px solid var(--border)}
-.conversation-header{position:relative;height:64px;min-height:64px;padding:0 16px 0 20px;gap:8px;border-bottom:1px solid var(--border);border-radius:0;background:var(--bg)}
+/* Chat and its adjacent workspace share the same desktop row. Keep touch
+   insets, native phone/tablet headers and saved density settings independent. */
+@media(min-width:761px) and (hover:hover), (min-width:761px) and (pointer:fine){
+  :root:not([data-platform=ios],[data-platform=android]) .app-shell{--conversation-bar-height:48px;--conversation-bar-inset:3px}
+}
+.conversation-header{position:relative;height:var(--conversation-bar-height,64px);min-height:var(--conversation-bar-height,64px);padding:0 16px 0 20px;gap:8px;border-bottom:1px solid var(--border);border-radius:0;background:var(--bg)}
 .header-avatar-button{margin-right:4px}
 .header-title h1{font-size:15.5px;font-weight:650;letter-spacing:-.012em;line-height:1.3}
 .header-heading-row{display:flex;align-items:center;gap:8px;min-width:0}

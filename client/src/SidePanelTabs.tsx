@@ -102,7 +102,7 @@ export function useAdjacentHeaderHeight(row: { current: HTMLElement | null }, vi
     const measure = () => {
       const measured = header.getBoundingClientRect().height;
       element.style.setProperty("--workbench-header-height", `${measured}px`);
-      element.dataset.headerRoomy = String(measured >= 64);
+      element.dataset.headerRoomy = String(measured >= 48);
     };
     const observer = new ResizeObserver(measure); observer.observe(header); measure();
     return () => { observer.disconnect(); element.style.removeProperty("--workbench-header-height"); delete element.dataset.headerRoomy; };

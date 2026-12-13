@@ -116,7 +116,7 @@ test("narrow desktop header keeps its tools reachable with Files open", async ({
     const header = page.locator(".host-workspace:not([hidden]) .conversation-header");
     const actions = header.locator(".header-actions");
     await page.setViewportSize({ width: 860, height: 900 });
-    await expect(header).toHaveCSS("height", "64px");
+    await expect(header).toHaveCSS("height", "48px");
     await page.setViewportSize({ width: 761, height: 900 });
     await openFilesTab(page);
     await expect(page.locator("aside.workspace-files-panel")).toBeVisible();

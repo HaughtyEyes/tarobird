@@ -284,5 +284,5 @@ test('only Windows accepts compact and theme hints for the native caption', asyn
       await assert.rejects(caption({ dark: true, compact: false }, false), /native_document_retired/);
     } finally { service.dispose(); }
   }
-  assert.deepEqual(calls, [{ symbolColor: '#f2f2f2', height: 32 }, { symbolColor: '#252525', height: 52 }]);
+  assert.deepEqual(calls, [{ symbolColor: '#f2f2f2', height: 32 }, { symbolColor: '#252525', height: 48 }]);
 });

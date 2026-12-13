@@ -48,6 +48,9 @@ test("desktop header: 工作区 · 侧边栏 · ⋯ are plain 18px icons, evenly
   try {
     const actions = page.locator(".host-workspace:not([hidden]) .conversation-header > .header-actions");
     const group = actions.locator("> .header-action-group");
+    const header = page.locator(".host-workspace:not([hidden]) .conversation-main > .conversation-header");
+    await expect(header).toHaveCSS("height", "48px");
+    await expect(header.locator(".header-heading-row h1")).toHaveCSS("font-size", "15.5px");
     await expect(group.locator("> .workspace-rail-trigger")).toHaveCount(1);
     await expect(group.locator("> .side-panel-trigger")).toHaveAccessibleName("侧边栏");
     await expect(actions.locator(".workbench-trigger, .files-trigger, .side-trigger, .conversation-search-trigger, .plugin-menu-trigger, .plugin-panel-trigger, .header-divider")).toHaveCount(0);
@@ -55,6 +58,16 @@ test("desktop header: 工作区 · 侧边栏 · ⋯ are plain 18px icons, evenly
     await expect(group.locator("> .connection-pill.online")).toBeHidden();
     await open();
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const bar = rail(page).locator(".workspace-rail-header");
+    await expect(bar).toHaveCSS("height", "48px");
+    await expect(header).toHaveCSS("height", "48px");
+    expect((await bar.boundingBox())!.y).toBe((await header.boundingBox())!.y);
+    await expect(bar.locator("h2")).toHaveCSS("font-size", "14px");
+    await expect(bar.getByRole("button", { name: "刷新工作区" })).toHaveCSS("height", "28px");
+    for (const button of [trigger, group.locator("> .side-panel-trigger")]) {
+      await expect(button).toHaveCSS("width", "32px");
+      await expect(button).toHaveCSS("height", "32px");
+    }
     // 18px glyphs with 18px between neighbouring glyphs.
     const marks = await group.evaluate(node => [...node.querySelectorAll(":scope > button")].flatMap(b => {
       const g = [...b.querySelectorAll("svg")].find(v => getComputedStyle(v).display !== "none");

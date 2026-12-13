@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { canvasNetworkRequest } from './canvas-network.mjs';
 import { z } from 'zod';
+import { WINDOWS_CAPTION_HEIGHT } from './window-options.mjs';
 import { DESKTOP_EVENT } from './contract.mjs';
 import { DesktopFiles, FILE_COMMANDS } from './files.mjs';
 import { DesktopNotifications, NOTIFICATION_COMMANDS } from './notifications.mjs';
@@ -179,7 +180,7 @@ export class DesktopServices {
     switch (command) {
       case 'desktop_window_caption':
         if (this.platform === 'win32') w.setTitleBarOverlay({
-          symbolColor: args.dark ? '#f2f2f2' : '#252525', height: args.compact ? 32 : 52,
+          symbolColor: args.dark ? '#f2f2f2' : '#252525', height: args.compact ? 32 : WINDOWS_CAPTION_HEIGHT,
         });
         return null;
       case 'desktop_window_read': {
