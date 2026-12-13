@@ -62,3 +62,72 @@
    cover unrelated handles. */
 :root[data-desktop-engine="electron"]:has(dialog:modal:not(.lightbox)) [data-tauri-drag-region] { -webkit-app-region: initial; app-region: initial; }
 :root[data-desktop-engine="electron"]:has(dialog.lightbox:modal) [data-tauri-drag-region]:not(dialog.lightbox:modal [data-tauri-drag-region], dialog.lightbox:modal [data-tauri-drag-region] *) { -webkit-app-region: initial; app-region: initial; }
+
+/* Windows Electron. The WCO rectangle describes the available title area,
+   not the buttons. Its right edge changes with DPI, maximize and zoom. */
+:root[data-window-chrome=windows-overlay]:not([data-window-fullscreen]) {
+  --caption-right: clamp(110px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 144px))), 300px);
+  --caption-height: env(titlebar-area-height, 52px);
+}
+@media (min-width:761px) {
+  :root[data-window-chrome=windows-overlay]:not([data-window-fullscreen]) {
+    /* Only the pane at the right-hand window edge pays for the caption. */
+    & .host-workspace>.app-shell:not(:has(>:is(.conversation-side-panel,.conversation-workspace-rail,.conversation-details):not([hidden])))>.conversation-main>.conversation-header,
+    & :is(.usage-overview-topbar,.adhd-toolbar,.overview-board-head,.image-preview-toolbar,.file-center-header,.file-preview:not(.is-movable)>header) {
+      padding-right: calc(var(--caption-right) + 16px);
+    }
+    & .host-workspace>.app-shell>.conversation-details>header,
+    & .host-workspace>.app-shell>.conversation-workspace-rail>.workspace-rail-header {
+      padding-inline: 10px calc(var(--caption-right) + 8px);
+      gap: 4px;
+    }
+    & .workspace-rail-title>svg { display: none }
+    & .workbench-wide>.workbench-tabrow,
+    & .host-workspace>.app-shell>.conversation-side-panel:not(:has(~:is(.conversation-workspace-rail,.conversation-details):not([hidden])))>:is(.workbench-tabrow,.terminal-header,.plugin-side-panel-header) {
+      padding-right: calc(var(--caption-right) + 6px);
+    }
+    /* Docked tabs share a narrow pane with both sets of window controls.
+       Give the strip its own line before the active tab or its X disappears. */
+    & .host-workspace>.app-shell>.conversation-side-panel:has(>.workbench-tabrow):not(:has(~:is(.conversation-workspace-rail,.conversation-details):not([hidden]))) {
+      container: caption-pane / inline-size;
+      & .workbench-tabs>button:is(.side-panel-start-tab,.side-panel-extra-tab) { padding-right: 24px }
+      @container caption-pane (max-width: 504px) {
+        &>.workbench-tabrow {
+          height: auto;
+          flex-direction: column-reverse;
+          padding-right: 0;
+          &>.workbench-tab-actions {
+            margin-left: 0;
+            min-height: var(--caption-height);
+            padding-right: calc(var(--caption-right) + 6px);
+            justify-content: flex-end;
+            flex-wrap: wrap;
+          }
+          &>.workbench-tab-strip { min-height: 38px }
+        }
+      }
+      @container caption-pane (max-width: 345px) {
+        &>.workbench-tabrow>.workbench-tab-actions>button { min-width: 0; width: 24px; padding-inline: 2px }
+        & .workbench-split-toggle>span { display: none }
+      }
+    }
+    & .terminal-header>.terminal-heading { min-width: 0 }
+    & .terminal-header .terminal-host-badge { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+    & .terminal-header-actions { flex: none }
+    & .remote-screen-panel:not(.screen-fullscreen)>.screen-chrome { padding-top: var(--caption-height) }
+  }
+}
+/* Keep scrolling Team work controls outside the caption even at scroll end. */
+:root[data-window-chrome=windows-overlay]:not([data-window-fullscreen]) .teamwork-shell>.teamwork-topbar {
+  margin-right: var(--caption-right);
+}
+:root[data-window-chrome=windows-overlay]:not([data-window-fullscreen]) .teamwork-shell::before {
+  content: ""; position: absolute; z-index: 12; top: 0; right: 0;
+  width: var(--caption-right); height: 52px; background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+@media (max-width:760px) {
+  :root[data-window-chrome=windows-overlay]:not([data-window-fullscreen]) {
+    --app-safe-top: env(titlebar-area-height, 32px);
+  }
+}

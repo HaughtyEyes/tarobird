@@ -1,8 +1,8 @@
 import { getDesktopWindow } from "./desktop-window.js";
-import { isDesktop, isElectron } from "./desktop-bridge.js";
+import { invoke, isDesktop, isElectron } from "./desktop-bridge.js";
 
-// The macOS window draws its content under a transparent title bar
-// (Electron hiddenInset, legacy Tauri Overlay). Rows that sit where a title bar
+// The Mac and Windows desktop draw content under a transparent title bar
+// (Electron hiddenInset / hidden, legacy Tauri Overlay on Mac). Rows that sit where a title bar
 // would be drag the window, including their empty space. Electron CSS and the
 // legacy drag script leave controls clickable. ADHD cards keep their own headers.
 // Team work covers the whole window, so its top bar is the title bar while it is open.
@@ -13,14 +13,39 @@ const DRAG_DIALOG_ROWS = ".file-center>.file-center-header, .file-preview:not(.i
 // Full-page screens drag only from their own background, so text stays selectable.
 const DRAG_PAGES = ".pairing-page, .loading-screen, .app-lock-screen, .startup-failure";
 
-/** Marks the macOS desktop shell so CSS reserves room for the traffic lights,
+// Follow the app theme even if it differs from the OS. Only send two flags
+// across the native boundary, never renderer-supplied window options.
+function installWindowsCaption(root: HTMLElement) {
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  const narrow = matchMedia("(max-width: 760px)");
+  const sync = () => {
+    const theme = root.dataset.theme;
+    const dark = theme === "dark" || (theme !== "light" && system.matches);
+    void invoke("desktop_window_caption", { dark, compact: narrow.matches }).catch(() => {});
+  };
+  const appearance = new MutationObserver(sync);
+  appearance.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  system.addEventListener("change", sync);
+  narrow.addEventListener("change", sync);
+  sync();
+  return () => {
+    appearance.disconnect();
+    system.removeEventListener("change", sync);
+    narrow.removeEventListener("change", sync);
+  };
+}
+
+/** Marks the desktop shell so CSS reserves room for the window controls,
  * and keeps the top rows draggable as React mounts them. Web and mobile builds
  * are untouched. */
 export function installDesktopWindowChrome(): () => void {
-  if (!isDesktop() || !/Macintosh/.test(navigator.userAgent)) return () => undefined;
+  if (!isDesktop()) return () => undefined;
+  const windows = isElectron() && window.tarobotDesktop?.platform === "win32";
+  if (!windows && !/Macintosh/.test(navigator.userAgent)) return () => undefined;
   const root = document.documentElement;
   const previousChrome = root.getAttribute("data-window-chrome"), previousFullscreen = root.getAttribute("data-window-fullscreen");
-  root.dataset.windowChrome = "mac-overlay";
+  root.dataset.windowChrome = windows ? "windows-overlay" : "mac-overlay";
+  const stopCaption = windows ? installWindowsCaption(root) : undefined;
   if (isElectron()) root.dataset.desktopEngine = "electron";
   const owned = new WeakMap<Element, string>();
   const mark = (element: Element) => {
@@ -75,7 +100,7 @@ export function installDesktopWindowChrome(): () => void {
   }).catch(() => { /* Keep the reserved room if the window API is unavailable. */ });
   return () => {
     if (disposed) return;
-    disposed = true; revision++; observer.disconnect(); unlisten?.();
+    disposed = true; revision++; observer.disconnect(); unlisten?.(); stopCaption?.();
     if (isElectron()) delete root.dataset.desktopEngine;
     if (frame !== undefined) cancelAnimationFrame(frame);
     for (const element of document.querySelectorAll("[data-tauri-drag-region]")) if (owned.has(element) && element.getAttribute("data-tauri-drag-region") === owned.get(element)) element.removeAttribute("data-tauri-drag-region");

@@ -125,6 +125,29 @@ export function SidePanelTabRow({ chrome, controller, visible, openWorkbenchTab,
   useAdjacentHeaderHeight(row, visible);
   const snapshot = useSyncExternalStore(controller?.subscribe ?? noSubscription, controller ? controller.getSnapshot : noTabs);
   const pages = snapshot?.ready ? snapshot.layout.tabs : [];
+  const selected = chrome.files?.selected ? "files" : chrome.extraTabs.find(tab => tab.selected)?.key;
+  useLayoutEffect(() => {
+    if (!visible || document.documentElement.dataset.windowChrome !== "windows-overlay") return;
+    const strip = row.current?.querySelector<HTMLElement>(".workbench-tabs");
+    const tab = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!strip || !tab) return;
+    // The selected side chat's X is a sibling. Reveal both without scrolling
+    // the surrounding conversation or changing the user's window size.
+    const reveal = () => {
+      if (!strip.clientWidth) return;
+      const bounds = strip.getBoundingClientRect();
+      const left = tab.getBoundingClientRect().left;
+      const close = tab.nextElementSibling;
+      const right = (close?.matches(".side-panel-tab-close") ? close : tab).getBoundingClientRect().right;
+      if (left < bounds.left) strip.scrollLeft += Math.floor(left - bounds.left);
+      else if (right > bounds.right) strip.scrollLeft += Math.ceil(right - bounds.right) + 2;
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    observer.observe(tab);
+    reveal();
+    return () => observer.disconnect();
+  }, [visible, selected, pages.length, chrome.extraTabs.length]);
   return <div ref={row} className="workbench-tabrow side-panel-tabrow">
     <div className="workbench-tab-strip">
       <div className="workbench-tabs" role="tablist" onKeyDown={navigatePanelTabs} aria-label={t("侧边栏标签")}>
