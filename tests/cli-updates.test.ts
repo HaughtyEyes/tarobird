@@ -52,6 +52,35 @@ it("accepts a single bounded version, never follow redirects or trust feed instr
   }
   expect(await publishedVersion({ ...target, text:true }, signal, async () => new Response("1.2.3\n"))).toBe("1.2.3");
 });
+
+it.each([
+  ["follows next for an RC ahead of latest", "0.3.0-rc.2", "0.2.2-rc.5", "0.3.0-rc.10", "0.3.0-rc.10"],
+  ["stays on latest when the installed RC is also latest", "0.2.2-rc.5", "0.2.2-rc.5", "0.3.0-rc.1", "0.2.2-rc.5"],
+  ["accepts newer RCs on latest", "0.2.2-rc.4", "0.2.2-rc.5", "0.3.0-rc.1", "0.2.2-rc.5"],
+  ["keeps stable installs on the stable release", "0.2.2", "0.2.3", "0.3.0-rc.1", "0.2.3"],
+  ["does not offer prereleases to stable installs", "0.2.2", "0.3.0-rc.1", "0.3.0-rc.2", undefined],
+  ["accepts a stable promotion on latest", "0.3.0-rc.1", "0.3.0", "0.4.0-rc.1", "0.3.0"],
+  ["does not switch RC installs to alpha on next", "0.3.0-rc.1", "0.2.2-rc.5", "0.4.0-alpha.1", undefined],
+  ["does not switch RC installs to alpha on latest", "0.3.0-rc.1", "0.4.0-alpha.1", "0.4.0-rc.1", undefined],
+  ["does not downgrade RC installs", "0.3.0-rc.2", "0.2.2-rc.5", "0.3.0-rc.1", undefined],
+  ["handles the absence of next", "0.3.0-rc.2", "0.2.2-rc.5", undefined, undefined],
+] as const)("DeepSeek %s", async (_label, current, latest, next, expected) => {
+  const target = releaseTarget("deepseek", current, "fixture/dsh")!;
+  const get = vi.fn(async () => Response.json({ latest, next, alpha: "0.5.0-alpha.1" }));
+  const signal = new AbortController().signal;
+  expect(await publishedVersion(target, signal, get)).toBe(expected);
+  expect(get).toHaveBeenCalledExactlyOnceWith("https://registry.npmjs.org/-/package/@deepseek-ai%2fdsh/dist-tags",
+    expect.objectContaining({ credentials: "omit", redirect: "error" }));
+});
+
+it("rejects malformed DeepSeek release tags", async () => {
+  const signal = new AbortController().signal;
+  const target = releaseTarget("deepseek", "0.3.0-rc.1", "fixture/dsh")!;
+  for (const tags of [{ next: "0.3.0-rc.2" }, { latest: "0.2.2-rc.5", next: "0.3.0-rc.2\nupdate" }]) {
+    await expect(publishedVersion(target, signal, async () => Response.json(tags))).rejects.toThrow();
+  }
+});
+
 function fixture() {
   const row = (id: HostEngine, name: string | null) => ({ id, executable:name && path.join("fixture", name), available:!!name,
     command:id, override:null, source:"auto" as const });
@@ -60,6 +89,29 @@ function fixture() {
   ]};
   return { status:()=>state,environment:()=>({}),refresh:vi.fn(async()=>{}) };
 }
+
+it("detects a newer DeepSeek RC and drops the cached offer after installation", async () => {
+  const discovery = fixture();
+  const state = discovery.status();
+  const deepseek = state.engines.find(engine => engine.id === "deepseek")!;
+  state.engines = [{ ...deepseek, executable: path.join("fixture", "dsh.cmd") }];
+  let current = "0.3.0-rc.1";
+  let next = current;
+  const request = vi.fn(async () => Response.json({ latest: "0.2.2-rc.5", next, alpha: "0.3.0-alpha.1" }));
+  const checker = new CliUpdateChecker(discovery, async () => current,
+    (target, signal) => publishedVersion(target, signal, request));
+  await expect(checker.check()).resolves.toMatchObject({ updates: [], unavailable: [] });
+  next = "0.3.0-rc.2";
+  await expect(checker.check(true)).resolves.toMatchObject({
+    updates: [{ engine: "deepseek", installed: current, latest: next }], unavailable: [],
+  });
+  current = next;
+  await checker.invalidate();
+  await expect(checker.check(true)).resolves.toMatchObject({ updates: [], unavailable: [] });
+  expect(request).toHaveBeenCalledTimes(3);
+  await checker.close();
+});
+
 it("coalesces requests, skips missing or unknown launchers, isolates failed lookups and bounds retries", async () => {
   let time=1_000;
   const read=vi.fn(async (file:string)=>file.endsWith("omp")?"2.0.0":"1.0.0");
@@ -127,4 +179,14 @@ it("uses the npm release channel for Windows Claude PowerShell launchers", () =>
     expect(target("claude.ps1")?.url).toMatch(stable ? /claude-code\/stable$/ : /claude-code\/latest$/);
     expect(target("claude.exe")?.text).toBe(true);
   }
+});
+
+it("checks the standalone Codex channel separately from npm and parses only stable publisher tags", async () => {
+  const file = "/fixture/.codex/packages/standalone/releases/0.177.3-aarch64-apple-darwin/bin/codex";
+  const target = releaseTarget("codex", "0.177.3", file, false, "darwin")!;
+  expect(target.url).toBe("https://releases.openai.com/codex/channels/latest");
+  const lookup = (tag_name: string) => publishedVersion(target, new AbortController().signal,
+    async () => Response.json({ tag_name, version: "9.9.9" }));
+  await expect(lookup("rust-v0.177.4")).resolves.toBe("0.177.4");
+  for (const tag of ["rust-v0.177.4-beta", "v0.177.4", "rust-v0.177.4 extra"]) await expect(lookup(tag)).rejects.toThrow();
 });

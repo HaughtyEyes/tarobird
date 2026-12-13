@@ -12,7 +12,7 @@ const RETRY_MS = 10 * 60_000;
 const MAX_BYTES = 128 * 1024;
 const packages = {
   codex: "@openai/codex", claude: "@anthropic-ai/claude-code", kimi: "@moonshot-ai/kimi-code",
-  deepseek: "@deepseek-ai/dsh", pi: "@earendil-works/pi-coding-agent", omp: "@oh-my-pi/pi-coding-agent",
+  pi: "@earendil-works/pi-coding-agent", omp: "@oh-my-pi/pi-coding-agent",
   opencode: "opencode-ai",
 } as const;
 
@@ -43,10 +43,33 @@ export function newerRelease(candidate: string, current: string): boolean {
   return left.length > right.length;
 }
 
-type Target = { url: string; text?: boolean };
+function prereleaseFamily(version: string): string | undefined {
+  return version.split(/-(.*)/)[1]?.split(".")[0];
+}
+
+function deepSeekRelease(tags: { latest?: unknown; next?: unknown }, current: string): string | undefined {
+  const latest = cliVersionSchema.parse(tags.latest);
+  const installedFamily = prereleaseFamily(current);
+  const latestFamily = prereleaseFamily(latest);
+  // DeepSeek publishes RCs on both tags. Stay on latest when its version is at
+  // least the installed version, since the original install tag is unknown.
+  if (!newerRelease(current, latest)) {
+    return !latestFamily || installedFamily === latestFamily ? latest : undefined;
+  }
+  if (installedFamily === "rc" && tags.next !== undefined) {
+    const next = cliVersionSchema.parse(tags.next);
+    if (prereleaseFamily(next) === "rc" && newerRelease(next, current)) return next;
+  }
+}
+
+type Target = { url: string; text?: boolean; deepSeekInstalledVersion?: string; codexStandalone?: boolean };
 // No user-supplied URL, credential, path or installed version in a release request.
 export function releaseTarget(engine: HostEngine, installed: string, file: string, stableClaude = false,
   platform: NodeJS.Platform = process.platform, arch: string = process.arch): Target | undefined {
+  if (engine === "codex" && platform === "darwin"
+    && /\/\.codex\/packages\/standalone\/releases\/[^/]+\/bin\/codex$/.test(file)) {
+    return { url: "https://releases.openai.com/codex/channels/latest", codexStandalone: true };
+  }
   if (engine === "antigravity") {
     const cpu = arch === "x64" ? "amd64" : arch === "arm64" ? "arm64" : null;
     const system = platform === "win32" ? "windows" : platform === "darwin" || platform === "linux" ? platform : null;
@@ -54,6 +77,12 @@ export function releaseTarget(engine: HostEngine, installed: string, file: strin
     return { url: `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/${system}_${cpu}.json` };
   }
   if (engine === "kimi" && Number(installed.split(".")[0]) < 2) return; // Legacy Python CLI.
+  if (engine === "deepseek") {
+    return {
+      url: "https://registry.npmjs.org/-/package/@deepseek-ai%2fdsh/dist-tags",
+      deepSeekInstalledVersion: installed,
+    };
+  }
   if (engine === "claude") {
     const cask = /\/Caskroom\/(claude-code(?:@latest)?)\//.exec(file);
     if (cask) return { url: `https://formulae.brew.sh/api/cask/${cask[1]}.json` };
@@ -77,7 +106,7 @@ async function stableChannel(env: NodeJS.ProcessEnv): Promise<boolean> {
   } catch { return false; }
 }
 
-export async function publishedVersion(target: Target, signal: AbortSignal, request = fetch): Promise<string> {
+export async function publishedVersion(target: Target, signal: AbortSignal, request = fetch): Promise<string | undefined> {
   const response = await request(target.url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]), redirect: "error", credentials: "omit",
   });
@@ -99,7 +128,14 @@ export async function publishedVersion(target: Target, signal: AbortSignal, requ
     chunks.push(chunk.value);
   }
   const raw = Buffer.concat(chunks).toString("utf8").trim();
-  return cliVersionSchema.parse(target.text ? raw : JSON.parse(raw).version);
+  if (target.text) return cliVersionSchema.parse(raw);
+  const data = JSON.parse(raw);
+  if (target.codexStandalone) {
+    const match = typeof data?.tag_name === "string" ? /^rust-v(\d+\.\d+\.\d+)$/.exec(data.tag_name) : null;
+    return cliVersionSchema.parse(match?.[1]);
+  }
+  if (target.deepSeekInstalledVersion) return deepSeekRelease(data, target.deepSeekInstalledVersion);
+  return cliVersionSchema.parse(data.version);
 }
 
 type Discovery = Pick<HubEngineSettings, "refresh" | "status" | "environment">;
@@ -171,7 +207,7 @@ export class CliUpdateChecker {
           const current = await this.probe(id, executable, env, signal);
           if (!current) { unavailable.push(id); continue; }
           lookups.push(this.release(id, executable, current, env, signal).then(latest => {
-            if (newerRelease(latest, current)) updates.push({ engine: id, installed: current, latest });
+            if (latest && newerRelease(latest, current)) updates.push({ engine: id, installed: current, latest });
           }).catch(() => { unavailable.push(id); }));
         } catch { unavailable.push(id); }
       }
