@@ -1,5 +1,5 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -284,7 +284,7 @@ test("the Windows overlay reserves the right edge for native buttons as the visi
     });
     // Chromium without a native overlay uses the fallback 144px button width.
     const covered = () => page.evaluate(() => {
-      const top = innerWidth <= 760 ? 32 : 52;
+      const top = innerWidth <= 760 ? 32 : 48;
       const hits = new Set<string>();
       for (let y = 3; y < top; y += 6) for (let x = innerWidth - 142; x < innerWidth; x += 6) {
         const button = document.elementFromPoint(x, y)?.closest("button, input, select, a, [role=button]");
@@ -304,13 +304,68 @@ test("the Windows overlay reserves the right edge for native buttons as the visi
     await click("会话工作区");
     await expect(page.locator(".workspace-rail-header:visible")).toHaveCount(0);
     await click("侧边栏");
-    const sidePanel = page.locator(".conversation-side-panel:visible");
+    const sidePanel = page.getByRole("complementary", { name: "工作台", exact: true });
+    const toolbar = sidePanel.locator(".workbench-tabrow");
+    const actions = toolbar.locator(".workbench-tab-actions");
+    const expectToolbarLayout = async (twoRows: boolean, tabrow = toolbar) => {
+      await expect.poll(() => tabrow.evaluate((row, twoRows) => {
+        const bounds = row.getBoundingClientRect();
+        const group = row.querySelector(".workbench-tab-actions")!.getBoundingClientRect();
+        const tabs = row.querySelector(".workbench-tab-strip")!.getBoundingClientRect();
+        const buttons = [...row.querySelectorAll(".workbench-tab-actions > button")];
+        const rowEnd = bounds.top >= 48 ? bounds.right : Math.min(bounds.right, innerWidth - 144);
+        const contentEnd = twoRows ? Math.max(...buttons.map(button => button.getBoundingClientRect().right)) : tabs.right;
+        const hit = document.elementFromPoint((contentEnd + rowEnd) / 2, group.top + group.height / 2);
+        return {
+          actionsAtLeft: Math.abs(group.left - bounds.left) < 1
+            && Math.abs(buttons[0]!.getBoundingClientRect().left - bounds.left - 4) < 1,
+          tabPlacement: twoRows ? tabs.top >= group.bottom && Math.abs(tabs.left - bounds.left) < 1
+            : tabs.left >= group.right && Math.abs(tabs.top - group.top) < 1,
+          buttonsReachable: buttons.every(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.right <= rowEnd && Math.abs(rect.top + rect.height / 2 - (group.top + group.height / 2)) < 1
+              && button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+          }),
+          blankGap: rowEnd - contentEnd >= (twoRows ? 5 : 15) && !!hit && row.contains(hit) && !hit.closest("button, [role=tablist]"),
+        };
+      }, twoRows)).toEqual({ actionsAtLeft: true, tabPlacement: true, buttonsReachable: true, blankGap: true });
+    };
+    const expectPopoverInPanel = async (popover: Locator) => {
+      await expect(popover).toBeVisible();
+      await expect.poll(() => popover.evaluate(node => {
+        const row = node.closest(".workbench-tabrow")!.getBoundingClientRect();
+        const panel = node.closest(".workbench")!.getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        return box.left >= panel.left && box.right <= panel.right && box.top >= row.bottom
+          && box.bottom <= panel.bottom && node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      })).toBe(true);
+    };
+    const checkDisclosures = async () => {
+      const allTabs = actions.getByRole("button", { name: "全部标签和已关闭内容", exact: true });
+      const menu = actions.getByRole("menu");
+      await allTabs.press("Enter");
+      await expectPopoverInPanel(menu);
+      await expect(menu.getByRole("button").first()).toBeFocused();
+      await expect(menu.getByRole("button", { name: "First.md", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(allTabs).toBeFocused();
+      const split = actions.getByRole("button", { name: "分屏", exact: true });
+      const picker = actions.getByRole("dialog", { name: "选择分屏标签", exact: true });
+      await split.click();
+      await expectPopoverInPanel(picker);
+      await expect(picker.getByRole("checkbox", { name: "Second.md", exact: true })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(picker).toHaveCount(0);
+      await expect(split).toBeFocused();
+    };
     await expect(sidePanel).toBeVisible();
     const closeTab = sidePanel.getByRole("button", { name: "关闭新标签页", exact: true });
     await expect(closeTab).toBeVisible();
     for (const width of [1240, 950, 761]) {
       await page.setViewportSize({ width, height: 780 });
       await clear();
+      await expectToolbarLayout(true);
       // A clipped tab can pass toBeVisible() and click() can scroll it into view.
       // Check the label and the close target before any interaction.
       await expect.poll(() => closeTab.evaluate(close => {
@@ -326,7 +381,43 @@ test("the Windows overlay reserves the right edge for native buttons as the visi
     await page.setViewportSize({ width: 1240, height: 780 });
     await click("侧边栏");
     await expect(sidePanel).toBeVisible();
-    await click("侧边栏");
+    const notes = ["First", ...Array.from({ length: 6 }, (_, index) => `Long layout fixture tab ${index + 1}`), "Second"];
+    await sidePanel.locator('input[accept^=".md"]').setInputFiles(notes.map(name => ({
+      name: `${name}.md`, mimeType: "text/markdown", buffer: Buffer.from(`# ${name}\n`),
+    })));
+    await expect(sidePanel.getByRole("tab", { name: "Second.md", exact: true })).toHaveAttribute("aria-selected", "true");
+    await page.setViewportSize({ width: 761, height: 780 });
+    await expectToolbarLayout(true);
+    await checkDisclosures();
+    await clear();
+    await page.setViewportSize({ width: 1440, height: 780 });
+    const divider = sidePanel.getByRole("separator", { name: "调整工作台宽度", exact: true });
+    await divider.press("End");
+    await expectToolbarLayout(false);
+    await expect.poll(() => toolbar.getByRole("tablist").evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+    await checkDisclosures();
+    await clear();
+    await actions.getByRole("button", { name: "展开到主区", exact: true }).click();
+    await expect(sidePanel).toHaveClass(/workbench-wide/);
+    await expectToolbarLayout(false);
+    await checkDisclosures();
+    await clear();
+    await actions.getByRole("button", { name: "返回右侧", exact: true }).click();
+    await sidePanel.getByRole("tab", { name: "文件", exact: true }).click();
+    const files = page.locator("aside.workspace-files-panel");
+    await expect(files).toBeVisible();
+    const filesToolbar = files.locator(".side-panel-tabrow");
+    await expect(filesToolbar.getByRole("tab", { name: "文件", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expectToolbarLayout(false, filesToolbar);
+    await expect.poll(() => filesToolbar.getByRole("tablist").evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+    await clear();
+    await page.setViewportSize({ width: 761, height: 780 });
+    await expectToolbarLayout(true, filesToolbar);
+    await clear();
+    await filesToolbar.getByRole("button", { name: "返回聊天", exact: true }).press("Enter");
+    await expect(files).toBeHidden();
+    await expect(header.getByRole("button", { name: "侧边栏", exact: true })).toBeFocused();
+    await page.setViewportSize({ width: 1240, height: 780 });
     await page.evaluate(() => { document.documentElement.dataset.windowFullscreen = "true"; });
     await expect(header).toHaveCSS("padding-right", "16px");
     await page.evaluate(() => { delete document.documentElement.dataset.windowFullscreen; });

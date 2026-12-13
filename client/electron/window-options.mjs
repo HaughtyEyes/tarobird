@@ -1,5 +1,8 @@
 import { secureWebPreferences } from './security.mjs';
 
+// Keep the Windows caption inside the desktop chat and workspace header.
+export const WINDOWS_CAPTION_HEIGHT = 48;
+
 /** BrowserWindow constructor options for the main TaroBird desktop window. */
 export function desktopWindowOptions({ title = 'TaroBird', preload, session, production = false, platform = process.platform, icon }) {
   // Electron's y is the top of the 14px controls, not the legacy Tauri anchor.
@@ -19,7 +22,7 @@ export function desktopWindowOptions({ title = 'TaroBird', preload, session, pro
     // resize frame, shadow, system menu and minimize/maximize/close controls.
     ...(platform === 'win32' ? {
       titleBarStyle: 'hidden',
-      titleBarOverlay: { height: 52, color: '#00000000', symbolColor: '#252525' },
+      titleBarOverlay: { height: WINDOWS_CAPTION_HEIGHT, color: '#00000000', symbolColor: '#252525' },
     } : {}),
     // No acceptFirstMouse on macOS: the click that activates the window stays
     // with AppKit, so it never reaches the page or a paused remote screen.

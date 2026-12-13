@@ -165,7 +165,7 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
     const measure = () => {
       const measured = header.getBoundingClientRect().height;
       const height = `${measured}px`;
-      element.dataset.headerRoomy = String(measured >= 64);
+      element.dataset.headerRoomy = String(measured >= 48);
       if (element.style.getPropertyValue("--workbench-header-height") === height) return;
       element.style.setProperty("--workbench-header-height", height); scheduleBrowserLayout();
     };

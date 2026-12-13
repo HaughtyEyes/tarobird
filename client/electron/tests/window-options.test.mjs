@@ -26,7 +26,7 @@ test('desktopWindowOptions never sets acceptFirstMouse and preserves platform/se
     assert.equal(opts.titleBarStyle, platform === 'win32' ? 'hidden' : undefined);
     assert.notEqual(opts.frame, false);
     assert.deepEqual(opts.titleBarOverlay, platform === 'win32'
-      ? { height: 52, color: '#00000000', symbolColor: '#252525' } : undefined);
+      ? { height: 48, color: '#00000000', symbolColor: '#252525' } : undefined);
     assert.equal(opts.autoHideMenuBar, platform === 'win32' || platform === 'linux');
     assert.equal(opts.webPreferences.devTools, true);
   }
@@ -150,7 +150,7 @@ test('createDesktopWindow never passes acceptFirstMouse to BrowserWindow on darw
   assert.equal('acceptFirstMouse' in winOptions[0], false);
   assert.equal(winOptions[0].autoHideMenuBar, true);
   assert.equal(winOptions[0].titleBarStyle, 'hidden');
-  assert.equal(winOptions[0].titleBarOverlay.height, 52);
+  assert.equal(winOptions[0].titleBarOverlay.height, 48);
   assert.equal(macOptions[0].titleBarOverlay, undefined);
 
   const iconPath = '/opt/TaroBird/icon.png';

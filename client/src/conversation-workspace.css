@@ -103,8 +103,8 @@
 }
 
 .workspace-rail-header {
-  height: 64px;
-  flex: 0 0 64px;
+  height: var(--conversation-bar-height, 64px);
+  flex: 0 0 var(--conversation-bar-height, 64px);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1552,8 +1552,8 @@
 @container conversation-header-main (max-width: 620px) {
   .conversation-header:has(> .header-actions) {
     height: auto;
-    min-height: max(64px, calc(var(--header-content-height, 64px) + var(--app-safe-top, 0px)));
-    padding-block: calc(var(--app-safe-top, 0px) + 6px) 6px;
+    min-height: max(var(--conversation-bar-height, 64px), calc(var(--header-content-height, var(--conversation-bar-height, 64px)) + var(--app-safe-top, 0px)));
+    padding-block: calc(var(--app-safe-top, 0px) + var(--conversation-bar-inset, 6px)) var(--conversation-bar-inset, 6px);
     flex-shrink: 0;
     flex-wrap: wrap;
     row-gap: 4px;
