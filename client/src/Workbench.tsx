@@ -1,7 +1,7 @@
 import type { DesignBotDraft } from "./workbench-design-comments.js";
 import { workbenchErrorText } from "./workbench-error.js";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { ArrowLeft, ChevronDown, Columns2, Download, FileInput, FileText, FolderOpen, Globe, LayoutGrid, Presentation, List, Maximize2, Minimize2, MoreHorizontal, PanelRight, Plus, Puzzle, RotateCw, Search, Square, SquarePen, Trash2, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Columns2, Download, FileInput, FileText, FolderOpen, Globe, LayoutGrid, Presentation, List, Maximize2, Minimize2, MoreHorizontal, PanelRight, Plus, Puzzle, RotateCw, Search, Square, SquarePen, Trash2, Users, X } from "lucide-react";
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry, type PluginRegistry } from "./plugin-registry.js";
 import { PluginSandboxFrame } from "./PluginSandboxFrame.js";
 import { isPluginSandboxSupported } from "./plugin-sandbox-runtime.js";
@@ -11,7 +11,8 @@ import { t, useLocale } from "./i18n.js";
 import { WorkbenchHostCopies, WorkbenchHostCopySave } from "./WorkbenchHostCopies.js";
 import { WorkbenchSplitPicker } from "./WorkbenchSplitPicker.js";
 import { WorkbenchController } from "./workbench-controller.js";
-import { scheduleBrowserLayout } from "./workbench-browser.js";
+import { SidePanelRecents, isRecentFile } from "./SidePanelRecents.js";
+import { scheduleBrowserLayout, sidePanelUrl } from "./workbench-browser.js";
 import type { WorkbenchTab } from "./workbench-model.js";
 import type { BoardAnnotation } from "./workbench-board.js";
 import type { Message } from "../../src/client-protocol/index.js";
@@ -91,19 +92,15 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
   const expanded = compact || layout.expanded || !!fullscreenBrowser;
   const shown = fullscreenBrowser ? [fullscreenBrowser] : phone ? (layout.active ? [layout.active] : []) : maximized ? [maximized] : layout.visible;
   // 「新标签页」 (desktop side panel): the start page in front of the open pages, which stay open behind it.
-  const [startOpen, setStartOpen] = useState(false);
-  const startRequest = sidePanel?.startRequest ?? 0, startRequestSeen = useRef(startRequest);
-  useEffect(() => { if (startRequest !== startRequestSeen.current) { startRequestSeen.current = startRequest; setStartOpen(true); } }, [startRequest]);
-  const pageRequest = sidePanel?.pageRequest ?? 0, pageRequestSeen = useRef(pageRequest);
-  useEffect(() => { if (pageRequest !== pageRequestSeen.current) { pageRequestSeen.current = pageRequest; setStartOpen(false); } }, [pageRequest]);
-  const startSeen = useRef({ active: layout.active, count: layout.tabs.length });
+  const setStartOpen = (open: boolean) => controller.setStartPage(open);
+  const startShowing = !!sidePanel && !phone && state.startPage && !fullscreenBrowser;
   useEffect(() => {
-    // Opening or choosing a page leaves the start page.
-    const seen = startSeen.current;
-    if (layout.active !== seen.active || layout.tabs.length > seen.count) setStartOpen(false);
-    startSeen.current = { active: layout.active, count: layout.tabs.length };
-  }, [layout.active, layout.tabs.length]);
-  const startShowing = !!sidePanel && !phone && startOpen && !fullscreenBrowser;
+    if (visible && state.startPage && (!sidePanel || phone)) controller.setStartPage(false);
+  }, [controller, visible, state.startPage, !!sidePanel, phone]);
+  const viewedFile = visible && sidePanel && !startShowing ? layout.tabs.find(tab => tab.id === layout.active && isRecentFile(tab))?.id : undefined;
+  useEffect(() => {
+    if (viewedFile) void controller.connection.cache.recordWorkbenchVisit(controller.scope, viewedFile).catch(() => {});
+  }, [controller, viewedFile]);
   const paneIds = startShowing ? [] : shown;
   // A single page uses the tab bar; its restore action also lives there.
   const showPaneHeaders = !phone && paneIds.length > 1;
@@ -292,24 +289,14 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
       </div>}
     </section>}
   </div>;
-  // Desktop side panel start page (owner-approved mockup, 2026-12-12): a search box, 新建 tiles with flat previews
-  // in each kind's colour, and the installed plugins. Less-used imports sit behind 「导入」.
   const [query, setQuery] = useState("");
+  const [invalidUrl, setInvalidUrl] = useState(false);
   const browserSearch = !!state.browser, fileSearch = !!sidePanel?.searchFiles;
-  const searchLabel = browserSearch && fileSearch ? t("搜索文件或输入网址") : fileSearch ? t("搜索文件") : t("输入网址");
-  const address = query.trim();
-  const explicitUrl = /^https?:\/\//i.test(address);
-  // Bare file names and hostnames overlap. Never navigate a file query without an explicit choice.
-  const offerBrowse = browserSearch && fileSearch && !explicitUrl && /^[^\s/:]+(?:\.[^\s/:]+)+(?::\d+)?(?:\/\S*)?$/.test(address);
-  const submitSearch = (browse = false) => {
-    if (!address) return;
-    if (browserSearch && (explicitUrl || browse || !fileSearch)) {
-      setQuery("");
-      action(() => controller.openBrowser(explicitUrl ? address : `https://${address}`));
-    } else if (fileSearch) {
-      setQuery("");
-      sidePanel?.searchFiles?.(address);
-    }
+  const submitAddress = () => {
+    const url = sidePanelUrl(query);
+    if (!url) { setInvalidUrl(true); return; }
+    setQuery(""); setInvalidUrl(false);
+    action(() => controller.openBrowser(url));
   };
   const createTile = (kind: "side" | "slides" | "board" | "note", icon: ReactNode, name: string, run: () => void, disabled = false) =>
     <button type="button" className="side-panel-create-tile" data-kind={kind} aria-label={name} disabled={disabled} onClick={run}>
@@ -321,10 +308,18 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
     </button>;
   const sidePlugins = sidePanel?.sidePlugins ?? [];
   const sideStartPage = sidePanel && <div className="workbench-start side-panel-start">
-    {(browserSearch || fileSearch) && <form className="side-panel-search" role="search" onSubmit={event => { event.preventDefault(); submitSearch(); }}>
-      <Search size={16} aria-hidden="true"/><input value={query} onChange={event => setQuery(event.target.value)} placeholder={searchLabel} aria-label={searchLabel} enterKeyHint="go"/>
-      {offerBrowse && <button className="side-panel-start-link" type="button" onClick={() => submitSearch(true)}>{t("打开网址")}</button>}
-    </form>}
+    {(browserSearch || fileSearch) && <div className="side-panel-tools">
+      {browserSearch && <form className="side-panel-search" role="search" onSubmit={event => { event.preventDefault(); submitAddress(); }}>
+        <Globe size={16} aria-hidden="true"/>
+        <input value={query} onChange={event => { setQuery(event.target.value); setInvalidUrl(false); }}
+          aria-invalid={invalidUrl} placeholder={t("输入网址")} aria-label={t("输入网址")} autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go"/>
+        {query.trim() && <button type="submit" aria-label={t("打开网址")} title={t("打开网址")}><ArrowRight size={16}/></button>}
+      </form>}
+      {fileSearch && <button type="button" className="side-file-search" aria-label={t("搜索文件")} title={t("搜索文件")} onClick={() => sidePanel.searchFiles?.()}>
+        <Search size={17} aria-hidden="true"/>{!browserSearch && t("搜索文件")}
+      </button>}
+    </div>}
+    {browserSearch && invalidUrl && <p className="side-url-error" role="alert">{t("网址格式无效，请检查输入。")}</p>}
     <section aria-label={t("新建")}>
       <h3><span>{t("新建")}</span><button type="button" className="side-panel-start-link" data-workbench-menu aria-haspopup="menu" aria-expanded={menu === "import"} onClick={event => toggleMenu("import", event.currentTarget)}><FileInput size={14} aria-hidden="true"/>{t("导入")}</button>
         {menu === "import" && <div ref={menuElement} className="workbench-menu side-panel-import-menu" role="menu" data-workbench-menu data-workbench-overlay>
@@ -351,6 +346,8 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
         {marketEntry && <button type="button" className="side-panel-app is-add" aria-label={t("添加插件")} onClick={onOpenPlugins}><span className="plugin-art-badge is-sm" aria-hidden="true"><Plus size={18}/></span><small aria-hidden="true">{t("添加")}</small></button>}
       </div>
     </section>}
+    {visible && <SidePanelRecents key={controller.scope} controller={controller} layout={layout}
+      open={tab => action(() => controller.openLibraryFile({ scope: controller.scope, conversationId: controller.conversationId, kind: tab.kind, id: tab.id, title: tab.title }))}/>}
   </div>;
   return <aside id={id} ref={panel} className={`workbench${phone ? " workbench-phone" : expanded ? " workbench-wide" : " conversation-side-panel"}`} style={expandedBounds} hidden={!visible} onAnimationEnd={event => { if (event.target === event.currentTarget) scheduleBrowserLayout(); }} aria-label={t("工作台")}>
     <SidePanelResize panel={panel} visible={visible && !phone && !expanded} controls={id} label={t("调整工作台宽度")}/>

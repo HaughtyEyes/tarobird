@@ -8838,7 +8838,8 @@
   "这一步收到了你的处理，工作流将继续执行。": "Got it. The workflow will continue.",
   "关闭新标签页": "Close new tab",
   "侧边栏标签": "Side panel tabs",
-  "搜索文件或输入网址": "Search files or enter a URL",
+  "最近文件": "Recent files",
+  "查看全部": "View all",
   "输入网址": "Enter a URL",
   "添加插件": "Add plugin"
 }

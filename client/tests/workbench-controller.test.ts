@@ -45,6 +45,18 @@ async function fixture(layout: WorkbenchLayout = { ...emptyWorkbench(), tabs: [{
 }
 
 describe("workbench App command fencing", () => {
+  it("Home hides the active context without changing a saved split", async () => {
+    const { controller } = await fixture();
+    const before = controller.getSnapshot().layout;
+    expect(controller.getRegistration()?.activeTabId).toBe("a");
+    controller.setStartPage(true);
+    expect(controller.getRegistration()?.activeTabId).toBeUndefined();
+    expect(await controller.context()).toBeUndefined();
+    expect(controller.getSnapshot().layout).toBe(before);
+    await controller.change({ type: "select", id: "a" });
+    expect(controller.getRegistration()?.activeTabId).toBe("a");
+    expect(controller.getSnapshot().layout.visible).toEqual(["a", "b"]);
+  });
   it("starts the bounded visible-board reads together before opening a saved split", async () => {
     const f = await fixture(emptyWorkbench()); f.controller.dispose();
     const ids = ["one", "two", "three", "four"];

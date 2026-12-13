@@ -211,6 +211,13 @@ function messageInvalidation(value: unknown): { conversationId?: string } | unde
 }
 const workbenchHostCopyPrefix = (scope: string) => "workbench-host-copy:[" + JSON.stringify(scope) + ",";
 const workbenchHostCopyKey = (scope: string, id: string) => workbenchHostCopyPrefix(scope) + JSON.stringify(id) + "]";
+function parseRecentTabs(raw: unknown): Array<{ id: string; at: number }> {
+  if (typeof raw !== "string") return [];
+  try {
+    const items = JSON.parse(raw);
+    return Array.isArray(items) ? items.slice(0, 128).filter(item => typeof item?.id === "string" && Number.isSafeInteger(item.at) && item.at > 0) : [];
+  } catch { return []; }
+}
 function parseWorkbenchHostCopyLink(raw: unknown): WorkbenchHostCopyLink | undefined {
   if (typeof raw !== "string") return undefined;
   try { return workbenchHostCopyLinkSchema.safeParse(JSON.parse(raw)).data; } catch { return undefined; }
@@ -498,6 +505,18 @@ export class ClientCache {
     await tx.done;
   }
 
+  // Only IDs and last-viewed times. Keep this optional index outside the strict layout
+  // schema so older clients still open the same documents. The layout owns membership.
+  async readRecentWorkbenchTabs(scope: string) {
+    return parseRecentTabs(await (await this.db).get("settings", "recent-tabs:" + scope));
+  }
+  async recordWorkbenchVisit(scope: string, id: string): Promise<void> {
+    const key = "recent-tabs:" + scope;
+    const tx = await this.write(["settings"]), store = tx.objectStore("settings");
+    const recent = parseRecentTabs(await store.get(key)).filter(item => item.id !== id);
+    await store.put(JSON.stringify([{ id, at: Date.now() }, ...recent.slice(0, 127)]), key);
+    await tx.done;
+  }
   async readWorkbench(scope: string): Promise<WorkbenchLayout | undefined> {
     if (this.closed) throw new Error("local_cache_closed");
     const value = await (await this.db).get("workbenchLayouts", scope);

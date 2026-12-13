@@ -50,7 +50,7 @@ import { isAgentBusRecord } from "./agent-bus-record.js";
 import { isActiveTranscriptionMessage, isTranscriptionMessage } from "../../src/client-protocol/voice-presentation.js";
 import { Cpu, Hourglass, Layers, ListOrdered, Workflow } from "lucide-react";
 import { TeamworkEntryBadge } from "./teamwork/TeamworkEntryIcon.js";
-import { WorkspaceFilesPanel, WORKSPACE_FILE_DRAG_MIME, formatWorkspaceFileMention } from "./WorkspaceFilesPanel.js";
+import { WorkspaceFilesPanel, type FilesNavigation, WORKSPACE_FILE_DRAG_MIME, formatWorkspaceFileMention } from "./WorkspaceFilesPanel.js";
 import { recordedRunChanges } from "./DiffViewerTrigger.js";
 import { RunChangesEntryContext } from "./run-changes-entry.js";
 import { TurnStopContext, useTurnStop } from "./use-turn-stop.js";
@@ -592,7 +592,14 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   }, [rightModeScope]);
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [pluginInstallId, setPluginInstallId] = useState<string>();
-  const [activePluginPanel, setActivePluginPanel] = useState<{ pluginId: string; contributionId: string; title: string }>();
+  type SidePlugin = { pluginId: string; contributionId: string; title: string };
+  const [pluginPanels, setPluginPanels] = useState(() => new Map<string, SidePlugin>());
+  const activePluginPanel = pluginPanels.get(rightModeScope);
+  const setActivePluginPanel = (item?: SidePlugin) => setPluginPanels(previous => {
+    const next = new Map(previous);
+    if (item) next.set(rightModeScope, item); else next.delete(rightModeScope);
+    return next;
+  });
   const [mobilePluginPanel, setMobilePluginPanel] = useState<{ pluginId: string; contributionId: string; title: string }>();
   const pluginSidePanelRef = useRef<HTMLElement>(null);
   const pluginSidePanelId = `plugin-side-panel-${useId()}`;
@@ -652,9 +659,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const workbenchTrigger = useRef<HTMLButtonElement>(null);
   const workbenchId = `conversation-workbench-${useId()}`;
   const filesId = `conversation-files-panel-${useId()}`;
-  // Desktop side panel: requests to show the start page / an open page in the Workbench, and the Files filter
-  // typed into the start page's search box.
-  const [sidePanelStart, setSidePanelStart] = useState(0), [sidePanelPage, setSidePanelPage] = useState(0);
+  const filesNavigation = useMemo(() => new Map<string, FilesNavigation>(), [connection, state.user?.id]);
   const [filesFilterRequest, setFilesFilterRequest] = useState<{ scope: string; text: string }>();
   useEffect(() => { setFilesFilterRequest(undefined); }, [rightModeScope]);
   const [paneWorkbenchCompact, setPaneWorkbenchCompact] = useState(true);
@@ -721,11 +726,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   });
   const workbenchExpanded = phone || workbench.expanded || !!pane && paneWorkbenchCompact;
   const historyVisible = chatVisible && !(workbenchVisible && workbenchExpanded);
-  const openWorkbench = useCallback(async () => {
+  const openWorkbench = useCallback(async (home = false) => {
     pane?.expandForWorkbench();
     // A portrait launch can leave the mobile inbox selected behind the wide chat.
     setSidebar(false); setDetails(false); closeSearch(); setRightMode("workbench");
-    return workbench.ensure();
+    return workbench.ensure(home);
   }, [workbench.ensure, closeSearch, pane?.expandForWorkbench, setRightMode]);
   const reportWorkbenchOpenError = useCallback((cause: unknown) => {
     const current = libraryNavigation.current;
@@ -805,24 +810,24 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // What the rail was put in front of, per conversation, so closing the rail shows that panel again.
   const workspaceCovers = useRef(new Map<string, "side" | "workbench" | "files" | "screen" | "terminal" | "plugin">());
   useEffect(() => {
-    if (activePluginPanel && !pluginStore.installed[activePluginPanel.pluginId]?.enabled) {
-      setActivePluginPanel(undefined);
-      setRightModes(previous => {
-        let changed = false;
-        const next = new Map(previous);
-        for (const [scope, mode] of next) {
-          if (mode === "plugin") { next.delete(scope); changed = true; }
-        }
-        return changed ? next : previous;
-      });
-      for (const [scope, covered] of workspaceCovers.current) {
-        if (covered === "plugin") workspaceCovers.current.delete(scope);
+    const retired = [...pluginPanels].filter(([, panel]) => !pluginStore.installed[panel.pluginId]?.enabled);
+    if (retired.length) {
+      const next = new Map(pluginPanels);
+      for (const [scope] of retired) {
+        next.delete(scope);
+        if (workspaceCovers.current.get(scope) === "plugin") workspaceCovers.current.delete(scope);
       }
+      setPluginPanels(next);
+      setRightModes(previous => {
+        const modes = new Map(previous);
+        for (const [scope] of retired) if (modes.get(scope) === "plugin") modes.delete(scope);
+        return modes;
+      });
     }
     if (mobilePluginPanel && !pluginStore.installed[mobilePluginPanel.pluginId]?.enabled) {
       setMobilePluginPanel(undefined);
     }
-  }, [activePluginPanel, mobilePluginPanel, pluginStore.installed]);
+  }, [pluginPanels, mobilePluginPanel, pluginStore.installed]);
   const closeWorkspace = useCallback(() => {
     setDesktopWorkspaceOpen(false);
     // Whatever the rail was in front of shows again.
@@ -1802,7 +1807,9 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const recording = voice.busy;
   const backRoot = useRef<HTMLDivElement>(null);
   // ADHD expands only its owning card, never the shared native window.
-  const sideWindowLayout = useSideWindowExpansion(backRoot, !pane && (sideVisible || screenVisible || terminalVisible || (pluginSideVisible || workbenchVisible || filesVisible) && !phone));
+  const sideWindowLayout = useSideWindowExpansion(backRoot,
+    !pane && (sideVisible || screenVisible || terminalVisible || (pluginSideVisible || workbenchVisible || filesVisible) && !phone),
+    JSON.stringify([rightModeScope, rightMode, rightMode === "plugin" && activePluginPanel?.contributionId]));
   // Native expansion can finish before IndexedDB or the lazy Workbench chunk.
   // Reserve the same column in both stages; late loading after Close stays hidden.
   const workbenchLoading = workbenchVisible ? <aside className={`workbench-loading ${!phone && !pane ? "conversation-side-panel" : ""}`} hidden={!phone && sideWindowLayout === "pending"} aria-label={t("工作台")}>
@@ -2705,7 +2712,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     focusSidePanelToggle();
   };
   const openSidePanel = () => {
-    if (workbenchEligible) void openWorkbench().catch(reportWorkbenchOpenError);
+    if (workbenchEligible) void openWorkbench(true).catch(reportWorkbenchOpenError);
     else if (filesEligible) { setFilesFocus(undefined); openFiles(); }
     else if (side.shown) { setDetails(false); closeSearch(); setRightMode("side"); }
   };
@@ -2735,7 +2742,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const sidePanelChrome: SidePanelChrome | undefined = sidePanelLayout ? {
     files: filesEligible ? { selected: filesVisible, select: () => { setFilesFocus(undefined); openFiles(); } } : undefined,
     extraTabs: [sideTab, pluginTab].filter((tab): tab is SidePanelExtraTab => !!tab),
-    startRequest: sidePanelStart, pageRequest: sidePanelPage, close: closeSidePanel,
+    close: closeSidePanel,
   } : undefined;
   const sidePanelStartPage = sidePanelChrome && {
     ...sidePanelChrome,
@@ -2744,11 +2751,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       const label = pluginLabel(contribution);
       return { key: pluginEntryKey(plugin.manifest.id, contribution.id), icon: contribution.icon, fallbackIcon: plugin.manifest.icon, label, open: () => openPluginContribution(plugin.manifest.id, contribution.id, "side-panel", label) };
     }),
-    searchFiles: filesEligible ? (text: string) => { setFilesFilterRequest({ scope: rightModeScope, text }); setFilesFocus(undefined); openFiles(); } : undefined,
+    searchFiles: filesEligible ? () => { setFilesFilterRequest({ scope: rightModeScope, text: "" }); setFilesFocus(undefined); openFiles(); } : undefined,
   };
   const sidePanelTabRow = (shown: boolean) => sidePanelChrome && <SidePanelTabRow chrome={sidePanelChrome} controller={workbench.controller} visible={shown}
-    openWorkbenchTab={id => { setSidePanelPage(value => value + 1); void openWorkbench().then(controller => controller.change({ type: "select", id })).catch(reportWorkbenchOpenError); }}
-    newTab={() => { setSidePanelStart(value => value + 1); void openWorkbench().catch(reportWorkbenchOpenError); }}/>;
+    openWorkbenchTab={id => { void openWorkbench().then(controller => controller.change({ type: "select", id })).catch(reportWorkbenchOpenError); }}
+    newTab={() => { void openWorkbench(true).catch(reportWorkbenchOpenError); }}/>;
   // The other tabs list the Workbench's pages too.
   useEffect(() => {
     if (sidePanelLayout && workbenchEligible && (filesVisible || sideVisible || pluginSideVisible)) void workbench.ensure().catch(() => undefined);
@@ -3202,7 +3209,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   {terminalEligible && <TerminalPanel connection={connection} conversationId={selected} hostName={hostName} visible={terminalVisible && sideWindowLayout !== "pending"} close={() => setRightMode("side")} onUnauthorized={() => setTerminalAccess({ connection, allowed: false })}/>}
   {screenOpened && <RemoteScreenPanel connection={connection} hostName={hostName} visible={screenVisible && (!!pane || sideWindowLayout !== "pending")} close={() => { closeScreen(); (screenTrigger.current ?? chatMoreTrigger.current)?.focus({ preventScroll: true }); }} openSettings={() => { setSettingsFromMenu(false); setSettingsSection("screen"); setSettings(true); }}/> }
   {workbench.controller ? <Suspense fallback={workbenchLoading}><Workbench id={workbenchId} compact={!!pane && paneWorkbenchCompact} sidePanel={sidePanelStartPage} controller={workbench.controller} pluginRegistry={activePluginRegistry ?? undefined} visible={workbenchVisible && (phone || sideWindowLayout !== "pending")} phone={phone} onManageFiles={() => { setSettingsFromMenu(false); setSettingsSection("workbench"); setSettings(true); }} onOpenPlugins={() => setPluginsOpen(true)} onAnnotate={annotateWorkbench} onDesignCompose={composeDesign} onCompose={dispatchWidgetCompose} onRequestInstallPlugin={(pluginId) => { setPluginInstallId(pluginId); setPluginsOpen(true); }} onClose={sidePanelChrome ? closeSidePanel : returnFromWorkbench}/></Suspense> : !phone && !pane ? workbenchLoading : null}
-  {filesEligible && selected && filesBotId && <WorkspaceFilesPanel id={filesId} tabRow={sidePanelTabRow(filesVisible)} filterRequest={filesFilterRequest?.scope === rightModeScope ? filesFilterRequest : undefined} connection={connection} conversationId={selected} botId={filesBotId} visible={filesVisible && (phone || sideWindowLayout !== "pending")} phone={phone} turnVersion={messages.length + connection.conversationRevision(selected)} onMentionFile={mentionWorkspaceFile} changesMessage={filesChangesMessage} focusChanges={focusedRunChanges ? filesFocus?.token : undefined} onClose={sidePanelChrome ? closeSidePanel : () => { setFilesFocus(undefined); setRightMode("side"); }}/>}
+  {filesEligible && selected && filesBotId && <WorkspaceFilesPanel key={JSON.stringify([rightModeScope, filesBotId])} navigation={phone ? undefined : filesNavigation} id={filesId} tabRow={sidePanelTabRow(filesVisible)} filterRequest={filesFilterRequest?.scope === rightModeScope ? filesFilterRequest : undefined} connection={connection} conversationId={selected} botId={filesBotId} visible={filesVisible && (phone || sideWindowLayout !== "pending")} phone={phone} turnVersion={messages.length + connection.conversationRevision(selected)} onMentionFile={mentionWorkspaceFile} changesMessage={filesChangesMessage} focusChanges={focusedRunChanges ? filesFocus?.token : undefined} onClose={sidePanelChrome ? closeSidePanel : () => { setFilesFocus(undefined); setRightMode("side"); }}/>}
   {pluginSideVisible && activePluginRecord && activePluginPanel && <aside id={pluginSidePanelId} ref={pluginSidePanelRef} className="conversation-side-panel plugin-side-panel" hidden={sideWindowLayout === "pending"} aria-label={activePluginPanel.title}><SidePanelResize panel={pluginSidePanelRef} visible={pluginSideVisible && sideWindowLayout !== "pending"} controls={pluginSidePanelId} label={t("调整插件面板宽度")}/>{sidePanelTabRow(pluginSideVisible) ?? <header className="plugin-side-panel-header"><span className="plugin-side-panel-title"><InstalledPluginGlyph plugin={activePluginRecord} contributionId={activePluginPanel.contributionId} size={16}/><strong>{activePluginPanel.title}</strong></span><button type="button" className="icon-button" aria-label={t("关闭侧边面板")} onClick={() => { setRightMode("side"); setActivePluginPanel(undefined); }}><X size={16}/></button></header>}<div className="plugin-side-panel-body"><PluginSandboxFrame plugin={activePluginRecord} title={activePluginPanel.title} registry={activePluginRegistry} connection={connection} conversationId={current?.id} pluginAgentVisible={sideWindowLayout !== "pending"}/></div></aside>}
   {pluginRuntimeAvailable && phone && !pane && visible && mobilePluginPanel && mobilePluginRecord?.enabled && <MobilePluginSheet plugin={mobilePluginRecord} contributionId={mobilePluginPanel.contributionId} title={mobilePluginPanel.title} registry={activePluginRegistry} connection={connection} conversationId={current?.id} close={() => setMobilePluginPanel(undefined)}/>}
   {pluginsOpen && <PluginsModal platform={phone ? "phone" : "desktop"} registry={activePluginRegistry} connection={connection} initialInstallId={pluginInstallId} close={() => { setPluginsOpen(false); setPluginInstallId(undefined); }} onOpenContribution={openPluginContribution}/>}

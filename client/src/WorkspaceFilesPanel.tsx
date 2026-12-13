@@ -194,10 +194,14 @@ function decodeBase64Blob(base64: string, mime: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
+// Keep only navigation in memory. A returning reader must fetch a fresh preview,
+// never reuse revealed content or a previous decision to run HTML scripts.
+export type FilesNavigation = { expanded: ReadonlySet<string>; filter: string; changedOnly: boolean; path?: string };
+
 export function WorkspaceFilesPanel({
   id,
   tabRow,
-  filterRequest,
+  filterRequest, navigation,
   connection,
   conversationId,
   botId,
@@ -212,7 +216,8 @@ export function WorkspaceFilesPanel({
   id: string;
   /** Desktop side panel: the shared tab row replaces this panel's own close button. */
   tabRow?: ReactNode;
-  /** Text typed into the side panel's search box. */
+  navigation?: Map<string, FilesNavigation>;
+  /** Each fresh request moves focus from Home to the Files filter. */
   filterRequest?: { text: string };
   connection: HubConnection;
   conversationId: string;
@@ -244,6 +249,7 @@ export function WorkspaceFilesPanel({
       panel.style.removeProperty("--files-header-height");
     };
   }, [visible, phone]);
+  const navigationKey = JSON.stringify([conversationId, botId]);
   const [workspaceName, setWorkspaceName] = useState("workspace");
   const [displayPath, setDisplayPath] = useState<string>();
   const runFiles = useRunChangeFiles(connection, changesMessage, visible);
@@ -570,6 +576,14 @@ export function WorkspaceFilesPanel({
     });
   }, [refreshExpanded]);
 
+  const restorePath = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!visible || !navigation) return;
+    return () => {
+      navigation.set(navigationKey, { expanded, filter, changedOnly, path: selectedPath });
+    };
+  }, [navigationKey, navigation, visible, expanded, filter, changedOnly, selectedPath]);
+
   // Reset state synchronously and cancel all in-flight requests when switching conversation, bot, or connection.
   // Declared BEFORE the load effect so expandedRef is reset in the same commit before refreshExpanded reads it.
   useEffect(() => {
@@ -587,7 +601,9 @@ export function WorkspaceFilesPanel({
     externalSeqRef.current += 1;
     activeRefreshCountRef.current = 0;
 
-    const initialExpanded = new Set([""]);
+    const saved = navigation?.get(navigationKey);
+    restorePath.current = saved?.path;
+    const initialExpanded = new Set(saved?.expanded ?? [""]);
     const emptyNodes = new Map<string, WorkspaceFileEntry[]>();
     expandedRef.current = initialExpanded;
     nodesRef.current = emptyNodes;
@@ -610,8 +626,8 @@ export function WorkspaceFilesPanel({
     setRootError("");
     setRootErrorHint("");
     setRefreshing(false);
-    setFilter("");
-    setChangedOnly(false);
+    setFilter(saved?.filter ?? "");
+    setChangedOnly(saved?.changedOnly ?? false);
     setRawMarkdown(false);
     setRawHtml(false);
     setHtmlReload(0);
@@ -634,15 +650,30 @@ export function WorkspaceFilesPanel({
       externalAbortRef.current = null;
       externalSeqRef.current += 1;
     };
-  }, [conversationId, botId, connection]);
+  }, [conversationId, botId, connection, navigation, navigationKey]);
 
-  // Applying a start-page query must reveal the tree even when a preview or the changes filter was open.
+  // A fresh Home search intent reveals the tree. Wait for the actual field to mount before focusing.
+  const searchInput = useRef<HTMLInputElement>(null);
+  const focusedRequest = useRef<typeof filterRequest>(undefined);
   useEffect(() => {
     if (!filterRequest) return;
+    restorePath.current = undefined;
     closePreview();
     setChangedOnly(false);
     setFilter(filterRequest.text);
   }, [filterRequest, closePreview]);
+  useEffect(() => {
+    if (!visible || !filterRequest || focusedRequest.current === filterRequest || selectedPath || !searchInput.current) return;
+    focusedRequest.current = filterRequest;
+    searchInput.current.focus();
+  }, [visible, filterRequest, selectedPath]);
+
+  useEffect(() => {
+    if (!visible || !restorePath.current) return;
+    const path = restorePath.current;
+    restorePath.current = undefined;
+    if (focusChanges === undefined && !filterRequest) void fetchPreview(path);
+  }, [visible, fetchPreview, focusChanges, filterRequest]);
 
   // Cancel any in-flight external-app handoff when hiding the panel or leaving the selected file.
   useEffect(() => {
@@ -1048,6 +1079,7 @@ export function WorkspaceFilesPanel({
       <label className="wf-search">
         <Search size={13} aria-hidden="true"/>
         <input
+          ref={searchInput}
           type="search"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}

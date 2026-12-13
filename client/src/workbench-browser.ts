@@ -32,6 +32,18 @@ export function browserPayload(input: unknown): { action: string; fields: Record
   const { action: _action, ...fields } = raw;
   return { action, fields };
 }
+/** The side panel start field is URL-only. Do not fall back to a search engine. */
+export function sidePanelUrl(input: string): string | undefined {
+  const text = input.trim();
+  if (!text || /[\s\\]/.test(text)) return;
+  const explicit = /^https?:\/\//i.test(text);
+  if (!explicit && !/^(?:localhost|\[[\da-f:]+\]|[^/:?#@]+\.[^/:?#@]+)(?::\d+)?(?:[/?#]|$)/i.test(text)) return;
+  try {
+    const url = new URL(explicit ? text : "https://" + text);
+    if (url.hostname && !url.username && !url.password) return url.href;
+  } catch { /* Show the inline validation message. */ }
+}
+
 export function browserAddress(value: string, searchEngine: BrowserSearchEngine = "google"): string {
   const trimmed = value.trim();
   if (!trimmed) return "about:blank";

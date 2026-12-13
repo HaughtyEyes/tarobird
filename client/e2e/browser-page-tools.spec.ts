@@ -233,3 +233,35 @@ test("settings broadcasts sync untouched fields without re-enabling history or l
     await dialog.getByRole("button",{name:"保存",exact:true}).click();expect(await page.evaluate(()=>(window as any).pageToolsFixture.calls.findLast((c:any)=>c.action==='settings_set').settings)).toEqual({searchEngine:"duckduckgo",defaultZoom:1.5,recordHistory:false});
   }finally{await f.close();}
 });
+
+test("side panel address bar only navigates and the file button uses the pinned file tab", async ({ page }) => {
+  const f = await fixture(page);
+  try {
+    await f.wb.getByRole("button", { name: "新标签页", exact: true }).click();
+    const home = f.wb.locator(".side-panel-start");
+    const address = home.getByRole("textbox", { name: "输入网址" });
+    const opened = () => page.evaluate(() => (window as any).pageToolsFixture.calls.filter((call: any) => call.action === "open").map((call: any) => call.url));
+    const before = await opened();
+    await address.click();
+    await expect(home.locator(".side-panel-search")).toHaveCSS("box-shadow", "none");
+    await address.fill("project notes");
+    await address.press("Enter");
+    await expect(home.getByRole("alert")).toBeVisible();
+    expect(await opened()).toEqual(before);
+    await address.fill("youtube.com");
+    await expect(address).toHaveCSS("outline-style", "none");
+    await expect(address).toHaveCSS("box-shadow", "none");
+    await expect(home.locator(".side-panel-search")).toHaveCSS("box-shadow", "none");
+    await address.press("Enter");
+    await expect.poll(opened).toEqual([...before, "https://youtube.com/"]);
+    await expect(home).toBeHidden();
+    await f.wb.getByRole("button", { name: "新标签页", exact: true }).click();
+    await expect(home.locator(".side-recents")).toHaveCount(0);
+    await home.getByRole("button", { name: "搜索文件", exact: true }).click();
+    const filter = page.getByRole("searchbox", { name: "筛选文件" });
+    await expect(filter).toBeFocused();
+    await expect(filter).toHaveCSS("outline-style", "none");
+    await expect(page.locator(".wf-search:visible")).toHaveCSS("box-shadow", "none");
+    expect(await opened()).toEqual([...before, "https://youtube.com/"]);
+  } finally { await f.close(); }
+});
