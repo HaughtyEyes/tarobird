@@ -1140,6 +1140,16 @@ Host calls go to the selected Host. Clipboard and export requests need
 individual trusted App confirmations. The action runs in the accepting click
 and the same request cannot be replayed.
 
+Open desktop side-panel tabs keep their sandbox in memory when another
+conversation is selected. Each guest stays bound to the Host, user and
+conversation that opened it. The hidden panel is inert. It can receive replies
+to previously approved Bot turns, but its live agent tools are detached and
+it cannot open a clipboard, export, send or domain approval prompt. Returning
+to the tab restores live tools only in the original conversation. Closing the
+plugin tab, removing the conversation, disabling or uninstalling the plugin,
+or losing the original identity releases the guest. This does not persist
+a guest across an App restart or change the device-wide plugin data scope.
+
 Infinite Canvas receives no network domains in its guest CSP. Trusted App
 code brokers the supported network operations and checks their destinations.
 Third-party *nodes* use a separate mechanism from HTML plugins. They are off

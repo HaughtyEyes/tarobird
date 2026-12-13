@@ -176,14 +176,16 @@ test.describe("Plugin System E2E Regressions (#101)", () => {
       const wsButton = page.getByRole("button", { name: "会话工作区", exact: true });
       await wsButton.click();
       await expect(wsButton).toHaveAttribute("aria-expanded", "true");
-      await expect(sidePanel).toHaveCount(0);
+      await expect(sidePanel).toBeHidden();
+      await expect(sidePanel.locator(".plugin-sandbox-frame")).toHaveCount(1);
       await wsButton.click();
       await expect(wsButton).toHaveAttribute("aria-expanded", "false");
       await expect(sidePanel).toBeVisible();
 
       // Closing the panel keeps the plugin's tab; the 侧边栏 button brings the panel back and the tab reopens it.
       await sidePanel.getByRole("button", { name: "返回聊天", exact: true }).click();
-      await expect(sidePanel).toHaveCount(0);
+      await expect(sidePanel).toBeHidden();
+      await expect(sidePanel.locator(".plugin-sandbox-frame")).toHaveCount(1);
       await switchPluginTestLocale(page, "ja");
       await page.locator(".conversation-header .side-panel-trigger").click();
       await page.locator(".side-panel-extra-tab").filter({ visible: true }).first().click();

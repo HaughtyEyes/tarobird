@@ -585,7 +585,10 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const conversationTitles = useMemo(() => new Map(conversations.map(c => [c.id, c.title])), [conversations]);
   // The panel choice belongs to this conversation, just like its workbench
   // contents. Resolve it during render so navigation never opens B using A's mode.
-  const rightModeScope = JSON.stringify([connection.identity.hubPublicKey, state.user?.id, selected]);
+  const panelScope = useCallback((conversationId: string) =>
+    JSON.stringify([connection.identity.hubPublicKey, state.user?.id, conversationId]),
+  [connection.identity.hubPublicKey, state.user?.id]);
+  const rightModeScope = panelScope(selected);
   // "workspace": the workspace rail is in front. A side conversation or the remote screen underneath stays
   // alive, as under the Workbench, and shows again when the rail closes.
   // "closed": the desktop side panel was closed with a side conversation still alive in one of its tabs.
@@ -602,14 +605,15 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [pluginInstallId, setPluginInstallId] = useState<string>();
   type SidePlugin = { pluginId: string; contributionId: string; title: string };
-  const [pluginPanels, setPluginPanels] = useState(() => new Map<string, SidePlugin>());
+  type ConversationPlugin = SidePlugin & { conversationId: string };
+  const [pluginPanels, setPluginPanels] = useState(() => new Map<string, ConversationPlugin>());
   const activePluginPanel = pluginPanels.get(rightModeScope);
   const setActivePluginPanel = (item?: SidePlugin) => setPluginPanels(previous => {
     const next = new Map(previous);
-    if (item) next.set(rightModeScope, item); else next.delete(rightModeScope);
+    if (item) next.set(rightModeScope, { ...item, conversationId: selected }); else next.delete(rightModeScope);
     return next;
   });
-  const [mobilePluginPanel, setMobilePluginPanel] = useState<{ pluginId: string; contributionId: string; title: string }>();
+  const [mobilePluginPanel, setMobilePluginPanel] = useState<SidePlugin>();
   const pluginSidePanelRef = useRef<HTMLElement>(null);
   const pluginSidePanelId = `plugin-side-panel-${useId()}`;
   // Plugins follow this device, whichever Host the conversation is on.
@@ -618,7 +622,12 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const pluginStore = useSyncExternalStore(activePluginRegistry.subscribe, activePluginRegistry.getSnapshot);
   const pluginRuntimeAvailable = isPluginSandboxSupported();
   const sidePanelPlugins = pluginRuntimeAvailable ? activePluginRegistry.enabledContributions(phone ? "phone" : "desktop", "side-panel") : [];
-  const activePluginRecord = activePluginPanel ? pluginStore.installed[activePluginPanel.pluginId] : undefined;
+  const panelAvailable = useCallback((scope: string, panel: ConversationPlugin) =>
+    scope === panelScope(panel.conversationId) && (!panel.conversationId || conversationIdSet.has(panel.conversationId))
+    && !!pluginStore.installed[panel.pluginId]?.enabled,
+  [panelScope, conversationIdSet, pluginStore.installed]);
+  const activePluginRecord = activePluginPanel && panelAvailable(rightModeScope, activePluginPanel)
+    ? pluginStore.installed[activePluginPanel.pluginId] : undefined;
   const mobilePluginRecord = mobilePluginPanel ? pluginStore.installed[mobilePluginPanel.pluginId] : undefined;
   const pluginSideVisible = !usageOverviewOpen && pluginRuntimeAvailable && !pane && !phone && rightMode === "plugin" && !!activePluginRecord?.enabled && visible && !details && searchResults === undefined;
   const desktopDevice = !["ios", "android"].includes(nativePlatform())
@@ -819,7 +828,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // What the rail was put in front of, per conversation, so closing the rail shows that panel again.
   const workspaceCovers = useRef(new Map<string, "side" | "workbench" | "files" | "screen" | "terminal" | "plugin">());
   useEffect(() => {
-    const retired = [...pluginPanels].filter(([, panel]) => !pluginStore.installed[panel.pluginId]?.enabled);
+    const retired = [...pluginPanels].filter(([scope, panel]) => !panelAvailable(scope, panel));
     if (retired.length) {
       const next = new Map(pluginPanels);
       for (const [scope] of retired) {
@@ -836,7 +845,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     if (mobilePluginPanel && !pluginStore.installed[mobilePluginPanel.pluginId]?.enabled) {
       setMobilePluginPanel(undefined);
     }
-  }, [pluginPanels, mobilePluginPanel, pluginStore.installed]);
+  }, [pluginPanels, mobilePluginPanel, pluginStore.installed, panelAvailable]);
   const closeWorkspace = useCallback(() => {
     setDesktopWorkspaceOpen(false);
     // Whatever the rail was in front of shows again.
@@ -3229,7 +3238,24 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   {screenOpened && <RemoteScreenPanel connection={connection} hostName={hostName} visible={screenVisible && (!!pane || sideWindowLayout !== "pending")} close={() => { closeScreen(); (screenTrigger.current ?? chatMoreTrigger.current)?.focus({ preventScroll: true }); }} openSettings={() => { setSettingsFromMenu(false); setSettingsSection("screen"); setSettings(true); }}/> }
   {workbench.controller ? <Suspense fallback={workbenchLoading}><Workbench id={workbenchId} compact={!!pane && paneWorkbenchCompact} sidePanel={sidePanelStartPage} controller={workbench.controller} pluginRegistry={activePluginRegistry ?? undefined} visible={workbenchVisible && (phone || sideWindowLayout !== "pending")} phone={phone} onManageFiles={() => { setSettingsFromMenu(false); setSettingsSection("workbench"); setSettings(true); }} onOpenPlugins={() => setPluginsOpen(true)} onAnnotate={annotateWorkbench} onDesignCompose={composeDesign} onCompose={dispatchWidgetCompose} onRequestInstallPlugin={(pluginId) => { setPluginInstallId(pluginId); setPluginsOpen(true); }} onClose={sidePanelChrome ? closeSidePanel : returnFromWorkbench}/></Suspense> : !phone && !pane ? workbenchLoading : null}
   {filesEligible && selected && filesBotId && <WorkspaceFilesPanel key={JSON.stringify([rightModeScope, filesBotId])} navigation={phone ? undefined : filesNavigation} id={filesId} tabRow={sidePanelTabRow(filesVisible)} filterRequest={filesFilterRequest?.scope === rightModeScope ? filesFilterRequest : undefined} connection={connection} conversationId={selected} botId={filesBotId} visible={filesVisible && (phone || sideWindowLayout !== "pending")} phone={phone} turnVersion={messages.length + connection.conversationRevision(selected)} onMentionFile={mentionWorkspaceFile} changesMessage={filesChangesMessage} focusChanges={focusedRunChanges ? filesFocus?.token : undefined} onClose={sidePanelChrome ? closeSidePanel : () => { setFilesFocus(undefined); setRightMode("side"); }}/>}
-  {pluginSideVisible && activePluginRecord && activePluginPanel && <aside id={pluginSidePanelId} ref={pluginSidePanelRef} className="conversation-side-panel plugin-side-panel" hidden={sideWindowLayout === "pending"} aria-label={activePluginPanel.title}><SidePanelResize panel={pluginSidePanelRef} visible={pluginSideVisible && sideWindowLayout !== "pending"} controls={pluginSidePanelId} label={t("调整插件面板宽度")}/>{sidePanelTabRow(pluginSideVisible) ?? <header className="plugin-side-panel-header"><span className="plugin-side-panel-title"><InstalledPluginGlyph plugin={activePluginRecord} contributionId={activePluginPanel.contributionId} size={16}/><strong>{activePluginPanel.title}</strong></span><button type="button" className="icon-button" aria-label={t("关闭侧边面板")} onClick={() => { setRightMode("side"); setActivePluginPanel(undefined); }}><X size={16}/></button></header>}<div className="plugin-side-panel-body"><PluginSandboxFrame plugin={activePluginRecord} title={activePluginPanel.title} registry={activePluginRegistry} connection={connection} conversationId={current?.id} pluginAgentVisible={sideWindowLayout !== "pending"}/></div></aside>}
+  {/* Keep each open desktop tab in its original conversation. Hiding the guest
+      suspends live tools but keeps in-memory work and pending Bot replies. */}
+  {sidePanelLayout && pluginRuntimeAvailable && [...pluginPanels].map(([scope, panel]) => {
+    const record = pluginStore.installed[panel.pluginId];
+    if (!record || !panelAvailable(scope, panel)) return null;
+    const showing = scope === rightModeScope && pluginSideVisible;
+    const foreground = showing && sideWindowLayout !== "pending";
+    return <aside key={JSON.stringify([scope, panel.pluginId, panel.contributionId])}
+      id={showing ? pluginSidePanelId : undefined} ref={showing ? pluginSidePanelRef : undefined}
+      className="conversation-side-panel plugin-side-panel" hidden={!foreground} inert={!foreground} aria-label={panel.title}>
+      {showing && <SidePanelResize panel={pluginSidePanelRef} visible={foreground} controls={pluginSidePanelId} label={t("调整插件面板宽度")}/>}
+      {showing && sidePanelTabRow(true)}
+      <div className="plugin-side-panel-body">
+        <PluginSandboxFrame plugin={record} title={panel.title} registry={activePluginRegistry} connection={connection}
+          conversationId={panel.conversationId || undefined} pluginAgentVisible={foreground}/>
+      </div>
+    </aside>;
+  })}
   {pluginRuntimeAvailable && phone && !pane && visible && mobilePluginPanel && mobilePluginRecord?.enabled && <MobilePluginSheet plugin={mobilePluginRecord} contributionId={mobilePluginPanel.contributionId} title={mobilePluginPanel.title} registry={activePluginRegistry} connection={connection} conversationId={current?.id} close={() => setMobilePluginPanel(undefined)}/>}
   {pluginsOpen && <PluginsModal platform={phone ? "phone" : "desktop"} registry={activePluginRegistry} connection={connection} initialInstallId={pluginInstallId} close={() => { setPluginsOpen(false); setPluginInstallId(undefined); }} onOpenContribution={openPluginContribution}/>}
   {side.shown && sideEligible && <SideConversation key={side.scope} tabRow={sidePanelTabRow(sideVisible)} side={side} appearance={`${preferences.palette}:${preferences.fontSize}`} mainRecording={recording} recordingChanged={setSideRecording} online={state.status === "online" && !!activeBot?.online} visible={sideVisible && sideWindowLayout !== "pending"} trigger={sideTrigger} close={() => { void side.close(); }} returnToComposer={() => composer.current?.focus({ preventScroll: true })} insert={text => { changeDraft(`${draft}${draft ? "\n\n" : ""}${text.split("\n").map(line => `> ${line}`).join("\n")}`); composer.current?.focus({ preventScroll: true }); }}/>}

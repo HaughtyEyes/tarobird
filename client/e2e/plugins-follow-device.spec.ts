@@ -5,7 +5,8 @@ import path from "node:path";
 import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
 import { HubServer } from "../../src/hub/server.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
-import { mobileHome, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
+import { openStartPage } from "./fixtures/side-panel.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 
 // #724: a plugin installed while one Host is selected stays installed, with the
@@ -50,7 +51,7 @@ async function installScratchpad(page: Page) {
   return card;
 }
 
-const scratchpad = (page: Page) => page.frameLocator(".plugin-sandbox-frame").frameLocator("iframe").locator("#pad");
+const scratchpad = (page: Page) => page.frameLocator(".plugin-sandbox-frame:visible").frameLocator("iframe").locator("#pad");
 
 async function startHubs(root: string) {
   const hubA = await HubServer.start({ stateDir: path.join(root, "a"), clientDir: path.resolve("dist"), pluginArtifactsDir: path.resolve("../dist/plugins") });
@@ -62,7 +63,7 @@ async function startHubs(root: string) {
   return { hubA, hubB };
 }
 
-test("desktop: a plugin installed under Host A is in the header of a Host B conversation, with its data", async ({ browser }) => {
+test("desktop: Host B gets a separate plugin session with the device data saved under Host A", async ({ browser }) => {
   test.setTimeout(120_000);
   const root = await mkdtemp(path.join(os.tmpdir(), "plugins-device-desktop-"));
   const { hubA, hubB } = await startHubs(root);
@@ -70,25 +71,22 @@ test("desktop: a plugin installed under Host A is in the header of a Host B conv
   const page = await context.newPage();
   try {
     await pairHost(page, hubA, "主机 A", false, false);
-    const header = page.locator(".conversation-header");
     await workspace(page).locator(".conversation-row").filter({ has: page.getByText("主机 A 的对话", { exact: true }) }).click();
-    await header.getByRole("button", { name: "打开插件市场", exact: true }).click();
+    await openWorkspacePage(page, "插件市场");
     await installScratchpad(page);
     await page.keyboard.press("Escape");
-    await header.getByRole("button", { name: "速记面板", exact: true }).click();
+    await (await openStartPage(page)).getByRole("button", { name: "速记面板", exact: true }).click();
     await expect(page.locator("aside.plugin-side-panel")).toBeVisible();
     await scratchpad(page).fill(NOTE);
+    await scratchpad(page).evaluate(el => { el.dataset.session = "first"; });
 
     await pairHost(page, hubB, "主机 B", true, false);
     await workspace(page).locator(".conversation-row").filter({ has: page.getByText("主机 B 的对话", { exact: true }) }).click();
     await expect(workspace(page).getByRole("heading", { name: "主机 B 的对话", exact: true, level: 1 })).toBeVisible();
-    const hostBHeader = workspace(page).locator(".conversation-header");
-    await expect(hostBHeader.getByRole("button", { name: "打开插件市场", exact: true })).toHaveCount(0);
-    if (!await workspace(page).locator("aside.plugin-side-panel").isVisible()) {
-      await hostBHeader.getByRole("button", { name: "速记面板", exact: true }).click();
-    }
+    await (await openStartPage(page)).getByRole("button", { name: "速记面板", exact: true }).click();
     await expect(workspace(page).locator("aside.plugin-side-panel")).toBeVisible();
     await expect(scratchpad(page)).toHaveValue(NOTE);
+    await expect(scratchpad(page)).not.toHaveAttribute("data-session", "first");
   } finally {
     await context.close();
     await hubA.close();

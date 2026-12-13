@@ -143,7 +143,7 @@ export function PluginSandboxFrame({
   const agentFrameKey = useMemo(() => hasPluginAgent ? Math.random().toString(36).slice(2) : "",
     [hasPluginAgent, connection, agentUserId, conversationId, windowId, tabId]);
   const frameKey = `${agentFrameKey}:${activeRegistry.dataScopeFor(plugin)}:${plugin.grantedCapabilities.join(",")}:${plugin.manifest.id}:${plugin.manifest.version}:${plugin.manifest.artifact.sha256}:${plugin.installedAt}:${grantedDomainsKey}:${bundleReady ? "1" : "0"}:${admitted ? "1" : "0"}`;
-  const nodeConsent = useCanvasNodeConsent(frameKey);
+  const nodeConsent = useCanvasNodeConsent(pluginAgentVisible ? frameKey : "hidden");
   const sensitiveActions = useMemo(() => createPluginSensitiveActionGate(), [frameKey]);
   useLayoutEffect(() => () => sensitiveActions.cancel(), [sensitiveActions]);
   const sandboxSrc = resolvePluginSandboxSrc();
@@ -291,7 +291,19 @@ export function PluginSandboxFrame({
   }, [connection, conversationId, effectiveWindowId, effectiveTabId, plugin, activeRegistry, agentUserId, hasPluginAgent, frameKey]);
 
   useLayoutEffect(() => () => pluginAgent?.dispose(), [pluginAgent]);
-  useLayoutEffect(() => { pluginAgent?.setVisible(pluginAgentVisible); }, [pluginAgent, pluginAgentVisible]);
+  useLayoutEffect(() => {
+    pluginAgent?.setVisible(pluginAgentVisible);
+    // A confirmation belongs to the visible guest. A background tab may
+    // receive the result of an approved turn, never request fresh consent.
+    if (!pluginAgentVisible) {
+      sensitiveActions.cancel();
+      if (domainPromptRef.current) {
+        domainPromptRef.current.resolve({ granted: false });
+        domainPromptRef.current = null;
+        setDomainPrompt(null);
+      }
+    }
+  }, [pluginAgent, pluginAgentVisible, sensitiveActions]);
 
   const botBridge = useMemo<BotBridgeAdapter | undefined>(() => {
     if (!connection || !plugin.grantedCapabilities.includes("bot.bridge")) {
@@ -354,14 +366,15 @@ export function PluginSandboxFrame({
       if (!ctx.registry.isActive(plugin)) return;
       const scopeId = ctx.registry.dataScopeFor(plugin);
       const isActive = () => iframeRef.current?.contentWindow === frameWindow && ctx.registry.isActive(plugin);
+      const canPrompt = () => pluginAgentVisible && isActive() && !!iframeRef.current?.getClientRects().length;
       const dispatch = () => handlePluginHostMessage(event.data, {
         pluginId: ctx.pluginId,
         scopeId,
         officialBundledCanvas: ctx.registry.isActive(plugin) && isOfficialCanvas,
         declaredDomains: plugin.manifest.domains,
-        confirmNode: nodeConsent.confirm,
+        confirmNode: request => canPrompt() ? nodeConsent.confirm(request) : Promise.resolve(false),
         active: isActive,
-        runSensitiveAction: (action, run) => sensitiveActions.run(frameTitle, action, run, () => isActive() && !!iframeRef.current?.getClientRects().length),
+        runSensitiveAction: (action, run) => sensitiveActions.run(frameTitle, action, run, canPrompt),
         grantedCapabilities: ctx.grantedCapabilities,
         grantedDomains: ctx.grantedDomains,
         theme: resolvePluginTheme(),
@@ -374,6 +387,7 @@ export function PluginSandboxFrame({
           return exportAttachment(blob, filename);
         },
         requestDomain: (domain, reason) => new Promise((resolve) => {
+          if (!canPrompt()) return resolve({ granted: false });
           if (domainPromptRef.current) {
             domainPromptRef.current.resolve({ granted: false });
           }
@@ -402,7 +416,7 @@ export function PluginSandboxFrame({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [admitted, bundleReady, frameKey, initialize, canvasAgent, pluginAgent, botBridge, plugin, activeRegistry, sensitiveActions, frameTitle, isOfficialCanvas]);
+  }, [admitted, bundleReady, frameKey, initialize, canvasAgent, pluginAgent, pluginAgentVisible, botBridge, plugin, activeRegistry, sensitiveActions, frameTitle, isOfficialCanvas]);
 
   if (!supported) {
     return (
