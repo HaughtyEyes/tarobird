@@ -184,6 +184,11 @@ kbd{font:500 11px/1 var(--font-sans);color:var(--muted)}
 .brand>.icon-button:hover:not(:disabled){background:var(--canvas-hover);color:var(--text)}
 .brand:has(>.sidebar-toggle){container:sidebar-brand / inline-size}
 .brand>.sidebar-toggle{flex:none;width:28px;margin-left:-8px;padding:0}
+/* Keep the toggle beside the name, with Team work and Create at the far edge.
+   The leftmost button stays clear of the Mac controls when the name is hidden. */
+.brand.desktop-chat-brand{height:var(--conversation-bar-height,56px);flex-shrink:0;gap:0}
+.brand.desktop-chat-brand>.sidebar-toggle,
+.brand.desktop-chat-brand>.agent-bus-entry+.sidebar-create-trigger{margin-left:0}
 /* Size against the space left after the native window controls. */
 @container sidebar-brand (max-width:185px){
   .brand>.sidebar-create-trigger{width:28px;flex:none;padding:0}

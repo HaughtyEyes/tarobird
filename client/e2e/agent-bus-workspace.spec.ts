@@ -3160,10 +3160,10 @@ test("the sidebar brand row renders the Flow · TW pill cleanly across themes an
         brand.boundingBox(),
       ]);
       expect(wmBox && entryBox && createBox && collapseBox && brandBox).toBeTruthy();
-      expect(wmBox!.x + wmBox!.width).toBeLessThanOrEqual(entryBox!.x + 0.5);
+      expect(wmBox!.x + wmBox!.width).toBeLessThanOrEqual(collapseBox!.x + 0.5);
+      expect(collapseBox!.x + collapseBox!.width).toBeLessThanOrEqual(entryBox!.x + 0.5);
       expect(entryBox!.x + entryBox!.width).toBeLessThanOrEqual(createBox!.x + 0.5);
-      expect(createBox!.x + createBox!.width).toBeLessThanOrEqual(collapseBox!.x + 0.5);
-      expect(collapseBox!.x + collapseBox!.width).toBeLessThanOrEqual(brandBox!.x + brandBox!.width + 1);
+      expect(createBox!.x + createBox!.width).toBeLessThanOrEqual(brandBox!.x + brandBox!.width + 1);
       expect(Math.abs(collapseBox!.y + collapseBox!.height / 2 - entryBox!.y - entryBox!.height / 2)).toBeLessThan(1);
     };
 

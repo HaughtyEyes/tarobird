@@ -6,7 +6,7 @@ export const WINDOWS_CAPTION_HEIGHT = 48;
 /** BrowserWindow constructor options for the main TaroBird desktop window. */
 export function desktopWindowOptions({ title = 'TaroBird', preload, session, production = false, platform = process.platform, icon }) {
   // Electron's y is the top of the 14px controls, not the legacy Tauri anchor.
-  // Centre them at y=28, alongside the 56px sidebar brand row.
+  // Centre them at y=24, alongside the 48px desktop conversation header.
   return {
     title,
     width: 1200,
@@ -26,7 +26,7 @@ export function desktopWindowOptions({ title = 'TaroBird', preload, session, pro
     } : {}),
     // No acceptFirstMouse on macOS: the click that activates the window stays
     // with AppKit, so it never reaches the page or a paused remote screen.
-    ...(platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 21 } } : {}),
+    ...(platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 17 } } : {}),
     webPreferences: { ...secureWebPreferences(preload, session), devTools: !production, backgroundThrottling: false },
   };
 }

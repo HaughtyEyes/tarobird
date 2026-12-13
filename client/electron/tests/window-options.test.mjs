@@ -12,7 +12,7 @@ test('desktopWindowOptions never sets acceptFirstMouse and preserves platform/se
   // macOS keeps the activating click with AppKit, so it never reaches the page.
   assert.equal('acceptFirstMouse' in mac, false);
   assert.equal(mac.titleBarStyle, 'hiddenInset');
-  assert.deepEqual(mac.trafficLightPosition, { x: 18, y: 21 });
+  assert.deepEqual(mac.trafficLightPosition, { x: 18, y: 17 });
   assert.equal(mac.autoHideMenuBar, false);
   assert.equal(mac.webPreferences.contextIsolation, true);
   assert.equal(mac.webPreferences.sandbox, true);

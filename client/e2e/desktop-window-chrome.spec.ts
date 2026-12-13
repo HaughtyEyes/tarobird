@@ -16,9 +16,37 @@ async function pair(page: Page, hub: HubServer, name: string) {
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
 }
-// Electron trafficLightPosition 18,21 draws three 14px buttons from x 18 to 77, y 21 to 34.
-const controls = [[19, 22], [25, 28], [48, 28], [71, 28], [77, 34]] as const;
+// Electron trafficLightPosition 18,17 draws three 14px buttons from x 18 to 77, y 17 to 30.
+const controls = [[19, 18], [25, 24], [48, 24], [71, 24], [77, 30]] as const;
 const underControls = (page: Page) => page.evaluate(points => points.map(([x, y]) => document.elementFromPoint(x, y)?.closest("button,a,input,select,textarea,[role=button],[role=tab]")?.outerHTML.slice(0, 80) ?? null), controls);
+
+async function checkChatHeaderAlignment(page: Page) {
+  const shell = page.locator(".host-workspace:not([hidden]) > .app-shell");
+  const brand = shell.locator(":scope > .sidebar > .brand");
+  const header = shell.locator(":scope > .conversation-main > .conversation-header");
+  await expect(brand).toHaveCSS("height", "48px");
+  await expect(header).toHaveCSS("height", "48px");
+  const box = async (locator: Locator) => {
+    await expect(locator).toBeVisible();
+    return (await locator.boundingBox())!;
+  };
+  const title = await box(brand.locator(".wordmark-text"));
+  const toggle = await box(brand.locator(".sidebar-toggle"));
+  const team = await box(brand.locator(".agent-bus-entry"));
+  const create = await box(brand.locator(".sidebar-create-trigger"));
+  const avatar = await box(header.locator(".chat-identity > .profile-avatar"));
+  const tools = await box(header.locator(".side-panel-trigger"));
+  const mid = (rect: { y: number; height: number }) => rect.y + rect.height / 2;
+  for (const item of [title, toggle, team, create, tools]) {
+    expect(Math.abs(mid(item) - mid(avatar))).toBeLessThanOrEqual(1);
+  }
+  expect(toggle.x).toBeGreaterThanOrEqual(title.x + title.width - 0.5);
+  expect(toggle.x - title.x - title.width).toBeLessThanOrEqual(4);
+  expect(team.x).toBeGreaterThanOrEqual(toggle.x + toggle.width - 0.5);
+  expect(create.x).toBeGreaterThanOrEqual(team.x + team.width - 0.5);
+  const row = await box(brand);
+  expect(Math.abs(row.x + row.width - create.x - create.width)).toBeLessThanOrEqual(1);
+}
 
 test("host notices above the title bar exclude only their own rectangle from native dragging", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "Electron's app-region property belongs to Chromium");
@@ -169,7 +197,9 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     // Wide: the lights sit in the brand row; the host filter and search start below it.
     expect(await underControls(page)).toEqual([null, null, null, null, null]);
     expect(await brand.locator(":scope>*").first().evaluate(node => node.getBoundingClientRect().left)).toBeGreaterThanOrEqual(88);
-    expect(await page.locator(".host-controls").filter({ visible: true }).first().evaluate(node => node.getBoundingClientRect().top)).toBeGreaterThanOrEqual(56);
+    await checkChatHeaderAlignment(page);
+    const rowBottom = await brand.evaluate(node => node.getBoundingClientRect().bottom);
+    expect(await page.locator(".host-controls").filter({ visible: true }).first().evaluate(node => node.getBoundingClientRect().top)).toBeGreaterThanOrEqual(rowBottom);
     const productName = brand.locator(".wordmark-text");
     await expect(productName).toBeVisible();
     expect(await productName.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -215,7 +245,10 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     expect(await team.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(88);
     await expect(team.locator(".teamwork-entry-label")).toBeVisible();
     const collapse = brand.getByRole("button", { name: "收起侧栏", exact: true });
-    const right = await collapse.evaluate(el => el.getBoundingClientRect().right);
+    const toggle = await collapse.boundingBox();
+    expect(toggle!.x).toBeGreaterThanOrEqual(88);
+    expect(toggle!.x + toggle!.width).toBeLessThanOrEqual((await team.boundingBox())!.x + 0.5);
+    const right = await brand.locator(".sidebar-create-trigger").evaluate(el => el.getBoundingClientRect().right);
     expect(right).toBeLessThanOrEqual(await separator.evaluate(el => el.getBoundingClientRect().left));
     await collapse.click();
     await expect(brand).toBeHidden();
@@ -295,6 +328,7 @@ test("the Windows overlay reserves the right edge for native buttons as the visi
     const clear = () => expect.poll(covered, { timeout: 4000 }).toEqual([]);
     const header = page.locator(".conversation-main>.conversation-header:visible").first();
     await expect(header).toHaveCSS("padding-right", "160px");
+    await checkChatHeaderAlignment(page);
     await clear();
     await click("会话工作区");
     await expect(page.locator(".workspace-rail-header:visible")).toBeVisible();
