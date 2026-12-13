@@ -58,6 +58,7 @@ test("shows localized relay certificate expiry alert in desktop and mobile UI an
       }),
     );
 
+    let shiftHours = 0;
     hub = await HubServer.start({
       stateDir: hubDir,
       clientDir: path.resolve("dist"),
@@ -66,12 +67,13 @@ test("shows localized relay certificate expiry alert in desktop and mobile UI an
         ca,
         initialDelayMs: 600_000,
         intervalMs: 600_000,
+        now: () => Date.now() + shiftHours * 3_600_000,
         warningHours: 48,
         imminentHours: 12,
       },
     });
     servedPublicKey = hub.auth.publicKey;
-    await hub.profile.update({ name: "macmini", revision: (await hub.profile.read()).revision });
+    await hub.profile.update({ name: "Studio", revision: (await hub.profile.read()).revision });
     await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES('fixture','Fixture Bot','fixture',1)");
     const conversation = await hub.store.createConversation("owner", ["fixture"], "Relay Cert Check", "fixture");
     await hub.store.publishBotMessage("fixture", {
@@ -100,9 +102,27 @@ test("shows localized relay certificate expiry alert in desktop and mobile UI an
     const zhBanner = zhPage.locator(".relay-cert-banner");
     await expect(zhBanner).toBeVisible();
     await expect(zhBanner).toHaveAttribute("data-relay-cert-status", "expiring");
-    await expect(zhBanner).toContainText("macmini");
+    await expect(zhBanner).toContainText("Studio");
     await expect(zhBanner).toContainText("PublicRelay");
-    await expect(zhBanner).toContainText("检查续期与中转实际下发的证书");
+    await expect(zhBanner.locator("summary")).toContainText("中转证书即将过期");
+    const dismiss = zhBanner.getByRole("button", { name: "关闭提示", exact: true });
+    const checkLayout = async () => {
+      await expect(dismiss).toBeVisible();
+      const message = zhPage.getByText("Hello from fixture bot.", { exact: true }).last();
+      await expect(message).toBeVisible();
+      await expect.poll(async () => {
+        const bannerBox = await zhBanner.boundingBox();
+        const textBox = await message.boundingBox();
+        return Boolean(bannerBox && textBox && bannerBox.y + bannerBox.height <= textBox.y);
+      }).toBe(true);
+      expect(await zhBanner.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    };
+    await checkLayout();
+    await zhBanner.locator("summary").click();
+    await expect(zhBanner.locator(".relay-cert-banner-text")).toContainText("检查续期与中转实际下发的证书");
+    await expect(zhBanner.getByRole("button", { name: "检查连接状态与线路" })).toBeVisible();
+    await checkLayout();
+    await zhBanner.locator("summary").click();
     if (shotDir) await zhPage.screenshot({ path: path.join(shotDir, "desktop-zh.png"), animations: "disabled" });
 
     // 1b. Dispatching `tarocub-navigate` with `host_relay_cert` under the real
@@ -149,7 +169,7 @@ test("shows localized relay certificate expiry alert in desktop and mobile UI an
 
     const enBanner = enPage.locator(".relay-cert-banner");
     await expect(enBanner).toBeVisible();
-    await expect(enBanner).toContainText("macmini");
+    await expect(enBanner).toContainText("Studio");
     await expect(enBanner).toContainText("PublicRelay");
     await expect(enBanner).toContainText("Check certificate renewal and the certificate actually served by the relay.");
     if (shotDir) await enPage.screenshot({ path: path.join(shotDir, "desktop-en.png"), animations: "disabled" });
@@ -161,7 +181,42 @@ test("shows localized relay certificate expiry alert in desktop and mobile UI an
     await expect(enBanner).toBeVisible();
     if (shotDir) await enPage.screenshot({ path: path.join(shotDir, "phone-en.png"), animations: "disabled" });
 
-    // 3. Renew the live certificate on the original route -> banner clears automatically on both clients!
+    // 3. The close control applies to this pairing and alert level only.
+    await dismiss.click();
+    await expect(zhBanner).toHaveCount(0);
+    await zhPage.reload();
+    await waitForClientOnline(zhPage);
+    if (!await zhPage.getByRole("heading", { name: conversation.title, exact: true }).isVisible()) {
+      await selectConversation(zhPage, conversation.title);
+    }
+    await expect(zhPage.getByRole("heading", { name: conversation.title, exact: true })).toBeVisible();
+    await expect(zhBanner).toHaveCount(0);
+    await expect(enBanner).toBeVisible();
+
+    for (const [hour, status] of [[14, "imminent"], [25, "expired"]] as const) {
+      shiftHours = hour;
+      expect((await hub.relayCertMonitor.tick())[0]?.status).toBe(status);
+      await expect(zhBanner).toHaveAttribute("data-relay-cert-status", status);
+      await expect(enBanner).toHaveAttribute("data-relay-cert-status", status);
+      await checkLayout();
+      if (shotDir) await zhPage.screenshot({ path: path.join(shotDir, `phone-${status}.png`), animations: "disabled" });
+      await zhBanner.locator("summary").click();
+      await expect(zhBanner.locator(".relay-cert-banner-text")).toBeVisible();
+      await checkLayout();
+      if (status === "imminent") {
+        await zhBanner.getByRole("button", { name: "检查连接状态与线路" }).click();
+        await expect(connectionDialog).toBeVisible();
+        await zhPage.keyboard.press("Escape");
+        await expect(connectionDialog).toBeHidden();
+        await zhPage.setViewportSize({ width: 320, height: 568 });
+        await checkLayout();
+      }
+      await dismiss.click();
+      await expect(zhBanner).toHaveCount(0);
+      await expect(enBanner).toBeVisible();
+    }
+
+    // 4. Renew the live certificate on the original route -> banner clears automatically on both clients!
     await zhPage.setViewportSize({ width: 1280, height: 800 });
     await enPage.setViewportSize({ width: 1280, height: 800 });
     relayServer.setSecureContext({ key, cert: renewedCert });
@@ -169,6 +224,9 @@ test("shows localized relay certificate expiry alert in desktop and mobile UI an
     expect(afterRenewal).toEqual([]);
     await expect(zhBanner).toHaveCount(0);
     await expect(enBanner).toHaveCount(0);
+
+    await expect.poll(() => zhPage.evaluate(() => Object.keys(localStorage)
+      .some(key => key.startsWith("tarobird.relayCertDismissed.v1:")))).toBe(false);
 
     await zhCtx.close();
     await enCtx.close();

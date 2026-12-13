@@ -99,6 +99,7 @@ import { RUN_SCOPES_CAPABILITY, RUN_TAIL_CAPABILITY } from "../../src/client-pro
 import { desktopNotice, desktopNotificationLocale, localDispatcherOwnerForWorker } from "./message-notification.js";
 import { desktopNotification, type NotificationState } from "./notifications.js";
 import { parseRelayCertAlertsLenient, RELAY_CERT_ALERTS_CAPABILITY, RELAY_CERT_ALERT_CONVERSATION_ID, type RelayCertAlert } from "../../src/client-protocol/relay-cert-alerts.js";
+import { RelayCertDismissals } from "./relay-cert-dismissals.js";
 import { relayCertAlertMessage } from "./relay-cert-alert-text.js";
 import { isNativeAppActive, NATIVE_ACTIVE_EVENT, nativePlatform, verifyEd25519 } from "./native.js";
 import { PRIVATE_NETWORK_CAPABILITY, PRIVATE_NETWORK_RECOVERY_CAPABILITY, networkCanonical, networkCommandSchema, networkCommandResultSchema, networkViewSchema, networkViewWithHostProfileSchema, type NetworkCommandInput, type NetworkView, type SignedNetworkManifest, type SignedNetworkProposal } from "../../src/client-protocol/private-network.js";
@@ -197,9 +198,21 @@ export class HubConnection {
       else globalThis.localStorage?.setItem(storageKey, JSON.stringify(items));
     } catch { /* ignore storage errors */ }
   }
+  private relayDismissals?: RelayCertDismissals;
+  dismissRelayCertAlert(id: string): void {
+    const current = this.state.relayCertAlerts;
+    if (!current?.some(alert => alert.id === id)) return;
+    this.relayDismissals?.dismiss(id);
+    this.update({ relayCertAlerts: current.filter(alert => alert.id !== id) });
+  }
   private acceptRelayCertAlerts(alerts: RelayCertAlert[]): void {
-    this.update({ relayCertAlerts: alerts });
-    if (!this.relayCertHostId()) return;
+    const hostId = this.relayCertHostId();
+    this.relayDismissals ??= new RelayCertDismissals(hostId
+      ? `tarobird.relayCertDismissed.v1:${hostId}:${this.identity.deviceId}`
+      : undefined);
+    const visible = this.relayDismissals.visible(alerts);
+    this.update({ relayCertAlerts: visible });
+    if (!hostId) return;
     this.loadRelayCertNotified();
     const activeIncidents = new Set(alerts.map(alert => alert.incidentId));
     let dirty = false;
@@ -211,7 +224,7 @@ export class HubConnection {
       }
     }
     if (dirty) this.saveRelayCertNotified();
-    this.notifyRelayCertAlerts(alerts);
+    this.notifyRelayCertAlerts(visible);
   }
   private notifyRelayCertAlerts(alerts: RelayCertAlert[]): void {
     const hostId = this.relayCertHostId();
