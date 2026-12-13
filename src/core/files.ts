@@ -120,10 +120,12 @@ export async function prepareCoreFileWorkflow(input: {
   locale?: Locale;
   downloadedAttachments: DownloadedCoreAttachment[];
 }): Promise<FileWorkflowResult | null> {
-  if (input.downloadedAttachments.length === 1 && isDownloadedCoreArchive(input.downloadedAttachments[0]!)) {
+  // App and headless Host turns already have the original files and caption.
+  // Only a legacy channel needs to unpack a ZIP and pause for confirmation.
+  // Keep text-only continuation available for cards created before the upgrade.
+  if (channelProfile() !== "gateway" && input.downloadedAttachments.length === 1 && isDownloadedCoreArchive(input.downloadedAttachments[0]!)) {
     return await prepareAttachmentWorkflow({
       stateDir: input.stateDir,
-      ...(channelProfile() === "gateway" ? { uploadsDir: workspaceArtifactRoot(input.stateDir, "input") } : {}),
       chatId: input.normalized.bridgeChatId,
       userId: input.normalized.bridgeUserId,
       text: input.normalized.text,
