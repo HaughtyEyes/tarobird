@@ -83,9 +83,37 @@
     }
     & .workspace-rail-title>svg { display: none }
     & .workbench-wide>.workbench-tabrow,
-    & .host-workspace>.app-shell>.conversation-side-panel:not(:has(~.conversation-workspace-rail,~.conversation-details))>:is(.workbench-tabrow,.terminal-header,.plugin-side-panel-header) {
+    & .host-workspace>.app-shell>.conversation-side-panel:not(:has(~:is(.conversation-workspace-rail,.conversation-details):not([hidden])))>:is(.workbench-tabrow,.terminal-header,.plugin-side-panel-header) {
       padding-right: calc(var(--caption-right) + 6px);
     }
+    /* Docked tabs share a narrow pane with both sets of window controls.
+       Give the strip its own line before the active tab or its X disappears. */
+    & .host-workspace>.app-shell>.conversation-side-panel:has(>.workbench-tabrow):not(:has(~:is(.conversation-workspace-rail,.conversation-details):not([hidden]))) {
+      container: caption-pane / inline-size;
+      & .workbench-tabs>button:is(.side-panel-start-tab,.side-panel-extra-tab) { padding-right: 24px }
+      @container caption-pane (max-width: 504px) {
+        &>.workbench-tabrow {
+          height: auto;
+          flex-direction: column-reverse;
+          padding-right: 0;
+          &>.workbench-tab-actions {
+            margin-left: 0;
+            min-height: var(--caption-height);
+            padding-right: calc(var(--caption-right) + 6px);
+            justify-content: flex-end;
+            flex-wrap: wrap;
+          }
+          &>.workbench-tab-strip { min-height: 38px }
+        }
+      }
+      @container caption-pane (max-width: 345px) {
+        &>.workbench-tabrow>.workbench-tab-actions>button { min-width: 0; width: 24px; padding-inline: 2px }
+        & .workbench-split-toggle>span { display: none }
+      }
+    }
+    & .terminal-header>.terminal-heading { min-width: 0 }
+    & .terminal-header .terminal-host-badge { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+    & .terminal-header-actions { flex: none }
     & .remote-screen-panel:not(.screen-fullscreen)>.screen-chrome { padding-top: var(--caption-height) }
   }
 }

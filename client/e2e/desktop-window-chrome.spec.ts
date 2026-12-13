@@ -302,8 +302,28 @@ test("the Windows overlay reserves the right edge for native buttons as the visi
     await clear();
     await click("关闭工作区");
     await click("侧边栏");
-    await expect(page.locator(".conversation-side-panel:visible")).toBeVisible();
-    await clear();
+    const sidePanel = page.locator(".conversation-side-panel:visible");
+    await expect(sidePanel).toBeVisible();
+    const closeTab = sidePanel.getByRole("button", { name: "关闭新标签页", exact: true });
+    await expect(closeTab).toBeVisible();
+    for (const width of [1240, 950, 761]) {
+      await page.setViewportSize({ width, height: 780 });
+      await clear();
+      // A clipped tab can pass toBeVisible() and click() can scroll it into view.
+      // Check the label and the close target before any interaction.
+      await expect.poll(() => closeTab.evaluate(close => {
+        const tabs = close.closest(".workbench-tabs")!.getBoundingClientRect();
+        const tab = close.previousElementSibling!.getBoundingClientRect();
+        const box = close.getBoundingClientRect();
+        return tab.left >= tabs.left && box.right <= tabs.right
+          && close.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })).toBe(true);
+    }
+    await closeTab.click();
+    await expect(sidePanel).toHaveCount(0);
+    await page.setViewportSize({ width: 1240, height: 780 });
+    await click("侧边栏");
+    await expect(sidePanel).toBeVisible();
     await click("侧边栏");
     await page.evaluate(() => { document.documentElement.dataset.windowFullscreen = "true"; });
     await expect(header).toHaveCSS("padding-right", "16px");
