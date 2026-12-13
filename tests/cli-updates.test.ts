@@ -99,3 +99,32 @@ it("stops outstanding version probes on Host shutdown", async()=>{
   await c.close();await stopped;
   expect(()=>c.check()).toThrow();
 });
+
+it("checks standard PowerShell entry points on Windows only and skips unrelated scripts", async () => {
+  const discovery = fixture(), state = discovery.status();
+  const base = state.engines[0]!;
+  state.engines = [
+    { ...base, id: "codex", executable: path.join("fixture", "Codex.PS1") },
+    { ...base, id: "claude", executable: path.join("fixture", "claude-local.ps1") },
+  ];
+  const probe = vi.fn(async () => "codex-cli 1.0.0");
+  const checker = new CliUpdateChecker(discovery, probe, async () => "1.1.0");
+  expect(await checker.check()).toMatchObject({
+    updates: [{ engine: "codex", installed: "1.0.0", latest: "1.1.0" }], unavailable: ["claude"],
+  });
+  expect(probe).toHaveBeenCalledTimes(1);
+  await checker.invalidate();
+  state.platform = "darwin";
+  expect((await checker.check()).updates).toEqual([]);
+  expect(probe).toHaveBeenCalledTimes(1);
+  await checker.close();
+});
+
+it("uses the npm release channel for Windows Claude PowerShell launchers", () => {
+  for (const stable of [true, false]) {
+    const target = (file: string) => releaseTarget("claude", "2.1.2", file, stable, "win32");
+    expect(target("Claude.PS1")).toEqual(target("claude.cmd"));
+    expect(target("claude.ps1")?.url).toMatch(stable ? /claude-code\/stable$/ : /claude-code\/latest$/);
+    expect(target("claude.exe")?.text).toBe(true);
+  }
+});
