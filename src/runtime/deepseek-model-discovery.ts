@@ -166,7 +166,7 @@ async function readCatalog(executable: string, sharedHome: string, source: DeepS
     child.stdout.on("data", () => {}); child.stderr.on("data", () => {});
     if (abort.signal.aborted) throw new Error("catalog_timeout");
     protocol = new DeepSeekHarnessProtocolClient(url, { requestTimeoutMs: Math.max(1, deadline - Date.now()) });
-    const catalog = parseDeepSeekModelCatalog(await protocol.request("session/modelCatalog", {}, abort.signal));
+    const catalog = parseDeepSeekModelCatalog(await protocol.readModelCatalog(abort.signal));
     clearTimeout(timer); deliver(catalog);
   };
   // Cleanup waits for preparation too; a timed-out profile copy must never

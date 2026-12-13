@@ -382,12 +382,15 @@ describe("prepareDeepSeekHarnessHome", () => {
     await mkdir(path.join(sharedHome, "profiles"), { recursive: true });
     await writeFile(path.join(sharedHome, "settings.yaml"), "{}\n");
     await writeFile(path.join(sharedHome, ".credentials.yaml"), "{}\n");
-    const sharedPatch = "- id: web-runtime\n  config:\n    surfaceContext: true\n";
+    const sharedPatch = "- id: connection\n  config:\n    trustedHosts: []\n    maxRequestBodyBytes: 67108864\n- id: web-runtime\n  config:\n    surfaceContext: true\n";
     await writeFile(path.join(sharedHome, "cordis.patch.yml"), sharedPatch);
     for (let start = 0; start < 2; start++) {
       const prepared = await prepareDeepSeekHarnessHome({ sharedHome, stateDir });
       const patch = await readFile(prepared.patchPath, "utf8");
-      expect(patch).toMatch(/- id: web-runtime\s+config:\s+openBrowser: false\s+printUrl: true\s+surfaceContext: false\s+trustedHosts: \[\]/);
+      expect(patch).toMatch(/- id: web-runtime\s+config:\s+openBrowser: false\s+printUrl: true\s+surfaceContext: false/);
+      expect(patch.startsWith(sharedPatch)).toBe(true);
+      expect(patch.match(/trustedHosts:/g)).toHaveLength(1);
+      expect(patch.match(/- id: connection/g)).toHaveLength(1);
       expect(patch.lastIndexOf("surfaceContext: false")).toBeGreaterThan(patch.indexOf("surfaceContext: true"));
       expect(patch.match(/surfaceContext: false/g)).toHaveLength(1);
       expect(await readFile(path.join(sharedHome, "cordis.patch.yml"), "utf8")).toBe(sharedPatch);

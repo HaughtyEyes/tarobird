@@ -63,6 +63,20 @@ The layouts follow the upstream [nvm usage](https://github.com/nvm-sh/nvm#usage)
 and [fnm base directory order](https://github.com/Schniz/fnm/blob/master/src/directories.rs).
 This change upgrades no dependencies or engine CLIs.
 
+## DeepSeek Harness model catalogs
+
+If the model picker stops working after upgrading DSH to 0.3.0-rc.1, update
+the TaroBird Host on the computer running the Bot. Existing 0.2.2-rc.5 users
+can keep their CLI. When running DSH through Node, check the version required
+by that DSH package. The 0.3.0-rc.1 package specifies `^24.22.3 || >=26.13.1`.
+
+Authenticated DSH servers use `models/catalog` or the earlier
+`session/modelCatalog`. Discovery, session model selection and Host defaults
+share the same read. Only an HTTP 404 from that catalog route triggers a
+single attempt at the alternate route. A successful fallback is remembered
+for that connection. The legacy transport keeps its original request shape.
+Neither provider errors nor authentication failures trigger a route change.
+
 ## Windows DeepSeek Desktop discovery
 
 The shared `runtime/deepseek-executable.ts` policy is used by worker config,

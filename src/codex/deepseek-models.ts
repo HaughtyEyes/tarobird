@@ -28,7 +28,7 @@ export function decodeDeepSeekModel(value: string): { provider: string; modelId:
   } catch { return; }
 }
 
-/** Public session/modelCatalog projection. Raw failures, credentials, API
+/** Public DSH model catalog projection. Raw failures, credentials, API
  * parameter maps and arbitrary plugin fields never leave this boundary. */
 export function parseDeepSeekModelCatalog(value: unknown): DeepSeekModelCatalog {
   const raw = record(value), models: DeepSeekModelChoice[] = [], seen = new Set<string>();
