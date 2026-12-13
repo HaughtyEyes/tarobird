@@ -2,6 +2,7 @@ import { SessionHistoryPendingError } from "../state/session-history-error.js";
 import { PiRpcCommandError } from "../codex/pi-rpc-client.js";
 import { OmpRpcCommandError, OmpStartupError } from "../codex/omp-rpc-client.js";
 import { OmpFrameError, OmpProtocolVersionError } from "../codex/omp-rpc-protocol.js";
+import { DEEPSEEK_INVALID_TOOL_ARGUMENTS_MESSAGE } from "../codex/deepseek-harness-failure.js";
 import { ENGINE_CONFIG_ERROR_CODE, EngineConfigError } from "../state/engine-config-error.js";
 import { FileWorkflowPreparationError } from "./file-workflow.js";
 import { CodexModelUnavailableError, EngineHistoryBusyError, EngineIncompleteResponseError, KimiPromptBusyError, KimiPromptFailureError } from "../codex/adapter.js";
@@ -62,7 +63,7 @@ export function renderMalformedToolInputError(locale: Locale): string {
 /** An Office-specific wait is not evidence that the user needs to remove all
  * runtime limits. Keep the recovery advice consistent across App and CLI. */
 export function renderDeepSeekOfficeTimeout(error: unknown, locale: Locale): string | undefined {
-  const minutes = normalizeErrorText(error).match(/DeepSeek Harness turn timed out after (\d+) minutes? waiting for office_(?:render|convert|recalculate);/)?.[1];
+  const minutes = normalizeErrorText(error).match(/DeepSeek Harness turn timed out after (\d+) minutes? waiting for (?:office|document)_(?:render|convert|recalculate);/)?.[1];
   if (!minutes) return undefined;
   return hostT(locale, "Office 工具超过 {0} 分钟未返回，本轮已停止。请先检查运行 Bot 的 Mac 上是否有待处理的权限提示；若文件已经生成，可让 Bot 先发送文件，再重试预览或转换。", minutes);
 }
@@ -313,7 +314,9 @@ export function classifyFailure(error: unknown): FailureCategory {
   // Harness rejects the provider's assembled tool arguments at message_stop.
   // Earlier tools may already have run; this is neither a CLI crash nor proof
   // that replay is safe. Do not match arbitrary JSON/config/tool-file failures.
-  if (/^(?:DeepSeek Harness agent failed: )?DeepSeek Messages stream: tool input is invalid JSON(?:\r?\n|$)/i.test(error instanceof Error ? error.message : typeof error === "string" ? error : "")) {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  if (message === DEEPSEEK_INVALID_TOOL_ARGUMENTS_MESSAGE
+    || /^(?:DeepSeek Harness agent failed: )?DeepSeek Messages stream: tool input is invalid JSON(?:\r?\n|$)/i.test(message)) {
     return "engine-tool-input";
   }
 

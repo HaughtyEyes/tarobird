@@ -471,13 +471,14 @@ const SEARCH_MCP_PROTOCOL = 1;
 // GUI, overriding even fresh App instructions. Keep this in the private home;
 // the user's standalone DSH GUI and the actual channel's policy stay intact.
 // Cordis replaces the whole config, so retain URL readiness output explicitly.
+// Both current profiles configure trustedHosts on the separate connection row.
+// Leave that row intact, including any request limits the owner configured.
 const HEADLESS_SURFACE_PATCH = `
 - id: web-runtime
   config:
     openBrowser: false
     printUrl: true
     surfaceContext: false
-    trustedHosts: []
 `;
 
 const PERMISSION_PATCH = `
