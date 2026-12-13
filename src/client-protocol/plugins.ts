@@ -42,6 +42,7 @@ export const pluginIconSchema = z.enum([
   "stocks",
   "image",
   "drawing",
+  "gamepad",
 ]);
 export type PluginIcon = z.infer<typeof pluginIconSchema>;
 

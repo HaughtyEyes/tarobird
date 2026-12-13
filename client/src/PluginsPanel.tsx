@@ -73,6 +73,14 @@ export {
 /** The plugin's own monochrome glyph; shared with the conversation header's plugin entry. */
 export function PluginGlyph({ icon, fallbackIcon, size = 18 }: { icon?: string; fallbackIcon?: string; size?: number }) {
   switch (displayPluginIcon(icon, fallbackIcon)) {
+    case "gamepad": return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="7" cy="5.5" r="3.5"/>
+        <path d="m8 9 1.5 6M6 15h6m2-4h1m3-2h1"/>
+        <path d="M5 13 2 17v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2l-2-4h-4"/>
+      </svg>
+    );
     case "canvas": return <LayoutGrid size={size} aria-hidden="true"/>;
     case "notes": return <NotebookPen size={size} aria-hidden="true"/>;
     case "clock": return <Clock size={size} aria-hidden="true"/>;

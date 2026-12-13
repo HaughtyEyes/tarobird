@@ -314,6 +314,8 @@ dialog.plugins-modal-dialog::backdrop {
   --plugin-tone: var(--green, #1d7a45);
 }
 
+.plugin-art-badge[data-icon-tone="gamepad"],
+.plugin-featured-art[data-icon-tone="gamepad"],
 .plugin-art-badge[data-icon-tone="clock"],
 .plugin-featured-art[data-icon-tone="clock"] {
   --plugin-tone: var(--orange, #9a5800);

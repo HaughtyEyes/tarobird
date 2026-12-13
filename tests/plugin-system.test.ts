@@ -605,10 +605,12 @@ describe("Plugin manifest, integrity and registry (#101)", () => {
 
   it("accepts the official plugin icons and shows the puzzle glyph for an icon name this build does not know", () => {
     const base = OFFICIAL_PLUGIN_CATALOG[0]!.manifest;
-    for (const icon of ["calculator", "currency", "weather", "dictionary", "stocks", "image", "drawing"] as const) {
+    for (const icon of ["calculator", "currency", "weather", "dictionary", "stocks", "image", "drawing", "gamepad"] as const) {
       const parsed = pluginManifestSchema.parse({ ...base, icon, contributions: [{ kind: "side-panel", id: "main", title: "Main", icon }] });
       expect(parsed.icon).toBe(icon);
       expect(parsed.contributions[0]!.icon).toBe(icon);
+      expect(displayPluginIcon(parsed.icon)).toBe(icon);
+      expect(displayPluginIcon(parsed.contributions[0]!.icon, "sparkles")).toBe(icon);
     }
     const future = pluginManifestSchema.parse({ ...base, icon: "telescope", contributions: [{ kind: "side-panel", id: "main", title: "Main", icon: "telescope" }] });
     expect(future.icon).toBe("telescope");
