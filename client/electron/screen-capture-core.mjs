@@ -129,8 +129,17 @@ export function createCaptureCore(env) {
       case 'surface-switch': {
         if (!session || !session.probing || session.paused || session.surface || !trackLive(session.track)
           || (session.captureCadence?.slow ?? 0) < 2 || canSeparateCursor(session.track)
-          || session.streamGeneration !== session.probing) {
+          || session.geometryRevision !== session.probing.geometry) {
           send({ type: 'surface-decline', sessionId: message.sessionId, token: message.token });
+          return;
+        }
+        const probe = session.probing;
+        if (session.streamGeneration !== probe.generation || probe.retired === message.token) {
+          // Never adopt a measurement across an encoder reset. If the same
+          // display is still slow, allow one new binding with fresh samples.
+          const recheck = !probe.retired;
+          if (recheck) session.probing = { generation: session.streamGeneration, geometry: probe.geometry, retired: message.token };
+          send({ type: 'surface-decline', sessionId: session.sessionId, token: message.token, ...(recheck ? { recheck: true } : {}) });
           return;
         }
         const track = session.track, reader = session.reader;
@@ -656,7 +665,7 @@ export function createCaptureCore(env) {
       sample.frames = 0;
       sample.at = at;
       if (sample.slow >= 2 && !session.probing) {
-        session.probing = session.streamGeneration;
+        session.probing = { generation: session.streamGeneration, geometry: session.geometryRevision };
         send({ type: 'surface-probe', sessionId: session.sessionId });
       }
     }

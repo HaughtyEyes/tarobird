@@ -157,9 +157,12 @@ trigger one comparison. Keepalives do not count. The original stream
 continues until the renderer measures at least 46 native FPS over
 500–800 ms. If the first complete sample is too slow, allow one more
 independent sample on the same source within the existing timeout.
-Recheck the original cadence, generation and live track at
-takeover. A failed comparison or 1.8 s startup timeout retains the
-original stream. Never infer the speed of a desktop from static content.
+Recheck the original cadence, generation, display revision and live track
+at takeover. If a stream reset interrupted measurement while the same
+display is still slow, discard the stale result and allow one fresh
+comparison with a new binding. Each binding has a 1.8 s deadline. A
+second interruption, failed comparison or timeout retains the original
+stream. Never infer the speed of a desktop from static content.
 
 The TCP fallback rate previously limited the WebRTC probe. Probe the HD
 H.264 capture target independently, with level 5.2 for 3072 × 1920 at

@@ -26,7 +26,7 @@ export function surfaceOptions({ display, physical, encode, fps, profile, identi
  * it into a VideoFrame in the sandbox. Until then the caller can still use
  * the original capture track. A failure after takeover ends the stream. */
 export class ScreenSurfaceHost {
-  #source; #timer; #blocked; #attempted = false; #offered = false; #active = false; #closed = false; #leases = 0; #sending = false;
+  #source; #timer; #blocked; #attempted = false; #retried = false; #offered = false; #active = false; #closed = false; #leases = 0; #sending = false;
   constructor({ sessionId, options, create, identify, sharedTexture, target, send, failed, platform = process.platform, timeoutMs = 1800 }) {
     Object.assign(this, { sessionId, options, create, identify, sharedTexture, target, send, failed, platform, timeoutMs });
   }
@@ -39,7 +39,7 @@ export class ScreenSurfaceHost {
     this.#timer = setTimeout(() => this.#fail(), this.timeoutMs);
     try { this.#tell('surface-bind'); } catch { this.#fail(); }
   }
-  message({ type, token }) {
+  message({ type, token, recheck }) {
     if (this.#closed) return;
     if (type === 'surface-probe' && !this.#attempted) {
       this.#attempted = true;
@@ -62,8 +62,16 @@ export class ScreenSurfaceHost {
     } else if (type === 'surface-accepted' && this.#offered && this.#source) {
       clearTimeout(this.#timer);
       this.#active = true;
-    } else if (type === 'surface-decline') this.close();
-    else if (type === 'surface-error') this.#fail();
+    } else if (type === 'surface-decline') {
+      if (recheck === true && this.#offered && !this.#active && !this.#retried) {
+        // Retire the old token and revalidate the display before opening
+        // another source. A second reset stays on browser capture.
+        this.#retried = true;
+        this.pause();
+        this.#offered = false;
+        this.resume();
+      } else this.close();
+    } else if (type === 'surface-error') this.#fail();
   }
   #fail() {
     if (this.#closed) return;

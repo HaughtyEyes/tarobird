@@ -117,6 +117,31 @@ for (const platform of ['darwin', 'win32']) {
   });
 }
 
+test('a comparison interrupted by stream reset can rebind once and never accepts the retired token', async () => {
+  const { host, messages, sources, readers, frame, failures } = pipeline('win32');
+  host.message({ type: 'surface-probe' });
+  const first = host.token;
+  sources[0].offer(1);
+  await tick();
+  assert.equal(messages.at(-1).type, 'surface-switch');
+  host.message({ type: 'surface-decline', token: first, recheck: true });
+  assert.equal(sources[0].stopped, true);
+  assert.equal(sources.length, 2);
+  assert.notEqual(host.token, first);
+  const stale = frame(1);
+  readers.receive(first, stale);
+  assert.equal(stale.closed, 1);
+  host.message({ type: 'surface-first', token: first });
+  assert.equal(messages.at(-1).type, 'surface-bind');
+  host.message({ type: 'surface-first', token: host.token });
+  assert.equal(messages.at(-1).type, 'surface-switch');
+  host.message({ type: 'surface-decline', token: host.token, recheck: true });
+  assert.equal(sources[1].stopped, true);
+  assert.equal(sources.length, 2);
+  assert.equal(host.token, undefined);
+  assert.deepEqual(failures, []);
+});
+
 test('a paused display stops capture, rejects old textures and resumes on a new binding', async () => {
   const { host, sources, readers, frame, failures, transfers } = pipeline('win32');
   host.message({ type: 'surface-probe' });

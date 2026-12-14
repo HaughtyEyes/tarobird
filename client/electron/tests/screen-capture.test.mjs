@@ -2225,6 +2225,36 @@ test('static screen keepalive preserves coherent monotonic timestamps across tra
   assert.equal(timeTicks.timestamps[3], ticksBase + 1_700_000);
 });
 
+test('a transport reset during native measurement permits only a fresh comparison for the same display', async () => {
+  for (const behavior of ['same', 'other display', 'second reset']) {
+    const b = browser({ claimSurface: (_, token) => {
+      assert.equal(token, 'fresh');
+      return { readyState: 'live', read: () => new Promise(() => {}), stop() {} };
+    } });
+    b.track.readyState = 'live';
+    await start(b, { fps: 60, probeSurface: true, profile: { quality: 'sharp', h264Only: true } });
+    for (let i = 0; i < 36; i++) { b.advance(34); b.push(b.frame()); await tick(); }
+    assert.equal(b.sent.filter(m => m.type === 'surface-probe').length, 1);
+    await b.core.handle({ type: 'reset', sessionId: 's1', streamGeneration: 2, geometryRevision: behavior === 'other display' ? 2 : 1 });
+    await b.core.handle({ type: 'surface-switch', sessionId: 's1', token: 'retired' });
+    assert.equal(b.sent.at(-1).type, 'surface-decline');
+    assert.equal(b.sent.at(-1).recheck === true, behavior !== 'other display');
+    assert.equal(b.track.stopped, false);
+    if (behavior !== 'other display') {
+      await b.core.handle({ type: 'surface-switch', sessionId: 's1', token: 'retired' });
+      assert.equal(b.sent.at(-1).type, 'surface-decline');
+      assert.equal(b.sent.at(-1).recheck, undefined);
+      assert.equal(b.track.stopped, false);
+      if (behavior === 'second reset') await b.core.handle({ type: 'reset', sessionId: 's1', streamGeneration: 3, geometryRevision: 1 });
+      await b.core.handle({ type: 'surface-switch', sessionId: 's1', token: 'fresh' });
+      assert.equal(b.sent.at(-1).type, behavior === 'same' ? 'capture-backend' : 'surface-decline');
+      assert.equal(b.sent.at(-1).recheck, undefined);
+      assert.equal(b.track.stopped, behavior === 'same');
+    }
+    await b.core.handle({ type: 'stop', sessionId: 's1' });
+  }
+});
+
 for (const behavior of ['slow', 'recovered', 'idle', 'fast', 'reset', 'lost binding', 'separate pointer']) {
   test('surface comparison preserves an admitted session and its encoder: ' + behavior, async () => {
     let accept;
