@@ -14,6 +14,7 @@ import {
 import type { ConnectedHost } from "../host-connections.js";
 import type { HubConnection } from "../connection.js";
 import { HubHttpError } from "../http-error.js";
+import { forgetSidebarReminders } from "./sidebar-reminders.js";
 import { acknowledgeTeamworkRunWrite, enqueueTeamworkRunWrite, readTeamworkRunWrites,
   type PendingTeamworkRunWrite } from "./run-outbox.js";
 
@@ -436,6 +437,7 @@ export async function deleteTeamworkWorkflow(
   if (!connection && existing && existing.revision !== revision) throw new HubHttpError(409, "teamwork_revision_conflict");
   writeLocalWorkflows(scope, all.filter(item => item.id !== id), !!connection);
   removeLocalRuns(scope, id);
+  forgetSidebarReminders(scope, id);
   notifyTeamworksChanged();
 }
 

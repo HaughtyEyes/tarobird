@@ -1,12 +1,13 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "../../src/client-protocol/index.js";
 import type { TeamworkNode, TeamworkRun, TeamworkWorkflow } from "../../src/client-protocol/teamwork.js";
 import type { HubConnection } from "../src/connection.js";
 import { TeamworkList, type TeamworkListSource } from "../src/teamwork/TeamworkList.js";
 import { latestTeamworkRun } from "../src/teamwork/run-attention.js";
+import { forgetSidebarReminders, rememberReminders, sidebarReminders } from "../src/teamwork/sidebar-reminders.js";
 import { summarizeTeamworkSidebar, teamworkSidebarStatus } from "../src/teamwork/sidebar-status.js";
 
 function node(id: string): TeamworkNode {
@@ -94,6 +95,78 @@ describe("Teamwork sidebar snapshot states", () => {
       kind: "pending",
       counts: { pending: 2, failed: 1, disconnected: 1, idle: 1, completed: 1, running: 1 },
     });
+  });
+});
+
+describe("Teamwork sidebar reminder lifetime", () => {
+  const day = 86_400_000;
+  const now = 1_800_000_000_000;
+  const flow = { id: "workflow", nodes: [node("a"), node("b")] };
+  const waiting = (messageId: string) => ({
+    status: "blocked" as const, roundsCompleted: 0, pendingApproval: { messageId, title: "Private title" },
+  });
+  const storage = new Map<string, string>();
+  beforeEach(() => {
+    storage.clear();
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { Event }));
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(["completed", "failed"] as const)("retires %s at 24 hours and after viewing, without mutating run history", status => {
+    const terminal = run({ status, finishedAt: now, goal: "Private goal" });
+    const before = structuredClone(terminal);
+    const get = (time: number) => sidebarReminders("scope", flow, terminal, time);
+    expect(get(now + day - 1).status.kind).toBe(status);
+    expect(get(now + day).status.kind).toBe("idle");
+    rememberReminders(get(now), true);
+    expect(get(now + 1).status.kind).toBe("idle");
+    expect(sidebarReminders("other", flow, terminal, now).status.kind).toBe(status);
+    expect(sidebarReminders("scope", flow, { ...terminal, id: "next" }, now).status.kind).toBe(status);
+    expect(sidebarReminders("scope", flow, { ...terminal, cancellationAttempt: "retry" }, now).status.kind).toBe(status);
+    expect(terminal).toEqual(before);
+    expect([...storage.values()].join("")).not.toContain("Private");
+    forgetSidebarReminders("scope", flow.id);
+    expect(storage.size).toBe(0);
+  });
+
+  it("dates new questions from observation, not a long run's start, and never refreshes on heartbeat", () => {
+    const first = run({ nodeStates: { a: waiting("first") } });
+    const at = (time: number) => sidebarReminders("owner", flow, first, time);
+    const snapshot = at(now);
+    expect(snapshot.status.kind).toBe("pending");
+    rememberReminders(snapshot);
+    first.snapshotSequence = 99;
+    rememberReminders(at(now + day - 1));
+    expect(at(now + day - 1).nextExpiry).toBe(now + day);
+    expect(at(now + day).status.kind).toBe("idle");
+    first.nodeStates.b = waiting("second");
+    expect(at(now + day).status).toMatchObject({ kind: "pending", node: node("b"), pendingCount: 1 });
+    rememberReminders(at(now + day), true);
+    rememberReminders(snapshot);
+    expect(at(now + day + 1).status.kind).toBe("idle");
+    first.nodeStates.b = waiting("third");
+    expect(at(now + day + 1).status.kind).toBe("pending");
+    expect([...storage.values()].join("")).not.toContain("Private");
+  });
+
+  it("leaves running siblings and reconnecting branches visible, and re-arms on completion", () => {
+    const active = run({ nodeStates: { a: waiting("question"), b: { status: "running", roundsCompleted: 0 } } });
+    const check = () => sidebarReminders("visible", flow, active, now);
+    rememberReminders(check(), true);
+    expect(check().status).toMatchObject({ kind: "running", node: node("b") });
+    active.nodeStates.b!.status = "disconnected";
+    expect(check().status.kind).toBe("disconnected");
+    active.nodeStates.b!.status = "failed";
+    expect(check().status.kind).toBe("failed");
+    rememberReminders(check(), true);
+    expect(check().status.kind).toBe("idle");
+    active.status = "completed";
+    expect(check().status.kind).toBe("completed");
   });
 });
 
@@ -205,8 +278,28 @@ it("shows a host prefix and typed actionable rows, and keeps the pending count w
     })));
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.querySelector(".teamwork-sidebar-pending-count")).toBeNull();
+    expect(toggle.querySelector(".teamwork-sidebar-aggregate")).toBeNull();
+
+    // The check beside + is the count of unread completions, even when collapsed.
+    vi.useFakeTimers();
+    const completed = rows.slice(0, 2).map(item => ({
+      ...item, latestRun: run({ workflowId: item.id, status: "completed", finishedAt: Date.now() - 86_399_000 }),
+    }));
+    await render(completed);
+    expect(toggle.getAttribute("aria-description")).toBe("2 个工作流已完成");
+    const viewed = completed[0]!;
+    await act(async () => {
+      rememberReminders(sidebarReminders(source.target.key, viewed, viewed.latestRun), true);
+    });
+    expect(toggle.getAttribute("aria-description")).toBe("1 个工作流已完成");
+    expect(toggle.querySelector('[data-state="completed"]')).not.toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(toggle.querySelector(".teamwork-sidebar-aggregate")).toBeNull();
+    expect(container.querySelector('[data-state="completed"]')).toBeNull();
+    vi.useRealTimers();
     await act(async () => { toggle.click(); });
   } finally {
+    vi.useRealTimers();
     await act(async () => { root.unmount(); });
     vi.unstubAllGlobals();
   }

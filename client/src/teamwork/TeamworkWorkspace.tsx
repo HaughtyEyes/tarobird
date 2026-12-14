@@ -126,7 +126,8 @@ import {
 import { teamworkRuntime } from "./runtime-manager.js";
 import { canWakeCoordinator, isParticipantRun, participantRoute } from "./participant.js";
 import { TEAMWORK_CONTINUE_CAPABILITY } from "../../../src/client-protocol/teamwork-participant.js";
-import type { TeamworkNotificationFocus } from "./notifications.js";
+import { desktopInBackground, type TeamworkNotificationFocus } from "./notifications.js";
+import { sidebarReminders, rememberReminders } from "./sidebar-reminders.js";
 import {
   canReuseTeamworkRunGoal,
   formatTeamworkRunTime,
@@ -1250,6 +1251,7 @@ export function TeamworkWorkspace({
         : await createTeamworkWorkflow(parsed.data, target, assistantScope);
       if (workflowEpochRef.current !== epoch) return undefined;
       setCurrentWorkflow(saved);
+      setLoadedDetailId(saved.id);
       setWorkflows(items => [saved, ...items.filter(item => item.id !== saved.id)]);
       const savedConfig = workflowConfig(saved);
       // Reattach a recovered create, but leave newer local edits available to save.
@@ -1947,6 +1949,30 @@ export function TeamworkWorkspace({
   // A stale notice must not silently target the newest run or a different card.
   const handledNotice = useRef<number | undefined>(undefined);
   const focusingNotice = useRef(false);
+  // A click may be cancelled, or a notification may be opening an older run.
+  // Only acknowledge the actual run once its canvas is visible in the foreground.
+  useEffect(() => {
+    if (!target.key || !currentWorkflow || loadedDetailId !== currentWorkflow.id || !scopedActiveRun) return;
+    if (notificationFocus?.workflowId === currentWorkflow.id && notificationFocus.runId !== scopedActiveRun.id
+        && handledNotice.current !== notificationFocus.requestId) return;
+    const reminders = sidebarReminders(target.key, currentWorkflow, scopedActiveRun);
+    if (!reminders.entries.size) return;
+    rememberReminders(reminders);
+    let disposed = false;
+    const acknowledge = async () => {
+      if (document.visibilityState !== "visible" || await desktopInBackground()) return;
+      if (!disposed && document.visibilityState === "visible") rememberReminders(reminders, true);
+    };
+    void acknowledge();
+    window.addEventListener("focus", acknowledge);
+    document.addEventListener("visibilitychange", acknowledge);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", acknowledge);
+      document.removeEventListener("visibilitychange", acknowledge);
+    };
+  }, [target.key, currentWorkflow, loadedDetailId, scopedActiveRun, notificationFocus]);
+
   useEffect(() => {
     const notice = notificationFocus;
     if (!notice || handledNotice.current === notice.requestId || notice.workflowId !== currentWorkflowId

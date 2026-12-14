@@ -7,26 +7,43 @@ export type TeamworkSidebarStatus =
   | { kind: "pending"; node: TeamworkNode; approval: TeamworkPendingApproval; pendingCount: number }
   | { kind: Exclude<TeamworkSidebarStatusKind, "pending">; node?: TeamworkNode };
 
-export function teamworkSidebarStatus(nodes: readonly TeamworkNode[], run: TeamworkRun | undefined): TeamworkSidebarStatus {
+/** Presentation only. Acknowledging an occurrence must never alter the run or its lock. */
+export function teamworkSidebarStatus(
+  nodes: readonly TeamworkNode[],
+  run: TeamworkRun | undefined,
+  unread: (id: string, at?: number) => boolean = () => true,
+): TeamworkSidebarStatus {
   if (!run || run.status === "idle" || run.status === "stopped") return { kind: "idle" };
-  if (run.status === "completed") return { kind: "completed" };
-  const failed = nodes.find(node => run.nodeStates[node.id]?.status === "failed");
+  const occurrence = (...parts: unknown[]) => JSON.stringify([run.id, run.cancellationAttempt, ...parts]);
+  if (run.status === "completed") {
+    return unread(occurrence("completed"), run.finishedAt) ? { kind: "completed" } : { kind: "idle" };
+  }
+  const failed = nodes.filter(node => run.nodeStates[node.id]?.status === "failed");
   const disconnected = nodes.find(node => run.nodeStates[node.id]?.status === "disconnected");
-  if (!isActiveTeamworkRun(run)) return { kind: "failed", node: failed ?? disconnected };
+  if (!isActiveTeamworkRun(run)) {
+    const node = failed[0] ?? disconnected;
+    return unread(occurrence("failed", run.finishedAt), run.finishedAt ?? (node && run.nodeStates[node.id]?.finishedAt))
+      ? { kind: "failed", node } : { kind: "idle" };
+  }
 
+  // Check every pending branch independently, even while another takes precedence.
   const waiting = nodes.flatMap(node => {
     const state = run.nodeStates[node.id];
-    // A disconnected branch cannot receive the owner's response until it reconnects.
     const approval = state?.status === "disconnected" ? undefined : pendingTeamworkApproval(state);
     return approval ? [{ node, approval }] : [];
   });
-  const first = waiting[0];
-  if (first) return { kind: "pending", ...first, pendingCount: waiting.length };
-  if (failed) return { kind: "failed", node: failed };
+  const pending = waiting.filter(({ node, approval }) => unread(occurrence("pending", node.id, approval.messageId)));
+  const failures = failed.filter(node => {
+    const state = run.nodeStates[node.id]!;
+    return unread(occurrence("branch", node.id, state.startedAt, state.finishedAt), state.finishedAt);
+  });
+  if (pending[0]) return { kind: "pending", ...pending[0], pendingCount: pending.length };
+  if (failures[0]) return { kind: "failed", node: failures[0] };
   if (disconnected || Object.values(run.edgeStates).some(edge => edge.status === "disconnected")) {
     return { kind: "disconnected", node: disconnected };
   }
   const running = nodes.find(node => run.nodeStates[node.id]?.status === "running");
+  if (!running && (waiting.length || failed.length)) return { kind: "idle" };
   return { kind: "running", node: running };
 }
 
