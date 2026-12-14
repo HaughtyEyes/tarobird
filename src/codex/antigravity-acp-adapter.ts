@@ -133,7 +133,7 @@ export type AntigravityAcpAdapterOptions = {
   /** Optional version capability check override for `/swarm` availability. */
   supportsSwarmFn?: () => Promise<boolean>;
   spawnFn?: SpawnAgyAcp;
-  /** Starts the one-shot `agy -p /usage` read; never the ACP server. */
+  /** Starts the one-shot account quota read; never the ACP server. */
   quotaSpawnFn?: AntigravityQuotaSpawn;
   localQuotaProbe?: boolean | Partial<import("./antigravity-local-server.js").AntigravityLocalProbeDeps>;
   killProcessTreeFn?: (pid: number | undefined, options?: { graceMs: number }) => void;
@@ -1286,7 +1286,7 @@ export class AntigravityAcpAdapter implements CodexAdapter {
   }
 
   /** Quota belongs to the login, not to the runtime: prefers the running `agy acp` / local Antigravity
-   * language server (zero new processes), falling back to `agy -p /usage` when no local server answers. */
+   * language server (zero new processes), falling back to the version-appropriate quota command. */
   async getAccountQuota(options: EngineQuotaReadOptions): Promise<EngineQuotaReadResult> {
     const captureScope = () => this.quotaCache.capture("process");
     const scope = captureScope();
