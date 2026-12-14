@@ -147,7 +147,7 @@ export function FolderListOptions({ children, options, hosts, defaultConnection,
   return <FolderHostIdContext.Provider value={resolveHostId}><UnfiledRenameProvider hosts={hosts} visible={visible} scope={scope}><SidebarListOptions containerRef={listContainerRef} options={options} visible={visible} disabled={bulk?.active} scope={scope} manageFolders={manageFolders}>
     {children}
     {activeDrag?.showTempUnfiled && <div className="folder-unfiled-dropzone" data-folder-drop-target="true" data-folder-temp-unfiled="true" data-host-id={activeDrag.hostId} data-folder-id="">
-      <Folder size={14} aria-hidden="true"/><span>{t('移至「未分组」')}</span>{hosts.length > 1 && activeDrag.sourceHostName && <HostSourceBadge name={activeDrag.sourceHostName}/>}
+      <Folder size={14} aria-hidden="true"/><span>{t('移至「未分组」')}</span>{hosts.length > 1 && activeDrag.sourceHostName && <HostSourceBadge name={activeDrag.sourceHostName} platform={hosts.find(host => host.id === activeDrag.hostId)?.connection.state.hostPlatform}/>}
     </div>}
     {dragError && <div className="folder-drag-error" role="alert"><span>{dragError}</span><button type="button" className="icon-button" aria-label={t('关闭提示')} onClick={clearDragError}><X size={14}/></button></div>}
     <div className="folder-order-announcement" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
@@ -240,7 +240,7 @@ export function FolderSections({ connection, hostId, conversations, rows, render
       <button type="button" className="folder-heading" data-host-id={effectiveHostId || undefined} data-rename-folder-id={folder.id} aria-expanded={!folded} aria-controls={`${prefix}_${collapseKey}`} onClick={() => setFolderCollapsed(collapseHost, collapseKey, !folded)}
         onContextMenu={event => { event.preventDefault(); event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); openActions(event.currentTarget, id, { x: event.clientX || rect.left, y: event.clientY || rect.bottom }); }}
         onKeyDown={event => { if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) { event.preventDefault(); event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); openActions(event.currentTarget, id, { x: rect.left, y: rect.bottom }); } }}>
-        {folded ? <ChevronRight size={14}/> : <ChevronDown size={14}/>}<span className="folder-label"><span className="folder-name">{folder.name}</span><span className="folder-count">{children.length}</span>{pinned && <Pin size={12} className="folder-pin" role="img" aria-label={t('已置顶')}/>}</span>{showHostBadge && hostName && <HostSourceBadge name={hostName}/>}{folded && unread > 0 && <b className="unread-badge" role="img" aria-label={t("{0} 条新消息", unread)} title={t("{0} 条新消息", unread)}>{unread}</b>}{folded && attention && <span className="folder-attention" role="img" aria-label={t('需要处理')}/>}
+        {folded ? <ChevronRight size={14}/> : <ChevronDown size={14}/>}<span className="folder-label"><span className="folder-name">{folder.name}</span><span className="folder-count">{children.length}</span>{pinned && <Pin size={12} className="folder-pin" role="img" aria-label={t('已置顶')}/>}</span>{showHostBadge && hostName && <HostSourceBadge name={hostName} platform={state.hostPlatform}/>}{folded && unread > 0 && <b className="unread-badge" role="img" aria-label={t("{0} 条新消息", unread)} title={t("{0} 条新消息", unread)}>{unread}</b>}{folded && attention && <span className="folder-attention" role="img" aria-label={t('需要处理')}/>}
       </button>
       <div id={`${prefix}_${collapseKey}`} hidden={folded}>{children.length ? children.map(row => <div key={row.key}>{renderRow(row)}</div>) : <p className="folder-empty">{t('暂无对话')}</p>}</div>
     </section>;
@@ -343,7 +343,7 @@ function FolderActions({ connection, folderId, hostName, showHostBadge = false, 
     : folderId === null && supportsUnfiledRename(state) ? { id: null, name: '' } : undefined;
   const contents = <>
     {showHostBadge && hostName
-      ? <div className="folder-action-header"><p className="folder-action-name">{name}</p><HostSourceBadge name={hostName}/></div>
+      ? <div className="folder-action-header"><p className="folder-action-name">{name}</p><HostSourceBadge name={hostName} platform={state.hostPlatform}/></div>
       : <p className="folder-action-name">{name}</p>}
     <button type="button" data-menu-keep disabled={!allowed || !state.folderPinAvailable || busy} onClick={togglePin}>{pinned ? <PinOff size={18}/> : <Pin size={18}/>}<span>{pinned ? t('取消置顶') : t('置顶分组')}</span></button>
     <button type="button" data-menu-keep disabled={!canReorder || busy || index === first} onClick={() => move('up')}><ArrowUp size={18}/><span>{t('上移一位')}</span></button>
@@ -542,6 +542,7 @@ export function CrossHostFolderManager({ hosts, defaultHostId, returnFocus, clos
       folderId: item.folderId,
       name: item.folderId === null ? t('未分组') : item.name ?? '',
       hostName: item.hostName,
+      hostPlatform: state?.hostPlatform,
       pinned: item.pinned,
       canEdit: allowed && !busy,
       renameUnfiled: item.folderId === null && !!host && !!state && supportsUnfiledRename(state) && hasUnfiledConversations(state, host.conversations),

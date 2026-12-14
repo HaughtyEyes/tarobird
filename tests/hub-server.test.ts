@@ -67,8 +67,12 @@ describe("Hub real transport", () => {
     expect(verify(null, serverProof("device", challenge.nonce as string, clientNonce), parsePublicKey(hub.auth.publicKey), Buffer.from(challenge.signature as string, "base64"))).toBe(true);
     peer.send({ type: "auth", signature: sign(null, deviceProof("device", challenge.nonce as string, clientNonce), keypair.privateKey).toString("base64") });
     const ready = await peer.next("ready"); if (waitForSync) await peer.next("sync.complete");
-    return { peer, token: ready.sessionToken as string, uploadLimits: ready.uploadLimits, avatars: ready.avatars, bots: ready.bots, serverCapabilities: ready.serverCapabilities };
+    return { peer, hostPlatform: ready.hostPlatform, token: ready.sessionToken as string, uploadLimits: ready.uploadLimits, avatars: ready.avatars, bots: ready.bots, serverCapabilities: ready.serverCapabilities };
   }
+  it("reports the Host platform independently of the paired browser", async () => {
+    await paired();
+    expect((await connect()).hostPlatform).toBe(process.platform);
+  });
   it.each([false, true])("limits Teamwork turn metadata to the claimed worker input (pull=%s)", async pull => {
     const secret = "fixture-worker-" + "x".repeat(32);
     await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine) VALUES('alpha','Alpha',?,'codex'),('beta','Beta','fixture','codex')", [hashSecret(secret)]);
