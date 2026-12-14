@@ -168,6 +168,40 @@ afterEach(async () => {
 describe("UsageOverviewWorkspace", () => {
   const fixedNow = new Date("2026-12-10T12:00:00.000Z");
 
+  it.each([false, true])("distinguishes missing owner access from offline hosts (mobile %s)", async mobile => {
+    vi.stubGlobal("matchMedia", () => ({ matches: mobile, addEventListener() {}, removeEventListener() {} }));
+    const bot = makeBot({ id: "memberbot", name: "Test", engine: "claude", model: "sonnet" });
+    const member = makeMockConnection({ status: "online", role: "member", bots: [bot], dashboards: {} });
+    const hosts = [{ id: "member", name: "Member", connection: member.connection, bots: [bot] }];
+    await act(async () => root.render(createElement(UsageOverviewWorkspace, { hosts, close: vi.fn(), now: fixedNow })));
+    expect(member.connection.http).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("1 台主机需要管理员权限");
+    expect(container.textContent).not.toMatch(/1 (个)?离线|1 台主机离线/);
+    if (!mobile) expect(container.querySelector("tfoot")?.textContent).toContain("1 个暂未获取");
+  });
+
+  it("refreshes once at UTC month rollover, including after a long month", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+      const bot = makeBot({ id: "alpha", name: "Test", engine: "claude", model: "sonnet" });
+      const dec = bucket({ totalInputTokens: 1200, totalOutputTokens: 1, totalCachedTokens: 0, totalCostUsd: 0.01, requestCount: 1 });
+      const jan = { ...dec, totalInputTokens: 3500 };
+      const host = makeMockConnection({ status: "online", bots: [bot], dashboards: {
+        alpha: makeDashboard({ source: "current", total: dec, daily: {}, monthly: { "2026-12": dec, "2027-01": jan } }),
+      } });
+      const hosts = [{ id: "a", name: "A", connection: host.connection, bots: [bot] }];
+      await act(async () => root.render(createElement(UsageOverviewWorkspace, { hosts, close: vi.fn() })));
+      await act(async () => vi.advanceTimersByTimeAsync(31 * 86_400_000 - 1));
+      expect(host.connection.http).toHaveBeenCalledTimes(1);
+      expect(container.querySelector("tfoot")?.textContent).toContain("1,200");
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(container.querySelector('[data-kpi="tokens"]')?.textContent).toContain("2027-01");
+      expect(container.querySelector("tfoot")?.textContent).toContain("3,500");
+      expect(host.connection.http).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("sums multi-host ledgers across ranges, updates on subset ticks, and supports saved project groups", async () => {
     const botA = makeBot({ id: "alpha", name: "前端助手", engine: "claude", model: "sonnet" });
     const botB = makeBot({ id: "beta", name: "代码助手", engine: "codex", model: "gpt-5" });
@@ -365,8 +399,8 @@ describe("UsageOverviewWorkspace", () => {
 
     const alertsCard = container.querySelector('[data-kpi="alerts"]')!;
     expect(alertsCard.getAttribute("data-alert-active")).toBe("true");
-    expect(alertsCard.textContent).toContain("2 离线 · 0 次未计量");
-    expect(alertsCard.textContent).toContain("离线主机不计为 0");
+    expect(alertsCard.textContent).toContain("2 暂未获取 · 0 次未计量");
+    expect(alertsCard.textContent).toContain("暂未获取的 Bot 不计为 0");
 
     const brokenRow = container.querySelector('[data-usage-row=\'["host-a","broken"]\']')!;
     expect(brokenRow.textContent).toContain("暂未获取（账本不可读，未计为 0）");
@@ -377,7 +411,7 @@ describe("UsageOverviewWorkspace", () => {
     const totalRow = container.querySelector('[data-testid="usage-overview-total-row"]')!;
     expect(totalRow.textContent).toContain("3,000");
     expect(totalRow.textContent).toContain("$0.0800");
-    expect(totalRow.textContent).toContain("1 个在线 + 2 个离线暂未获取");
+    expect(totalRow.textContent).toContain("已选 3 个 Bot，2 个暂未获取");
 
     // Reconnect workstation -> remoteBot fills in automatically!
     await act(async () => {
@@ -387,8 +421,8 @@ describe("UsageOverviewWorkspace", () => {
 
     expect(totalRow.textContent).toContain("8,000");
     expect(totalRow.textContent).toContain("$0.2000");
-    expect(totalRow.textContent).toContain("2 个在线 + 1 个离线暂未获取");
-    expect(alertsCard.textContent).toContain("1 离线 · 0 次未计量");
+    expect(totalRow.textContent).toContain("已选 3 个 Bot，1 个暂未获取");
+    expect(alertsCard.textContent).toContain("1 暂未获取 · 0 次未计量");
   });
 
   it("renders cleanly in English and Japanese locales", async () => {

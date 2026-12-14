@@ -363,6 +363,30 @@ export function UsageOverviewWorkspace({ hosts, close, sidebarToggle, now }: Usa
     };
   }, [combinedSignature, fetchAll]);
 
+  // Month buckets are UTC. A long month exceeds the signed 32-bit timer limit,
+  // and a sleeping device can wake after the scheduled boundary.
+  useEffect(() => {
+    if (now) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const month = clockNow.toISOString().slice(0, 7);
+    const nextMonth = Date.UTC(clockNow.getUTCFullYear(), clockNow.getUTCMonth() + 1, 1);
+    const checkMonth = () => {
+      clearTimeout(timer);
+      const current = new Date();
+      if (current.toISOString().slice(0, 7) !== month) {
+        void fetchAll();
+        return;
+      }
+      timer = setTimeout(checkMonth, Math.min(2_147_483_647, nextMonth - current.getTime()));
+    };
+    checkMonth();
+    document.addEventListener("visibilitychange", checkMonth);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkMonth);
+    };
+  }, [clockNow, fetchAll, now]);
+
   // Time range state.
   const defaultDates = useMemo(() => defaultCustomDateRange(initialNow), [initialNow]);
   const [rangeKind, setRangeKind] = useState<UsageOverviewRangeKind>("this_month");
@@ -582,15 +606,24 @@ export function UsageOverviewWorkspace({ hosts, close, sidebarToggle, now }: Usa
   );
 
   // Offline / unavailable metrics aligned to the current selection.
-  const offlineHostIds = useMemo(
+  const unavailableHostIds = useMemo(
     () => new Set(summary.unavailableHosts.map((item) => item.hostId)),
     [summary.unavailableHosts],
   );
   const selectedUnavailableOnOnlineHosts = useMemo(
-    () => summary.unavailableSelectedBots.filter((row) => !offlineHostIds.has(row.hostId)),
-    [summary.unavailableSelectedBots, offlineHostIds],
+    () => summary.unavailableSelectedBots.filter((row) => !unavailableHostIds.has(row.hostId)),
+    [summary.unavailableSelectedBots, unavailableHostIds],
   );
-  const missingOfflineCount = summary.selectedUnavailableHosts.length + selectedUnavailableOnOnlineHosts.length;
+  const missingCount = summary.selectedUnavailableHosts.length + selectedUnavailableOnOnlineHosts.length;
+
+  const restrictedHosts = summary.selectedUnavailableHosts.filter(host => host.reason === "forbidden").length;
+  const offlineHosts = summary.selectedUnavailableHosts.filter(host => host.reason === "host_offline").length;
+  const hasNonOfflineGap = restrictedHosts > 0 || selectedUnavailableOnOnlineHosts.some(
+    row => row.unavailableReason !== "host_offline" && row.unavailableReason !== "bot_offline",
+  );
+  const gapNote = restrictedHosts > 0
+    ? t("{0} 台主机需要管理员权限", restrictedHosts)
+    : hasNonOfflineGap ? t("暂未获取的 Bot 不计为 0") : t("离线主机不计为 0");
 
   const scopeTitle =
     selectionMode === "all"
@@ -612,7 +645,7 @@ export function UsageOverviewWorkspace({ hosts, close, sidebarToggle, now }: Usa
   const hasAlertState =
     displayState !== "invalid_date_range" &&
     displayState !== "loading" &&
-    (missingOfflineCount > 0 || unmeteredCount > 0);
+    (missingCount > 0 || unmeteredCount > 0);
 
   const totalTokensDisplay = (() => {
     switch (displayState) {
@@ -648,7 +681,8 @@ export function UsageOverviewWorkspace({ hosts, close, sidebarToggle, now }: Usa
   const alertKpiText = (() => {
     if (displayState === "invalid_date_range") return "—";
     if (displayState === "loading") return t("读取中…");
-    return t("{0} 离线 · {1} 次未计量", missingOfflineCount, unmeteredCount.toLocaleString());
+    if (hasNonOfflineGap) return t("{0} 暂未获取 · {1} 次未计量", missingCount, unmeteredCount.toLocaleString());
+    return t("{0} 离线 · {1} 次未计量", missingCount, unmeteredCount.toLocaleString());
   })();
 
   const renderTotalTokenBreakdownCell = (value: number) => {
@@ -716,6 +750,11 @@ export function UsageOverviewWorkspace({ hosts, close, sidebarToggle, now }: Usa
   };
 
   const totalRowLabel = (() => {
+    if (hasNonOfflineGap && summary.unavailableSelectedCount > 0) {
+      const bots = t("合计（已选 {0} 个 Bot，{1} 个暂未获取）", summary.selectedCount, summary.unavailableSelectedCount);
+      return summary.unavailableEmptyHostCount > 0
+        ? [bots, t("{0} 台主机暂未获取", summary.unavailableEmptyHostCount)].join(" · ") : bots;
+    }
     if (summary.unavailableSelectedCount > 0 && summary.unavailableEmptyHostCount > 0) {
       return t(
         "合计（已选 {0} 个 Bot，{1} 个在线 + {2} 个离线 · {3} 台主机暂未获取）",
@@ -844,8 +883,9 @@ export function UsageOverviewWorkspace({ hosts, close, sidebarToggle, now }: Usa
   if (isMobile) {
     const mobileGroupSelectValue =
       selectionMode === "all" ? "__all__" : activeGroup ? activeGroup.id : "__custom__";
-    const mobileSummaryHeading =
-      summary.unavailableSelectedCount > 0 || summary.unavailableEmptyHostCount > 0
+    const mobileSummaryHeading = hasNonOfflineGap
+      ? t("已选合计（{0} 个 Bot 已获取）", summary.availableSelectedCount)
+      : summary.unavailableSelectedCount > 0 || summary.unavailableEmptyHostCount > 0
         ? t(
             "已选合计（{0} 在线 + {1} 离线）",
             summary.availableSelectedCount,
@@ -856,9 +896,9 @@ export function UsageOverviewWorkspace({ hosts, close, sidebarToggle, now }: Usa
     if (unmeteredCount > 0) {
       mobileSubParts.push(t("{0} 次未计量", unmeteredCount.toLocaleString()));
     }
-    if (summary.selectedUnavailableHosts.length > 0) {
-      mobileSubParts.push(t("{0} 台主机离线暂未获取", summary.selectedUnavailableHosts.length));
-    } else if (selectedUnavailableOnOnlineHosts.length > 0) {
+    if (offlineHosts) mobileSubParts.push(t("{0} 台主机离线暂未获取", offlineHosts));
+    if (restrictedHosts) mobileSubParts.push(gapNote);
+    if (selectedUnavailableOnOnlineHosts.length > 0) {
       mobileSubParts.push(t("{0} 个 Bot 暂未获取", selectedUnavailableOnOnlineHosts.length));
     }
 
@@ -1461,7 +1501,7 @@ export function UsageOverviewWorkspace({ hosts, close, sidebarToggle, now }: Usa
                     ) : displayState === "loading" ? (
                       <span>{t("读取中…")}</span>
                     ) : displayState === "unavailable" ? (
-                      <span>{t("离线主机不计为 0")}</span>
+                      <span>{t("暂未获取的 Bot 不计为 0")}</span>
                     ) : isReadyTotal && summary.recordedCostBotCount > 0 ? (
                       <span>{t("仅含 {0} 个已上报费用 Bot", summary.recordedCostBotCount)}</span>
                     ) : (
@@ -1487,7 +1527,7 @@ export function UsageOverviewWorkspace({ hosts, close, sidebarToggle, now }: Usa
                     {displayState === "invalid_date_range" ? (
                       <span>{t("请选择有效的起止日期（UTC）")}</span>
                     ) : (
-                      <span>{t("离线主机不计为 0")}</span>
+                      <span>{gapNote}</span>
                     )}
                   </div>
                 </article>

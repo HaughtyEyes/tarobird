@@ -134,6 +134,20 @@ describe("ScreenFullscreenShortcutMapper — Windows → Mac (Priority 1)", () =
     ]);
     expect(fmt(m.handleKey({ code: "PrintScreen", down: false, native: true }).events)).toEqual([]);
 
+    // A Windows screenshot chord must consume the pending Win tap, too.
+    expect(fmt(m.handleKey({ code: "MetaLeft", down: true, native: true }).events)).toEqual([]);
+    expect(fmt(m.handleKey({ code: "PrintScreen", down: true, native: true, modifiers: SCREEN_SHORTCUT_MOD.meta }).events)).toEqual([
+      "+MetaLeft", "+ShiftLeft", "+Digit3", "-Digit3", "-ShiftLeft", "-MetaLeft",
+    ]);
+    expect(fmt(m.handleKey({ code: "PrintScreen", down: false, native: true }).events)).toEqual([]);
+    expect(fmt(m.handleKey({ code: "MetaLeft", down: false, native: true }).events)).toEqual([]);
+    expect(m.heldKeys).toEqual([]);
+
+    // Also consume it if the input surface only reports PrintScreen keyup.
+    m.handleKey({ code: "MetaLeft", down: true, native: true });
+    m.handleKey({ code: "PrintScreen", down: false, native: true });
+    expect(m.handleKey({ code: "MetaLeft", down: false, native: true }).events).toEqual([]);
+
     // Shift+PrintScreen -> ⌘⇧4 (preserves user's ShiftLeft)
     expect(fmt(m.handleKey({ code: "ShiftLeft", down: true }).events)).toEqual(["+ShiftLeft"]);
     expect(fmt(m.handleKey({ code: "PrintScreen", down: true, native: true, modifiers: SCREEN_SHORTCUT_MOD.shift }).events)).toEqual([

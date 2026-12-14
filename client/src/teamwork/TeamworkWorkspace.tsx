@@ -185,6 +185,34 @@ const NODE_DRAG_THRESHOLD_PX = 4;
 const NO_PERMISSION_CHECKS: TeamworkCrossHostPermissionCheck[] = [];
 
 const MOBILE_SHEET_MEDIA = "(max-width: 760px)";
+
+function positionMinimapAboveWaitingActions(stage: HTMLElement) {
+  const map = stage.querySelector<HTMLElement>(".teamwork-minimap");
+  if (!map) return;
+  const buttons = stage.querySelectorAll(".teamwork-approval-callout button");
+  if (!buttons.length) {
+    map.style.translate = "";
+    map.style.visibility = "";
+    return;
+  }
+  // Measure the unshifted anchor so panning back or resizing restores the normal position.
+  const bounds = stage.getBoundingClientRect();
+  const left = bounds.left + map.offsetLeft;
+  const right = left + map.offsetWidth;
+  const height = map.offsetHeight;
+  const anchor = bounds.top + map.offsetTop;
+  const gap = 8;
+  const actions = Array.from(buttons, button => button.getBoundingClientRect())
+    .filter(rect => rect.right + gap > left && rect.left - gap < right)
+    .sort((a, b) => b.top - a.top);
+  let top = anchor;
+  for (const rect of actions) {
+    if (rect.bottom + gap > top && rect.top - gap < top + height) top = rect.top - gap - height;
+  }
+  map.style.translate = top === anchor ? "" : `0 ${top - anchor}px`;
+  map.style.visibility = top < anchor && top < bounds.top + gap ? "hidden" : "";
+}
+
 function subscribeMobileSheet(notify: () => void): () => void {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
   const query = window.matchMedia(MOBILE_SHEET_MEDIA);
@@ -985,6 +1013,7 @@ export function TeamworkWorkspace({
     if (!stage || !commandBar) return;
     stage.style.setProperty("--teamwork-command-height", `${commandBar.offsetHeight}px`);
     if (stage.clientHeight <= 0) return;
+    positionMinimapAboveWaitingActions(stage);
     const stageRect = stage.getBoundingClientRect();
     const barRect = commandBar.getBoundingClientRect();
     const availableAbove = Math.floor(barRect.top - stageRect.top - 16);
@@ -1860,6 +1889,10 @@ export function TeamworkWorkspace({
     activeWaitingNodes[0] ??
     waitingNodes[0];
 
+  const frozenDraft = frozenFocusSession && frozenFocusSession.runId === activeRun?.id &&
+    hasNonEmptyDraftValues(waitingDrafts[frozenFocusSession.item.key]) ? frozenFocusSession.item : undefined;
+  const collapsedItem = frozenDraft ?? (waitingCount > 0 ? liveFocusedWaiting : undefined);
+
   const liveFocusTermination = activeRun
     ? classifyTeamworkFocusTermination(
         activeRun,
@@ -2035,14 +2068,16 @@ export function TeamworkWorkspace({
   const collapseWaitingPanel = useCallback(() => {
     setWaitingTransitionNotice("");
     setWaitingPanelOpen(false);
-    if (frozenFocusSession) {
+    if (frozenDraft) {
+      setWaitingCollapsedByUser(true);
+    } else if (frozenFocusSession) {
       setFrozenFocusSession(undefined);
       lastOpenFocusRef.current = undefined;
     } else if (waitingCount > 0) {
       setWaitingCollapsedByUser(true);
     }
     window.requestAnimationFrame(() => fitNodesToView(configRef.current.nodes));
-  }, [fitNodesToView, frozenFocusSession, waitingCount]);
+  }, [fitNodesToView, frozenDraft, frozenFocusSession, waitingCount]);
 
   const handleWaitingDraftChange = useCallback((itemKey: string, values: QuestionDraft["values"]) => {
     setWaitingDrafts(prev => ({ ...prev, [itemKey]: values }));
@@ -2065,11 +2100,12 @@ export function TeamworkWorkspace({
       ? classifyTeamworkFocusTermination(activeRun, trackedNodeId)
       : undefined;
 
-    if (waitingPanelOpen && termination) {
-      const snap = lastOpenFocusRef.current;
-      if (snap && (!frozenFocusSession || frozenFocusSession.runId !== activeRun!.id || frozenFocusSession.termination !== termination)) {
+    const snap = lastOpenFocusRef.current;
+    const keepCollapsed = waitingCollapsedByUser && snap && hasNonEmptyDraftValues(waitingDrafts[snap.item.key]);
+    if (termination && activeRun && snap?.runId === activeRun.id && (waitingPanelOpen || keepCollapsed)) {
+      if (frozenFocusSession?.runId !== activeRun.id || frozenFocusSession.termination !== termination) {
         setFrozenFocusSession({
-          runId: activeRun!.id,
+          runId: activeRun.id,
           item: snap.item,
           cardState: snap.cardState,
           termination,
@@ -2143,6 +2179,7 @@ export function TeamworkWorkspace({
     frozenFocusSession,
     waitingCardStates,
     waitingCollapsedByUser,
+    waitingDrafts,
     waitingNodes,
     waitingPanelOpen,
   ]);
@@ -2535,6 +2572,12 @@ export function TeamworkWorkspace({
     const maxY = Math.max(...config.nodes.map(n => n.y + NODE_HEIGHT)) + 80;
     return { minX, minY, width: Math.max(400, maxX - minX), height: Math.max(260, maxY - minY) };
   }, [config.nodes]);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || waitingPanelOpen) return;
+    positionMinimapAboveWaitingActions(stage);
+  }, [activeWaitingNodes, waitingPanelOpen, viewport, nodeSizes, animatingLayout, locale]);
 
   const renderPastGoalsPanel = (isSheet: boolean) => (
     <div
@@ -4087,7 +4130,7 @@ export function TeamworkWorkspace({
           )}
 
           {/* Compact 1-Line Collapsed Resume Bar when user clicked "先收起" */}
-          {!waitingPanelOpen && waitingCollapsedByUser && waitingCount > 0 && liveFocusedWaiting && (
+          {!waitingPanelOpen && waitingCollapsedByUser && collapsedItem && (
             <div
               className="teamwork-focus-collapsed-bar"
               role="region"
@@ -4096,19 +4139,23 @@ export function TeamworkWorkspace({
               <span className="teamwork-focus-collapsed-copy">
                 <span className="teamwork-waiting-dot" aria-hidden="true" />
                 <strong>
-                  {liveFocusedWaiting.node.conversationTitle || liveFocusedWaiting.node.botName}
+                  {collapsedItem.node.conversationTitle || collapsedItem.node.botName}
                 </strong>
-                <small>({liveFocusedWaiting.node.hostName})</small>
-                {hasNonEmptyDraftValues(waitingDrafts[liveFocusedWaiting.key]) && (
+                <small>({collapsedItem.node.hostName})</small>
+                {hasNonEmptyDraftValues(waitingDrafts[collapsedItem.key]) && (
                   <span className="teamwork-focus-draft-pill">{t("已保留草稿")}</span>
                 )}
               </span>
               <button
                 type="button"
                 className="teamwork-btn teamwork-focus-resume-btn"
-                onClick={() => openWaitingNode(liveFocusedWaiting.node.id)}
+                onClick={() => {
+                  if (!frozenDraft) return openWaitingNode(collapsedItem.node.id);
+                  setWaitingCollapsedByUser(false);
+                  setWaitingPanelOpen(true);
+                }}
               >
-                {t("继续作答")}
+                {frozenDraft ? t("查看草稿") : t("继续作答")}
               </button>
             </div>
           )}

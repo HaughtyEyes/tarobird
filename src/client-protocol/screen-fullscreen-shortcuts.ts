@@ -438,6 +438,7 @@ export class ScreenFullscreenShortcutMapper {
 
     // 3. PrintScreen -> ⌘⇧3 (plain) or ⌘⇧4 (with Shift or Alt)
     if (code === "PrintScreen") {
+      if (this.winPending) this.winPending.consumed = true;
       if (down) {
         const already = this.physicalDown.has(code);
         this.physicalDown.add(code);

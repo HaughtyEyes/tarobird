@@ -952,7 +952,7 @@ function makeConnection(kind: "mac" | "win" | "srv", online: boolean): HubConnec
                             multiSelect: false,
                             required: true,
                             allowFreeText: true,
-                            input: { kind: "text", placeholder: showcaseCopy.placeholder },
+                            input: { kind: "text", placeholder: showcaseCopy.placeholder, ...(query.has("savedDraft") ? { prefill: "initial note" } : {}) },
                             options: showcaseCopy.q1Opts.map(label => ({ label })),
                           },
                           {
@@ -1270,7 +1270,8 @@ function makeConnection(kind: "mac" | "win" | "srv", online: boolean): HubConnec
         uncachedInline || (unboundHostRunner && conversationId === "conv_host_bound_1")
           ? []
           : readMessages(conversationId),
-      questionDraft: async (_messageId: string, draftKey: string) => draftMap.get(draftKey),
+      questionDraft: async (_messageId: string, draftKey: string) => draftMap.get(draftKey) ??
+        (query.has("savedDraft") ? { values: { q0_other: "saved note" }, step: 0 } : undefined),
       saveQuestionDraft: async (_messageId: string, draftKey: string, draft: unknown) => {
         draftMap.set(draftKey, draft);
       },
