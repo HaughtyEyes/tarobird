@@ -597,17 +597,21 @@ function TextReplyContent({
   cardState,
   termination,
   onReply,
+  draft,
+  onDraftChange,
   onMarkResolved,
 }: {
   item: TeamworkWaitingNode;
   cardState: TeamworkPendingCardState | undefined;
   termination: TeamworkFocusTerminationKind | undefined;
   onReply?: TeamworkTextReplyHandler;
+  draft?: QuestionDraft["values"];
+  onDraftChange?: (itemKey: string, values: QuestionDraft["values"]) => void;
   onMarkResolved: (itemKey: string) => void;
 }) {
   useLocale();
   const inputId = useId();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => typeof draft?.text === "string" ? draft.text : "");
   const [busy, setBusy] = useState<"reply" | "continue" | undefined>(undefined);
   const [error, setError] = useState("");
   const message = cardState && "message" in cardState ? cardState.message : undefined;
@@ -676,12 +680,14 @@ function TextReplyContent({
             className="teamwork-focus-note-input"
             rows={2}
             value={text}
-            disabled={locked}
+            readOnly={!!termination}
+            disabled={locked && !termination}
             aria-label={t("回复 {0}", botName)}
             placeholder={t("回复 {0}…", botName)}
             onChange={event => {
               setError("");
               setText(event.target.value);
+              onDraftChange?.(item.key, { text: event.target.value });
             }}
             onKeyDown={event => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && text.trim()) {
@@ -790,7 +796,7 @@ function FocusCardContent({
   // Keep localValues synced when questionData arrives after loading or externalDraft updates.
   const draftStorageKey =
     questionData && message ? questionDraftKey(message.id, questionData) : undefined;
-  const initializedDraftKeyRef = useRef<string | undefined>(undefined);
+  const editedDraftKeyRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (!questionData) return;
@@ -811,30 +817,24 @@ function FocusCardContent({
   useEffect(() => {
     const conn = item.host?.connection;
     if (!conn || !draftStorageKey || !message || !questionData) return;
-    if (initializedDraftKeyRef.current === draftStorageKey) return;
-    initializedDraftKeyRef.current = draftStorageKey;
+    // A prefilled field is not an edit. An explicit clear is, even if the
+    // resulting value is empty. Never let a slow cache read undo it.
+    if (externalDraft || editedDraftKeyRef.current === draftStorageKey) return;
     if (typeof conn.cache?.questionDraft !== "function") return;
     let active = true;
     void conn.cache
       .questionDraft(message.id, draftStorageKey, conn.identity)
       .then(saved => {
-        if (!active || !saved) return;
-        setLocalValues(prev => {
-          const hasLocalEdits = Object.keys(prev).some(k => {
-            const v = prev[k];
-            return typeof v === "string" ? v.length > 0 : Array.isArray(v) && v.length > 0;
-          });
-          if (hasLocalEdits) return prev;
-          const next = { ...defaultQuestionValues(questionData), ...saved.values };
-          onDraftChange?.(item.key, next);
-          return next;
-        });
+        if (!active || !saved || editedDraftKeyRef.current === draftStorageKey) return;
+        const next = { ...defaultQuestionValues(questionData), ...saved.values };
+        setLocalValues(next);
+        onDraftChange?.(item.key, next);
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [item.host?.connection, item.key, draftStorageKey, message, questionData, onDraftChange]);
+  }, [item.host?.connection, item.key, draftStorageKey, message, questionData, externalDraft, onDraftChange]);
 
   const guardKey = item.conversationId
     ? submissionGuardKey(
@@ -950,6 +950,7 @@ function FocusCardContent({
     (fieldName: string, nextValue: string | string[]) => {
       if (controlsLocked) return;
       setSubmitError("");
+      editedDraftKeyRef.current = draftStorageKey;
       setLocalValues(prev => {
         const parsed = questionDraftSchema.shape.values.safeParse({
           ...prev,
@@ -1614,10 +1615,8 @@ export function TeamworkInlineQuestionsDrawer({
     : undefined;
   const termination = frozenSession?.termination ?? liveTermination;
 
-  const focused = liveFocused ?? frozenSession?.item;
-  const focusedState = liveFocused
-    ? cardStates[liveFocused.key]
-    : frozenSession?.cardState;
+  const focused = frozenSession?.item ?? liveFocused;
+  const focusedState = frozenSession ? frozenSession.cardState : liveFocused ? cardStates[liveFocused.key] : undefined;
   const focusedOfflineHost =
     !!focused &&
     (!isTeamworkHostOnline(focused.host) ||
@@ -1811,6 +1810,8 @@ export function TeamworkInlineQuestionsDrawer({
               cardState={focusedState}
               termination={termination}
               onReply={onTextReply}
+              draft={drafts?.[focused.key]}
+              onDraftChange={onDraftChange}
               onMarkResolved={onMarkResolved}
             />
           ) : (

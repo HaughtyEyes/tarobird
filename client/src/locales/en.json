@@ -8663,6 +8663,7 @@
   "本次运行已停止，答案未提交，你填写的内容已保留": "This run was stopped. Your answers were not submitted, and your draft has been preserved.",
   "本次运行失败，答案未提交，你填写的内容已保留": "This run failed. Your answers were not submitted, and your draft has been preserved.",
   "运行已停止": "Run stopped",
+  "查看草稿": "View draft",
   "已保留草稿": "Draft kept",
   "下游已暂停": "Downstream paused",
   "1 个问题等你确认": "1 question waiting",

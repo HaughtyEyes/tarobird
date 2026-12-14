@@ -696,4 +696,22 @@ test.describe("Team work inline question & confirmation answering (Scheme C)", (
 
     expect(errors).toEqual([]);
   });
+
+  test("a saved draft beats the question prefill and remains accessible on collapsed failure", async ({ page }) => {
+    const readSubmits = await captureSubmits(page);
+    await page.goto(`${baseUrl}?inlineQuestions=1&showcase=1&lang=zh&savedDraft=1`);
+    await page.getByRole("button", { name: "1 个节点在等你" }).click();
+    const card = page.getByTestId("teamwork-focus-card");
+    const note = card.locator('textarea[name="q0_other"]');
+    await expect(note).toHaveValue("saved note");
+    await note.fill("my edit");
+    await card.getByRole("button", { name: "先收起" }).click();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("teamwork-inline-terminate-run", {
+      detail: { status: "failed", nodeId: "node_mac_arch" },
+    })));
+    await page.getByRole("button", { name: "查看草稿" }).click({ timeout: 5000 });
+    await expect(note).toHaveValue("my edit");
+    await expect(card.getByRole("button", { name: "提交并继续" })).toBeDisabled();
+    expect(await readSubmits()).toHaveLength(0);
+  });
 });

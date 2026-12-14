@@ -269,3 +269,28 @@ it("retries a lost final seal after coordinator shutdown without replaying any n
   expect((await latest())?.status).toBe("completed");
   for (const i of [0, 1, 2]) expect(await inputs(i)).toHaveLength(1);
 }, 30_000);
+
+it("answers the coordinator and peer with the public workflow id while the origin is offline", async () => {
+  const { a, b, act, latest, reply, request, lookup, inputs } = await setup();
+  await act(b, "prepare");
+  await act(a, "start");
+  const stored = await a.store.db.get<{ workflow_id: string }>("SELECT workflow_id FROM teamwork_runs WHERE id=?", [request.runId]);
+  expect(stored?.workflow_id).toMatch(/^twx_/);
+  for (const [index, host] of [a, b].entries()) {
+    const nodeId = "node_" + index;
+    await reply(index, "要不要现在发布？");
+    const waiting = async () => (await latest())?.nodeStates[nodeId]?.pendingApproval;
+    await expect.poll(async () => (await waiting())?.kind, { timeout: 8000 }).toBe("text_reply");
+    const control = { ...lookup, runId: request.runId, input: { nodeId, messageId: (await waiting())!.messageId, text: "Do not publish" } };
+    await expect(act(host, "reply", { ...control, workflowId: "wrong" })).rejects.toMatchObject({ code: "teamwork_run_mismatch" });
+    await expect(act(host, "reply", control)).resolves.toEqual({ ok: true });
+    const sent = await inputs(index);
+    expect(sent).toHaveLength(2);
+    const answer = sent.find(row => row.blocks_json.includes("Do not publish"))!;
+    const conversationId = request.config.nodes[index]!.conversationId!;
+    await host.store.publishBotMessage("bot", { conversationId, replyTo: answer.id, blocks: [{ type: "text", text: "Draft only" }] });
+    await host.store.acknowledgeDelivery("bot", answer.id);
+  }
+  await reply(2, "Done");
+  await expect.poll(async () => (await latest())?.status, { timeout: 8000 }).toBe("completed");
+}, 30_000);

@@ -90,3 +90,21 @@ test("English copy", async ({ page }) => {
   await expect(card.getByRole("button", { name: "Reply and continue" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Continue without replying" })).toBeVisible();
 });
+
+test("a collapsed text draft survives reopening and stopping the workflow", async ({ page }) => {
+  const node = await open(page, "zh", { width: 1320, height: 800 });
+  await node.getByRole("button", { name: "去回复" }).click();
+  const card = page.getByTestId("teamwork-focus-card");
+  const text = card.getByRole("textbox", { name: "回复 Codex" });
+  await text.fill("draft for the owner");
+  await card.getByRole("button", { name: "先收起" }).click();
+  await page.getByRole("button", { name: "继续作答" }).click();
+  await expect(text).toHaveValue("draft for the owner");
+  await card.getByRole("button", { name: "先收起" }).click();
+  await page.locator(".teamwork-command-bar").getByRole("button", { name: "停止" }).click();
+  await page.getByRole("button", { name: "查看草稿" }).click({ timeout: 5000 });
+  await expect(text).toHaveValue("draft for the owner");
+  await expect(card.getByRole("button", { name: "回复并继续" })).toBeDisabled();
+  await expect(card.getByRole("button", { name: "不用回，直接继续", exact: true })).toBeDisabled();
+  expect(await replies(page)).toEqual([]);
+});

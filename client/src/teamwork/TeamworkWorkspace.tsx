@@ -1860,6 +1860,10 @@ export function TeamworkWorkspace({
     activeWaitingNodes[0] ??
     waitingNodes[0];
 
+  const frozenDraft = frozenFocusSession && frozenFocusSession.runId === activeRun?.id &&
+    hasNonEmptyDraftValues(waitingDrafts[frozenFocusSession.item.key]) ? frozenFocusSession.item : undefined;
+  const collapsedItem = frozenDraft ?? (waitingCount > 0 ? liveFocusedWaiting : undefined);
+
   const liveFocusTermination = activeRun
     ? classifyTeamworkFocusTermination(
         activeRun,
@@ -2035,14 +2039,16 @@ export function TeamworkWorkspace({
   const collapseWaitingPanel = useCallback(() => {
     setWaitingTransitionNotice("");
     setWaitingPanelOpen(false);
-    if (frozenFocusSession) {
+    if (frozenDraft) {
+      setWaitingCollapsedByUser(true);
+    } else if (frozenFocusSession) {
       setFrozenFocusSession(undefined);
       lastOpenFocusRef.current = undefined;
     } else if (waitingCount > 0) {
       setWaitingCollapsedByUser(true);
     }
     window.requestAnimationFrame(() => fitNodesToView(configRef.current.nodes));
-  }, [fitNodesToView, frozenFocusSession, waitingCount]);
+  }, [fitNodesToView, frozenDraft, frozenFocusSession, waitingCount]);
 
   const handleWaitingDraftChange = useCallback((itemKey: string, values: QuestionDraft["values"]) => {
     setWaitingDrafts(prev => ({ ...prev, [itemKey]: values }));
@@ -2065,11 +2071,12 @@ export function TeamworkWorkspace({
       ? classifyTeamworkFocusTermination(activeRun, trackedNodeId)
       : undefined;
 
-    if (waitingPanelOpen && termination) {
-      const snap = lastOpenFocusRef.current;
-      if (snap && (!frozenFocusSession || frozenFocusSession.runId !== activeRun!.id || frozenFocusSession.termination !== termination)) {
+    const snap = lastOpenFocusRef.current;
+    const keepCollapsed = waitingCollapsedByUser && snap && hasNonEmptyDraftValues(waitingDrafts[snap.item.key]);
+    if (termination && activeRun && snap?.runId === activeRun.id && (waitingPanelOpen || keepCollapsed)) {
+      if (frozenFocusSession?.runId !== activeRun.id || frozenFocusSession.termination !== termination) {
         setFrozenFocusSession({
-          runId: activeRun!.id,
+          runId: activeRun.id,
           item: snap.item,
           cardState: snap.cardState,
           termination,
@@ -2143,6 +2150,7 @@ export function TeamworkWorkspace({
     frozenFocusSession,
     waitingCardStates,
     waitingCollapsedByUser,
+    waitingDrafts,
     waitingNodes,
     waitingPanelOpen,
   ]);
@@ -4087,7 +4095,7 @@ export function TeamworkWorkspace({
           )}
 
           {/* Compact 1-Line Collapsed Resume Bar when user clicked "先收起" */}
-          {!waitingPanelOpen && waitingCollapsedByUser && waitingCount > 0 && liveFocusedWaiting && (
+          {!waitingPanelOpen && waitingCollapsedByUser && collapsedItem && (
             <div
               className="teamwork-focus-collapsed-bar"
               role="region"
@@ -4096,19 +4104,23 @@ export function TeamworkWorkspace({
               <span className="teamwork-focus-collapsed-copy">
                 <span className="teamwork-waiting-dot" aria-hidden="true" />
                 <strong>
-                  {liveFocusedWaiting.node.conversationTitle || liveFocusedWaiting.node.botName}
+                  {collapsedItem.node.conversationTitle || collapsedItem.node.botName}
                 </strong>
-                <small>({liveFocusedWaiting.node.hostName})</small>
-                {hasNonEmptyDraftValues(waitingDrafts[liveFocusedWaiting.key]) && (
+                <small>({collapsedItem.node.hostName})</small>
+                {hasNonEmptyDraftValues(waitingDrafts[collapsedItem.key]) && (
                   <span className="teamwork-focus-draft-pill">{t("已保留草稿")}</span>
                 )}
               </span>
               <button
                 type="button"
                 className="teamwork-btn teamwork-focus-resume-btn"
-                onClick={() => openWaitingNode(liveFocusedWaiting.node.id)}
+                onClick={() => {
+                  if (!frozenDraft) return openWaitingNode(collapsedItem.node.id);
+                  setWaitingCollapsedByUser(false);
+                  setWaitingPanelOpen(true);
+                }}
               >
-                {t("继续作答")}
+                {frozenDraft ? t("查看草稿") : t("继续作答")}
               </button>
             </div>
           )}
