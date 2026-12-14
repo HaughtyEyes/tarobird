@@ -829,11 +829,14 @@ test('desktop conversation marks align before the time while previews keep their
     for (const row of visible.slice(1, 3)) expect(row.markLeft).toBeCloseTo(visible[0]!.markLeft, 0);
 
     await page.evaluate(() => { document.documentElement.dataset.modelIcons = 'hidden'; });
+    const hidden = await geometry();
     for (const [index, row] of rows.entries()) {
       await expect(row.locator('.inbox-row-meta .bot-brand-icon')).toBeHidden();
       await expect(row.locator('.inbox-row-meta time')).toHaveText(cases[index]!.time);
       const preview = (await row.locator('.row-text small').boundingBox())!;
       expect(preview.width - visible[index]!.previewWidth).toBeLessThanOrEqual(12);
+      const { titleRight, timeLeft } = hidden[index]!;
+      expect(timeLeft - titleRight).toBeGreaterThanOrEqual(5);
     }
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
