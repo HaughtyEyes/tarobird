@@ -26,6 +26,45 @@ async function pair(page: Page, hub: HubServer, title: string, offlineHistory = 
   await selectConversation(page, title);
 }
 
+test("the Windows queue drawer leaves the window controls clear and returns to the same queue", async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "queue-caption-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  try {
+    await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine,online) VALUES('alpha','测试助手','fixture','codex',1)");
+    const queue = new HubPromptQueue(hub.store);
+    await queue.registerWorker("alpha", true);
+    const chat = await hub.store.createConversation("owner", ["alpha"], "测试对话", "create");
+    await hub.store.sendMessage("owner", { conversationId: chat.id, clientMsgId: "waiting", text: "整理今天的工作计划", attachments: [] });
+    await pair(page, hub, chat.title);
+    await page.evaluate(() => { document.documentElement.dataset.windowChrome = "windows-overlay"; });
+    const trigger = page.getByRole("button", { name: "管理待执行消息，共 1 条", exact: true });
+    const panel = page.getByRole("dialog", { name: "待执行消息", exact: true });
+    const close = panel.getByRole("button", { name: "关闭待执行消息", exact: true });
+    await trigger.click();
+    await expect(panel.getByText("整理今天的工作计划", { exact: true })).toBeVisible();
+    await expect(close.locator("svg.lucide-arrow-left")).toBeVisible();
+    for (const width of [1360, 800]) {
+      await page.setViewportSize({ width, height: 740 });
+      await expect(close).toBeVisible();
+      const bounds = await panel.locator("header").evaluate(header => {
+        const action = header.querySelector("button")!.getBoundingClientRect();
+        const title = header.querySelector("h2")!.getBoundingClientRect();
+        return { actionEnd: action.right, titleStart: title.left, titleEnd: title.right };
+      });
+      expect(bounds.actionEnd).toBeLessThanOrEqual(bounds.titleStart);
+      expect(bounds.titleEnd).toBeLessThanOrEqual(width - 144);
+    }
+    await close.click();
+    await expect(panel).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(panel.getByText("整理今天的工作计划", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(trigger).toBeVisible();
+  } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("an owned queued prompt can cross an immutable Bus goal without offering edits to the goal", async ({ page }) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "queue-bus-barrier-"));
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
