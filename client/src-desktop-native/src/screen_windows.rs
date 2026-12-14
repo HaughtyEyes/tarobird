@@ -512,18 +512,27 @@ mod os {
     unsafe extern "system" fn monitor_rect(monitor: HMONITOR, _dc: HDC, _clip: *mut RECT, data: LPARAM) -> BOOL {
         let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         // SAFETY: `data` is the Vec `monitors` owns for the whole enumeration, which is synchronous.
-        let rects = unsafe { &mut *(data.0 as *mut Vec<Option<Rect>>) };
+        let rects = unsafe { &mut *(data.0 as *mut Vec<Option<(HMONITOR, Rect)>>) };
         rects.push(unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool().then(|| {
-            let r = info.rcMonitor; Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
+            let r = info.rcMonitor; (monitor, Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top })
         }));
         true.into()
     }
     /// Physical bounds of every monitor, as Windows itself lists them. All or nothing.
-    pub fn monitors() -> Result<Vec<Rect>, String> {
+    fn monitor_handles() -> Result<Vec<(HMONITOR, Rect)>, String> {
         let _physical = Physical::enter()?;
-        let mut rects: Vec<Option<Rect>> = Vec::new();
+        let mut rects: Vec<Option<(HMONITOR, Rect)>> = Vec::new();
         if !unsafe { EnumDisplayMonitors(None, None, Some(monitor_rect), LPARAM(&mut rects as *mut _ as isize)) }.as_bool() { return Err("screen_input_unavailable".into()); }
-        rects.into_iter().collect::<Option<Vec<Rect>>>().filter(|list| !list.is_empty() && list.len() <= 64).ok_or_else(|| "screen_input_unavailable".into())
+        rects.into_iter().collect::<Option<Vec<_>>>().filter(|list| !list.is_empty() && list.len() <= 64).ok_or_else(|| "screen_input_unavailable".into())
+    }
+    pub fn monitors() -> Result<Vec<Rect>, String> {
+        Ok(monitor_handles()?.into_iter().map(|(_, rect)| rect).collect())
+    }
+    #[cfg(all(feature = "addon", not(feature = "screen-lab")))]
+    pub(crate) fn capture_monitor(expected: Rect) -> Option<HMONITOR> {
+        let mut matches = monitor_handles().ok()?.into_iter().filter(|(_, rect)| *rect == expected);
+        let (monitor, _) = matches.next()?;
+        matches.next().is_none().then_some(monitor)
     }
     /// Physical pixels, the units of every point this backend posts.
     pub fn cursor() -> Result<(i32, i32), String> {
