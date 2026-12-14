@@ -27,6 +27,38 @@ test.describe("Team work command bar", () => {
     await server.close();
   });
 
+  for (const [width, theme, palette] of [[1280, "light", "mono"], [700, "light", "sage"], [390, "dark", "ocean"]] as const) {
+    test(`keeps primary actions aligned and legible on hover (${width}px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 820 });
+      await page.goto(`${baseUrl}?pastGoals=1&theme=${theme}&palette=${palette}`);
+      const bar = page.locator(".teamwork-command-bar");
+      const history = bar.locator(".teamwork-past-goals-btn");
+      const start = bar.locator(".teamwork-command-row > .is-primary");
+      await expect(history).toBeVisible();
+      await expect(start).toBeEnabled();
+      for (const mode of ["manual", "watch"]) {
+        await bar.locator("select").first().selectOption(mode);
+        await start.hover();
+        const [left, right] = await Promise.all([history.boundingBox(), start.boundingBox()]);
+        expect(left!.height).toBe(width <= maxCompactWidth ? 32 : 36);
+        expect(right!.height).toEqual(left!.height);
+        expect(right!.y).toBeCloseTo(left!.y, 1);
+        const tokens = await start.evaluate(el => {
+          const css = getComputedStyle(el);
+          const swatch = document.createElement("span").style;
+          const rgb = (key: string) => {
+            swatch.color = css.getPropertyValue(key);
+            return swatch.color;
+          };
+          return { hover: rgb("--primary-hover"), ink: rgb("--on-primary") };
+        });
+        await expect(start).toHaveCSS("background-color", tokens.hover);
+        await expect(start).toHaveCSS("border-top-color", tokens.hover);
+        await expect(start).toHaveCSS("color", tokens.ink);
+      }
+    });
+  }
+
   // Keep the conversation panel open to exercise the narrowest command bar.
   for (const [lang, width] of [["zh", 1440], ["en", 1440], ["zh", 900], ["en", 900], ["zh", 768], ["en", 768], ["zh", 700], ["en", 700]] as const) {
     test(`run settings show their whole choice (${lang}, ${width}px)`, async ({ page }, info) => {
