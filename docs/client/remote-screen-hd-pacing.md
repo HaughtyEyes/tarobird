@@ -133,3 +133,22 @@ Intervals between fresh pictures exclude the wait before the first
 motion frame. A lower count of visible pictures in the first second
 can reveal a freeze that is missing from the interval count. A static
 screen and repeated counters do not count as fresh motion.
+
+## Delayed control messages
+
+For a separate relay test, add 120 ms of delay only to frame metadata
+after the initial picture and control checks. The fixture checks for
+progress in both decoded and confirmed frames every second, then interrupts
+the media path and checks same-session TCP fallback. Repeat at both sizes.
+
+```sh
+node --import tsx client/electron/tests/screen-udp.smoke.mjs \
+  --lab "$LAB" --electron "$ELECTRON" --quality "$QUALITY" \
+  --mode relay --direct-video --interaction --sustain-seconds 8 --delay-stamps
+```
+
+Matching only the latest frame failed this check while ICE remained
+connected and video kept decoding. The receiver now matches recent
+successful paints by exact timestamp. The history is bounded by attempt,
+age and count. It contains no pixels and does not extend the Host's
+control freshness window.

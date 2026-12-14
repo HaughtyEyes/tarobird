@@ -116,6 +116,51 @@ it.each([true, false])("takes over only with a matching stamp and first picture 
   }
 });
 
+it("matches late control stamps to recent successful paints exactly once, in sequence", async () => {
+  const f = fixture();
+  try {
+    void f.receiver.start();
+    await vi.advanceTimersByTimeAsync(250);
+    f.receiver.receive(stamp(10));
+    f.tickFrame(10);
+    f.receiver.confirmActiveFrame();
+    const shown = performance.now();
+    f.tickFrame(11);
+    f.tickFrame(13); // Picture 12 never appeared.
+    f.draw.mockReturnValueOnce(false);
+    f.tickFrame(14);
+    f.tickFrame(15);
+    await vi.advanceTimersByTimeAsync(120);
+    f.receiver.receive(stamp(11, "b".repeat(43)));
+    f.receiver.receive(stamp(12));
+    expect(f.receipt).not.toHaveBeenCalled();
+    f.receiver.receive(stamp(11));
+    expect(f.receipt).toHaveBeenCalledExactlyOnceWith(stamp(11), false, shown);
+    f.receiver.receive(stamp(11));
+    f.receiver.receive(stamp(14));
+    expect(f.receipt).toHaveBeenCalledOnce();
+    f.receiver.receive(stamp(13));
+    expect(f.receipt).toHaveBeenCalledTimes(2);
+    f.tickFrame(16);
+    f.tickFrame(17);
+    f.receiver.receive(stamp(16));
+    f.receiver.receive(stamp(15));
+    expect(f.receipt).toHaveBeenCalledTimes(3);
+    f.tickFrame(18);
+    await vi.advanceTimersByTimeAsync(501);
+    f.receiver.receive(stamp(17));
+    expect(f.receipt).toHaveBeenCalledTimes(3);
+    f.receiver.receive(stamp(19));
+    f.receiver.receive(stamp(20));
+    f.tickFrame(20);
+    f.tickFrame(19);
+    expect(f.draw.mock.calls.at(-1)?.[0].stamp).toBeUndefined();
+  } finally {
+    f.receiver.stop();
+    f.releaseClose();
+  }
+});
+
 it("falls back to TCP once after a painted route fails and discards late frames during close", async () => {
   const f = fixture();
   try {

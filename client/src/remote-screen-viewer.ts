@@ -459,7 +459,7 @@ export class RemoteScreenViewer {
       this.join,
       this.rtcSignaling,
       picture => this.drawRtc(picture),
-      (stamp, probe) => this.ackRtc(stamp, probe),
+      (stamp, probe, paintedAt) => this.ackRtc(stamp, probe, paintedAt),
       stats => this.updateRtcStats(stats),
       () => this.fallbackRtc(),
       failure => { if (!this.disposed && this.visible) this.update({ rtcProgress: failure, rtcAttemptActive: false }); if (this.rtc === rtc) this.rtcAttemptEnded(); },
@@ -762,7 +762,7 @@ export class RemoteScreenViewer {
     if (stamp) this.ackRtc(stamp);
     return true;
   }
-  private ackRtc(stamp: ScreenRtcFrame, probe = false) {
+  private ackRtc(stamp: ScreenRtcFrame, probe = false, paintedAt?: number) {
     if (!this.rtcActive || !this.visible || stamp.streamGeneration !== this.minimumGeneration) return;
     if (probe) {
       this.send({ type: "ack", frameSequence: stamp.frameSequence });
@@ -772,7 +772,7 @@ export class RemoteScreenViewer {
       this.metricsTracker.setEncoderImplementation(stamp.encoder, stamp.powerEfficient);
     }
     const now = performance.now();
-    const latencyMs = this.estServerNow(now) - stamp.captureMs;
+    const latencyMs = this.estServerNow(paintedAt ?? now) - stamp.captureMs;
     this.metricsTracker.recordFrameLatency(now, latencyMs);
     // Same validity window as the TCP paint path; the gate also drops negatives.
     if (latencyMs <= 30_000) this.transportGate.recordUdp(now, latencyMs);

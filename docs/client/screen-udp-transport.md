@@ -39,7 +39,15 @@ On viewers with a hardware-composited `<video>` overlay, WebRTC normally
 renders directly. If the first picture arrives before route statistics, the
 viewer keeps its dimensions and RTP timestamp until positive verification.
 Only a matching stamp for the latest picture can start playback. An invalid
-route discards the waiting picture. The generator preserves the capture
+route discards the waiting picture.
+
+Once playback is confirmed, the UDP picture may outrun its control message
+by several refreshes. For each active attempt the viewer remembers up to
+64 recent paint times keyed by exact RTP timestamp. A late match for an
+earlier picture is eligible for 500 ms. The sequence must advance and the
+picture must have been drawn successfully. A dropped frame cannot authorize
+input. Latency uses the time of that paint. This history never starts
+playback or promotes a probe. The generator preserves the capture
 track clock across OS frames and canvas keepalives. A persistent backwards jump in the
 sender's H.264 RTP clock retires that attempt without assigning new
 capture times to unverified pictures.

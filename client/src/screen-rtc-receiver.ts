@@ -71,6 +71,8 @@ type Attempt = {
   mutedSince?: number;
   missingRouteSince?: number;
   paints?: number;
+  recentPaints?: Map<number, number>;
+  lastReceipt?: number;
   paintSample?: ReturnType<typeof screenPaintLag>;
   pacer?: ScreenFramePacer | null;
   unpainted?: { since: number; at: number; sequence: number };
@@ -99,6 +101,9 @@ const TRACK_MUTED_STALL_MS = 5_000;
 const MISSING_ROUTE_STALL_MS = 4_000;
 const VIDEO_STALL_MS = 3_000;
 const VIDEO_STAMP_GAP_MS = 1_500;
+// A control message can traverse the Hub after several direct video frames.
+// Keep only timestamps of pictures actually drawn, up to half a second at 120 Hz.
+const LATE_STAMP_MS = 500, MAX_RECENT_PAINTS = 64;
 const DIRECT_MODES: readonly ScreenRtcMode[] = ["lan", "tailscale", "p2p"];
 
 /** Realistic initial connect budgets for ICE + DTLS + first IDR keyframe + Hub stamp. */
@@ -180,7 +185,7 @@ export class ScreenRtcReceiver {
   private ownedAudio = false;
 
   constructor(private readonly join: ScreenJoin, private readonly signaler: ScreenRtcSignaling,
-    private readonly onDraw: (value: RtcDraw) => boolean | void, private readonly onReceipt: (stamp: ScreenRtcFrame, probe?: boolean) => void,
+    private readonly onDraw: (value: RtcDraw) => boolean | void, private readonly onReceipt: (stamp: ScreenRtcFrame, probe?: boolean, paintedAt?: number) => void,
     private readonly onStats: (value: RtcStats) => void, private readonly onFallback: () => void,
     private readonly onFailure: (stage: RtcFailure) => void = () => {},
     private readonly options: ScreenRtcReceiverOptions = {}) {
@@ -495,13 +500,29 @@ export class ScreenRtcReceiver {
       : this.probe?.nonce === stamp.nonce ? this.probe
       : undefined;
     if (!a) return;
+    if (!a.isProbe && a.lastReceipt !== undefined && stamp.frameSequence <= a.lastReceipt) return;
     if (a.lastPicture?.timestamp === stamp.rtpTimestamp && a.route) {
       if (a.isProbe) {
         const picture = !a.ownedVideo ? a.video : a.scratch;
         if (picture) this.markProbeReady(a, picture, a.lastPicture.width, a.lastPicture.height, stamp);
-      } else if (a.painted) this.onReceipt(stamp);
-      else if (!a.ownedVideo) this.draw(a, a.video, a.lastPicture.width, a.lastPicture.height, stamp);
+      } else if (a.painted) {
+        a.lastReceipt = stamp.frameSequence;
+        a.recentPaints?.delete(stamp.rtpTimestamp);
+        this.onReceipt(stamp);
+      } else if (!a.ownedVideo) this.draw(a, a.video, a.lastPicture.width, a.lastPicture.height, stamp);
       else if (a.scratch) this.draw(a, a.scratch, a.lastPicture.width, a.lastPicture.height, stamp);
+      return;
+    }
+    // A late control message can describe a frame we really drew before
+    // the latest one. Never infer a receipt from a nearby RTP timestamp.
+    const recent = a.recentPaints;
+    const paintedAt = recent?.get(stamp.rtpTimestamp);
+    if (recent && paintedAt !== undefined && a.route && a.frameConfirmed && !a.isProbe) {
+      recent.delete(stamp.rtpTimestamp);
+      if (performance.now() - paintedAt <= LATE_STAMP_MS) {
+        a.lastReceipt = stamp.frameSequence;
+        this.onReceipt(stamp, false, paintedAt);
+      }
       return;
     }
     // The control channel and ICE can both stay healthy while the video
@@ -1110,6 +1131,7 @@ export class ScreenRtcReceiver {
       if (event.track.kind !== "video") return;
       a.pacer?.stop();
       a.pacer = undefined;
+      a.recentPaints = undefined;
       a.paintSample = undefined;
       a.track = event.track;
       const receiver = event.receiver as (RTCRtpReceiver & { playoutDelayHint?: number; jitterBufferTarget?: number }) | undefined;
@@ -1140,11 +1162,13 @@ export class ScreenRtcReceiver {
       // It is not evidence that the processor stalled during desktop idle.
       if (a.pacer?.active && a.lastPicture && ((timestamp - a.lastPicture.timestamp) | 0) <= 0) return;
       if (a.pacer?.ownsRefresh(performance.now())) return;
-      a.lastPicture = { timestamp, width: meta.width, height: meta.height };
       const stamp = a.stamps.get(timestamp);
       a.stamps.delete(timestamp);
-      if (stamp || a.painted) this.draw(a, video, meta.width, meta.height, stamp);
-      else if (ownedVideo) {
+      if (stamp || a.painted) {
+        if (!this.draw(a, video, meta.width, meta.height, stamp, timestamp)) return;
+      }
+      a.lastPicture = { timestamp, width: meta.width, height: meta.height };
+      if (!a.painted && ownedVideo) {
         const scratch = a.scratch ??= document.createElement("canvas");
         if (scratch.width !== meta.width) scratch.width = meta.width;
         if (scratch.height !== meta.height) scratch.height = meta.height;
@@ -1320,7 +1344,7 @@ export class ScreenRtcReceiver {
         if (!this.sizeValid(width, height, true)) { void this.retire(a); return false; }
         const stamp = a.stamps.get(timestamp);
         a.stamps.delete(timestamp);
-        if (!this.draw(a, frame, width, height, stamp)) return false;
+        if (!this.draw(a, frame, width, height, stamp, timestamp)) return false;
         a.lastPicture = { timestamp, width, height };
         return true;
       });
@@ -1342,13 +1366,21 @@ export class ScreenRtcReceiver {
       && Math.abs(width / height - expectedAspect) <= .03;
   }
 
-  private draw(a: Attempt, picture: CanvasImageSource, width: number, height: number, stamp?: ScreenRtcFrame) {
+  private draw(a: Attempt, picture: CanvasImageSource, width: number, height: number, stamp?: ScreenRtcFrame, timestamp?: number) {
     if (this.attempt !== a || !a.route) return;
     const firstPaint = !a.painted;
+    // Stamps queued before their pictures can also arrive out of order.
+    if (stamp && a.lastReceipt !== undefined && stamp.frameSequence <= a.lastReceipt) stamp = undefined;
     if (this.onDraw({ picture, width, height, route: a.route, stamp, ...(!a.ownedVideo && picture === a.video ? { directVideo: true } : {}) }) === false) return;
     if (this.attempt !== a) return;
     a.paints = (a.paints ?? 0) + 1;
     a.painted = true; a.lastPaintAt = performance.now(); a.scratch = undefined;
+    if (stamp) a.lastReceipt = stamp.frameSequence;
+    else if (timestamp !== undefined && a.frameConfirmed && !a.isProbe) {
+      const recent = a.recentPaints ??= new Map();
+      recent.set(timestamp, a.lastPaintAt);
+      if (recent.size > MAX_RECENT_PAINTS) recent.delete(recent.keys().next().value!);
+    }
     a.mutedSince = undefined; a.missingRouteSince = undefined; a.unpainted = undefined;
     if (firstPaint && a.activatedAt === undefined) a.activatedAt = a.lastPaintAt;
     if (firstPaint) {

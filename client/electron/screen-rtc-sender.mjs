@@ -4,6 +4,7 @@ import { SCREEN_RTC_HD_H264_MAX_FPS, SCREEN_RTC_HD_MAX_FPS, SCREEN_RTC_INPUT_CHA
 import { screenRtcBitrateBudget, screenRtcEstimateHints, screenRtcLanGuardStart, screenRtcLanGuardStep } from '../../src/client-protocol/screen-quality.ts';
 
 const SEND_META_EVERY_MS = 40;
+const MAX_STAMP_AGE_MS = 1800;
 const STATS_POLL_MS = 1000;
 const LAN_POLL_MS = 125;
 const HD_SAMPLE_EARLY_MS = 2;
@@ -221,7 +222,7 @@ export class ScreenRtcSender {
       this.timestamps.delete(meta.timestamp);
       if (!stamp || stamp.streamGeneration !== this.currentGeneration) return;
       const encodeAgeMs = Math.max(0, encPerf - stamp.capturePerf);
-      if (encodeAgeMs > 1800) return;
+      if (encodeAgeMs > MAX_STAMP_AGE_MS) return;
       const nowWall = this.now();
       const captureMs = Math.abs((nowWall - stamp.captureMs) - encodeAgeMs) > 250 ? Math.round(nowWall - encodeAgeMs) : stamp.captureMs;
       if (this.genAttested && encPerf - this.lastStamp < SEND_META_EVERY_MS) return;
@@ -245,10 +246,10 @@ export class ScreenRtcSender {
     } else {
       const deltaTicks = (rtp - this.prevRtp) | 0;
       // One late slice can be reordered. Two advancing pictures on a
-      // clock many seconds behind would otherwise lose every subsequent
+      // clock behind by the full freshness window would otherwise lose every
       // receipt while ICE and video stay live. Never re-anchor onto that
       // clock: retire the peer and let the viewer retry from TCP.
-      if (deltaTicks < -90_000 * 10) {
+      if (deltaTicks <= -90 * MAX_STAMP_AGE_MS) {
         if (this.backwardRtp !== undefined && ((rtp - this.backwardRtp) | 0) > 0) {
           this.clockInvalid = true;
           this.fail();
@@ -295,7 +296,7 @@ export class ScreenRtcSender {
     if (this.lastOldGenWrittenPerf !== undefined && capPerfMin <= this.lastOldGenWrittenPerf + 0.5) return;
 
     const encodeAgeMs = Math.max(0, encPerf - capPerfMin);
-    if (encodeAgeMs > 1800) return;
+    if (encodeAgeMs > MAX_STAMP_AGE_MS) return;
     // Project the monotonic capture age onto the current OS wall clock so NTP
     // adjustments never falsely invalidate a healthy UDP stream.
     const captureMs = Math.round(this.now() - encodeAgeMs);

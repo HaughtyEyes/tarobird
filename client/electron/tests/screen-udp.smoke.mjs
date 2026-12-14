@@ -25,7 +25,7 @@ import { helperEnvironment } from '../helper-rpc.mjs';
 
 const { values } = parseArgs({ options: { lab: { type: 'string' }, electron: { type: 'string' }, browser: { type: 'string' }, mode: { type: 'string' },
   'before-confirm': { type: 'string' }, quality: { type: 'string' }, 'legacy-peer': { type: 'string' }, 'no-hd-encoder': { type: 'boolean' }, 'udp-disabled': { type: 'boolean' }, 'deny-all-udp': { type: 'boolean' },
-  'sustain-seconds': { type: 'string' }, 'disable-while-playing': { type: 'boolean' }, 'stall-hd-decoder': { type: 'boolean' }, 'retry-hd-probes': { type: 'boolean' }, 'direct-video': { type: 'boolean' }, 'interaction': { type: 'boolean' } } });
+  'sustain-seconds': { type: 'string' }, 'disable-while-playing': { type: 'boolean' }, 'stall-hd-decoder': { type: 'boolean' }, 'retry-hd-probes': { type: 'boolean' }, 'direct-video': { type: 'boolean' }, 'interaction': { type: 'boolean' }, 'delay-stamps': { type: 'boolean' } } });
 if (!values.lab || !values.electron || !['chromium', 'webkit'].includes(values.browser ?? 'chromium') || !['relay', 'lan'].includes(values.mode ?? 'relay')) throw new Error('usage: --lab <private .noindex dir> --electron <executable> [--browser chromium|webkit] [--mode relay|lan]');
 const mode = values.mode ?? 'relay', engine = values.browser ?? 'chromium', directVideo = values['direct-video'] === true;
 const interaction = values.interaction === true;
@@ -410,6 +410,11 @@ try {
       });
       await marker(1);
       gestures = { earlyControl: true, pointer, input: 'udp_datachannel', dragChangedPixels: true, scrollChangedPixels: true };
+    }
+    // Model signalling over a slower path after the first verified picture.
+    if (values['delay-stamps']) {
+      if (duration < 3) throw new Error('--delay-stamps requires --sustain-seconds >= 3');
+      await page.evaluate(() => { window.receipt.delayStamps = true; });
     }
     const continuity = await sustain(true);
     const before = await page.evaluate(() => window.receipt.tcpAcks);

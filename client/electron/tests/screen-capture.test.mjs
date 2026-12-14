@@ -1156,6 +1156,21 @@ test('ScreenRtcSender zero-copy VideoFrame clone, 90 kHz interval proof (no dela
     assert.equal(f.sent.filter(m => m.type === 'rtc-failed').length, 1);
     assert.equal(f.sent.filter(m => m.type === 'rtc-frame').length, 3);
   }
+  // Even a two-second reset can exhaust the full control freshness
+  // window. A few reordered frames within that window are ignored.
+  {
+    const f = await makeFixture();
+    f.sample(1); await tick();
+    const sendTimestamp = rtpTimestamp => {
+      f.advance(50);
+      f.transformFn({ type: 'delta', getMetadata: () => ({ rtpTimestamp }) }, { enqueue() {} });
+    };
+    for (const t of [900_000, 891_000, 895_500, 913_500, 733_500]) sendTimestamp(t);
+    assert.equal(f.sent.some(m => m.type === 'rtc-failed'), false);
+    sendTimestamp(738_000);
+    assert.equal(f.sent.filter(m => m.type === 'rtc-failed').length, 1);
+  }
+
   // Case 1 (calibrated): Gen 1 encodes frame 0, then a Gen 1 keyframe is delayed 2.05s across onGeneration(2).
   // Must NOT re-stamp the delayed Gen 1 keyframe as Gen 2 or fresh captureMs!
   {
