@@ -331,6 +331,33 @@ test.describe("Team work edges", () => {
     });
   }
 
+  test("CJK glyphs fit vertically while long edge prompts still ellipsize at different zoom levels", async ({ page }) => {
+    await page.goto(`${baseUrl}?layout=short&srvOffline=1`);
+    const world = page.locator(".teamwork-canvas-world");
+    const pill = page.locator('.teamwork-edge-pill[data-edge-id="edge_long_a_long_b"]');
+    await expect(pill).toHaveAttribute("data-label-mode", "full");
+    await page.evaluate(() => document.fonts.ready);
+    for (const action of ["", "放大画布", "缩小画布"]) {
+      if (action) {
+        const before = await world.evaluate(el => el.style.transform);
+        await page.getByRole("button", { name: action, exact: true }).click();
+        await expect.poll(() => world.evaluate(el => el.style.transform)).not.toBe(before);
+      }
+      const metrics = await pill.locator("span").evaluate(span => {
+        const range = document.createRange();
+        range.selectNodeContents(span);
+        const text = range.getBoundingClientRect();
+        const box = span.getBoundingClientRect();
+        return {
+          fits: text.top >= box.top && text.bottom <= box.bottom && span.scrollHeight <= span.clientHeight,
+          truncated: span.scrollWidth > span.clientWidth && getComputedStyle(span).textOverflow === "ellipsis",
+          height: span.parentElement!.offsetHeight,
+        };
+      });
+      expect(metrics).toEqual({ fits: true, truncated: true, height: 24 });
+    }
+  });
+
   test("multi-line top-band tooltip flips inside stage, ellipsized full pills show tooltip, no native title, and Escape dismisses focus/hover tooltips", async ({ page }, info) => {
     await page.goto(`${baseUrl}?layout=short_tooltips&lang=en`);
     await expect(page.locator(".teamwork-edge-pill")).toHaveCount(5);
@@ -408,6 +435,8 @@ test.describe("Team work edges", () => {
 
     // 6. Genuinely short non-truncated full pill does not pop up a redundant tooltip.
     await expect(plainPill).toHaveAttribute("data-label-mode", "full");
+    // Bring the bottom edge above the latest-goal strip before testing a real hover.
+    await page.getByRole("button", { name: "Zoom out", exact: true }).click();
     await plainPill.hover();
     await expect(tooltip).toHaveCount(0);
 
@@ -415,6 +444,7 @@ test.describe("Team work edges", () => {
     await page.setViewportSize({ width: 500, height: 640 });
     await page.goto(`${baseUrl}?layout=short_tooltips&lang=en`);
     await expect(page.locator(".teamwork-edge-pill")).toHaveCount(5);
+    await page.getByRole("button", { name: "Expand left sessions panel", exact: true }).click();
     await page.waitForTimeout(300);
     await topChip.focus();
     await expect(tooltip).toBeVisible();

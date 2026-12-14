@@ -688,6 +688,8 @@
 }
 .teamwork-edge-pill span {
   min-width: 0;
+  /* Use the full inner height so horizontal ellipsis does not clip CJK strokes. */
+  line-height: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
