@@ -3464,8 +3464,10 @@ and the existing network/run/delete suites listed in that audit.
   unchanged. Tests: `gateway-cards`, `core-card-renderer`; browser `run-formatting`,
   `palettes`, `markdown`, `run-presentation`, `message-reading`.
   [Audit and acceptance](client/reply-formatting-2026-10-14.md).
-  `reply-typography.css` opts authored Bot prose into modest heading sizes and
-  semibold emphasis. Native/legacy/plain replies, side answers and reply readers
+  `reply-typography.css` keeps Bot headings at the body size with semibold emphasis.
+  The device-local reply color choice in General → Appearance applies through
+  `reply-colors.css` without changing stored text, links or the headless CLI.
+  Native/legacy/plain replies, side answers and reply readers
   share it; process records, task descriptions and user messages retain their
   own styles. Terminal heading grids and saved body/ADHD sizes remain intact.
   Tests: browser `run-formatting`, `theme-font-size`, `background-run`.

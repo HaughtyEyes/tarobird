@@ -18,6 +18,7 @@ import { RuntimeHostContext } from "./RuntimeHost.js";
 import { DEFAULT_MONO_ACCENT, monoAccents, colorPalettes } from "./palettes.js";
 import { ExpressivePreview } from "./ExpressivePreview.js";
 import { FontSizeSlider } from "./FontSizeSlider.js";
+import { normalizeReplyColors, replyColorOptions } from "./reply-colors.js";
 import { LayoutDensityPicker } from "./LayoutDensityPicker.js";
 import { useBackAction } from "./back-navigation.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
@@ -538,6 +539,17 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
             {preferences.palette === "cli" ? <div className="settings-row"><span>{t("主题")}</span><span>{t("深色")}</span></div> : <div className="settings-row"><label htmlFor="theme">{t("主题")}</label><select id="theme" value={preferences.theme} onChange={(e) => update({ ...preferences, theme: e.target.value as Preferences["theme"] })}><option value="system">{t("跟随系统")}</option><option value="light">{t("浅色")}</option><option value="dark">{t("深色")}</option></select></div>}
             <FontSizeSlider value={preferences.fontSize} onChange={fontSize => update({ ...preferences, fontSize })}/>
             <div className="settings-font-preview" aria-hidden="true"><b>Aa</b><span>{t("当前字号下的示例文字")}</span></div>
+            <div className="settings-row reply-colors-row">
+              <label htmlFor="reply-colors">{t("回复配色")}</label>
+              <select id="reply-colors" value={preferences.replyColors} onChange={event => update({ ...preferences, replyColors: normalizeReplyColors(event.currentTarget.value) })}>
+                {replyColorOptions.map(option => <option key={option.id} value={option.id}>{t(option.label)}</option>)}
+              </select>
+            </div>
+            <div className="reply-colors-sample" aria-hidden="true">
+              <span className="reply-sample-link">{t("使用指南")}</span>
+              <span className="reply-sample-file">README.md</span>
+              <span className="reply-sample-code">git status</span>
+            </div>
             <div className="settings-row"><span id="model-brand-setting">{t("显示模型图标")}</span><button type="button" className="model-brand-toggle" role="switch" aria-labelledby="model-brand-setting" aria-checked={preferences.showModelIcons !== false} onClick={() => update({ ...preferences, showModelIcons: preferences.showModelIcons === false })}><span className="model-brand-toggle-track" aria-hidden="true"/></button></div>
             <div className="settings-row"><span id="animated-avatars-setting">{t("动态头像")}</span><button type="button" className="model-brand-toggle" role="switch" aria-labelledby="animated-avatars-setting" aria-describedby="animated-avatars-note" aria-checked={preferences.animatedAvatars !== false} onClick={() => update({ ...preferences, animatedAvatars: preferences.animatedAvatars === false })}><span className="model-brand-toggle-track" aria-hidden="true"/></button></div>
           </div>
