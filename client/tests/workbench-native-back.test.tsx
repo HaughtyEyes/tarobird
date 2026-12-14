@@ -145,8 +145,8 @@ it("dismisses the Workbench dialog, menu and phone panel one at a time and prese
 
 it("leaves the desktop Workbench open on the native back event", async () => {
   await mount(false);
-  await loaded(() => button("工作台"));
-  await press("工作台");
+  await loaded(() => button("侧边栏"));
+  await press("侧边栏");
   await loaded(panel);
   await back(false);
   expect(panel()).not.toBeNull();
