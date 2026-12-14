@@ -711,9 +711,21 @@
     },
     {
       "path": "client/src/assets/model-brands/kimi.svg",
-      "sha256": "ed08131b46acf70e6e2144eceb775e74098b58ea65fa21eaee04be7b05cfe63b",
+      "sha256": "fb386854f341fa4d03ffcc21827eee59ae72ec9bb0542479177ce20ae619ddfb",
       "reviewer": "codex",
-      "note": "Reviewed public model brand SVG path coordinates; dotted numeric graphics syntax is not a network address.",
+      "note": "Reviewed the Kimi letter path. The match is an unchanged sequence of cubic curve coordinates.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "e98ee22ac15e447253afbd83060def9bba677738818ec9012dcb79587094c161"
+        }
+      ]
+    },
+    {
+      "path": "client/src/assets/model-brands/kimi-dark.svg",
+      "sha256": "74a7292aeb0220445d14c5d397d75760e2e8c6ed6a9e5fe4f3023471bf62a9ff",
+      "reviewer": "codex",
+      "note": "Reviewed the Kimi letter path. The match is an unchanged sequence of cubic curve coordinates.",
       "findings": [
         {
           "kind": "non-example-public-ip",
