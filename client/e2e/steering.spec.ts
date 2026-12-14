@@ -298,7 +298,10 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
       const body = steer.getByText("改用轻量方案", { exact: true });
       await expect(label).toBeVisible();
       await expect(body).toBeVisible();
-      expect(Math.abs((await label.boundingBox())!.x - (await body.boundingBox())!.x)).toBeLessThanOrEqual(1);
+      const quote = steer.locator(":scope > .message-blocks");
+      const left = (await quote.boundingBox())!.x;
+      expect(Math.abs((await label.boundingBox())!.x - left)).toBeLessThanOrEqual(1);
+      expect((await body.boundingBox())!.x).toBeGreaterThan(left);
       await expect(steer.getByText(receipt, { exact: true })).toBeVisible();
       await expect(page.locator("article.message.user")).not.toContainText("改用轻量方案");
       const post = reply.locator(".native-run-prose .card-text").filter({ hasText: "已切换到轻量方案继续执行" });
