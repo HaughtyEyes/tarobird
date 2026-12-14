@@ -45,7 +45,9 @@ export interface UpdateState {
   nextVersion?: string;
   notes?: string;
   canBackgroundDownload?: boolean;
-  /** Shown outside Settings after a background download completes in this session until dismissed via "Later". */
+  /** Shown outside Settings while a two-phase download is available. */
+  availablePromptVisible?: boolean;
+  /** Shown outside Settings while a verified download is ready to install. */
   readyPromptVisible?: boolean;
   /** Shown outside Settings when a notice-only release (Linux) is available until dismissed. */
   noticePromptVisible?: boolean;
@@ -66,18 +68,22 @@ export function githubUpdateError(error: unknown): string {
 export class UpdateController {
   state: UpdateState = { phase: "initial" }; private offer: UpdateOffer | null = null; private pending: Promise<void> | undefined; private nextErrorId = 0;
   private dismissedNoticeVersion: string | undefined;
+  private dismissedPromptVersions = new Set<string>();
   private listeners = new Set<() => void>();
-  constructor(private backend: UpdateBackend) {}
+  constructor(private backend: UpdateBackend, private promptForDiscoveredUpdates = false) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   snapshot = () => this.state;
   private set(value: UpdateState) { this.state = value; this.listeners.forEach((listener) => listener()); }
   private formatError(error: unknown) {
     return this.state.provider === "github" || this.state.provider === "linux-notice" ? githubUpdateError(error) : error instanceof Error ? error.message : String(error);
   }
+  private shouldPromptFor(offer: UpdateOffer): boolean {
+    return this.promptForDiscoveredUpdates && Boolean(offer.download) && !this.dismissedPromptVersions.has(offer.version);
+  }
   private fail(error: unknown, fromAction = false) {
     const message = this.formatError(error);
     const recordActionError = fromAction && message !== "github_update_cancelled" && message !== "github_update_recovery" && message !== "github_update_installed_host_failed";
-    this.set({ ...this.state, phase: message === "github_update_recovery" ? "recovery-required" : message === "github_update_login_required" ? "login-required" : "error", ...(message === "github_update_login_required" ? { authenticated: false, login: undefined } : {}), installStage: undefined, readyPromptVisible: false, noticePromptVisible: false, error: message, actionErrorId: recordActionError ? ++this.nextErrorId : undefined });
+    this.set({ ...this.state, phase: message === "github_update_recovery" ? "recovery-required" : message === "github_update_login_required" ? "login-required" : "error", ...(message === "github_update_login_required" ? { authenticated: false, login: undefined } : {}), installStage: undefined, availablePromptVisible: false, readyPromptVisible: false, noticePromptVisible: false, error: message, actionErrorId: recordActionError ? ++this.nextErrorId : undefined });
   }
   check(): Promise<void> {
     if (this.pending) return this.pending;
@@ -88,7 +94,10 @@ export class UpdateController {
     const previousStaged = this.state.phase === "ready" && this.offer?.staged
       ? { offer: this.offer, version: this.state.nextVersion, promptVisible: Boolean(this.state.readyPromptVisible) }
       : undefined;
-    this.set({ ...this.state, phase: "checking", nextVersion: undefined, notes: undefined, error: undefined, actionErrorId: undefined });
+    const readyPromptVisible = (offer: UpdateOffer) => previousStaged?.version === offer.version
+      ? previousStaged.promptVisible
+      : this.shouldPromptFor(offer);
+    this.set({ ...this.state, phase: "checking", nextVersion: undefined, notes: undefined, availablePromptVisible: false, error: undefined, actionErrorId: undefined });
     let info: UpdateInfo | undefined;
     try {
       info = await this.backend.info();
@@ -115,7 +124,7 @@ export class UpdateController {
             nextVersion: info.stagedOffer.version,
             notes: info.stagedOffer.body,
             canBackgroundDownload: Boolean(info.stagedOffer.download),
-            readyPromptVisible: previousStaged?.version === info.stagedOffer.version ? previousStaged.promptVisible : false,
+            readyPromptVisible: readyPromptVisible(info.stagedOffer),
             error: undefined,
           });
         } else {
@@ -147,7 +156,7 @@ export class UpdateController {
           nextVersion: next.version,
           notes: next.body,
           canBackgroundDownload: Boolean(next.download),
-          readyPromptVisible: previousStaged?.version === next.version ? previousStaged.promptVisible : false,
+          readyPromptVisible: readyPromptVisible(next),
         });
       } else {
         this.set({
@@ -156,6 +165,7 @@ export class UpdateController {
           nextVersion: next.version,
           notes: next.body,
           canBackgroundDownload: Boolean(next.download),
+          availablePromptVisible: this.shouldPromptFor(next),
           readyPromptVisible: false,
         });
       }
@@ -170,7 +180,7 @@ export class UpdateController {
           nextVersion: staged.version,
           notes: staged.body,
           canBackgroundDownload: Boolean(staged.download),
-          readyPromptVisible: previousStaged?.version === staged.version ? previousStaged.promptVisible : false,
+          readyPromptVisible: readyPromptVisible(staged),
           ...(message === "github_update_login_required" ? { authenticated: false, login: undefined } : {}),
           error: message,
         });
@@ -183,7 +193,7 @@ export class UpdateController {
     this.pending = this.performDownload(this.offer).finally(() => { this.pending = undefined; }); return this.pending;
   }
   private async performDownload(offer: UpdateOffer) {
-    this.set({ ...this.state, phase: "downloading", installStage: "downloading", bytes: 0, total: undefined, readyPromptVisible: false, error: undefined, actionErrorId: undefined });
+    this.set({ ...this.state, phase: "downloading", installStage: "downloading", bytes: 0, total: undefined, availablePromptVisible: false, readyPromptVisible: false, error: undefined, actionErrorId: undefined });
     try {
       await offer.download!((event) => {
         if (event.event === "Started") this.set({ ...this.state, total: event.data.contentLength });
@@ -197,8 +207,15 @@ export class UpdateController {
       this.fail(error, true);
     }
   }
+  dismissAvailablePrompt() {
+    if (this.state.phase === "available" && this.state.availablePromptVisible && this.state.nextVersion) {
+      this.dismissedPromptVersions.add(this.state.nextVersion);
+      this.set({ ...this.state, availablePromptVisible: false });
+    }
+  }
   dismissReadyPrompt() {
     if (this.state.phase === "ready" && this.state.readyPromptVisible) {
+      if (this.state.nextVersion) this.dismissedPromptVersions.add(this.state.nextVersion);
       this.set({ ...this.state, readyPromptVisible: false });
     }
   }
@@ -215,7 +232,7 @@ export class UpdateController {
   }
   private async performInstall(offer: UpdateOffer) {
     const wasStaged = Boolean(offer.staged || this.state.phase === "ready");
-    this.set({ ...this.state, phase: "installing", installStage: wasStaged ? "waiting" : "downloading", readyPromptVisible: false, error: undefined, actionErrorId: undefined, bytes: wasStaged ? this.state.bytes : 0 });
+    this.set({ ...this.state, phase: "installing", installStage: wasStaged ? "waiting" : "downloading", availablePromptVisible: false, readyPromptVisible: false, error: undefined, actionErrorId: undefined, bytes: wasStaged ? this.state.bytes : 0 });
     let keepStagedOffer = false;
     try {
       // The native updater verifies the pinned signing key before installation.

@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Channel } from "@tauri-apps/api/core";
-import { Download, X } from "lucide-react";
+import { ChevronRight, Download, X } from "lucide-react";
 import { t, useLocale } from "./i18n.js";
 import { githubUpdateError, UpdateController, type UpdateEvent, type UpdateState } from "./update-controller.js";
 import { createDesktopUpdateBackend, GitHubUpdateLoginController } from "./github-update-backend.js";
@@ -9,8 +9,10 @@ import { invoke, isDesktop, isElectron, openDesktopUrl } from "./desktop-bridge.
 import { CreationDialog } from "./CreationDialog.js";
 import { isAndroidUpdater, startAndroidUpdateChecks } from "./android-updates.js";
 
+const electronPlatform = typeof window === "undefined" ? undefined : window.tarobotDesktop?.platform;
+const desktopUpdateCardsSupported = electronPlatform === "darwin" || electronPlatform === "win32";
 const updater = new UpdateController(isElectron() ? createElectronUpdateBackend()
-  : createDesktopUpdateBackend({ invoke, channel: () => new Channel<UpdateEvent>(), publicCheck: async () => (await import("@tauri-apps/plugin-updater")).check({ timeout: 15_000 }) }));
+  : createDesktopUpdateBackend({ invoke, channel: () => new Channel<UpdateEvent>(), publicCheck: async () => (await import("@tauri-apps/plugin-updater")).check({ timeout: 15_000 }) }), desktopUpdateCardsSupported);
 
 let settingsPanelCount = 0;
 const settingsPanelListeners = new Set<() => void>();
@@ -97,7 +99,34 @@ export function DesktopUpdateSidebarStatus({ onOpenSettings }: { onOpenSettings:
     </button>
   </div>;
 }
-/** Non-blocking desktop update prompt ("Restart to update now / Later") and outside-Settings progress/error fallback. */
+function DesktopUpdateCard({ phase, version, notes }: { phase: "available" | "ready"; version: string; notes?: string }) {
+  const titleId = useId();
+  const ready = phase === "ready";
+  const dismiss = () => { if (ready) updater.dismissReadyPrompt(); else updater.dismissAvailablePrompt(); };
+  return <div className="desktop-update-card-position">
+    <section className={`desktop-update-toast desktop-update-card is-${phase}`} aria-labelledby={titleId}>
+      <header className="desktop-update-card-header">
+        <div role="status"><h2 id={titleId}>{ready ? t("TaroBird {0} 已下载", version) : t("发现新版本 TaroBird {0}", version)}</h2></div>
+        <button type="button" className="desktop-update-card-close" aria-label={t("关闭")} title={t("关闭")} onClick={dismiss}>
+          <X size={15} aria-hidden="true"/>
+        </button>
+      </header>
+      {!ready && <p>{t("下载在后台进行，你可以继续使用 TaroBird。")}</p>}
+      {notes?.trim() && <details className="desktop-update-card-notes">
+        <summary><ChevronRight size={13} aria-hidden="true"/>{t("更新说明")}</summary>
+        <div className="desktop-update-card-notes-text" tabIndex={0}>{notes}</div>
+      </details>}
+      <div className="desktop-update-toast-actions">
+        <button type="button" className="primary" onClick={() => { if (ready) void updater.install(); else void updater.download(); }}>
+          {ready ? t("立即重启更新") : t("下载更新")}
+        </button>
+        {ready && <button type="button" onClick={dismiss}>{t("稍后")}</button>}
+      </div>
+    </section>
+  </div>;
+}
+
+/** Non-blocking desktop update prompts and outside-Settings progress/error fallback. */
 export function DesktopUpdateNotice({ hasSidebarFooter = true, onOpenSettings }: { hasSidebarFooter?: boolean; onOpenSettings?: () => void }) {
   useLocale();
   const state = useDesktopUpdateState();
@@ -109,6 +138,9 @@ export function DesktopUpdateNotice({ hasSidebarFooter = true, onOpenSettings }:
     }
   }, [settingsOpen, state.actionErrorId]);
   if (!isDesktop() || settingsOpen) return null;
+  if (desktopUpdateCardsSupported && state.nextVersion && (state.phase === "available" && state.availablePromptVisible || state.phase === "ready" && state.readyPromptVisible)) {
+    return <DesktopUpdateCard key={`${state.phase}:${state.nextVersion}`} phase={state.phase} version={state.nextVersion} notes={state.notes}/>;
+  }
   if (state.phase === "available" && state.noticeOnly && state.noticePromptVisible && state.releaseUrl) {
     return <div className="desktop-update-toast" role="status" aria-live="polite">
       <span className="desktop-update-toast-text">{t("发现新版本 TaroBird {0}", state.nextVersion ?? "")}</span>
