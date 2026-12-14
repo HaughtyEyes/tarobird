@@ -70,6 +70,14 @@
   --caption-height: env(titlebar-area-height, 48px);
 }
 @media (min-width:761px) {
+  /* The queue is flush with the right edge. Keep its back action beside
+     the heading, clear of the native buttons even when the window is zoomed. */
+  :root[data-window-chrome=windows-overlay] .creation-dialog.prompt-queue-panel>header {
+    justify-content: flex-start;
+    padding-right: var(--caption-right, 0px);
+    gap: 8px;
+    &>.icon-button:not(.prompt-queue-refresh) { order: -1; margin: 0 0 0 -6px }
+  }
   :root[data-window-chrome=windows-overlay] :is(.workbench:is(.conversation-side-panel,.workbench-wide)>.workbench-tabrow,.side-panel-tabrow)>.workbench-tab-actions {
     order: -1;
     margin-left: 0;
