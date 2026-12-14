@@ -37,10 +37,19 @@ describe('macOS updater build', () => {
     expect(() => macosBuildPlan({ arch: 'ia32' }, signing)).toThrow();
   });
 
+  it.each([
+    ['darwin', 'arm64', 'node-v24.24.0-darwin-arm64.tar.gz', 'a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14'],
+    ['win32', 'x64', 'node-v24.24.0-win-x64.zip', '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'],
+  ])('pins the Node archive and checksum for %s-%s', (platform, arch, archive, sha256) => {
+    expect(desktopHostTargetPlan(platform, arch)).toMatchObject({
+      nodeVersion: 'v24.24.0', archive, sha256, nodeUrl: 'https://nodejs.org/dist/v24.24.0/' + archive,
+    });
+  });
+
   it('pins verified Node 24 and sqlite3 prebuilds for darwin-x64 and rejects mismatched Mach-O architectures', async () => {
     const plan = desktopHostTargetPlan('darwin', 'x64');
-    expect(plan.archive).toBe('node-v24.22.3-darwin-x64.tar.gz');
-    expect(plan.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(plan.archive).toBe('node-v24.24.0-darwin-x64.tar.gz');
+    expect(plan.sha256).toBe('584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272');
     expect(plan.sqlite?.archive).toBe('sqlite3-v6.0.1-napi-v6-darwin-x64.tar.gz');
     expect(plan.sqlite?.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(plan.npmCiArgs).toContain('--ignore-scripts');

@@ -28,9 +28,9 @@ test('prepare-desktop-host pins verified Node 24 and sqlite3 checksums for linux
   assert.equal(x64.target, 'linux-x64');
   assert.equal(x64.linux, true);
   assert.equal(x64.windows, false);
-  assert.equal(x64.nodeVersion, 'v24.22.3');
-  assert.equal(x64.archive, 'node-v24.22.3-linux-x64.tar.gz');
-  assert.equal(x64.sha256, '061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2');
+  assert.equal(x64.nodeVersion, 'v24.24.0');
+  assert.equal(x64.archive, 'node-v24.24.0-linux-x64.tar.gz');
+  assert.equal(x64.sha256, 'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937');
   assert.equal(x64.outputNodeName, 'node');
   assert.equal(x64.buildHostLauncher, false);
   assert.deepEqual(x64.npmCiArgs, ['ci', '--omit=dev', '--no-audit', '--no-fund', '--ignore-scripts', '--os=linux', '--cpu=x64']);
@@ -45,9 +45,9 @@ test('prepare-desktop-host pins verified Node 24 and sqlite3 checksums for linux
   assert.equal(arm64.target, 'linux-arm64');
   assert.equal(arm64.linux, true);
   assert.equal(arm64.windows, false);
-  assert.equal(arm64.nodeVersion, 'v24.22.3');
-  assert.equal(arm64.archive, 'node-v24.22.3-linux-arm64.tar.gz');
-  assert.equal(arm64.sha256, '261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8');
+  assert.equal(arm64.nodeVersion, 'v24.24.0');
+  assert.equal(arm64.archive, 'node-v24.24.0-linux-arm64.tar.gz');
+  assert.equal(arm64.sha256, 'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8');
   assert.equal(arm64.outputNodeName, 'node');
   assert.equal(arm64.buildHostLauncher, false);
   assert.deepEqual(arm64.npmCiArgs, ['ci', '--omit=dev', '--no-audit', '--no-fund', '--ignore-scripts', '--os=linux', '--cpu=arm64']);
