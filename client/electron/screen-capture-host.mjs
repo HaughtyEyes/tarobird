@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { ScreenSurfaceHost, surfaceOptions } from './screen-surface-host.mjs';
 import { CAPTURE_CSP, CAPTURE_ORIGIN, CAPTURE_PORT_CHANNEL, CAPTURE_URL } from './screen-capture-contract.mjs';
 export { CAPTURE_CSP, CAPTURE_ORIGIN, CAPTURE_PORT_CHANNEL, CAPTURE_URL };
 const FILES = { '/capture.html': 'text/html; charset=utf-8', '/capture.js': 'text/javascript; charset=utf-8', '/indicator.html': 'text/html; charset=utf-8', '/indicator.js': 'text/javascript; charset=utf-8' };
@@ -37,10 +38,11 @@ export function captureAsset(root) {
  * token, and can only obtain the display source that main bound for the
  * session it is starting. Created on the first session, destroyed after the last. */
 export class ScreenCaptureHost {
+  #surfaces = new Map();
   #window; #port; #ready; #pending; #pendingAudio; #starting = Promise.resolve(); #sessions = new Set(); #sources = new Map(); #pausedSessions = new Set(); #audioSessions = new Set(); #generation = 0; #waiters = new Map(); #audioWaiters = new Map(); #requests = new Map(); #audioRequests = new Map(); #closes = 0;
   #openAbort; #discard = 0; #discardAudio = 0; #audioSeq = 0; #latestAudioSeq = new Map(); #unconsumedCancelledAudioSeqs = new Set(); #detach; #opened = false;
-  constructor({ electron, root, preload, resolveSource, onMessage, onGone, partition = 'screen-capture-v1', startTimeoutMs = 15000 }) {
-    Object.assign(this, { electron, root, preload, resolveSource, onMessage, onGone, partition, startTimeoutMs });
+  constructor({ electron, root, preload, resolveSource, createSurface, onMessage, onGone, partition = 'screen-capture-v1', startTimeoutMs = 15000 }) {
+    Object.assign(this, { electron, root, preload, resolveSource, createSurface, onMessage, onGone, partition, startTimeoutMs });
   }
   get active() { return !!this.#window && !this.#window.isDestroyed(); }
 
@@ -74,7 +76,7 @@ export class ScreenCaptureHost {
       const preventDownload = event => event.preventDefault();
       ses.on('will-download', preventDownload);
       this.#detach = () => ses.removeListener('will-download', preventDownload);
-      // The only way this renderer gets pixels or system audio: the source and
+      // Chromium fallback and audio capture get only the source and
       // optional loopback audio grant main bound for the session. No system
       // picker; TCC still applies to screens and system audio.
       ses.setDisplayMediaRequestHandler((request, callback) => {
@@ -128,6 +130,11 @@ export class ScreenCaptureHost {
             this.#discardAudio = Math.max(0, this.#discardAudio - 1);
           }
           if (!data || typeof data.type !== 'string' || typeof data.sessionId !== 'string' || !this.#sessions.has(data.sessionId)) return;
+          if (data.type.startsWith('surface-')) {
+            const surface = this.#surfaces.get(data.sessionId);
+            if (surface && !this.#pausedSessions.has(data.sessionId)) surface.message(data);
+            return;
+          }
           if (data.type === 'frame' && !(data.bytes instanceof Uint8Array && data.bytes.byteLength <= MAX_MESSAGE_BYTES)) return;
           if (data.type === 'started' || data.type === 'ended') this.#waiters.get(data.sessionId)?.(data.type);
           if (data.type === 'audio-state') {
@@ -141,6 +148,7 @@ export class ScreenCaptureHost {
             }
           }
           if (data.type === 'ended') {
+            this.#dropSurface(data.sessionId);
             this.#sessions.delete(data.sessionId);
             this.#sources.delete(data.sessionId);
             this.#pausedSessions.delete(data.sessionId);
@@ -196,7 +204,7 @@ export class ScreenCaptureHost {
    * or close at any point (queued, opening, resolving, awaiting the page)
    * cancels it at once: the promise rejects promptly, nothing is sent after it,
    * and the queue moves on. */
-  start({ sessionId, display, streamGeneration, codecs, encode, fps = 15, profile, flight, adaptiveResolution }) {
+  start({ sessionId, display, physical, streamGeneration, codecs, encode, fps = 15, profile, flight, adaptiveResolution }) {
     if (this.#requests.has(sessionId) || this.#sessions.has(sessionId)) return Promise.reject(new Error('screen_capture_duplicate'));
     let cancel, release;
     const cancelled = new Promise((_, reject) => { cancel = (reason = 'screen_capture_cancelled') => reject(new Error(reason)); });
@@ -232,13 +240,26 @@ export class ScreenCaptureHost {
       if (!source) throw new Error('screen_display_unavailable');
       this.#sessions.add(sessionId);
       this.#sources.set(sessionId, source);
+      const options = this.createSurface && this.electron.sharedTexture
+        && surfaceOptions({ display, physical, encode, fps, profile });
+      if (options) {
+        const surface = new ScreenSurfaceHost({ sessionId, options, create: this.createSurface,
+          sharedTexture: this.electron.sharedTexture, target: () => this.#window.webContents.mainFrame,
+          send: message => this.#send(message),
+          failed: () => {
+            if (this.#surfaces.get(sessionId) !== surface) return;
+            this.stop(sessionId);
+            this.onGone([sessionId], 'screen_capture_failed');
+          } });
+        this.#surfaces.set(sessionId, surface);
+      }
       const settled = new Promise((resolve, reject) => {
         const timer = setTimeout(() => { this.#waiters.delete(sessionId); reject(new Error('screen_capture_timeout')); }, this.startTimeoutMs);
         this.#waiters.set(sessionId, outcome => { clearTimeout(timer); this.#waiters.delete(sessionId); outcome === 'started' ? resolve() : reject(new Error('screen_capture_failed')); });
       });
       this.#pending = source; request.source = source;
       try {
-        this.#send({ type: 'start', sessionId, streamGeneration, geometryRevision: display.revision, codecs, encode, fps, ...(profile ? { profile } : {}), ...(flight ? { flight } : {}), ...(adaptiveResolution ? { adaptiveResolution: true } : {}) });
+        this.#send({ type: 'start', sessionId, ...(options ? { probeSurface: true } : {}), streamGeneration, geometryRevision: display.revision, codecs, encode, fps, ...(profile ? { profile } : {}), ...(flight ? { flight } : {}), ...(adaptiveResolution ? { adaptiveResolution: true } : {}) });
         await settled; live();
       } catch (error) {
         // Own failure: clean up here. A cancellation was already cleaned up by
@@ -257,6 +278,10 @@ export class ScreenCaptureHost {
     this.#starting = Promise.race([run.catch(() => {}), released]);
     return Promise.race([run, cancelled]);
   }
+  #dropSurface(sessionId) {
+    this.#surfaces.get(sessionId)?.close();
+    this.#surfaces.delete(sessionId);
+  }
   /** True if the command reached the page (only once its start was sent). */
   cursorCapture(sessionId, leaseId, enable) {
     if (!this.#sessions.has(sessionId)) return false;
@@ -268,12 +293,14 @@ export class ScreenCaptureHost {
     if (!this.#sessions.has(sessionId)) return false;
     if (paused) {
       this.#pausedSessions.add(sessionId);
+      this.#surfaces.get(sessionId)?.pause();
       this.#audioRequests.get(sessionId)?.cancel('screen_audio_udp_required', false);
       this.#audioSessions.delete(sessionId);
     } else {
       this.#pausedSessions.delete(sessionId);
     }
     this.#send({ type: 'pause', sessionId, paused, streamGeneration });
+    if (!paused) this.#surfaces.get(sessionId)?.resume();
     return true;
   }
   credit(sessionId, frameSequence, streamGeneration, heldMs) { if (this.#sessions.has(sessionId)) this.#send({ type: 'credit', sessionId, frameSequence, streamGeneration, ...(heldMs !== undefined ? { heldMs } : {}) }); }
@@ -383,6 +410,7 @@ export class ScreenCaptureHost {
   }
   keyframe(sessionId) { if (this.#sessions.has(sessionId)) this.#send({ type: 'keyframe', sessionId }); }
   stop(sessionId) {
+    this.#dropSurface(sessionId);
     this.#requests.get(sessionId)?.cancel();
     this.#audioRequests.get(sessionId)?.cancel();
     this.#sources.delete(sessionId);
@@ -400,6 +428,7 @@ export class ScreenCaptureHost {
   /** Releases the renderer, its capture tracks and encoders. */
   close() {
     ++this.#generation; ++this.#closes;
+    for (const id of this.#surfaces.keys()) this.#dropSurface(id);
     for (const request of [...this.#requests.values()]) request.cancel();
     for (const request of [...this.#audioRequests.values()]) request.cancel();
     this.#discard = 0; this.#discardAudio = 0;

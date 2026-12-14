@@ -18,7 +18,7 @@ import { screenServiceCommandSchema, screenServiceHelloSchema, screenStreamSchem
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 // ---------------- capture core ----------------
-function browser({ supported = ['quantizer', 'variable'], codecs = ['avc1.640028', 'avc1.64002A', 'avc1.640033', 'avc1.640034', 'vp8'], chunkBytes = 3, maxRate = Infinity } = {}) {
+function browser({ supported = ['quantizer', 'variable'], codecs = ['avc1.640028', 'avc1.64002A', 'avc1.640033', 'avc1.640034', 'vp8'], chunkBytes = 3, maxRate = Infinity, rtcEnv } = {}) {
   const sent = [], encoders = [], requests = [], probes = [], pending = [];
   let pushFrame, perf = 0, clock = 1_800_000_000_000;
   class Encoder {
@@ -33,7 +33,7 @@ function browser({ supported = ['quantizer', 'variable'], codecs = ['avc1.640028
   const track = { stopped: false, stop() { this.stopped = true; }, getSettings: () => ({ cursor: 'always' }), addEventListener() {} };
   class Processor { constructor() { this.readable = { getReader: () => ({ read: () => new Promise(resolve => { pushFrame = value => resolve({ value, done: false }); }), cancel() {} }) }; } }
   let interval;
-  const core = createCaptureCore({ send: m => sent.push(Object.assign(m, { at: perf })), getDisplayMedia: async constraints => { requests.push(constraints); return { getVideoTracks: () => [track], getTracks: () => [track] }; },
+  const core = createCaptureCore({ rtcEnv, send: m => sent.push(Object.assign(m, { at: perf })), getDisplayMedia: async constraints => { requests.push(constraints); return { getVideoTracks: () => [track], getTracks: () => [track] }; },
     VideoEncoder: Encoder, VideoFrame: class { constructor(_source, init) { this.timestamp = init?.timestamp; } close() {} }, OffscreenCanvas: class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return { drawImage() {} }; } },
     MediaStreamTrackProcessor: Processor, writeScreenFrame, now: () => Math.round(clock), perf: () => perf,
     timers: { setTimeout: (fn, ms) => { const t = { fn, at: perf + ms }; pending.push(t); return t; }, clearTimeout: t => { const i = pending.indexOf(t); if (i >= 0) pending.splice(i, 1); },
@@ -63,7 +63,7 @@ test('core: each quality sets the real capture constraints, encoder size/rate an
     sharp: [2880, 1800, 28, 40, 'avc1.640033', 'avc1.640034', 60], legacy: [1818, 1136, 28, 40, 'avc1.640028', 'avc1.640028', 15] };
   for (const [quality, [width, height, qpBase, qpMax, codecString, level, fps]] of Object.entries(expected)) {
     const b = browser(); await b.core.handle(startMessage(quality === 'legacy' ? undefined : quality)); await tick();
-    assert.deepEqual(b.requests[0].video, { cursor: 'always', frameRate: { max: fps }, width: { max: width }, height: { max: height } }, `${quality}: capture constraints`);
+    assert.deepEqual(b.requests[0].video, { cursor: 'always', frameRate: { max: fps, ...(['qhd', 'sharp'].includes(quality) ? { ideal: fps } : {}) }, width: { max: width }, height: { max: height } }, `${quality}: capture constraints`);
     assert.deepEqual([b.encoders[0].config.width, b.encoders[0].config.height, b.encoders[0].config.framerate, b.encoders[0].config.bitrateMode], [width, height, fps, 'quantizer']);
     const stream = b.sent.find(m => m.type === 'stream').stream;
     assert.deepEqual([stream.width, stream.height, stream.codecString, b.encoders[0].config.codec], [width, height, codecString, level]);
@@ -876,4 +876,32 @@ test('output gate: randomized bursty outputs stay gapless, in order and inside t
   assert.ok(hubReplay(frames) >= 0, `Hub bucket never exhausted (min ${hubReplay(frames)})`);
   for (let i = 1; i < frames.length; i++) assert.ok(frames[i].captureMs >= frames[i - 1].captureMs);
   for (const m of frames) assert.ok(m.at - (m.captureMs - 1_800_000_000_000) <= OUTPUT_MAX_AGE_MS, 'no packet left older than the age limit');
+});
+
+test('a TCP hardware fallback at 30 does not silently cap a separate 60 FPS HD RTP encoder', async t => {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaCapabilities');
+  t.after(() => {
+    if (descriptor) Object.defineProperty(navigator, 'mediaCapabilities', descriptor);
+    else delete navigator.mediaCapabilities;
+  });
+  for (const mode of ['60', '30', 'vp8']) {
+    const probes = [];
+    const encodingInfo = async ({ video }) => {
+      probes.push([video.contentType, video.framerate]);
+      return { supported: mode === 'vp8' ? video.contentType === 'video/VP8' : video.framerate <= Number(mode) };
+    };
+    Object.defineProperty(navigator, 'mediaCapabilities', { configurable: true, value: { encodingInfo } });
+    const b = browser({ maxRate: 30, rtcEnv: { RTCPeerConnection: class { constructor() { throw new Error('end of probe'); } } } });
+    await b.core.handle(startMessage('sharp', { encode: { width: 3072, height: 1920 } }));
+    const session = b.core.sessions.get('s1');
+    assert.equal(session.baseFps, 30);
+    await b.core.handle({ type: 'rtc-offer', sessionId: 's1', nonce: 'hd', mode: 'lan' });
+    await tick();
+    assert.equal(session.rtc.maxFps, mode === '60' ? 60 : 30);
+    assert.equal(session.profile.fps, 30);
+    assert.deepEqual(probes[0], ['video/H264; profile-level-id=640034', 60]);
+    if (mode !== '60') assert.deepEqual(probes[1], ['video/H264; profile-level-id=640033', 30]);
+    if (mode === 'vp8') assert.deepEqual(probes[2], ['video/VP8', 30]);
+    assert.equal(probes.length, mode === '60' ? 1 : mode === '30' ? 2 : 3);
+  }
 });

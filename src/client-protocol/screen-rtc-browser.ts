@@ -1,3 +1,4 @@
+import { screenH264EncoderCodec } from "./screen-quality.js";
 import { screenRtcCandidateAllowed, screenRtcHasRoute, screenRtcHostRoute, screenRtcSdpSchema, type ScreenRtcIce, type ScreenRtcMode } from "./screen-rtc.js";
 
 type RtcCodec = NonNullable<ReturnType<typeof RTCRtpReceiver.getCapabilities>>["codecs"][number];
@@ -157,17 +158,27 @@ async function probeMediaCapability(
   return signal.aborted ? "unsupported" : last;
 }
 
-/** RTP has its own codec capability, independent of the TCP WebCodecs path.
- * Probe H.264 first (matching hardware-accelerated WebRTC H.264), falling back
- * to VP8 only when H.264 is explicitly unsupported (never doubling a timeout). */
+/** WebCodecs and WebRTC have independent encoder limits. Try the capture
+ * rate first. A slower, previously supported TCP rate is still a candidate
+ * if the high-rate H.264 probe is explicitly refused. Never retry a timeout
+ * at another rate or let a VP8-only capability authorize H.264 at 60. */
+export async function screenRtcHdRate(direction: "encoding" | "decoding", width: number, height: number,
+  bitrate: number, framerate: number, signal: AbortSignal, compatibilityFps = framerate): Promise<number> {
+  const fallback = Math.min(compatibilityFps, framerate);
+  for (const fps of fallback < framerate ? [framerate, fallback] : [framerate]) {
+    // 3072x1920 at 60 needs level 5.2. At 30 the same picture fits 5.1.
+    const level = screenH264EncoderCodec(width, height, fps) === "avc1.640034" ? "640034" : "640033";
+    const profile = width * height > 1920 * 1080 ? level : "42001f";
+    const h264 = await probeMediaCapability(direction, "video/H264; profile-level-id=" + profile, width, height, bitrate, fps, signal);
+    if (h264 === "supported") return fps;
+    if (h264 === "timeout" || signal.aborted) return 0;
+  }
+  const vp8 = Math.min(fallback, 30);
+  return (await probeMediaCapability(direction, "video/VP8", width, height, bitrate, vp8, signal)) === "supported" ? vp8 : 0;
+}
+
 export async function screenRtcHdSupported(direction: "encoding" | "decoding", width: number, height: number, bitrate: number, framerate: number, signal: AbortSignal) {
-  const h264ContentType = width * height > 1920 * 1080
-    ? "video/H264; profile-level-id=640033"
-    : "video/H264; profile-level-id=42001f";
-  const h264 = await probeMediaCapability(direction, h264ContentType, width, height, bitrate, framerate, signal);
-  if (h264 === "supported") return true;
-  if (h264 === "timeout" || signal.aborted) return false;
-  return (await probeMediaCapability(direction, "video/VP8", width, height, bitrate, Math.min(framerate, 30), signal)) === "supported";
+  return (await screenRtcHdRate(direction, width, height, bitrate, framerate, signal)) > 0;
 }
 
 export function screenRtcConfiguration(mode: ScreenRtcMode, ice?: ScreenRtcIce): RTCConfiguration {

@@ -1,4 +1,4 @@
-import { screenRtcApplyStartBitrate, screenRtcAudioCodecs, screenRtcCodecs, screenRtcConfiguration, screenRtcGather, screenRtcHdSupported } from '../../src/client-protocol/screen-rtc-browser.ts';
+import { screenRtcApplyStartBitrate, screenRtcAudioCodecs, screenRtcCodecs, screenRtcConfiguration, screenRtcGather, screenRtcHdRate } from '../../src/client-protocol/screen-rtc-browser.ts';
 import { SCREEN_MAX_CONTROL_BYTES } from '../../src/client-protocol/remote-screen.ts';
 import { SCREEN_RTC_HD_H264_MAX_FPS, SCREEN_RTC_HD_MAX_FPS, SCREEN_RTC_INPUT_CHANNEL, screenRtcEncoderName } from '../../src/client-protocol/screen-rtc.ts';
 import { screenRtcBitrateBudget, screenRtcEstimateHints, screenRtcLanGuardStart, screenRtcLanGuardStep } from '../../src/client-protocol/screen-quality.ts';
@@ -83,8 +83,11 @@ export class ScreenRtcSender {
     const { RTCPeerConnection, MediaStreamTrackGenerator, MediaStream, TransformStream } = this.env;
     const { mode, ice, sessionId, nonce, sdp } = this.command;
     const budget = screenRtcBitrateBudget(this.quality, mode ?? 'relay');
-    if (this.hd && !await screenRtcHdSupported('encoding', this.encode.width, this.encode.height, budget.maxBitrate, this.maxFps, this.abort.signal))
-      throw new Error('screen_rtc_codec_unavailable');
+    if (this.hd) {
+      this.maxFps = await screenRtcHdRate('encoding', this.encode.width, this.encode.height, budget.maxBitrate,
+        this.maxFps, this.abort.signal, this.profile.compatibilityFps);
+      if (!this.maxFps) throw new Error('screen_rtc_codec_unavailable');
+    }
     this.abort.signal.throwIfAborted();
     const peer = this.peer = new RTCPeerConnection({ ...screenRtcConfiguration(mode, ice), encodedInsertableStreams: true });
     this.track = new MediaStreamTrackGenerator({ kind: 'video' });
@@ -172,14 +175,17 @@ export class ScreenRtcSender {
     const answer = await screenRtcGather(peer, await peer.createAnswer(), mode, this.abort.signal);
     const negotiatedH264 = /^a=rtpmap:\d+\s+H264\//im.test(answer);
     const targetFps = this.hd
-      ? Math.min(this.profile.fps, negotiatedH264 ? SCREEN_RTC_HD_H264_MAX_FPS : SCREEN_RTC_HD_MAX_FPS)
+      ? Math.min(this.maxFps, negotiatedH264 ? SCREEN_RTC_HD_H264_MAX_FPS : SCREEN_RTC_HD_MAX_FPS)
       : this.profile.fps;
     this.maxFps = targetFps;
     const params = sender.getParameters();
     if (params.encodings.length) {
       params.encodings[0].maxBitrate = budget.maxBitrate;
       params.encodings[0].maxFramerate = targetFps;
-      params.degradationPreference = this.hd ? 'balanced' : 'maintain-framerate';
+      // A full 3K relay can otherwise shrink to 2048x1280 within seconds
+      // of taking over. Preserve the selected desktop detail on this path.
+      params.degradationPreference = !this.hd ? 'maintain-framerate'
+        : mode === 'relay' && this.quality === 'sharp' ? 'maintain-resolution' : 'balanced';
       await sender.setParameters(params);
     }
     // The LAN estimate is pinned, so it cannot lower the encoder on a slow
@@ -198,6 +204,14 @@ export class ScreenRtcSender {
     this.abort.signal.throwIfAborted();
     this.#startStatsTimer();
     this.send({ type: 'rtc-answer', sessionId, nonce, sdp: answer });
+  }
+
+  // An abrupt 30 -> 60 jump can double bytes before the hardware rate
+  // controller reacts. On an adaptive link that backs up the RTP pacer
+  // even at low RTT. Healthy pinned LAN routes can step up immediately.
+  onCaptureSwitch(fps) {
+    if (!Number.isFinite(fps) || fps <= 0 || fps >= this.maxFps || (this.lanGuard && !this.lanGuard.state.tripped)) return;
+    this.captureRamp = { fps, at: this.perf(), duration: this.lanGuard?.state.tripped ? 4800 : 2400 };
   }
 
   onGeneration(streamGeneration) {
@@ -436,7 +450,13 @@ export class ScreenRtcSender {
       if (rect.width < this.encode.width || rect.height < this.encode.height) { this.fail(); return; }
       // Anchor the cadence to the encoder clock. Restarting the interval at
       // each accepted frame silently halves a 75 Hz source targeting 60 fps.
-      const interval = 1000 / this.maxFps;
+      let fps = this.maxFps;
+      if (this.captureRamp) {
+        const elapsed = Math.max(0, perfMs - this.captureRamp.at);
+        if (elapsed >= this.captureRamp.duration) this.captureRamp = undefined;
+        else fps = Math.min(fps, this.captureRamp.fps + (fps - this.captureRamp.fps) * elapsed / this.captureRamp.duration);
+      }
+      const interval = 1000 / fps;
       const due = this.nextSampleAt ?? perfMs;
       if (perfMs + HD_SAMPLE_EARLY_MS < due) return;
       this.nextSampleAt = perfMs - due >= interval ? perfMs + interval : due + interval;

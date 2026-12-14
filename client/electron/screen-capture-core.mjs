@@ -126,10 +126,31 @@ export function createCaptureCore(env) {
     const session = sessions.get(message.sessionId);
     switch (message.type) {
       case 'start': return start(message);
+      case 'surface-switch': {
+        if (!session || !session.probing || session.paused || session.surface || !trackLive(session.track)
+          || (session.captureCadence?.slow ?? 0) < 2 || canSeparateCursor(session.track)
+          || session.streamGeneration !== session.probing) {
+          send({ type: 'surface-decline', sessionId: message.sessionId, token: message.token });
+          return;
+        }
+        const track = session.track, reader = session.reader;
+        const surface = env.claimSurface(session.sessionId, message.token);
+        session.rtc?.onCaptureSwitch(session.captureCadence.fps);
+        session.rtcProbe?.onCaptureSwitch(session.captureCadence.fps);
+        session.track = session.surface = surface;
+        clearKeepalive(session);
+        session.held?.frame.close();
+        session.held = undefined;
+        void Promise.resolve(reader.cancel()).catch(() => {});
+        track.stop();
+        void read(session, surface);
+        send({ type: 'capture-backend', sessionId: session.sessionId, nativeSurface: true });
+        return;
+      }
       case 'reset': if (session) await restart(session, message.streamGeneration, message.geometryRevision); return;
       case 'pause':
         if (!session) return;
-        if (message.paused) { clearKeepalive(session); stopAudio(session, true); session.rtc?.close(); session.rtc = undefined; session.rtcProbe?.close(); session.rtcProbe = undefined; session.rtcOnly = false; retire(session); session.paused = true; return; }
+        if (message.paused) { session.captureCadence = undefined; session.probing = undefined; clearKeepalive(session); stopAudio(session, true); session.rtc?.close(); session.rtc = undefined; session.rtcProbe?.close(); session.rtcProbe = undefined; session.rtcOnly = false; retire(session); session.paused = true; return; }
         session.paused = false; await restart(session, message.streamGeneration, session.geometryRevision); return;
       case 'audio': {
         const audioSeq = message.audioSeq;
@@ -159,7 +180,8 @@ export function createCaptureCore(env) {
         if (!session || session.paused || !rtcEnv) { send({ type: 'rtc-failed', sessionId: message.sessionId, nonce: message.nonce }); return; }
         const isProbe = Boolean(session.rtc && session.rtcOnly);
         const rtc = new ScreenRtcSender({ command: message, send, nextSequence: () => session.nextRtcSequence++,
-          encode: session.baseEncode ?? session.encode, profile: { ...session.profile, fps: session.baseFps ?? session.profile.fps },
+          encode: session.baseEncode ?? session.encode, profile: { ...session.profile,
+            fps: session.profile.h264Only ? session.captureFps : session.baseFps, compatibilityFps: session.baseFps },
           streamGeneration: session.streamGeneration, audioTrack: isProbe ? null : (session.audioTrack ?? null), VideoFrame, OffscreenCanvas, now, perf, rtcEnv });
         if (isProbe) {
           // Keep the active UDP stream untouched while probing a candidate direct path.
@@ -318,7 +340,7 @@ export function createCaptureCore(env) {
     scheduleKeepalive(session, CAPTURE_KEEPALIVE_MS, true);
   }
 
-  async function start({ sessionId, streamGeneration, geometryRevision, codecs, encode, fps, profile, flight, adaptiveResolution }) {
+  async function start({ sessionId, probeSurface, streamGeneration, geometryRevision, codecs, encode, fps, profile, flight, adaptiveResolution }) {
     if (cancelled.delete(sessionId)) return;
     if (sessions.has(sessionId)) throw new Error('screen_capture_duplicate');
     const settings = encoderProfile(fps, profile);
@@ -326,7 +348,7 @@ export function createCaptureCore(env) {
     const ladder = adaptiveResolution === true ? screenAdaptiveResolutionLadder(baseEncode.width, baseEncode.height) : [baseEncode];
     const session = { sessionId, codecs, encode: ladder[0], baseEncode, ladder, adaptiveResolution: adaptiveResolution === true && ladder.length > 1,
       resIndex: 0, resChangedAt: -Infinity, resCalm: 0, resizing: false, resizeToken: 0, unsupportedResolutions: new Set(),
-      baseFps: settings.fps, profile: settings, interval: 1000 / settings.fps, sequence: 0, nextRtcSequence: SCREEN_RTC_SEQUENCE_START, outstanding: new Map(), pendingOutput: [],
+      captureFps: settings.fps, baseFps: settings.fps, profile: settings, interval: 1000 / settings.fps, sequence: 0, nextRtcSequence: SCREEN_RTC_SEQUENCE_START, outstanding: new Map(), pendingOutput: [],
       geometryRevision, streamGeneration: 0, paused: false, needKey: true, qp: settings.qpBase, crowded: 0, encoded: 0, calm: 0, held: undefined, dueAt: -Infinity, epoch: 0,
       // The viewer's capacity, the shortest network round trip its receipts have shown and the pace they come back at
       // (session-wide: the path and the viewer do not change with a generation).
@@ -340,18 +362,19 @@ export function createCaptureCore(env) {
     // The capture itself is constrained to the encoded size and rate: a lower
     // quality never captures full resolution only to discard it.
     const stream = await getDisplayMedia({ audio: false,
-      video: { cursor: 'always', frameRate: { max: settings.fps }, width: { max: encode.width }, height: { max: encode.height } } });
+      video: { cursor: 'always', frameRate: { max: settings.fps, ...(settings.h264Only ? { ideal: settings.fps } : {}) }, width: { max: encode.width }, height: { max: encode.height } } });
     if (!live(session, epoch)) { for (const track of stream.getTracks()) track.stop(); return; }
     const [track] = stream.getVideoTracks();
+    session.probeSurface = probeSurface === true && !canSeparateCursor(track);
     session.track = track;
     track.contentHint = 'text';
-    track.addEventListener?.('ended', () => fail(session, 'screen_capture_failed', new Error('track_ended')));
+    track.addEventListener?.('ended', () => { if (session.track === track) fail(session, 'screen_capture_failed', new Error('track_ended')); });
     // A muted track delivers nothing, so re-sending stops at once. If it stays
     // muted, the target's stale-capture check ends control (no captured
     // heartbeat for SCREEN_FRAME_FRESH_MS + 500 ms) with `screen_frame_stale`;
     // if it unmutes inside that grace, re-sending resumes with the held picture.
-    track.addEventListener?.('mute', () => pauseKeepalive(session));
-    track.addEventListener?.('unmute', () => { if (session.lastFrame || session.keepaliveCanvas) scheduleKeepalive(session, 50, true); });
+    track.addEventListener?.('mute', () => { if (session.track === track) pauseKeepalive(session); });
+    track.addEventListener?.('unmute', () => { if (session.track === track && (session.lastFrame || session.keepaliveCanvas)) scheduleKeepalive(session, 50, true); });
     const actual = track.getSettings?.() ?? {};
     session.canvas = new OffscreenCanvas(encode.width, encode.height);
     session.context = session.canvas.getContext('2d', { alpha: false, desynchronized: true });
@@ -615,25 +638,56 @@ export function createCaptureCore(env) {
     if (trackLive(session.track) && (session.lastFrame || session.keepaliveCanvas)) scheduleKeepalive(session, 50, true);
   }
 
+  // Sample real capture arrivals, never static keepalives or transport
+  // receipts. Two motion windows near 30 FPS justify one bounded comparison.
+  function observeCapture(session, at) {
+    const sample = session.captureCadence ??= { at, frames: 0, slow: 0 };
+    const elapsed = at - sample.at;
+    if (elapsed >= 500) {
+      const fps = sample.frames * 1000 / elapsed;
+      sample.fps = fps;
+      sample.slow = elapsed <= 800 && fps >= 22 && fps <= 38 ? sample.slow + 1 : 0;
+      sample.frames = 0;
+      sample.at = at;
+      if (sample.slow >= 2 && !session.probing) {
+        session.probing = session.streamGeneration;
+        send({ type: 'surface-probe', sessionId: session.sessionId });
+      }
+    }
+    sample.frames++;
+  }
+
   async function read(session, track) {
     // At most one queued frame. captureMs is the target OS Unix time when the
-    // frame leaves Chromium's capture queue and is never re-stamped later.
-    const reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader();
+    // frame leaves the capture queue and is never re-stamped later.
+    const reader = session.surface ?? new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader();
     session.reader = reader;
     for (;;) {
       let result;
-      try { result = await reader.read(); } catch (error) { if (sessions.get(session.sessionId) === session) fail(session, 'screen_capture_failed', error); return; }
+      try { result = await reader.read(); } catch (error) { if (session.track === track && sessions.get(session.sessionId) === session) fail(session, 'screen_capture_failed', error); return; }
+      if (session.track !== track) { result.value?.close(); return; }
       if (result.done) { if (sessions.get(session.sessionId) === session) fail(session, 'screen_capture_failed', new Error('capture_done')); return; }
       const frame = result.value, captureMs = now(), capturePerf = perf();
       if (sessions.get(session.sessionId) !== session || session.paused || !session.encoder && !session.rtc && !session.rtcProbe) { frame.close(); if (sessions.get(session.sessionId) !== session) return; continue; }
+      if (session.probeSurface && !session.surface) observeCapture(session, capturePerf);
       const prevFeedPerf = session.lastFeedPerf;
       const rawTs = Number.isFinite(frame.timestamp) ? frame.timestamp : undefined;
       let inputFrame = frame;
-      let effectiveTs = rawTs;
+      // Chromium can timestamp from track start while native surfaces use
+      // OS uptime. Map that epoch once, preserving native spacing and the
+      // existing RTP timeline. Leave aligned clocks untouched.
+      const previousTs = session.lastFrameTimestamp;
+      const elapsedUs = Number.isFinite(prevFeedPerf) ? Math.round(Math.max(0, capturePerf - prevFeedPerf) * 1000) : 0;
+      if (session.surface && session.surfaceOffset === undefined && rawTs !== undefined) {
+        const offset = previousTs === undefined ? 0 : previousTs + elapsedUs - rawTs;
+        session.surfaceOffset = Math.abs(offset) > 100_000 ? offset : 0;
+      }
+      let effectiveTs = rawTs === undefined ? undefined : rawTs + (session.surfaceOffset ?? 0);
       if (effectiveTs === undefined || (session.lastFrameTimestamp !== undefined && effectiveTs <= session.lastFrameTimestamp)) {
-        const baseTs = session.lastFrameTimestamp ?? 0;
-        const elapsedUs = Number.isFinite(prevFeedPerf) ? Math.round(Math.max(0, capturePerf - prevFeedPerf) * 1000) : 0;
+        const baseTs = previousTs ?? 0;
         effectiveTs = Math.max(baseTs + 1000, baseTs + elapsedUs);
+      }
+      if (effectiveTs !== rawTs) {
         try {
           const wrapped = new VideoFrame(frame, { timestamp: effectiveTs });
           frame.close();
@@ -907,7 +961,7 @@ export function createCaptureCore(env) {
     sessions.delete(session.sessionId);
     timers.clearInterval(session.adapt);
     retire(session);
-    try { session.reader?.cancel(); } catch { /* closed */ }
+    try { session.reader?.cancel?.(); } catch { /* closed */ }
     session.track?.stop();
   }
   return { handle, sessions };

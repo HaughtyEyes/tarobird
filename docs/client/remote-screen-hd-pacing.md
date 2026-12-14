@@ -104,6 +104,61 @@ controls.
    resets the resize cooldown so a previous session timer cannot send a
    new size inside the Hub's 1.5 s exclusion window.
 
+## Native capture on desktop
+
+[KuKu's macOS callback](https://github.com/kukuvm/kuku-remote/blob/b79ce987abc3030cae05e74395fa36babd8a3707/src-tauri/src/macos_capture.m#L761-L805)
+passes an image buffer to VideoToolbox. Its
+[Windows backend](https://github.com/kukuvm/kuku-remote/blob/b79ce987abc3030cae05e74395fa36babd8a3707/src-tauri/src/desktop_host_windows.rs#L8550-L8715)
+can switch between DXGI Desktop Duplication, Windows Graphics Capture
+and GDI. TaroBird can similarly own the source. Its existing WebRTC
+sender takes a video track, so injecting a native H.264 bitstream would
+also require changing the media transport and its frame receipts. The
+desktop change keeps both encoders and delivers GPU-backed VideoFrames
+to them through [Electron sharedTexture](https://www.electronjs.org/docs/latest/api/shared-texture).
+
+- On macOS 13+ the [ScreenCaptureKit producer](../../client/src-desktop-native/src/screen_surface.m)
+  selects the granted display by ID, checks existing capture access and
+  holds the BGRA pixel buffer until the final GPU reference is released.
+  [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos)
+  scales to the requested size. The capture interval allows four extra
+  samples per second to cover refresh jitter. Output remains capped at 60.
+- On Windows the [WGC producer](../../client/src-desktop-native/src/surface_windows.rs)
+  uses the existing physical monitor match, a free-threaded
+  [capture frame pool](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture)
+  and a bounded D3D11 texture pool. A GPU copy with a fence makes each
+  shared handle independent of the short-lived WGC frame. A size mismatch
+  (including 4K to 2K scaling), unsupported API or failed device setup
+  leaves Chromium in charge. The Windows WARP test checks the handles,
+  pixels and reuse on a second device. It does not exercise monitor
+  capture, hardware encoding or the Electron GPU process.
+- Only the desktop main process chooses the source and sees native
+  handles. The sandbox receives transferable frames for its current
+  binding. At most three surface leases are in flight, plus a replaceable
+  pending sample. Pausing drops the stream. On resume a fresh binding
+  rejects late frames. A native error after takeover ends the session.
+  A blocked transfer has a deadline while a static desktop can stay idle.
+  Audio, input grants, CLI behavior and the wire protocol are unchanged.
+
+The HD request specifies both ideal and maximum frame rate. Only HD
+sessions requesting 60 FPS without a separately controllable cursor
+qualify. Two consecutive 500–800 ms intervals of 22–38 real capture FPS
+trigger one comparison. Keepalives do not count. The original stream
+continues until the renderer measures at least 46 native FPS over
+500–800 ms. Recheck the original cadence, generation and live track at
+takeover. A failed comparison or 1.8 s startup timeout retains the
+original stream. Never infer the speed of a desktop from static content.
+
+The TCP fallback rate previously limited the WebRTC probe. Probe the HD
+H.264 capture target independently, with level 5.2 for 3072 × 1920 at
+60 FPS and 5.1 at 30 FPS. Try a lower known TCP rate only on explicit
+rejection. VP8 stays at 30 FPS or less. On adaptive routes the sender
+ramps from the observed source FPS over 2.4 s to limit a burst at
+takeover. A LAN sender that already relinquished its pinned estimate
+after congestion takes 4.8 s. A healthy pinned LAN can step up immediately.
+On the 3K relay path, WebRTC gets a resolution preference to preserve
+desktop detail within the existing 9 Mbit/s ceiling. Under load this
+can trade frame rate for sharpness. Other HD paths stay balanced.
+
 ## Reproducing the lab
 
 Use Node 24 with the project dependencies, an isolated lab directory and
@@ -152,3 +207,33 @@ connected and video kept decoding. The receiver now matches recent
 successful paints by exact timestamp. The history is bounded by attempt,
 age and count. It contains no pixels and does not extend the Host's
 control freshness window.
+
+## Reproducing a slow browser source
+
+Use a separate lab build in a private scratch directory. Its monitor
+path is compiled out. It accepts only the fixture's own window. The
+normal add-on rejects window IDs. On macOS the fixture uses the current
+process content API available from 14.4. On Windows use the built DLL
+instead of the dylib and a desktop with WGC and hardware D3D11.
+
+```sh
+export CARGO_TARGET_DIR="$LAB/surface-target.noindex"
+cargo build --locked --lib --features screen-lab \
+  --manifest-path client/src-desktop-native/Cargo.toml
+cp "$CARGO_TARGET_DIR/debug/libtarobot_desktop_native.dylib" "$LAB/surface-lab.node"
+```
+
+Run the LAN command above with `--limit-browser-capture`, then repeat
+with both `--limit-browser-capture` and `--surface-lab "$LAB/surface-lab.node"`.
+Only the Chromium source is constrained to 30 FPS. The synthetic content,
+native source, encoders and viewer keep their original timing. Confirm
+`native surface active` in the target log separately for each transport.
+Run with only `--surface-lab` for a healthy-source control. The relay
+smoke command accepts `--surface-lab "$LAB/surface-lab.node"`, applies
+the same browser constraint and asserts takeover. Use a sustained window
+long enough for the comparison and warm-up.
+
+The benchmark counts distinct pictures at the viewer. Relay smoke FPS
+counts decoded frames and checks confirmed control separately. Avoid
+comparing these two counters directly. The synthetic window cannot
+establish a real monitor or WAN frame rate.

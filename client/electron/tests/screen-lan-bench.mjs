@@ -17,6 +17,7 @@ import { networkInterfaces } from 'node:os';
 import { createSocket as createUdpSocket } from 'node:dgram';
 import { createHash, createHmac, randomUUID, sign } from 'node:crypto';
 import { crc32 } from 'node:zlib';
+import { limitBrowserCapture } from './screen-surface-fixture.mjs';
 import { parseArgs } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +36,7 @@ import { helperEnvironment } from '../helper-rpc.mjs';
 const { values } = parseArgs({ options: { lab: { type: 'string' }, electron: { type: 'string' }, bind: { type: 'string' }, port: { type: 'string' }, quality: { type: 'string' },
   'source-size': { type: 'string' }, 'local-viewer': { type: 'string' }, plan: { type: 'string' }, label: { type: 'string' }, 'source-clock': { type: 'string' }, 'timeout-min': { type: 'string' },
   'target-fieldtrials': { type: 'string' }, 'viewer-fieldtrials': { type: 'string' }, rounds: { type: 'string' }, 'target-app-trials': { type: 'boolean' },
-  'shape-kbps': { type: 'string' }, 'local-shape-ip': { type: 'string' }, 'shape-queue-ms': { type: 'string' }, 'main-hints': { type: 'boolean' } } });
+  'surface-lab': { type: 'string' }, 'limit-browser-capture': { type: 'boolean' }, 'shape-kbps': { type: 'string' }, 'local-shape-ip': { type: 'string' }, 'shape-queue-ms': { type: 'string' }, 'main-hints': { type: 'boolean' } } });
 const usage = 'usage: --lab <dir.noindex> --electron <executable> --bind <LAN IPv4> [--port 47800] [--quality smooth|balanced|qhd|sharp] [--source-size WxH] [--local-viewer headless|headed|none] [--plan default|burst|steady|<json>|<file>] [--label text] [--target-fieldtrials "<trials>"] [--target-app-trials] [--viewer-fieldtrials "<trials>"] [--shape-kbps N [--shape-queue-ms 300] [--local-shape-ip <interface IPv4>]] [--main-hints]';
 // --shape-kbps: the UDP (WebRTC) media goes through a userspace UDP proxy on the bind address whose
 // target -> viewer direction is a token bucket of N kbps with a FIFO capped at --shape-queue-ms of data.
@@ -132,6 +133,7 @@ const CAPTURE_STATS_BANNER = `(() => {
       const dt = (now.at - p.at) / 1000, enc = d('framesEncoded'), pk = d('packetsSent');
       const r = v => v === undefined || !Number.isFinite(v) ? undefined : Math.round(v * 10) / 10;
       console.log('BENCHSTAT ' + JSON.stringify({ kind: 'sender', at: now.at, pc: entry.id,
+        encoder: out.encoderImplementation, efficient: out.powerEfficientEncoder,
         targetKbps: r(out.targetBitrate / 1000), kbps: r(d('bytesSent') * 8 / 1000 / dt), encFps: r(enc / dt), sentFps: r(d('framesSent') / dt),
         huge: d('hugeFramesSent'), keys: d('keyFramesEncoded'), encMs: enc ? r(d('totalEncodeTime') / enc * 1000) : undefined,
         sendDelayMs: pk ? r(d('totalPacketSendDelay') / pk * 1000) : undefined, qlr: out.qualityLimitationReason, qlrChanges: out.qualityLimitationResolutionChanges,
@@ -294,7 +296,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), electronDir = path.di
 await mkdir(capture, { recursive: true });
 await Promise.all([
   build({ entryPoints: [path.join(electronDir, 'screen-capture-page.mjs')], outfile: path.join(capture, 'capture.js'), bundle: true, format: 'iife', platform: 'browser', target: 'chrome140', logLevel: 'error',
-    banner: { js: CAPTURE_STATS_BANNER } }),
+    banner: { js: (values['limit-browser-capture'] ? limitBrowserCapture : '') + CAPTURE_STATS_BANNER } }),
   build({ entryPoints: [path.join(electronDir, 'screen-capture-preload.mjs')], outfile: path.join(app, 'capture-preload.cjs'), bundle: true, format: 'cjs', platform: 'node', external: ['electron'], logLevel: 'error' }),
   build({ entryPoints: [path.join(here, 'screen-lan-bench-main.mjs')], outfile: path.join(app, 'main.mjs'), bundle: true, format: 'esm', platform: 'node',
     external: ['electron'], banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' }, logLevel: 'error' }),
@@ -302,6 +304,10 @@ await Promise.all([
   cp(path.join(electronDir, 'screen-capture.html'), path.join(capture, 'capture.html')),
   writeFile(path.join(app, 'package.json'), JSON.stringify({ name: 'tarobird-screen-lan-bench', main: 'main.mjs', type: 'module' })),
 ]);
+if (values['surface-lab']) {
+  if (!bind.startsWith('127.') || !hd || localViewer === 'none') throw new Error('screen lab needs a loopback HD run');
+  await cp(values['surface-lab'], path.join(app, 'surface-lab.node'));
+}
 const viewerScript = await readFile(path.join(run, 'viewer.js'));
 // One self-signed certificate for the page server and the Hub listener.
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'bench.key', '-out', 'bench.pem', '-days', '2', '-subj', '/CN=TaroBird LAN bench',
@@ -608,7 +614,7 @@ try {
 
   const electronLog = path.join(run, 'electron.log');
   // 1:1 device pixels for the synthetic source (see the bench main).
-  child = spawn(values.electron, ['--force-device-scale-factor=1', ...(targetFieldTrials ? [`--force-fieldtrials=${targetFieldTrials}`] : []), ...(values['target-app-trials'] ? ['--bench-app-trials'] : []), app, hostDir, quality, String(sourceW), String(sourceH), run, sourceClock], { env: helperEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] });
+  child = spawn(values.electron, ['--force-device-scale-factor=1', ...(targetFieldTrials ? [`--force-fieldtrials=${targetFieldTrials}`] : []), ...(values['target-app-trials'] ? ['--bench-app-trials'] : []), app, hostDir, quality, String(sourceW), String(sourceH), run, sourceClock, ...(values['surface-lab'] ? ['surface'] : [])], { env: helperEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] });
   let lastEcho = 0;
   const tee = chunk => {
     void appendFile(electronLog, chunk);

@@ -516,7 +516,7 @@ export class ScreenService {
       // The session's fixed quality sets the real capture constraints, encoder
       // size, frame rate and quantizer/bitrate (omitted = legacy balanced).
       const profile = screenQualityProfile(quality);
-      this.capture.start({ sessionId: session.id, display, streamGeneration: record.streamGeneration, codecs, encode: encodeSize(display, profile),
+      this.capture.start({ sessionId: session.id, display, physical: this.geometry.physical(display.id), streamGeneration: record.streamGeneration, codecs, encode: encodeSize(display, profile),
         // The Host names a byte budget only when it is not the default; the encoder paces itself 15% below it.
         fps: this.#hostRate ? profile.fps : Math.min(profile.fps, SCREEN_LEGACY_FPS), profile: { quality: quality ?? SCREEN_DEFAULT_QUALITY, qpBase: profile.qpBase, qpMax: profile.qpMax, bitrate: profile.bitrate, h264Only: profile.h264Only,
           ...(mediaBytesPerMs ? { bytesPerMs: Math.floor(mediaBytesPerMs * PACE_SHARE) } : {}) }, ...(flight ? { flight } : {}), ...(adaptiveResolution ? { adaptiveResolution: true } : {}) })

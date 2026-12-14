@@ -13,7 +13,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 
 /** Fake browser APIs: encoders record encodes; tests emit their output. */
-function browser({ configGate, rtcEnv } = {}) {
+function browser({ configGate, rtcEnv, claimSurface } = {}) {
   const sent = [], encoders = [], frames = [], timers = [];
   let clock = 1_800_000_000_000, perf = 0, pushFrame;
   class Encoder {
@@ -32,7 +32,7 @@ function browser({ configGate, rtcEnv } = {}) {
       this.readable = { getReader: () => ({ read: () => new Promise(resolve => { pushFrame = value => resolve(value === undefined ? { done: true } : { value, done: false }); }), cancel() {} }) };
     }
   }
-  const core = createCaptureCore({ send: m => sent.push(m), getDisplayMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }),
+  const core = createCaptureCore({ send: m => sent.push(m), claimSurface, getDisplayMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }),
     VideoEncoder: Encoder, VideoFrame: class { constructor() { this.close = () => {}; } }, OffscreenCanvas: class { getContext() { return { drawImage() {} }; } },
     MediaStreamTrackProcessor: Processor, writeScreenFrame, now: () => Math.round(clock), perf: () => perf, ...(rtcEnv ? { rtcEnv } : {}),
     timers: { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {} } });
@@ -2223,4 +2223,77 @@ test('static screen keepalive preserves coherent monotonic timestamps across tra
   assert.equal(timeTicks.timestamps[1] - timeTicks.timestamps[0], 750_000);
   assert.equal(timeTicks.timestamps[2] - timeTicks.timestamps[1], 750_000);
   assert.equal(timeTicks.timestamps[3], ticksBase + 1_700_000);
+});
+
+for (const behavior of ['slow', 'recovered', 'idle', 'fast', 'reset', 'separate pointer']) {
+  test('surface comparison preserves an admitted session and its encoder: ' + behavior, async () => {
+    let accept;
+    const surface = { readyState: 'live', stopped: false, stop() { this.stopped = true; },
+      read: () => new Promise(resolve => { accept = value => resolve({ value }); }) };
+    const b = browser({ claimSurface: (sessionId, token) => {
+      assert.equal(sessionId, 's1');
+      assert.equal(token, 'current');
+      return surface;
+    } });
+    b.track.readyState = 'live';
+    if (behavior === 'separate pointer') {
+      b.track.applyConstraints = async () => {};
+      b.track.getCapabilities = () => ({ cursor: ['never', 'always'] });
+    }
+    await start(b, { fps: 60, probeSurface: true, profile: { quality: 'qhd', h264Only: true } });
+    const push = async ms => { b.advance(ms); b.push(b.frame()); await tick(); };
+    for (let i = 0; i < 74; i++) await push(behavior === 'idle' ? 500 : behavior === 'fast' ? 17 : 34);
+    const slow = !['fast', 'idle', 'separate pointer'].includes(behavior);
+    assert.equal(b.sent.filter(m => m.type === 'surface-probe').length, Number(slow));
+    if (behavior === 'recovered') for (let i = 0; i < 62; i++) await push(17);
+    if (behavior === 'reset') await b.core.handle({ type: 'reset', sessionId: 's1', streamGeneration: 2, geometryRevision: 1 });
+    const previous = b.core.sessions.get('s1').encoder;
+    await b.core.handle({ type: 'surface-switch', sessionId: 's1', token: 'current' });
+    const selected = behavior === 'slow';
+    assert.equal(b.sent.at(-1).type, selected ? 'capture-backend' : 'surface-decline');
+    assert.equal(b.track.stopped, selected);
+    assert.equal(b.core.sessions.get('s1').encoder, previous);
+    if (selected) {
+      const stale = b.frame();
+      b.push(stale);
+      await tick();
+      assert.equal(stale.closed, true);
+      const session = b.core.sessions.get('s1');
+      const previousTs = session.lastFrameTimestamp;
+      b.advance(16);
+      const nativeTs = 86_400_000_000;
+      accept({ ...b.frame(), timestamp: nativeTs });
+      await tick();
+      assert.equal(b.sent.at(-1).type, 'captured');
+      assert.equal(session.lastFrameTimestamp, previousTs + 16_000);
+      b.advance(18);
+      accept({ ...b.frame(), timestamp: nativeTs + 16_667 });
+      await tick();
+      assert.equal(session.lastFrameTimestamp, previousTs + 16_000 + 16_667);
+    }
+    await b.core.handle({ type: 'stop', sessionId: 's1' });
+    assert.equal(surface.stopped, selected);
+    assert.ok(!b.sent.some(m => m.type === 'ended'));
+  });
+}
+test('a faster capture ramps up on adaptive paths and steps up directly on healthy LAN', async () => {
+  for (const tripped of [undefined, true, false]) {
+    let now = 0;
+    const sender = new ScreenRtcSender({
+      command: {}, encode: { width: 2560, height: 1440 }, profile: { h264Only: true, fps: 60 },
+      VideoFrame: class { close() {} }, perf: () => now,
+    });
+    sender.peer = { connectionState: 'connected' };
+    sender.writer = { write: async () => {} };
+    if (tripped !== undefined) sender.lanGuard = { state: { tripped } };
+    sender.onCaptureSwitch(30);
+    for (const [at, target] of [[0, 30], [1200, 45], [2400, 60]]) {
+      now = tripped ? at * 2 : at;
+      sender.sample({ visibleRect: sender.encode }, now, 1);
+      await tick();
+      const fps = 1000 / (sender.nextSampleAt - now);
+      assert.ok(Math.abs(fps - (tripped === false ? 60 : target)) < 0.01);
+    }
+    assert.equal(sender.captureRamp, undefined);
+  }
 });
