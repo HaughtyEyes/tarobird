@@ -58,6 +58,21 @@ test("a plain-text question waits on the canvas and is answered from the focus c
   await expect(page.getByRole("button", { name: "1 个节点在等你" })).toHaveCount(0);
 });
 
+test("the minimap leaves the reply action clickable in short desktop windows", async ({ page }) => {
+  for (const viewport of [{ width: 1120, height: 590 }, { width: 1190, height: 680 }]) {
+    const node = await open(page, "zh", viewport);
+    const map = page.locator(".teamwork-minimap");
+    await expect(map).toBeVisible();
+    await node.getByRole("button", { name: "去回复" }).click({ timeout: 5000 });
+    const card = page.getByTestId("teamwork-focus-card");
+    await expect(card.getByRole("textbox", { name: "回复 Codex" })).toBeVisible();
+    await card.getByRole("button", { name: "不用回，直接继续" }).click();
+    await expect(node.locator(".teamwork-approval-callout")).toHaveCount(0);
+    await expect(map).toBeVisible();
+    await expect(map).toHaveCSS("translate", "none");
+  }
+});
+
 test("continuing without a reply accepts the current answer", async ({ page }) => {
   const node = await open(page, "zh", { width: 1320, height: 800 });
   await node.getByRole("button", { name: "去回复" }).click();

@@ -185,6 +185,34 @@ const NODE_DRAG_THRESHOLD_PX = 4;
 const NO_PERMISSION_CHECKS: TeamworkCrossHostPermissionCheck[] = [];
 
 const MOBILE_SHEET_MEDIA = "(max-width: 760px)";
+
+function positionMinimapAboveWaitingActions(stage: HTMLElement) {
+  const map = stage.querySelector<HTMLElement>(".teamwork-minimap");
+  if (!map) return;
+  const buttons = stage.querySelectorAll(".teamwork-approval-callout button");
+  if (!buttons.length) {
+    map.style.translate = "";
+    map.style.visibility = "";
+    return;
+  }
+  // Measure the unshifted anchor so panning back or resizing restores the normal position.
+  const bounds = stage.getBoundingClientRect();
+  const left = bounds.left + map.offsetLeft;
+  const right = left + map.offsetWidth;
+  const height = map.offsetHeight;
+  const anchor = bounds.top + map.offsetTop;
+  const gap = 8;
+  const actions = Array.from(buttons, button => button.getBoundingClientRect())
+    .filter(rect => rect.right + gap > left && rect.left - gap < right)
+    .sort((a, b) => b.top - a.top);
+  let top = anchor;
+  for (const rect of actions) {
+    if (rect.bottom + gap > top && rect.top - gap < top + height) top = rect.top - gap - height;
+  }
+  map.style.translate = top === anchor ? "" : `0 ${top - anchor}px`;
+  map.style.visibility = top < anchor && top < bounds.top + gap ? "hidden" : "";
+}
+
 function subscribeMobileSheet(notify: () => void): () => void {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
   const query = window.matchMedia(MOBILE_SHEET_MEDIA);
@@ -985,6 +1013,7 @@ export function TeamworkWorkspace({
     if (!stage || !commandBar) return;
     stage.style.setProperty("--teamwork-command-height", `${commandBar.offsetHeight}px`);
     if (stage.clientHeight <= 0) return;
+    positionMinimapAboveWaitingActions(stage);
     const stageRect = stage.getBoundingClientRect();
     const barRect = commandBar.getBoundingClientRect();
     const availableAbove = Math.floor(barRect.top - stageRect.top - 16);
@@ -2543,6 +2572,12 @@ export function TeamworkWorkspace({
     const maxY = Math.max(...config.nodes.map(n => n.y + NODE_HEIGHT)) + 80;
     return { minX, minY, width: Math.max(400, maxX - minX), height: Math.max(260, maxY - minY) };
   }, [config.nodes]);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || waitingPanelOpen) return;
+    positionMinimapAboveWaitingActions(stage);
+  }, [activeWaitingNodes, waitingPanelOpen, viewport, nodeSizes, animatingLayout, locale]);
 
   const renderPastGoalsPanel = (isSheet: boolean) => (
     <div
