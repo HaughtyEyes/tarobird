@@ -1,4 +1,5 @@
 import {
+  TEAMWORK_CONTINUE_CAPABILITY,
   TEAMWORK_PARTICIPANT_CAPABILITY,
   teamworkCoordinator,
   teamworkParticipantId,
@@ -155,6 +156,23 @@ export async function stopParticipantRun(
   if (stopped.id !== run.id || stopped.workflowId !== run.workflowId || stopped.cancellationAttempt !== run.cancellationAttempt
     || stopped.status === "running" || stopped.status === "watching") throw new HubHttpError(409, "teamwork_stop_stale");
   return stopped;
+}
+
+export function canWakeCoordinator(route: ParticipantRoute | undefined, hosts: readonly AdhdHost[]): boolean {
+  if (!route) return false;
+  const owner = participantOwner(route.coordinatorKey, hosts);
+  return !!owner && owner.key === route.coordinatorScope &&
+    !!onlineTeamworkConnection(owner)?.state.hostCapabilities?.includes(TEAMWORK_CONTINUE_CAPABILITY);
+}
+
+export async function resumeParticipantRun(
+  route: ParticipantRoute, origin: TeamworkStorageTarget, getHosts: GetHosts,
+  runId: string, nodeId: string, round: number,
+): Promise<void> {
+  if (!canWakeCoordinator(route, getHosts())) throw new HubHttpError(0, "teamwork_participant_offline");
+  const result = await participantRequest(route, origin, getHosts, route.coordinatorKey, route.coordinatorScope, `${ROUTE}/resume`,
+    { originKey: route.originKey, workflowId: route.workflowId, runId, input: { nodeId, round } });
+  if (!result || typeof result !== "object" || !("ok" in result) || result.ok !== true) throw new HubHttpError(409, "teamwork_retry_conflict");
 }
 
 export async function replyParticipantRun(

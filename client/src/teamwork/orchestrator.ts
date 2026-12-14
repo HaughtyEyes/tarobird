@@ -15,6 +15,7 @@ import {
   finishTeamworkManualRun,
   recordTeamworkFeedback,
   recordTeamworkOneWayReview,
+  teamworkContinuation,
   teamworkDependencies,
   teamworkDependenciesReady,
   teamworkWorkflowConfigSchema,
@@ -1794,6 +1795,10 @@ export class TeamworkOrchestrator {
     if (!input.workflow.nodes.some(n => n.id === input.nodeId) || this.running || this.retrying) return;
     const workflow = teamworkWorkflowConfigSchema.parse(input.workflow);
     workflow.nodes = teamworkDisplayNodes(workflow.nodes, input.callbacks.getHosts());
+    const resuming = input.run.nodeStates[input.nodeId]?.error === "node_host_disconnected";
+    if (resuming && teamworkContinuation(workflow, input.run, input.nodeId) !== "continue") {
+      throw new Error("teamwork_previous_turn_unconfirmed");
+    }
     this.retrying = true;
     const retryController = new AbortController();
     const parentAbort = () => retryController.abort();
@@ -1845,6 +1850,11 @@ export class TeamworkOrchestrator {
       if (!targetNode) return;
       visitedInRetry.add(targetNodeId);
       const previous = input.run.nodeStates[targetNodeId];
+      // A downstream branch may already have run via an "any" join. Never replay it
+      // as a side effect of continuing a different node.
+      if (targetNodeId !== input.nodeId && previous && (resuming || previous.error === "node_host_disconnected")
+        && (previous.startedAt !== undefined || previous.lastInputClientMsgId || previous.lastInputMessageId
+          || previous.lastMessageId || previous.roundsCompleted || previous.pendingApproval)) return;
       // An Agent replaced in place gets the retry in its own chat; the old turn cannot block it.
       const priorTurnMayStillRun = previous && previous.status !== "completed" &&
         !inputSentElsewhere(previous.lastInputClientMsgId, targetNode) &&

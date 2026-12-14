@@ -6,6 +6,16 @@ const empty = z.object({}).strict(), id = z.string().max(128), host = z.string()
 // Same identity the installer stamps (windows_identity.rs STUB_CLSID, windows_payload.rs APP_ID).
 export const WINDOWS_APP_ID = 'com.tarobot.client';
 export const WINDOWS_TOAST_ACTIVATOR = '{5E8C5C51-D485-4C46-B76A-02547BCD6776}';
+const routeId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const notice = z.object({
+  id, hostId: host, title: z.literal('TaroCub'), body: z.string().max(200),
+  kind: z.enum(['answer', 'action', 'error']), at: z.number().int().nonnegative(),
+});
+const messageNotice = notice.extend({ conversationId: id, messageId: id }).strict();
+const teamworkNotice = notice.extend({
+  id: routeId,
+  teamwork: z.object({ ownerId: routeId, workflowId: routeId, runId: routeId, nodeId: routeId.optional() }).strict(),
+}).strict();
 const schemas = {
   desktop_notifications_supported: empty, desktop_notification_context: empty, desktop_notification_peek: empty,
   // `confirmation`: localized body of the one Windows registration toast. Only
@@ -14,10 +24,7 @@ const schemas = {
     .refine(args => args.request || !args.confirmation),
   desktop_notification_ack: z.object({ id }).strict(),
   desktop_notification_clear: z.object({ documentId: id, hostId: host.optional() }).strict(),
-  desktop_notification_show: z.object({ documentId: id, notice: z.object({
-    id, hostId: host, conversationId: id, messageId: id, title: z.literal('TaroCub'), body: z.string().max(200),
-    kind: z.enum(['answer', 'action', 'error']), at: z.number().int().nonnegative(),
-  }).strict() }).strict(),
+  desktop_notification_show: z.object({ documentId: id, notice: z.union([messageNotice, teamworkNotice]) }).strict(),
   // Windows only. Path-free native status for support; adds the OS version only.
   desktop_notification_diagnostics: empty,
   // Windows only, after the user clicked "Create shortcut and turn on" (e.g. a
@@ -99,7 +106,9 @@ export class DesktopNotifications {
           this.#linuxPendingAction = {
             id: randomUUID(),
             at: Date.now(),
-            target: { hostId: notice.hostId, conversationId: notice.conversationId, messageId: notice.messageId },
+            target: 'teamwork' in notice
+              ? { hostId: notice.hostId, teamwork: notice.teamwork }
+              : { hostId: notice.hostId, conversationId: notice.conversationId, messageId: notice.messageId },
           };
           if (!this.window.isDestroyed()) {
             if (this.window.isMinimized()) this.window.restore();

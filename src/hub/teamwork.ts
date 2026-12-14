@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import {
   settleStoppedTeamworkRun,
   teamworkClaimRetrySchema,
+  teamworkContinuation,
   teamworkCreateSchema,
   teamworkDeleteSchema,
   teamworkDetailSchema,
@@ -46,6 +47,19 @@ type RunRow = {
   retry_claim_id: string | null;
 };
 
+// A saved edit may keep node IDs while replacing a Bot. Remember which retained
+// runs predate the last routing change, without changing legacy run JSON.
+const editedRoutesKey = (workflowId: string) => "teamwork:edited-routes:" + workflowId;
+function routesChanged(before: TeamworkWorkflow, after: Pick<TeamworkWorkflow, "nodes" | "edges">): boolean {
+  const prior = new Map(before.nodes.map(node => [node.id, node]));
+  if (prior.size !== after.nodes.length || JSON.stringify(before.edges) !== JSON.stringify(after.edges)) return true;
+  return after.nodes.some(node => {
+    const old = prior.get(node.id);
+    // A Bot node receives its initial conversation binding during execution.
+    return !old || old.kind !== node.kind || old.hostPublicKey !== node.hostPublicKey || old.botId !== node.botId
+      || (old.conversationId !== node.conversationId && !(old.kind === "bot" && !old.conversationId));
+  });
+}
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 // A 1.9.0 reader rejects the entire detail if even a historical node has
@@ -150,6 +164,12 @@ export class HubTeamworkWorkflows {
       await this.store.requireOwner(userId);
       const row = await this.findRow(userId, id);
       if (row.revision !== input.revision) throw new HubError("teamwork_conflict", 409);
+      if (routesChanged(this.workflowFromRow(row), input.config)) {
+        const runs = await this.db.all<{ id: string }>(
+          "SELECT id FROM teamwork_runs WHERE owner_id=? AND workflow_id=?", [userId, id]);
+        if (runs.length) await this.db.run("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
+          [editedRoutesKey(id), JSON.stringify(runs.map(run => run.id))]);
+      }
       const next: WorkflowRow = {
         ...row,
         revision: newId("rev"),
@@ -196,6 +216,7 @@ export class HubTeamworkWorkflows {
       const row = await this.findRow(userId, id);
       if (row.revision !== input.revision) throw new HubError("teamwork_conflict", 409);
       await this.requireNoActiveRun(userId, id);
+      await this.db.run("DELETE FROM meta WHERE key=?", [editedRoutesKey(id)]);
       await this.db.run("DELETE FROM teamwork_runs WHERE workflow_id=? AND owner_id=?", [id, userId]);
       await this.db.run("DELETE FROM teamwork_workflows WHERE id=? AND owner_id=?", [id, userId]);
       return { ok: true as const };
@@ -273,7 +294,13 @@ export class HubTeamworkWorkflows {
       const node = run.nodeStates[input.nodeId];
       const workflow = this.workflowFromRow(row);
       if (teamworkUnboundedCycles(workflow).length) throw new HubError("teamwork_unbounded_cycle", 400);
-      if (run.status !== "failed" || run.snapshotSequence !== input.expectedSequence || node?.status !== "failed" ||
+      if (node?.error === "node_host_disconnected") {
+        const changed = await this.db.get<{ value: string }>("SELECT value FROM meta WHERE key=?", [editedRoutesKey(workflowId)]);
+        if (changed && JSON.parse(changed.value).includes(run.id)) throw new HubError("teamwork_conflict", 409);
+      }
+      const retryable = node?.error === "node_host_disconnected"
+        ? teamworkContinuation(workflow, run, input.nodeId) === "continue" : node?.status === "failed";
+      if (run.status !== "failed" || run.snapshotSequence !== input.expectedSequence || !retryable ||
         !workflow.nodes.some(value => value.id === input.nodeId)) throw new HubError("teamwork_retry_conflict", 409);
       await this.requireNoActiveRun(userId, workflowId);
       const claimed: TeamworkRun = {

@@ -1,3 +1,5 @@
+import { TEAMWORK_CONTINUE_CAPABILITY } from "../../../src/client-protocol/teamwork-participant.js";
+import { teamworkContinuation } from "../../../src/client-protocol/teamwork.js";
 import { TEAMWORK_STOP_CAPABILITY } from "../../../src/client-protocol/teamwork-stop.js";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -29,7 +31,8 @@ const crowdedPicker = query.has("crowdedPicker");
 const watchRun = query.get("watchRun") === "1";
 const pastGoalsMode = query.get("pastGoals");
 const pastGoals = Boolean(pastGoalsMode && pastGoalsMode !== "0");
-const failedRun = query.get("failedRun") === "1";
+const disconnect = query.get("disconnect");
+const failedRun = query.get("failedRun") === "1" || Boolean(disconnect);
 const groupChat = query.get("groupChat") === "1";
 const stopReceipt = query.get("stopReceipt") === "1";
 const legacyStorage = query.get("legacyStorage") === "1";
@@ -857,6 +860,14 @@ if (failedRun) {
     },
     resolvedQuestions: [],
   };
+  if (disconnect) {
+    const run = workflow.latestRun;
+    run.error = "node_host_disconnected";
+    const node = run.nodeStates.node_win_build!;
+    node.status = "disconnected";
+    node.error = run.error;
+    if (disconnect !== "sent") delete node.lastInputClientMsgId;
+  }
 }
 if (boundTitles) {
   // A saved automatic binding and a manually linked chat, ready for a fresh run.
@@ -1236,6 +1247,7 @@ function makeConnection(kind: "mac" | "win" | "srv", online: boolean): HubConnec
     outboxRevision: 0,
     state: {
       ...(stopReceipt ? { hostCapabilities: [TEAMWORK_STOP_CAPABILITY] } : {}),
+      ...(disconnect && disconnect !== "old-host" ? { hostCapabilities: [TEAMWORK_CONTINUE_CAPABILITY] } : {}),
       status: online ? "online" : "offline",
       user: { id: query.get("fixtureOwner") ?? "owner", name: "Owner", role: "owner" },
       bots,
@@ -1558,7 +1570,7 @@ function makeConnection(kind: "mac" | "win" | "srv", online: boolean): HubConnec
             run.status !== "failed" ||
             run.snapshotSequence !== body.expectedSequence ||
             !body.nodeId ||
-            run.nodeStates[body.nodeId]?.status !== "failed" ||
+            (run.nodeStates[body.nodeId]?.status !== "failed" && teamworkContinuation(wf, run, body.nodeId) !== "continue") ||
             !wf.nodes.some(node => node.id === body.nodeId)
           ) {
             throw new HubHttpError(409, "teamwork_retry_conflict");
@@ -1880,6 +1892,14 @@ if (failedRun) {
     },
     resolvedQuestions: [],
   };
+  if (disconnect) {
+    const run = workflow.latestRun;
+    run.error = "node_host_disconnected";
+    const node = run.nodeStates.node_win_build!;
+    node.status = "disconnected";
+    node.error = run.error;
+    if (disconnect !== "sent") delete node.lastInputClientMsgId;
+  }
 }
 if (boundTitles) {
   for (const { connection } of hosts) {
@@ -2008,6 +2028,9 @@ function AppFixture() {
       {query.get("importFailure") === "1" && <Suspense fallback={null}><FailedImport /></Suspense>}
       <TeamworkWorkspace
         key={mount}
+        notificationFocus={query.has("focusNotice") ? {
+          workflowId: "tw_live_flow", runId: "twr_failed_1", nodeId: "node_win_build", requestId: 1,
+        } : undefined}
         target={fixtureTarget}
         hosts={canvasHosts}
         activeHostId="host_mac"

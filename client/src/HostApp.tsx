@@ -18,6 +18,7 @@ import type { AgentBusNavigation } from "./AgentBusList.js";
 import { TeamworkList, useTeamworkSidebarLists, type TeamworkListSource } from "./teamwork/TeamworkList.js";
 import { TeamworkErrorBoundary } from "./teamwork/TeamworkErrorBoundary.js";
 import { teamworkRuntime } from "./teamwork/runtime-manager.js";
+import { watchTeamworkNotifications, type TeamworkNotificationFocus } from "./teamwork/notifications.js";
 import { primaryTeamworkHost, teamworkStorageTarget, watchTeamworkRunWrites } from "./teamwork/storage.js";
 const TeamworkWorkspace = lazy(() => import("./teamwork/TeamworkWorkspace.js").then(m => ({ default: m.TeamworkWorkspace })));
 import type { AdhdSidebarOptions } from "./AdhdBoard.js";
@@ -272,7 +273,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     if (teamworkLeaveGuard.current) teamworkLeaveGuard.current(leave);
     else leave();
   }, []);
-  const [teamworkSelection, setTeamworkSelection] = useState<{ id?: string; scope?: string; blank?: boolean }>();
+  const [teamworkSelection, setTeamworkSelection] = useState<{ id?: string; scope?: string; blank?: boolean; notificationFocus?: TeamworkNotificationFocus }>();
   /** Opens a saved workflow, the first one, or (blank) a new unsaved draft. */
   const openTeamwork = (workflowId?: string, blank = false, scope = defaultTeamworkTarget.key) => {
     setUsageOverviewOpen(false);
@@ -839,7 +840,35 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       }
     }) : undefined;
     const scope = new ListenerScope();
-    installNativeEvents(() => pool.resume(), scope); installPushActions(scope);
+    installNativeEvents(() => pool.resume(), scope);
+    let latestTeamworkClick = 0;
+    installPushActions(scope, (target) => {
+      if (pairingRef.current) return false;
+      const entry = pool.state.hosts.find(current => current.host.id === target.hostId);
+      if (!entry || entry.host.state === "removing" || networkHostBlocked(entry, pool.localHostKey)) return true;
+      const connection = entry.connection;
+      if (entry.host.state !== "ready" || !connection || connection.state.status !== "online") return false;
+      const { ownerId, workflowId, runId, nodeId } = target.teamwork;
+      const targetScope = JSON.stringify([entry.host.publicKey, ownerId]);
+      const isCurrent = () => !connection.isClosed && !connection.identity.pendingPairing && connection.state.status === "online"
+        && teamworkStorageTarget(connection, false).key === targetScope
+        && pool.state.hosts.some(current => current.host.registrationId === entry.host.registrationId
+          && current.host.state === "ready" && current.connection === connection && !networkHostBlocked(current, pool.localHostKey));
+      if (!isCurrent()) return true;
+      const requestId = ++sequence.current;
+      latestTeamworkClick = requestId;
+      const open = () => {
+        if (requestId !== latestTeamworkClick || pairingRef.current || !isCurrent()) return;
+        setAdhd(false);
+        setOverviewExpanded(false);
+        setUsageOverviewOpen(false);
+        setTeamworkSelection({ id: workflowId, scope: targetScope, notificationFocus: { workflowId, runId, nodeId, requestId } });
+        setTeamworkOpen(true);
+      };
+      if (teamworkLeaveGuard.current) teamworkLeaveGuard.current(open);
+      else open();
+      return true;
+    });
     return () => { stopTray?.(); scope.close(); window.removeEventListener("tarocub-navigate", navigateLink); };
   }, [loading, pool, selectHost, leaveTeamworkForNavigation, widenFilterForConversation, windowsTray]);
   useEffect(() => {
@@ -847,7 +876,8 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     if (previous && !state.hosts.some((entry) => entry.host.registrationId === previous)) { setPairing(false); setManaging(false); setConnections(false); setInitialJoin(undefined); setPairingEpoch((value) => value + 1); }
     previousPairingRegistration.current = pairingRegistration ?? (state.hosts.some((entry) => entry.host.registrationId === previous && entry.host.state === "removing") ? previous : undefined);
   }, [pairingRegistration, state.hosts]);
-  const navigationAvailability = state.hosts.map((entry) => `${entry.host.id}:${entry.host.state}:${!!entry.connection}`).join("|");
+  const navigationAvailability = state.hosts.map(({ host, connection }) =>
+    `${host.id}:${host.state}:${connection?.state.status}:${connection?.sessionEpoch}`).join("|");
   useEffect(() => { if (!loading && !pairing) window.dispatchEvent(new Event("tarocub-navigation-ready")); }, [loading, pairing, navigationAvailability]);
   const create = (kind: "bot" | "group" | "direct" | "schedule", options?: { ignoreFilter?: boolean }) => {
     const scopedFilter = options?.ignoreFilter ? "" : filter;
@@ -902,6 +932,11 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       stopParticipantReads();
     };
   }, []);
+  useEffect(() => {
+    if (!loading && isDesktop()) {
+      return watchTeamworkNotifications(() => pool.state.hosts.filter(entry => !networkHostBlocked(entry, pool.localHostKey)));
+    }
+  }, [loading, pool]);
   const viewingHistory = (entry: ConnectedHost) => historyHostId === entry.host.id && networkHostBlocked(entry, localHostKey);
   // One host: no scope chrome at all (the workspace menu names it and manages
   // hosts). Several: one filter row; host sections are an optional presentation.
@@ -987,7 +1022,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     const grouping = <>{multiHost && <HostGroupingSwitch menu checked={preferences.sidebarGroupByHost} change={sidebarGroupByHost => setPreferences({ ...preferences, sidebarGroupByHost })}/>}<DisconnectedBotsSwitch menu checked={preferences.showDisconnectedBots} change={showDisconnectedBots => setPreferences({ ...preferences, showDisconnectedBots })}/></>;
     const groupsVisible = !adhd && !teamworkOpen && !pairingVisible && currentId === activeId;
     const leadingSection = desktopBoard && !board && !unreadFilterActive && !query ? <>
-      <TeamworkList sources={sidebarTeamworkSources} data={teamworkSidebarData} showHosts={entries.length > 1} visible={groupsVisible}
+      <TeamworkList sources={sidebarTeamworkSources} attentionSources={teamworkSources} data={teamworkSidebarData} showHosts={entries.length > 1} visible={groupsVisible}
         open={(source, id) => openTeamwork(id, false, source.target.key)}
         create={sidebarCreationSource && (() => openTeamwork(undefined, true, sidebarCreationSource.target.key))}/>
     </> : undefined;
@@ -1149,6 +1184,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       key={teamworkTarget.key ?? "unavailable"}
       target={teamworkTarget}
       initialWorkflowId={teamworkSelection?.scope === teamworkTarget.key ? teamworkSelection?.id : undefined}
+      notificationFocus={teamworkSelection?.scope === teamworkTarget.key ? teamworkSelection?.notificationFocus : undefined}
       startBlank={teamworkSelection?.scope === teamworkTarget.key && !!teamworkSelection?.blank}
       showing={workflowId => {
         // Once a new draft is saved (or another workflow opened), a remount, e.g.

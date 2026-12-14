@@ -4,7 +4,7 @@ import { HubHttpError } from "../http-error.js";
 import { orderTeamworkRuns } from "./past-goals.js";
 import {
   isParticipantRun, ownsParticipantRoute, participantRoute, planParticipantLaunch, prepareParticipantRun, readParticipantDetail,
-  replyParticipantRun, startParticipantRun, stopParticipantRun, type ParticipantRoute,
+  replyParticipantRun, resumeParticipantRun, startParticipantRun, stopParticipantRun, type ParticipantRoute,
 } from "./participant.js";
 import {
   mergeTeamworkBindings, mirrorTeamworkRun, readAuthoritativeTeamworkDetail,
@@ -251,6 +251,19 @@ export class TeamworkParticipants {
       void this.read(target, workflow).catch(() => undefined);
     }
     return stopped;
+  }
+
+  async resume(target: TeamworkStorageTarget, workflow: TeamworkWorkflow, run: TeamworkRun, nodeId: string) {
+    const route = this.routeFor(target, workflow, run);
+    const node = run.nodeStates[nodeId];
+    if (run.workflowId !== workflow.id || run.status !== "running" || !isParticipantRun(run) || node?.status !== "disconnected") {
+      throw new HubHttpError(409, "teamwork_retry_conflict");
+    }
+    try {
+      await resumeParticipantRun(route, target, this.getHosts, run.id, nodeId, node.roundsCompleted + 1);
+    } finally {
+      void this.read(target, workflow).catch(() => undefined);
+    }
   }
 
   async reply(target: TeamworkStorageTarget, workflow: TeamworkWorkflow, run: TeamworkRun, nodeHostKey: string, input: TeamworkTextReplyInput) {

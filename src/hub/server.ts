@@ -1,4 +1,4 @@
-import { TEAMWORK_PARTICIPANT_CAPABILITY, TEAMWORK_PARTICIPANT_ROUTE } from "../client-protocol/teamwork-participant.js";
+import { TEAMWORK_CONTINUE_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY, TEAMWORK_PARTICIPANT_ROUTE } from "../client-protocol/teamwork-participant.js";
 import { HubTeamworkParticipants } from "./teamwork-participants.js";
 import { emptyTeamworkCancellation, TEAMWORK_STOP_CAPABILITY, teamworkHostKeySchema, teamworkStopInputSchema } from "../client-protocol/teamwork-stop.js";
 import { TEAMWORK_INPUT_STATUS_CAPABILITY, type TeamworkInputStatus } from "../client-protocol/teamwork-progress.js";
@@ -1602,7 +1602,7 @@ export class HubServer {
           if (client.capabilities.includes("management.v1")) {
             const user = await this.store.user(session.userId);
             const bots = listedBots(await this.store.bots(session.userId, client.capabilities.includes("bots.delete.v1")), client.capabilities);
-            await this.sendClient(client, { v: 1, type: "ready", sessionToken: session.token, expiresAt: session.expiresAt, serverTime: Date.now(), serverCapabilities: [...SERVER_CAPABILITIES, TEAMWORK_CAPABILITY, TEAMWORK_BACKGROUND_CAPABILITY, TEAMWORK_STOP_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY],
+            await this.sendClient(client, { v: 1, type: "ready", sessionToken: session.token, expiresAt: session.expiresAt, serverTime: Date.now(), serverCapabilities: [...SERVER_CAPABILITIES, TEAMWORK_CAPABILITY, TEAMWORK_BACKGROUND_CAPABILITY, TEAMWORK_STOP_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY, TEAMWORK_CONTINUE_CAPABILITY],
               uploadLimits: { maxFileBytes: this.attachments.maxFileBytes, chunkBytes: CHUNK_BYTES }, user, bots, conversations: [], avatars: [] });
             client.readySent = true; client.syncing = false;
             client.pendingPublications.length = 0; client.pendingSync.clear();
@@ -1629,7 +1629,7 @@ export class HubServer {
           const avatars = await this.avatars.list(session.userId, session);
           client.isOwner = user?.role === "owner";
           const relayCertAlerts = client.isOwner ? this.relayCertMonitor.activeAlerts() : undefined;
-          await this.sendClient(client, { v: 1, type: "ready", sessionToken: session.token, expiresAt: session.expiresAt, serverTime: Date.now(), serverCapabilities: [...SERVER_CAPABILITIES, TEAMWORK_CAPABILITY, TEAMWORK_BACKGROUND_CAPABILITY, TEAMWORK_STOP_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY], uploadLimits: { maxFileBytes: this.attachments.maxFileBytes, chunkBytes: CHUNK_BYTES }, user, bots, conversations, ...(conversationFolders ? { conversationFolders } : {}), ...(conversationPins ? { conversationPins } : {}), ...(crossHostFolderOrder ? { crossHostFolderOrder } : {}), ...(relayCertAlerts ? { relayCertAlerts } : {}), avatars });
+          await this.sendClient(client, { v: 1, type: "ready", sessionToken: session.token, expiresAt: session.expiresAt, serverTime: Date.now(), serverCapabilities: [...SERVER_CAPABILITIES, TEAMWORK_CAPABILITY, TEAMWORK_BACKGROUND_CAPABILITY, TEAMWORK_STOP_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY, TEAMWORK_CONTINUE_CAPABILITY], uploadLimits: { maxFileBytes: this.attachments.maxFileBytes, chunkBytes: CHUNK_BYTES }, user, bots, conversations, ...(conversationFolders ? { conversationFolders } : {}), ...(conversationPins ? { conversationPins } : {}), ...(crossHostFolderOrder ? { crossHostFolderOrder } : {}), ...(relayCertAlerts ? { relayCertAlerts } : {}), avatars });
           while (client.pendingPublications.length) await this.sendClient(client, client.pendingPublications.shift());
           client.readySent = true;
           if (client.capabilities.includes(CONVERSATION_SYNC_CAPABILITY)) {
@@ -5159,7 +5159,7 @@ export class HubServer {
         await reply(200, await this.teamworkParticipants.detail(userId, Object.fromEntries(url.searchParams), validateInQueue));
         return;
       }
-      const participant = route.match(/^\/api\/teamworks\/participant\/(prepare|start|stop|reply)$/);
+      const participant = route.match(/^\/api\/teamworks\/participant\/(prepare|start|stop|reply|resume)$/);
       if (req.method === "POST" && participant) {
         await requireOwner();
         const action = participant[1]!;

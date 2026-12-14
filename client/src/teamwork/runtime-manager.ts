@@ -359,14 +359,22 @@ class TeamworkRuntimeManager {
     return this.publishRun(origin, settled, false).snapshot;
   }
 
+  resumeParticipant(target: TeamworkStorageTarget, workflow: TeamworkWorkflow, run: TeamworkRun, nodeId: string) {
+    return this.participants.resume(target, workflow, run, nodeId);
+  }
+
   async retryNode(target: TeamworkStorageTarget, workflow: TeamworkWorkflow, run: TeamworkRun, nodeId: string): Promise<void> {
     if (run.workflowId !== workflow.id || run.status !== "failed") return;
     if (isParticipantRun(run)) await this.participants.flushFailedRun(target, workflow, run);
     const workflowId = workflow.id;
     const current = this.getRun(target, workflowId);
+    if (current?.id === run.id && ((current.snapshotSequence ?? 0) > (run.snapshotSequence ?? 0)
+      || current.status !== "failed" && current.snapshotSequence === run.snapshotSequence)) {
+      throw new HubHttpError(409, "teamwork_retry_conflict");
+    }
     const config = workflowConfig(workflow);
     const { session, callbacks, isCurrent } = this.beginSession(target, workflowId, config);
-    const baseline = current?.id === run.id && (current.snapshotSequence ?? 0) >= (run.snapshotSequence ?? 0) ? current : run;
+    const baseline = current?.id === run.id && current.snapshotSequence === run.snapshotSequence ? current : run;
     try {
       await session.orchestrator.retryNode({
         // Allocation mutates the run copy. Keep the original binding for the revision check.

@@ -63,6 +63,7 @@ import {
   TEAMWORK_MAX_EDGES,
   TEAMWORK_MAX_NODES,
   TEAMWORK_REVIEW_ERRORS,
+  teamworkContinuation,
   teamworkDependencies,
   teamworkDraftConfigSchema,
   teamworkUnboundedCycles,
@@ -123,7 +124,9 @@ import {
   type AlignmentGuide,
 } from "./layout.js";
 import { teamworkRuntime } from "./runtime-manager.js";
-import { isParticipantRun } from "./participant.js";
+import { canWakeCoordinator, isParticipantRun, participantRoute } from "./participant.js";
+import { TEAMWORK_CONTINUE_CAPABILITY } from "../../../src/client-protocol/teamwork-participant.js";
+import type { TeamworkNotificationFocus } from "./notifications.js";
 import {
   canReuseTeamworkRunGoal,
   formatTeamworkRunTime,
@@ -280,6 +283,7 @@ export function TeamworkWorkspace({
   activeHostId,
   target,
   initialWorkflowId,
+  notificationFocus,
   startBlank = false,
   showing,
   leaveGuard,
@@ -292,6 +296,7 @@ export function TeamworkWorkspace({
   activeHostId: string;
   target: TeamworkStorageTarget;
   initialWorkflowId?: string;
+  notificationFocus?: TeamworkNotificationFocus;
   /** Open on a new unsaved draft instead of a saved workflow. */
   startBlank?: boolean;
   /** Reports the saved workflow on screen (also a new draft once saved), so
@@ -726,11 +731,13 @@ export function TeamworkWorkspace({
     void refreshWorkflowChoices();
   };
 
+  const [loadedDetailId, setLoadedDetailId] = useState<string>();
   // Load saved workflows
   const loadWorkflows = useCallback(async (selectId?: string) => {
     resetAssistant();
     setAssistantCollapsed(true);
     const epoch = ++workflowEpochRef.current;
+    setLoadedDetailId(undefined);
     const list = await listTeamworkWorkflows(target);
     if (workflowEpochRef.current !== epoch) return;
     setWorkflows(list);
@@ -811,6 +818,7 @@ export function TeamworkWorkspace({
       }
       setUndoStack([]);
       setRedoStack([]);
+      setLoadedDetailId(chosen.id);
       requestAnimationFrame(() => fitNodesToView(chosen.nodes));
     }
   }, [fitNodesToView, target, resetAssistant]);
@@ -1732,6 +1740,29 @@ export function TeamworkWorkspace({
     }
   };
 
+  const [wakingNode, setWakingNode] = useState<string>();
+  const wakingRef = useRef(false);
+  const wakeCoordinator = async (nodeId: string) => {
+    if (!currentWorkflow || !activeRun || wakingRef.current) return;
+    const epoch = workflowEpochRef.current;
+    wakingRef.current = true;
+    setWakingNode(nodeId);
+    setErrorBanner("");
+    setStatusBanner("");
+    try {
+      await teamworkRuntime.resumeParticipant(target, currentWorkflow, activeRun, nodeId);
+      if (workflowEpochRef.current === epoch) setStatusBanner(t("已请求继续，正在核对原任务。"));
+    } catch (error) {
+      if (workflowEpochRef.current === epoch) {
+        if (error instanceof HubHttpError && error.status === 409) setStatusBanner(t("运行状态已变化，请查看最新运行记录后重试。"));
+        else setErrorBanner(t("请检查主机连接和最新运行状态，原任务不会重复发送。"));
+      }
+    } finally {
+      wakingRef.current = false;
+      setWakingNode(undefined);
+    }
+  };
+
   const handleRetryNode = async (nodeId: string) => {
     if (!currentWorkflow || activeRun?.status !== "failed" || running || startingRunRef.current || savingRef.current) return;
     const snapshot = configRef.current;
@@ -1912,6 +1943,59 @@ export function TeamworkWorkspace({
     [waitingNodes, waitingCardStates, focusedWaitingNodeId, focusWaitingCanvasNode],
   );
 
+  // Resolve clicks only after the exact workflow and run have been loaded.
+  // A stale notice must not silently target the newest run or a different card.
+  const handledNotice = useRef<number | undefined>(undefined);
+  const focusingNotice = useRef(false);
+  useEffect(() => {
+    const notice = notificationFocus;
+    if (!notice || handledNotice.current === notice.requestId || notice.workflowId !== currentWorkflowId
+      || notice.workflowId !== loadedDetailId) return;
+    const run = orderedRunHistory.find(item => item.id === notice.runId);
+    if (!run) return;
+    const nodeId = notice.nodeId;
+    if (!nodeId || !run.nodeStates[nodeId] || !nodeById.has(nodeId)) {
+      handledNotice.current = notice.requestId;
+      inspectPastRun(run);
+      return;
+    }
+    if (activeRun?.id !== run.id) {
+      setActiveRun(run);
+      return;
+    }
+    handledNotice.current = notice.requestId;
+    setRightDrawer("none");
+    if (waitingNodeById.has(nodeId)) {
+      openWaitingNode(nodeId);
+      return;
+    }
+    setSelectedEdgeId(undefined);
+    setSelectedNodeId(undefined);
+    const epoch = workflowEpochRef.current;
+    requestAnimationFrame(() => {
+      if (workflowEpochRef.current !== epoch || activeRunRef.current?.id !== run.id
+          || handledNotice.current !== notice.requestId) return;
+      const node = nodeById.get(nodeId);
+      const stage = stageRef.current;
+      if (!stage || !node) return;
+      const rect = stage.getBoundingClientRect();
+      setViewport(previous => ({
+        zoom: previous.zoom,
+        x: Math.round(rect.width / 2 - (node.x + NODE_WIDTH / 2) * previous.zoom),
+        y: Math.round(rect.height / 2 - (node.y + NODE_HEIGHT / 2) * previous.zoom),
+      }));
+      // Focus the notified step without opening the editor over its status and actions.
+      focusingNotice.current = true;
+      try {
+        Array.from(stage.querySelectorAll<HTMLElement>("[data-node-id]"))
+          .find(el => el.dataset.nodeId === nodeId)?.focus({ preventScroll: true });
+      } finally {
+        focusingNotice.current = false;
+      }
+    });
+  }, [notificationFocus, currentWorkflowId, loadedDetailId, orderedRunHistory, activeRun, nodeById,
+    waitingNodeById, inspectPastRun, openWaitingNode]);
+
   const answerWaitingTextQuestion = useCallback<TeamworkTextReplyHandler>(async (item, text) => {
     const run = activeRunRef.current;
     const workflow = currentWorkflowRef.current;
@@ -2051,6 +2135,12 @@ export function TeamworkWorkspace({
     for (const node of config.nodes) map.set(node.id, nodeBox(node, nodeSizes.get(node.id)));
     return map;
   }, [config.nodes, nodeSizes]);
+
+  const liveWakeAvailable = currentWorkflow && activeRun?.status === "running" && isParticipantRun(activeRun)
+    && canWakeCoordinator(participantRoute(currentWorkflow, target, hosts), hosts);
+  const savedResumeAvailable = isRemoteTeamwork(target)
+    ? target.connection?.state.status === "online" && target.connection.state.hostCapabilities?.includes(TEAMWORK_CONTINUE_CAPABILITY)
+    : !!currentWorkflow && !!activeRun?.finishedAt && currentWorkflow.updatedAt <= activeRun.finishedAt;
 
   const effectiveNodeStatus = useCallback(
     (node: TeamworkNode): NodeDisplayStatus => {
@@ -3226,6 +3316,11 @@ export function TeamworkWorkspace({
               const host = hosts.find(h => h.host.publicKey === node.hostPublicKey) ?? hosts.find(h => h.host.id === node.hostId);
               const hostOnline = !!host?.connection && !host.blocked && host.connection.state.status === "online";
               const nodeRun = activeRun?.nodeStates[node.id];
+              const recovery = activeRun && nodeRun?.error === "node_host_disconnected"
+                ? teamworkContinuation(config, activeRun, node.id) : undefined;
+              const canWake = liveWakeAvailable && nodeRun?.status === "disconnected" && !nodeRun.pendingApproval;
+              const canContinue = hostOnline && !host?.connection?.isReadOnly && host?.host.publicKey === node.hostPublicKey && !graphDirty
+                && !unavailableInBrowser(node.hostPublicKey) && (canWake || (!running && savedResumeAvailable && recovery === "continue"));
               const isSelected = selectedNodeId === node.id;
               const isReplacing = !running && replacingNodeId === node.id;
               const isConnectTarget = !!connectingFrom && hoverTargetNodeId === node.id && connectingFrom.nodeId !== node.id;
@@ -3250,7 +3345,7 @@ export function TeamworkWorkspace({
                   role="group"
                   aria-label={node.conversationTitle || node.botName}
                   onFocus={event => {
-                    if (event.target === event.currentTarget) {
+                    if (event.target === event.currentTarget && !focusingNotice.current) {
                       setSelectedNodeId(node.id);
                       setSelectedEdgeId(undefined);
                     }
@@ -3308,11 +3403,13 @@ export function TeamworkWorkspace({
                       <span className={`teamwork-host-dot ${hostOnline ? "is-online" : ""}`} />
                       {node.hostName}
                     </span>
-                    <span className={`teamwork-node-status is-${isWaitingOnOwner && hostOnline ? "blocked" : status}`}>
+                    <span className={`teamwork-node-status is-${canContinue ? "resumable" : isWaitingOnOwner && hostOnline ? "blocked" : status}`}
+                      title={recovery === "unconfirmed" ? t("任务可能已经发出，请先查看原对话。") : undefined}>
                       {!isWaitingOnOwner && status === "running" && <LoaderCircle size={11} className="spin" />}
                       {!isWaitingOnOwner && status === "completed" && <Check size={11} />}
-                      {status === "disconnected" && <WifiOff size={11} />}
-                      {status === "disconnected" && activeRun?.status === "running"
+                      {!canContinue && !recovery && status === "disconnected" && <WifiOff size={11} />}
+                      {canContinue ? t("可继续") : recovery === "unconfirmed" ? t("结果待确认")
+                        : status === "disconnected" && activeRun?.status === "running"
                         ? t("等待主机恢复")
                         : status === "disconnected" && unavailableInBrowser(node.hostPublicKey)
                         ? browserPeerRouteLabel()
@@ -3429,7 +3526,22 @@ export function TeamworkWorkspace({
                           {t("对话")}
                         </button>
                       )}
-                      {status === "failed" && activeRun?.status === "failed" && (
+                      {canContinue && (
+                        <button
+                          type="button"
+                          className="teamwork-node-mini-btn teamwork-node-continue"
+                          title={t("继续执行")}
+                          disabled={saving || !!wakingNode}
+                          onClick={e => {
+                            e.stopPropagation();
+                            void (canWake ? wakeCoordinator(node.id) : handleRetryNode(node.id));
+                          }}
+                        >
+                          {wakingNode === node.id ? <LoaderCircle size={11} className="spin" /> : <Play size={11} fill="currentColor" />}
+                          {t("继续")}
+                        </button>
+                      )}
+                      {status === "failed" && activeRun?.status === "failed" && nodeRun?.error !== "node_host_disconnected" && (
                         <button
                           type="button"
                           className="teamwork-node-mini-btn"
