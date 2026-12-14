@@ -50,7 +50,7 @@ TAROBOT_GITHUB_REPOSITORY=<owner>/<repo> npm run desktop:build -- --platform lin
 - `TaroBird_<version>_linux_x64.tar.gz` — 汎用ディレクトリ（`TaroBird-<version>-linux-x64/`）：
   - `tarocub-client`（Electron 実行ファイル）および `tarobird` シンボリックリンク
   - `resources/app.asar`、`resources/native/tarobot-desktop-core`、`resources/native/tarobot-desktop-native.node`、`resources/native/update-config.json`
-  - `resources/host/` — 検証済み Node.js `v24.22.3`（`linux-x64`）、`node-sqlite3` `6.0.1`（`napi-v6-linux-x64`）、`node-pty`（`linux-x64`）を同梱するスタンドアロンホスト
+  - `resources/host/` — 検証済み Node.js `v24.24.0`（`linux-x64`）、`node-sqlite3` `6.0.1`（`napi-v6-linux-x64`）、`node-pty`（`linux-x64`）を同梱するスタンドアロンホスト
   - `share/applications/tarobird.desktop`（`tarobird://` および `tarocub://` URI ハンドラ宣言付き）
   - `share/icons/hicolor/{32x32,64x64,128x128,256x256,512x512}/apps/tarobird.png`
 - `TaroBird_<version>_x64.AppImage` — Type 2 AppImage（`appimagetool` があり `--no-appimage` 未指定時）
@@ -61,7 +61,7 @@ arm64 ビルドは `TaroBird-<version>-linux-arm64/` ディレクトリを使用
 ## 実行時依存と最小 glibc
 
 - **最小 glibc：**
-  - 同梱の公式 Node.js 24（`v24.22.3`、Linux x64/arm64）は **glibc >= 2.28** が必要です。
+  - 同梱の公式 Node.js 24（`v24.24.0`、Linux x64/arm64）は **glibc >= 2.28** が必要です。
   - 同梱の Electron 45（Chromium）は **glibc >= 2.31** が必要です（Ubuntu 22.04+ / Debian 12+ / Fedora 38+ 推奨）。
   - ソースからビルドした Rust バイナリはビルド環境の glibc にリンクされます。
 - **ディスプレイおよび Electron 共有ライブラリ：** 標準的なデスクトップ Electron / Chromium 実行時ライブラリ（X11 または Wayland コンポジタ、GTK3、NSS、Mesa / GBM / libdrm、PulseAudio / PipeWire / ALSA、D-Bus）。

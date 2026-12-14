@@ -50,7 +50,7 @@ TAROBOT_GITHUB_REPOSITORY=<owner>/<repo> npm run desktop:build -- --platform lin
 - `TaroBird_<version>_linux_x64.tar.gz` — 通用可移动目录（`TaroBird-<version>-linux-x64/`），包含：
   - `tarocub-client`（Electron 主程序）及 `tarobird` 软链接
   - `resources/app.asar`、`resources/native/tarobot-desktop-core`、`resources/native/tarobot-desktop-native.node`、`resources/native/update-config.json`
-  - `resources/host/` — 内置独立主机，含固定校验的 Node.js `v24.22.3`（`linux-x64`）、`node-sqlite3` `6.0.1`（`napi-v6-linux-x64`）与 `node-pty`（`linux-x64`）
+  - `resources/host/` — 内置独立主机，含固定校验的 Node.js `v24.24.0`（`linux-x64`）、`node-sqlite3` `6.0.1`（`napi-v6-linux-x64`）与 `node-pty`（`linux-x64`）
   - `share/applications/tarobird.desktop`（声明 `tarobird://` 与 `tarocub://` URL scheme）
   - `share/icons/hicolor/{32x32,64x64,128x128,256x256,512x512}/apps/tarobird.png`
 - `TaroBird_<version>_x64.AppImage` — 便携 Type 2 AppImage（未传入 `--no-appimage` 且存在 `appimagetool` 时）
@@ -61,7 +61,7 @@ arm64 构建使用 `TaroBird-<version>-linux-arm64/` 目录，产出 `TaroBird_<
 ## 运行依赖与最低 glibc
 
 - **最低 glibc：**
-  - 内置官方 Node.js 24（`v24.22.3`，Linux x64/arm64）要求 **glibc >= 2.28**（Debian 10+ / Ubuntu 20.04+ / RHEL 8+）。
+  - 内置官方 Node.js 24（`v24.24.0`，Linux x64/arm64）要求 **glibc >= 2.28**（Debian 10+ / Ubuntu 20.04+ / RHEL 8+）。
   - 内置 Electron 45（Chromium）要求 **glibc >= 2.31**（推荐 Ubuntu 22.04+ / Debian 12+ / Fedora 38+）。
   - 在本地从源码编译时，两个 Rust 二进制会链接构建机上的 glibc（除非在更旧基线容器/sysroot 中构建）。
 - **显示与共享库：** 标准 Electron/Chromium 运行库（X11 或 Wayland 合成器、GTK3、NSS、Mesa/GBM/libdrm、PulseAudio/PipeWire/ALSA、D-Bus）。

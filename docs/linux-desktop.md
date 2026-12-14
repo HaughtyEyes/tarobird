@@ -51,7 +51,7 @@ Default build outputs land under `.desktop-build.noindex/linux-<arch>/out/artifa
 - `TaroBird_<version>_linux_x64.tar.gz` — generic relocatable directory (`TaroBird-<version>-linux-x64/`) containing:
   - `tarocub-client` (main Electron executable) and `tarobird` (symlink to `tarocub-client`)
   - `resources/app.asar`, `resources/native/tarobot-desktop-core`, `resources/native/tarobot-desktop-native.node`, `resources/native/update-config.json`
-  - `resources/host/` — bundled standalone Host with pinned Node.js `v24.22.3` (`linux-x64`), pinned `node-sqlite3` `6.0.1` (`napi-v6-linux-x64`), and `node-pty` (`linux-x64`)
+  - `resources/host/` — bundled standalone Host with pinned Node.js `v24.24.0` (`linux-x64`), pinned `node-sqlite3` `6.0.1` (`napi-v6-linux-x64`), and `node-pty` (`linux-x64`)
   - `share/applications/tarobird.desktop`
   - `share/icons/hicolor/{32x32,64x64,128x128,256x256,512x512}/apps/tarobird.png`
 - `TaroBird_<version>_x64.AppImage` — portable Type 2 AppImage (when `appimagetool` is present and `--no-appimage` is not set)
@@ -73,7 +73,7 @@ The arm64 build uses the directory `TaroBird-<version>-linux-arm64/` and outputs
 ## Runtime dependencies & minimum glibc
 
 - **Minimum glibc:**
-  - Bundled official Node.js 24 (`v24.22.3`, Linux x64/arm64) requires **glibc >= 2.28** (Debian 10+ / Ubuntu 20.04+ / RHEL 8+).
+  - Bundled official Node.js 24 (`v24.24.0`, Linux x64/arm64) requires **glibc >= 2.28** (Debian 10+ / Ubuntu 20.04+ / RHEL 8+).
   - Bundled Electron 45 (Chromium) requires **glibc >= 2.31** (Ubuntu 22.04+ / Debian 12+ / Fedora 38+ recommended).
   - When compiling from source on Linux, the Rust binaries (`tarobot-desktop-core` and `tarobot-desktop-native.node`) link against the build machine's glibc unless built in an older baseline sysroot/container.
 - **Display & Electron shared libraries:** standard desktop Electron/Chromium runtime libraries (X11 or Wayland compositor, GTK3, NSS, Mesa/GBM/libdrm, PulseAudio/PipeWire/ALSA, D-Bus).
