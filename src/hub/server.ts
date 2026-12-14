@@ -1084,6 +1084,7 @@ export class HubServer {
         hub.dispatch.workers = hub.botManager;
         await hub.botManager.restore();
       }
+      await hub.teamworkParticipants.resume();
       hub.pushWorker.start();
       await hub.relayCertMonitor.hydrate();
       hub.relayCertMonitor.start();

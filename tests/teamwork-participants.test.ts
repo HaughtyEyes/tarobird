@@ -21,7 +21,7 @@ afterEach(async () => {
 
 async function setup() {
   root = await mkdtemp(path.join(os.tmpdir(), "participant-"));
-  const [a, b] = await Promise.all(["Writer", "Editor"].map(async name => {
+  let [a, b] = await Promise.all(["Writer", "Editor"].map(async name => {
     const host = await HubServer.start({ stateDir: path.join(root, name) });
     hosts.push(host);
     await host.profile.update({ name, revision: 0 });
@@ -74,7 +74,16 @@ async function setup() {
     await hub.store.acknowledgeDelivery("bot", input.id);
     return input;
   };
-  return { a, b, act, latest, inputs, reply, request, lookup };
+  const restartCoordinator = async () => {
+    const port = Number(new URL(a.url).port);
+    await a.close();
+    hosts.splice(hosts.indexOf(a), 1);
+    a = await HubServer.start({ stateDir: path.join(root, "Writer"), port });
+    hosts.push(a);
+    a.crossHostGroups.registerPeer({ hostId: "peer", publicKey: b.auth.publicKey, hostName: "Peer", url: b.url });
+    return a;
+  };
+  return { a, b, act, latest, inputs, reply, request, lookup, restartCoordinator };
 }
 
 it("finishes a round trip after the initiator exits and recovers a lost step receipt exactly once", async () => {
@@ -130,3 +139,57 @@ it("checks the directed grant at handoff, even when both plan preparations succe
   expect(await inputs(1)).toHaveLength(0);
   expect((await latest())?.nodeStates.node_1?.error).toMatch(/not_authorized|revoked/);
 }, 15_000);
+
+it("restores the active graph after a coordinator restart without repeating a completed node", async () => {
+  const { a, b, act, latest, inputs, reply, restartCoordinator } = await setup();
+  await act(b, "prepare");
+  await act(a, "start");
+  await reply(0, "Already completed");
+  await expect.poll(async () => (await inputs(1)).length, { timeout: 9000 }).toBe(1);
+  const next = await restartCoordinator();
+  await reply(1, "While recovering", "file");
+  const third = await reply(2, "All done");
+  expect(third.blocks_json).toContain("While recovering");
+  await expect.poll(async () => (await latest())?.status, { timeout: 9000 }).toBe("completed");
+  for (const index of [0, 1, 2]) expect(await inputs(index)).toHaveLength(1);
+  expect((await latest())?.edgeStates.edge_0?.transfers).toBe(1);
+  expect(await next.teamworks.list("owner")).toEqual([]);
+}, 30_000);
+
+it("keeps a stopped run stopped across a restart while a participant is disconnected", async () => {
+  const { a, b, act, latest, inputs, reply, restartCoordinator, request, lookup } = await setup();
+  await act(b, "prepare");
+  vi.spyOn(a.crossHostGroups, "teamworkRequest").mockRejectedValue(new HubError("teamwork_peer_unreachable", 503));
+  await act(a, "start");
+  await reply(0, "Keep this result");
+  await expect.poll(async () => (await latest())?.nodeStates.node_1?.status, { timeout: 9000 }).toBe("disconnected");
+  await act(a, "stop", { ...lookup, runId: request.runId, input: { cancellationReceipt: true } });
+  await restartCoordinator();
+  expect((await latest())?.status).toBe("stopped");
+  expect(await inputs(0)).toHaveLength(1);
+  expect(await inputs(1)).toHaveLength(0);
+}, 20_000);
+
+it("allows an independent branch to finish while its sibling waits, then retires the peer plan", async () => {
+  const { a, b, act, latest, inputs, reply, request } = await setup();
+  request.config.edges[1]!.fromNodeId = "node_0";
+  let offline = true;
+  const transport = a.crossHostGroups.teamworkRequest.bind(a.crossHostGroups);
+  vi.spyOn(a.crossHostGroups, "teamworkRequest").mockImplementation(async (...args) => {
+    if (offline) throw new HubError("teamwork_peer_unreachable", 503);
+    return transport(...args);
+  });
+  await act(b, "prepare");
+  await act(a, "start");
+  await reply(0, "Branch");
+  await reply(2, "Independent");
+  await expect.poll(async () => (await latest())?.nodeStates.node_2?.status, { timeout: 6000 }).toBe("completed");
+  expect((await latest())?.nodeStates.node_1?.status).toBe("disconnected");
+  expect(await inputs(1)).toHaveLength(0);
+  offline = false;
+  await reply(1, "Returned");
+  await expect.poll(async () => (await latest())?.status, { timeout: 6000 }).toBe("completed");
+  await expect.poll(() => b.store.db.get("SELECT sealed,plan_json FROM teamwork_plans WHERE run_id=?", [request.runId]))
+    .toEqual({ sealed: 1, plan_json: "{}" });
+  expect(await b.store.db.all("SELECT * FROM teamwork_steps")).toHaveLength(0);
+}, 25_000);

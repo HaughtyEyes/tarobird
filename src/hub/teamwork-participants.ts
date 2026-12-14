@@ -11,7 +11,7 @@ import {
 } from "../client-protocol/teamwork-participant.js";
 import {
   composeTeamworkNodePrompt, teamworkDependencies, teamworkDependenciesReady, teamworkPendingApprovalSchema,
-  teamworkTextReplyInputSchema, type TeamworkNode, type TeamworkWorkflow, type TeamworkRun,
+  teamworkRunSchema, teamworkTextReplyInputSchema, type TeamworkNode, type TeamworkWorkflow, type TeamworkRun,
 } from "../client-protocol/teamwork.js";
 import { hashSecret } from "./auth.js";
 import type { BotMessages } from "./bot-messages.js";
@@ -19,11 +19,14 @@ import { discussionFileDescriptors, readDiscussionFile, receiveDiscussionFiles }
 import { HubError, type HubStore, type TransactionGuard } from "./store.js";
 import { executionWorkflowId, type HubTeamworkWorkflows } from "./teamwork.js";
 import type { HubTeamworkRunner, ParticipantExecution, ParticipantStep } from "./teamwork-runner.js";
-import { requireTeamworkWorkOpen } from "./teamwork-stop.js";
+import { requireTeamworkWorkOpen, sealTeamworkPlan } from "./teamwork-stop.js";
 
 // A signed peer can request only a named step or a named edge in a plan
 // independently submitted by an owner on this Host. No peer sends prompt
 // text, arbitrary file paths, device tokens or answers on the owner's behalf.
+// Limit abandoned preparations. Active coordinators renew their peers even
+// during long owner approvals or when a different branch is still working.
+const PLAN_IDLE_MS = 7 * 86_400_000;
 const round = z.number().int().min(1).max(12);
 const stepSchema = z.object({
   nodeId: idSchema, round,
@@ -37,6 +40,7 @@ const peerRequest = z.object({
     edgeRef.extend({ action: z.literal("output") }),
     edgeRef.extend({ action: z.literal("file"), fileId: idSchema, index: z.number().int().min(0).max(Math.floor(Number.MAX_SAFE_INTEGER / CHUNK_BYTES)) }),
     z.object({ action: z.literal("seal") }).strict(),
+    z.object({ action: z.literal("renew") }).strict(),
   ]),
 }).strict();
 type Op = z.infer<typeof peerRequest>["op"];
@@ -135,18 +139,55 @@ export class HubTeamworkParticipants {
         if (node.kind === "conversation") await this.target(userId, node, node.conversationId);
       }
       const now = Date.now();
-      await this.db.run("DELETE FROM teamwork_plans WHERE sealed=1 AND touched<?", [now - 7 * 86_400_000]);
+      await this.db.run(`DELETE FROM teamwork_plans WHERE touched<? AND NOT EXISTS
+        (SELECT 1 FROM teamwork_runs WHERE id=run_id AND headless=1 AND status='running')`, [now - PLAN_IDLE_MS]);
       await this.db.run(`INSERT INTO teamwork_plans(run_id,owner_id,device_id,coordinator,plan_json,digest,touched)
          VALUES(?,?,?,?,?,?,?)`, [input.runId, userId, deviceId, coordinator, JSON.stringify(input), digest, now]);
     });
     if (action === "prepare") return { ok: true };
     const id = executionWorkflowId(this.key, input.originKey, input.workflowId);
-    const run = await this.runner.start(userId, id, { goal: input.goal, revision: input.revision }, guard, {
-      plan: input,
+    try {
+      const run = await this.runner.start(userId, id, { goal: input.goal, revision: input.revision }, guard, this.execution(plan));
+      return externalRun(run, input.workflowId);
+    } catch (error) {
+      // Never seal an accepted run if the error only affected its acknowledgement.
+      const admitted = await this.db.serial(() => this.db.get("SELECT 1 FROM teamwork_runs WHERE id=?", [plan.runId]));
+      if (!admitted) this.hooks.track(this.finish(plan));
+      throw error;
+    }
+  }
+
+  private execution(plan: Plan): ParticipantExecution {
+    return {
+      plan,
       perform: (step, update, signal) => this.perform(plan, step, update, signal),
       finish: () => this.finish(plan),
-    });
-    return externalRun(run, input.workflowId);
+      renew: signal => {
+        const peers = new Set(plan.config.nodes.map(node => node.hostPublicKey));
+        peers.delete(this.key);
+        for (const key of peers) {
+          void this.call(plan, key, { action: "renew" }, signal).catch(() => undefined);
+        }
+      },
+    };
+  }
+
+  async resume() {
+    const rows = await this.db.serial(() => this.db.all<PlanRow & { run_json: string; checkpoint: string | null }>(
+      `SELECT p.*, r.run_json FROM teamwork_plans p JOIN teamwork_runs r ON r.id=p.run_id AND r.owner_id=p.owner_id
+       WHERE p.coordinator=? AND r.status='running' AND r.headless=1 AND r.retry_claim_id IS NULL AND p.sealed=0`, [this.key]));
+    for (const row of rows) {
+      const run = teamworkRunSchema.parse(JSON.parse(row.run_json));
+      const input = teamworkParticipantRequest.parse(JSON.parse(row.plan_json));
+      if (run.workflowId !== executionWorkflowId(this.key, input.originKey, input.workflowId) || run.id !== input.runId) continue;
+      const plan = { ...input, userId: row.owner_id, coordinator: row.coordinator, digest: row.digest };
+      const execution = this.execution(plan);
+      if (row.checkpoint) execution.checkpoint = JSON.parse(row.checkpoint);
+      // Use the admitted graph, never a later edit to the saved workflow. Each
+      // step checks revocation and looks up its existing input before work.
+      this.runner.launch(plan.userId, { ...structuredClone(input.config), revision: input.revision, id: run.workflowId,
+        createdAt: run.startedAt, updatedAt: run.startedAt }, run, execution);
+    }
   }
 
   private async target(userId: string, node: TeamworkNode, conversationId?: string) {
@@ -159,7 +200,8 @@ export class HubTeamworkParticipants {
   private async validate(plan: Plan) {
     await this.store.requireOwner(plan.userId);
     if (!await this.db.get(`SELECT 1 FROM teamwork_plans p JOIN devices d ON d.id=p.device_id AND d.user_id=p.owner_id
-      WHERE p.run_id=? AND p.digest=? AND p.sealed=0 AND d.revoked=0`, [plan.runId, plan.digest])) {
+      WHERE p.run_id=? AND p.digest=? AND p.sealed=0 AND d.revoked=0 AND (p.coordinator=? OR p.touched>=?)`,
+      [plan.runId, plan.digest, this.key, Date.now() - PLAN_IDLE_MS])) {
       throw new HubError("teamwork_consent_expired", 403);
     }
     await this.bots.network.requireMessagePeerInTransaction(plan.coordinator);
@@ -190,13 +232,14 @@ export class HubTeamworkParticipants {
     const { runId, digest, op } = peerRequest.parse(raw);
     const plan = await this.db.serial(() => this.load(runId));
     if (plan.digest !== digest) throw new HubError("teamwork_plan_mismatch", 403);
-    if (op.action === "step" || op.action === "seal") {
+    if (op.action === "step" || op.action === "seal" || op.action === "renew") {
       if (source !== plan.coordinator) throw new HubError("teamwork_invalid_coordinator", 403);
+      if (op.action === "renew") {
+        await this.db.serial(() => this.db.run("UPDATE teamwork_plans SET touched=? WHERE run_id=? AND sealed=0", [Date.now(), runId]));
+        return { ok: true };
+      }
       if (op.action === "seal") {
-        await this.db.transaction(async () => {
-          await this.db.run("UPDATE teamwork_plans SET sealed=1,plan_json='{}',touched=? WHERE run_id=?", [Date.now(), runId]);
-          await this.db.run("DELETE FROM teamwork_steps WHERE run_id=?", [runId]);
-        });
+        await this.db.transaction(() => sealTeamworkPlan(this.db, work(plan)));
         return { ok: true };
       }
       return this.step(plan, op.step);
@@ -307,7 +350,7 @@ export class HubTeamworkParticipants {
         if (!unreachable(error)) throw error;
         successfulPolls = 0;
         await update({ waiting: true });
-        backoff = Math.min(15_000, backoff * 2);
+        backoff = Math.min(8_000, backoff * 2);
       }
       await sleep(this.hooks.pollMs ?? backoff, undefined, { signal });
     }
@@ -399,7 +442,7 @@ export class HubTeamworkParticipants {
         if (!unreachable(error) && !(error instanceof HubError && error.code === "bot_message_passport_expired")) throw error;
         if (receipt.status !== "waiting") await save({ status: "waiting" });
         await sleep(this.hooks.pollMs ?? delay, undefined, { signal });
-        delay = Math.min(15_000, delay * 2);
+        delay = Math.min(8_000, delay * 2);
       }
     }
     await save({ status: "running", lastInputMessageId: messageId });

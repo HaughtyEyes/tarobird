@@ -93,9 +93,19 @@ export interface ParticipantStep {
   upstream: { edgeId: string; round: number; execution: number }[];
 }
 
+// The graph frontier and visible run are committed together. Commands already
+// handed off keep the same input references, even across parallel any-joins.
+interface ParticipantCheckpoint {
+  deliveries: [string, { round: number; execution: number }][];
+  merges: [string, string[]][];
+  frontier: [string, { triggers: string[]; upstream?: ParticipantStep["upstream"] }][];
+}
+
 export interface ParticipantExecution {
+  checkpoint?: ParticipantCheckpoint;
   plan: TeamworkParticipantRequest;
   finish(): Promise<void>;
+  renew(signal: AbortSignal): void;
   perform(step: ParticipantStep, update: (state: InputReceipt & {
     conversationId?: string; conversationTitle?: string; pendingApproval?: TeamworkPendingApproval; waiting?: boolean;
   }) => Promise<void>, signal: AbortSignal): Promise<NodeTurnOutcome>;
@@ -136,17 +146,24 @@ export class HubTeamworkRunner {
       await validate?.();
       if (this.closing) throw new HubError("hub_stopping", 503);
     }, participant?.plan);
-    if (!workflow || this.closing) return run;
+    if (workflow) this.launch(userId, workflow, run, participant);
+    return run;
+  }
 
+  launch(userId: string, workflow: TeamworkWorkflow, run: TeamworkRun, participant?: ParticipantExecution) {
+    if (this.closing || this.activeControllers.has(run.id)) return;
     const controller = new AbortController();
     this.activeControllers.set(run.id, controller);
+    const renew = participant && setInterval(() => {
+      if (!controller.signal.aborted) participant.renew(controller.signal);
+    }, 3_600_000).unref();
     const work = this.executeRun(userId, workflow, structuredClone(run), controller, participant).finally(() => {
+      if (renew) clearInterval(renew);
       if (this.activeControllers.get(run.id) === controller) {
         this.activeControllers.delete(run.id);
       }
     });
     this.hooks.trackRun?.(work);
-    return run;
   }
 
   async stop(userId: string, workflowId: string, runId: string, raw: unknown, validate?: TransactionGuard): Promise<TeamworkRun> {
@@ -803,11 +820,35 @@ export class HubTeamworkRunner {
     const activeNodes = new Set<string>();
     const executedCounts = new Map<string, number>();
     const MAX_NODE_EXECUTIONS = 12;
+    const snapshot = participant?.checkpoint;
+    const frontier = new Map<string, { triggers: string[]; upstream?: ParticipantStep["upstream"] }>(
+      snapshot?.frontier ?? entries.map(node => [node.id, { triggers: [] }]));
+    if (snapshot) {
+      for (const [id, delivery] of snapshot.deliveries) {
+        edgeDeliveries.set(id, { ...delivery, output: "", attachmentIds: [] });
+        edgeRounds.set(id, delivery.round);
+      }
+      for (const [id, edges] of snapshot.merges) pendingMergeEdges.set(id, new Set(edges));
+      for (const [id, state] of Object.entries(run.nodeStates)) executedCounts.set(id, state.roundsCompleted);
+    }
 
     const persist = async () => {
       run.snapshotSequence = (run.snapshotSequence ?? 0) + 1;
-      const saved = await this.workflows.saveRun(userId, workflow.id, { run: structuredClone(run) }, async () => controller.signal.throwIfAborted(), true).catch(() => undefined);
-      if (saved?.status === "stopped") controller.abort();
+      const checkpoint = participant ? JSON.stringify({
+        deliveries: [...edgeDeliveries].map(([id, { round, execution }]) => [id, { round, execution }]),
+        merges: [...pendingMergeEdges].map(([id, edges]) => [id, [...edges]]),
+        frontier: [...frontier],
+      } satisfies ParticipantCheckpoint) : undefined;
+      const copy = structuredClone(run);
+      // Never retire receipts or advance a prepared branch past a failed
+      // checkpoint. A newer independent snapshot may already include it.
+      while (!controller.signal.aborted) {
+        const saved = await this.workflows.saveRun(userId, workflow.id, { run: copy },
+          async () => controller.signal.throwIfAborted(), checkpoint).catch(() => undefined);
+        if (saved?.status === "stopped") controller.abort();
+        if (saved || !participant) break;
+        await sleep(2_000, undefined, { signal: controller.signal }).catch(() => undefined);
+      }
     };
 
     const runNode = async (nodeId: string, triggerEdgeIds: string[]): Promise<void> => {
@@ -816,10 +857,16 @@ export class HubTeamworkRunner {
       if (!node || activeNodes.has(nodeId)) return;
       if ((executedCounts.get(nodeId) ?? 0) >= MAX_NODE_EXECUTIONS) return;
       activeNodes.add(nodeId);
+      const prior = frontier.get(nodeId);
+      const command = prior?.upstream ?? (incoming.get(nodeId) ?? []).flatMap(edge => {
+        const delivery = edgeDeliveries.get(edge.id);
+        return delivery ? [{ edgeId: edge.id, round: delivery.round, execution: delivery.execution }] : [];
+      });
+      if (participant) frontier.set(nodeId, { triggers: triggerEdgeIds, upstream: command });
       // A revision can continue through more than one forward connection.
       const revising = triggerEdgeIds.some(id => feedbackIds.has(id) || (edgeDeliveries.get(id)?.round ?? 0) > 1);
-      const startedAt = Date.now();
-      run.nodeStates[nodeId] = { ...run.nodeStates[nodeId]!, status: "running", startedAt, error: undefined, lastInputClientMsgId: undefined, lastInputMessageId: undefined };
+      const startedAt = prior?.upstream ? run.nodeStates[nodeId]?.startedAt ?? Date.now() : Date.now();
+      if (!prior?.upstream) run.nodeStates[nodeId] = { ...run.nodeStates[nodeId]!, status: "running", startedAt, error: undefined, lastInputClientMsgId: undefined, lastInputMessageId: undefined };
       for (const eid of triggerEdgeIds) {
         run.edgeStates[eid] = { ...run.edgeStates[eid]!, status: "running" };
       }
@@ -892,9 +939,7 @@ export class HubTeamworkRunner {
         const res = participant ? await participant.perform({
           nodeId,
           round: (executedCounts.get(nodeId) ?? 0) + 1,
-          upstream: upstreamDeliveries.map(({ edge, delivery }) => ({
-            edgeId: edge.id, round: delivery.round, execution: delivery.execution,
-          })),
+          upstream: command,
         }, async ({ conversationId, conversationTitle, pendingApproval, waiting, ...input }) => {
           controller.signal.throwIfAborted();
           if (conversationId && conversationId !== node.conversationId) {
@@ -941,7 +986,7 @@ export class HubTeamworkRunner {
         }
         const approved = isReviewLoopApproved(res.output);
         recordTeamworkOneWayReview(run, triggerEdgeIds, oneWayReviewIds, approved);
-        await persist();
+        if (!participant) await persist();
         controller.signal.throwIfAborted();
 
         const downstream = new Map<string, string[]>();
@@ -985,9 +1030,18 @@ export class HubTeamworkRunner {
           }
         }
         activeNodes.delete(nodeId);
+        if (participant) {
+          frontier.delete(nodeId);
+          for (const [id, triggers] of downstream) {
+            if (frontier.has(id) || (executedCounts.get(id) ?? 0) >= MAX_NODE_EXECUTIONS) downstream.delete(id);
+            else frontier.set(id, { triggers });
+          }
+          await persist();
+        }
         await Promise.all([...downstream.entries()].map(([tid, eids]) => runNode(tid, eids)));
       } catch (err) {
         activeNodes.delete(nodeId);
+        frontier.delete(nodeId);
         if (!controller.signal.aborted) {
           const code = err instanceof Error ? err.message : "teamwork_node_failed";
           run.nodeStates[nodeId] = { ...run.nodeStates[nodeId]!, status: "failed", finishedAt: Date.now(), pendingApproval: undefined, error: code };
@@ -999,11 +1053,11 @@ export class HubTeamworkRunner {
       }
     };
 
-    await Promise.all(entries.map(node => runNode(node.id, [])));
+    await Promise.all([...frontier].map(([id, { triggers }]) => runNode(id, triggers)));
     if (!controller.signal.aborted) {
       finishTeamworkManualRun(run, Date.now());
       await persist();
-      await participant?.finish();
+      if (!controller.signal.aborted) await participant?.finish();
     }
   }
 }

@@ -320,7 +320,7 @@ export class HubTeamworkWorkflows {
     });
   }
 
-  saveRun(userId: string, workflowId: string, raw: unknown, validate?: TransactionGuard, runner = false): Promise<TeamworkRun> {
+  saveRun(userId: string, workflowId: string, raw: unknown, validate?: TransactionGuard, checkpoint?: string): Promise<TeamworkRun> {
     const { run, retryClaimId } = teamworkSaveRunSchema.parse(raw);
     if (run.workflowId !== workflowId) throw new HubError("teamwork_run_mismatch", 400);
     return this.db.transaction(async () => {
@@ -336,7 +336,7 @@ export class HubTeamworkWorkflows {
       }
       if (existing) {
         const previous = teamworkRunSchema.parse(JSON.parse(existing.run_json));
-        if (existing.headless && run.id.startsWith("twp_") && !runner && !existing.retry_claim_id) return previous;
+        if (existing.headless && run.id.startsWith("twp_") && !checkpoint && !existing.retry_claim_id) return previous;
         if ((existing.retry_claim_id ?? undefined) !== retryClaimId) return previous;
         // The claim record owns the attempt identity, including old clients
         // whose snapshots do not carry it.
@@ -361,6 +361,10 @@ export class HubTeamworkWorkflows {
         await this.requireNoActiveRun(userId, workflowId, run.id);
       }
       await this.writeRun(userId, run, false, active ? retryClaimId : undefined);
+      if (checkpoint) {
+        await this.db.run("UPDATE teamwork_plans SET checkpoint=?, touched=? WHERE run_id=? AND sealed=0",
+          [active ? checkpoint : null, Date.now(), run.id]);
+      }
       return run;
     });
   }
@@ -381,6 +385,10 @@ export class HubTeamworkWorkflows {
       for (const row of rows) {
         // Legacy Hub IDs used a 28- or 32-digit hex suffix; legacy App IDs used 20.
         if (row.headless === null && !/^twr_(?:[a-f0-9]{28}|[a-f0-9]{32})$/.test(row.id)) continue;
+        // Prepared runs restore their graph and immutable step receipts after listeners start.
+        if (this.localKey && row.headless && row.id.startsWith("twp_") && await this.db.get(
+          "SELECT 1 FROM teamwork_plans WHERE run_id=? AND sealed=0 AND coordinator=? AND owner_id=?",
+          [row.id, this.localKey, row.owner_id])) continue;
         const run = teamworkRunSchema.parse(JSON.parse(row.run_json));
         const finishedAt = Date.now();
         const error = "teamwork_hub_interrupted";
