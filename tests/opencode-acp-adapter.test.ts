@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -268,6 +269,10 @@ rl.on("line", async (line) => {
       const s = getSession(params.sessionId);
       if (!s) throw new Error("session not found");
       if (params.configId === "model") {
+        if (params.value === "slow/model") {
+          fs.writeFileSync(path.join(path.dirname(STORE_FILE), "config-start"), "ready");
+          await new Promise(resolve => setTimeout(resolve, 850));
+        }
         if (params.value === "bad/unknown") {
           send({ jsonrpc: "2.0", id, error: { code: -32602, message: "Invalid model: bad/unknown not found" } });
           return;
@@ -365,6 +370,48 @@ rl.on("line", async (line) => {
       const firstBlockText = (params.prompt?.[0]?.type === "text" ? params.prompt[0].text : "") || "";
       const imageBlocks = (params.prompt ?? []).filter((b) => b.type === "image");
       const resourceBlocks = (params.prompt ?? []).filter((b) => b.type === "resource");
+
+      const notifyUpdate = update => send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: s.sessionId, update } });
+      const say = text => notifyUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+      const endPrompt = () => send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      if (text === "[LATE_DELEGATE]" || text === "[REUSE_CHILD]") {
+        const late = text === "[LATE_DELEGATE]";
+        const update = { sessionUpdate: "tool_call_update", toolCallId: late ? "tc_det" : "tc_new", name: "subagent",
+          status: "completed", rawOutput: { metadata: { sessionID: "ses_det_1", status: "running" } },
+          content: [{ type: "content", content: { type: "text", text: "The subagent is working in the background (sessionID: ses_det_1)." } }] };
+        if (late) {
+          say("done"); endPrompt();
+          setTimeout(() => { notifyUpdate(update); say("late update delivered"); }, 50);
+        } else {
+          notifyUpdate({ sessionUpdate: "tool_call", toolCallId: "tc_new", name: "subagent",
+            status: "in_progress", rawInput: { task_id: "ses_det_1" } });
+          notifyUpdate(update); say("resumed"); endPrompt();
+        }
+        return;
+      }
+      if (text === "[INCOMPLETE_TOOL]") {
+        notifyUpdate({ sessionUpdate: "tool_call", toolCallId: "unfinished", title: "read", status: "in_progress", rawInput: { path: "a" } });
+        say("done"); endPrompt();
+        setTimeout(() => {
+          say("Wake text");
+          notifyUpdate({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "postscript" } });
+        }, 70);
+        return;
+      }
+      if (text === "[EMPTY_WAKE]") {
+        say("done"); endPrompt();
+        setTimeout(() => {
+          notifyUpdate({ sessionUpdate: "tool_call_update", name: "subagent", status: "in_progress", toolCallId: "pending-probe" });
+          notifyUpdate({ sessionUpdate: "tool_call_update", status: "completed", toolCallId: "unfinished" });
+        }, 70);
+        return;
+      }
+      if (text === "[SIDE_OLD]" || text === "[SIDE_NEXT]") {
+        const old = text === "[SIDE_OLD]";
+        if (old) say("start");
+        setTimeout(() => { say(old ? "stale" : "new reply"); endPrompt(); }, old ? 100 : 220);
+        return;
+      }
 
       if (firstBlockText === "/compact") {
         send({
@@ -1168,6 +1215,103 @@ afterEach(async () => {
 });
 
 describe("buildOpenCodeConfigContent", () => {
+  it("keeps an explicitly stopped subagent terminal on late parent notifications", async () => {
+    const dir = await makeTempDir("oc-stop-late-");
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [], wakeQuietMs: 100 });
+    try {
+      const first = await adapter.sendUserMessage((await adapter.createSession(1)).sessionId, { files: [], text: "[SUBAGENT_DETACHED_ONLY]" });
+      const id = first.sessionId!;
+      const task = (await adapter.listTasks(id)).tasks[0]!;
+      expect(await adapter.stopTask(id, { taskId: task.id })).toEqual({ outcome: "accepted" });
+      const events: EngineStreamEvent[] = [];
+      await adapter.sendUserMessage(id, { files: [], text: "[LATE_DELEGATE]", onEngineEvent: e => { events.push(e); } });
+      await expect.poll(() => events.some(e => e.type === "task_notification" && e.text === "late update delivered")).toBe(true);
+      expect((await adapter.listTasks(id)).tasks[0]).toMatchObject({ id: task.id, status: "stopped" });
+      expect(adapter.hasPendingNativeWork()).toBe(false);
+      await adapter.sendUserMessage(id, { files: [], text: "[REUSE_CHILD]" });
+      expect((await adapter.listTasks(id)).tasks[0]).toMatchObject({ id: task.id, status: "running" });
+    } finally { await adapter.destroy(); }
+  });
+
+  it("releases unfinished tool payloads and settles textless wakes without losing real text", async () => {
+    const dir = await makeTempDir("oc-tool-wake-");
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [], wakeQuietMs: 100 });
+    const events: EngineStreamEvent[] = [];
+    try {
+      const first = await adapter.sendUserMessage((await adapter.createSession(1)).sessionId,
+        { files: [], text: "[INCOMPLETE_TOOL]", onEngineEvent: e => { events.push(e); } });
+      const worker = adapter["workers"].get(first.sessionId!)!;
+      expect(worker.tools.size).toBe(0);
+      expect(worker.finishedTools.has("unfinished")).toBe(true);
+      await expect.poll(() => events.some(e => e.type === "task_notification" && e.text === "Wake text")).toBe(true);
+      await expect.poll(() => adapter.hasPendingNativeWork()).toBe(false);
+      await adapter.sendUserMessage(first.sessionId!, { files: [], text: "[EMPTY_WAKE]" });
+      await expect.poll(() => worker.pendingSubagentTools.has("pending-probe")).toBe(true);
+      await expect.poll(() => adapter.hasPendingNativeWork()).toBe(false);
+    } finally { await adapter.destroy(); }
+  });
+
+  it("does not mix cancelled side output into the next prompt on the same fork", async () => {
+    const dir = await makeTempDir("oc-side-cancel-");
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [] });
+    try {
+      const first = await adapter.sendUserMessage((await adapter.createSession(1)).sessionId, { files: [], text: "seed" });
+      const side = await adapter.openSideSession({ sourceSessionId: first.sessionId! });
+      const cancel = new AbortController();
+      await expect(side.send({ text: "[SIDE_OLD]", abortSignal: cancel.signal,
+        onEngineEvent: e => { if (e.type === "assistant_text") cancel.abort(); } })).rejects.toThrow("cancelled");
+      const next = await side.send({ text: "[SIDE_NEXT]", abortSignal: new AbortController().signal, onEngineEvent: () => {} });
+      expect(next.text).toBe("new reply");
+      await side.dispose();
+    } finally { await adapter.destroy(); }
+  });
+
+  it("keeps a slow cancellation isolated without discarding the fork", async () => {
+    const dir = await makeTempDir("oc-side-drain-");
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [], cancelGraceMs: 20 });
+    try {
+      const first = await adapter.sendUserMessage((await adapter.createSession(1)).sessionId, { files: [], text: "seed" });
+      const side = await adapter.openSideSession({ sourceSessionId: first.sessionId! });
+      const cancel = new AbortController();
+      await expect(side.send({ text: "[SIDE_OLD]", abortSignal: cancel.signal,
+        onEngineEvent: e => { if (e.type === "assistant_text") cancel.abort(); } })).rejects.toThrow("cancelled");
+      const send = () => side.send({ text: "check", abortSignal: new AbortController().signal, onEngineEvent: () => {} });
+      await expect(send()).rejects.toThrow("busy");
+      await expect.poll(() => send().then(r => r.text, () => "")).toContain("echo:check");
+      await side.dispose();
+    } finally { await adapter.destroy(); }
+  });
+
+  it("does not spawn a side process after destruction during config loading", async () => {
+    const dir = await makeTempDir("oc-side-destroy-");
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [] });
+    const spy = vi.spyOn(adapter as unknown as { spawnFn: () => unknown }, "spawnFn");
+    const pending = adapter.openSideSession({ sourceSessionId: "ses_seed" });
+    const stopped = adapter.destroy();
+    await expect(pending).rejects.toThrow("expired");
+    await stopped;
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("cancels a reserved turn while config is in flight and never submits the cancelled prompt", async () => {
+    const dir = await makeTempDir("oc-config-abort-");
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [] });
+    try {
+      const first = await adapter.sendUserMessage((await adapter.createSession(1)).sessionId, { files: [], text: "seed" });
+      const cancel = new AbortController();
+      const commit = vi.fn();
+      const pending = adapter.sendUserMessage(first.sessionId!, { files: [], text: "cancel me", assertBeforeInputCommit: commit,
+        abortSignal: cancel.signal, engineOverride: { model: "slow/model" } });
+      await expect.poll(() => existsSync(path.join(dir, "config-start"))).toBe(true);
+      cancel.abort();
+      await expect(Promise.race([pending, new Promise(resolve => setTimeout(resolve, 400))])).rejects.toThrow(EngineTurnCancelledError);
+      const next = await adapter.sendUserMessage(first.sessionId!, { files: [], text: "next" });
+      expect(next.text).toContain("echo:next");
+      expect(next.text).not.toContain("slow/model");
+      expect(commit).not.toHaveBeenCalled();
+    } finally { await adapter.destroy(); }
+  });
+
   it("builds bypass, normal, and read-only permission config while preserving user keys", () => {
     const bypass = JSON.parse(buildOpenCodeConfigContent("bypass", JSON.stringify({ theme: "dark" })));
     expect(bypass).toEqual({ theme: "dark", permission: "allow" });

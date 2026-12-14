@@ -279,6 +279,8 @@ type Worker = {
   lastTurnHandler?: CodexUserMessageInput["onEngineEvent"];
   wake: OpenCodeWakeState | null;
   reserved: boolean;
+  // A cancelled caller can leave a config write in flight on this shared ACP session.
+  configDrain?: Promise<void>;
   tools: Map<string, ToolState>;
   finishedTools: Set<string>;
   subagents: Map<string, OpenCodeSubagent>;
@@ -1091,14 +1093,32 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     }
     worker.reserved = true;
     try {
-      await this.applyTurnConfig(worker, runtimeConfig, Boolean(input.engineOverride?.effort));
       const trimmedCommand = (input.authoredText ?? input.text).trim();
       const modeMatch = /^\/(plan|build)(?:\s+([\s\S]+))?$/i.exec(trimmedCommand);
+      const mode = modeMatch?.[1]?.toLowerCase() as "plan" | "build" | undefined;
+      const signal = input.abortSignal;
+      const configure = async () => {
+        if (worker.configDrain) await worker.configDrain;
+        if (signal?.aborted) return;
+        if (worker.removed || worker.closing || worker.exited) throw worker.failure ?? new Error("expired");
+        await this.applyTurnConfig(worker, runtimeConfig, Boolean(input.engineOverride?.effort), signal);
+        if (mode && !signal?.aborted) await this.applySessionMode(worker, mode);
+      };
+      const config = configure();
+      // Do not let a late reply overwrite the next turn's model or effort.
+      const drain = config.catch(() => undefined);
+      worker.configDrain = drain;
+      void drain.then(() => { if (worker.configDrain === drain) worker.configDrain = undefined; });
+      if (signal) {
+        await raceAbort(() => config, signal, () => undefined);
+        if (signal.aborted) throw new EngineTurnCancelledError(STOPPED_BY_USER);
+      } else {
+        await config;
+      }
       let effectiveInput = input;
-      if (modeMatch) {
-        const targetMode = modeMatch[1]!.toLowerCase() as "plan" | "build";
+      if (modeMatch && mode) {
+        const targetMode = mode;
         const modeArgs = modeMatch[2]?.trim() ?? "";
-        await this.applySessionMode(worker, targetMode);
         if (!modeArgs) {
           worker.reserved = false;
           const nativeId = worker.sessionId ?? sessionId;
@@ -1147,10 +1167,8 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       }
 
       const { blocks, appliedInstructions } = await this.buildPromptBlocks(worker, effectiveInput);
+      if (input.abortSignal?.aborted) throw new EngineTurnCancelledError(STOPPED_BY_USER);
       input.assertBeforeInputCommit?.();
-      if (input.abortSignal?.aborted) {
-        throw new EngineTurnCancelledError(STOPPED_BY_USER);
-      }
 
       return await this.runTurn(worker, sessionId, blocks, effectiveInput, goalAction, goalObjective, appliedInstructions);
     } finally {
@@ -1503,6 +1521,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     worker: Worker,
     config: { model?: string; effort?: string },
     strictEffort: boolean,
+    signal?: AbortSignal,
   ): Promise<void> {
     if (!worker.sessionId) return;
     const modelOpt = findConfigOption(worker.configOptions, "model", "model");
@@ -1530,6 +1549,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     }
 
     const effortOpt = findConfigOption(worker.configOptions, "effort", "thought_level");
+    if (signal?.aborted) return;
     if (config.effort !== undefined) {
       const targetEffort = toOpenCodeEffort(config.effort);
       if (!effortOpt) {
@@ -1956,6 +1976,15 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     turn.stopTimer.unref?.();
   }
 
+  private retireTool(worker: Worker, id: string): void {
+    worker.tools.delete(id);
+    worker.finishedTools.add(id);
+    if (worker.finishedTools.size > MAX_FINISHED_TOOLS_PER_WORKER) {
+      const oldest = worker.finishedTools.values().next().value;
+      if (oldest !== undefined) worker.finishedTools.delete(oldest);
+    }
+  }
+
   private settleTurn(turn: Turn, outcome: CodexAdapterResponse | Error): void {
     if (turn.done) return;
     turn.done = true;
@@ -1965,7 +1994,10 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     turn.abortCleanup?.();
     turn.approvals.abort();
     const worker = turn.worker;
-    if (worker.turn === turn) worker.turn = null;
+    if (worker.turn === turn) {
+      worker.turn = null;
+      for (const id of worker.tools.keys()) this.retireTool(worker, id);
+    }
     for (const [toolId, pending] of worker.pendingSubagentTools) {
       if (pending.turn === turn) worker.pendingSubagentTools.delete(toolId);
     }
@@ -2365,7 +2397,9 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     }
 
     if (sub.closed) {
-      if (!opts.reopen) return sub;
+      // A delayed launch acknowledgement cannot undo /stop. A new parent
+      // invocation may deliberately resume the same native child session.
+      if (!opts.reopen || (sub.userStopped && (!opts.parentToolCallId || opts.parentToolCallId === sub.parentToolCallId))) return sub;
       sub.activation += 1;
       const nextLabel = (resolvedLabel || sub.label || "Subagent").slice(0, 500);
       const isBg = background || sub.background || Boolean(parentSub?.background);
@@ -2396,6 +2430,9 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         sub.sourceInputId = taskEventInput(owner);
       }
       if (nextParentCallId) {
+        if (sub.parentToolCallId && worker.subagentByParentToolId.get(sub.parentToolCallId) === sub) {
+          worker.subagentByParentToolId.delete(sub.parentToolCallId);
+        }
         sub.parentToolCallId = nextParentCallId;
         worker.subagentByParentToolId.set(nextParentCallId, sub);
       }
@@ -2458,6 +2495,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     const descendants: Promise<void>[] = [];
     for (const child of [...worker.subagents.values()]) {
       if (child.parentSubagentId === sub.childSessionId && !child.closed && child.status === "running") {
+        if (sub.userStopped) child.userStopped = true;
         descendants.push(this.finishSubagent(worker, child, status === "stopped" ? "stopped" : "unknown"));
       }
     }
@@ -2741,33 +2779,20 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     if (kind === "agent_message_chunk") {
       const content = asRecord(update.content);
       if (content?.type === "text" && typeof content.text === "string") wake.text += content.text;
-      if (!wake.openTools.size && wake.text.trim()) {
-        wake.timer = setTimeout(() => this.flushWake(worker), Math.max(this.wakeQuietMs, 100));
-        wake.timer.unref?.();
-      }
-      return;
-    }
-    if (kind === "tool_call" && id && !finished) {
-      wake.openTools.add(id);
-      return;
-    }
-    if (kind === "tool_call_update" && id && finished) {
-      wake.openTools.delete(id);
-      if (!wake.openTools.size && wake.text.trim()) {
-        wake.timer = setTimeout(() => this.flushWake(worker), Math.max(this.wakeQuietMs, 100));
-        wake.timer.unref?.();
-      }
-      return;
-    }
-    if (kind === "usage_update") {
+    } else if (kind === "usage_update") {
       wake.openTools.clear();
-      if (wake.text.trim()) {
-        wake.timer = setTimeout(() => this.flushWake(worker), Math.min(this.wakeQuietMs, 500));
-        wake.timer.unref?.();
-      } else {
-        worker.wake = null;
-      }
+    } else if (id && finished) {
+      wake.openTools.delete(id);
+      worker.pendingSubagentTools.delete(id);
+    } else if (kind === "tool_call" && id) {
+      wake.openTools.add(id);
     }
+    // Any update can cancel the previous timer, even a thought after the last
+    // text chunk. Retire quiet tool-only wakes too, without emitting empty text.
+    if (wake.openTools.size) return;
+    const quietMs = kind === "usage_update" ? Math.min(this.wakeQuietMs, 500) : Math.max(this.wakeQuietMs, 100);
+    wake.timer = setTimeout(() => this.flushWake(worker), quietMs);
+    wake.timer.unref?.();
   }
 
   /** Deliver autonomous post-turn output (e.g. completed background subagents or /goal rounds)
@@ -2950,12 +2975,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         }
       }
 
-      worker.tools.delete(id);
-      worker.finishedTools.add(id);
-      if (worker.finishedTools.size > MAX_FINISHED_TOOLS_PER_WORKER) {
-        const oldest = worker.finishedTools.values().next().value;
-        if (oldest !== undefined) worker.finishedTools.delete(oldest);
-      }
+      this.retireTool(worker, id);
     }
   }
 
@@ -3542,6 +3562,8 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
 
     const runtimeConfig = await this.loadRuntimeConfig();
     const workspace = input.workspaceOverride?.trim() || this.workspacePath;
+    if (this.destroyed) throw new Error("expired");
+    input.abortSignal?.throwIfAborted();
     const inheritedTools = input.tools === "inherited";
     const env = this.buildSpawnEnv(inheritedTools ? runtimeConfig.approvalMode : "read-only");
     const child = this.spawnFn(this.executable, ["acp"], {
@@ -3762,6 +3784,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         }
       }
       input.abortSignal?.throwIfAborted();
+      if (disposed || exited || this.destroyed) throw new Error("expired");
     } catch (error) {
       await dispose().catch(() => undefined);
       if (isMissingSessionError(error)) throw new Error("no_main_session");
@@ -3769,6 +3792,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     }
 
     const sideSessionId = forkId!;
+    let draining: Promise<void> | undefined;
     return {
       nativeId: sideSessionId,
       send: async (request) => {
@@ -3804,6 +3828,15 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
           }
         }
 
+        // ACP notifications identify the fork, not the individual prompt.
+        // Leave the receiver empty until a cancelled prompt has terminated.
+        const previous = draining;
+        if (previous) {
+          await raceAbort(() => withTimeout(previous, this.cancelGraceMs, "busy"), request.abortSignal, () => undefined);
+        }
+        request.abortSignal.throwIfAborted();
+        if (disposed || exited) throw new Error("expired");
+        if (activeSideTurn) throw new Error("busy");
         const current = { text: "", emit: request.onEngineEvent, chain: Promise.resolve(), tools: new Map<string, ToolState>() };
         activeSideTurn = current;
         let rejectAbort!: (error: Error) => void;
@@ -3815,19 +3848,24 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         };
         request.abortSignal.addEventListener("abort", onAbort, { once: true });
 
+        let prompt: Promise<unknown> | undefined;
         try {
-          const response = await Promise.race([
+          prompt = Promise.race([
             connection.agent.request(acpMethods.agent.session.prompt, { sessionId: sideSessionId, prompt: blocks }),
             failurePromise,
-            aborted,
           ]);
+          const response = await Promise.race([prompt, aborted]);
           await current.chain;
+          if (request.abortSignal.aborted) throw new Error("cancelled");
           const usage = extractToolUsage((response as { usage?: unknown }).usage);
           await request.onEngineEvent({ type: "result", text: current.text, sessionId: sideSessionId });
           return { text: current.text, sessionId: sideSessionId, ...(usage ? { usage } : {}) };
         } finally {
           request.abortSignal.removeEventListener("abort", onAbort);
           if (activeSideTurn === current) activeSideTurn = null;
+          if (prompt && request.abortSignal.aborted && !disposed) {
+            draining = prompt.then(() => undefined, () => undefined).finally(() => { draining = undefined; });
+          }
         }
       },
       dispose,
