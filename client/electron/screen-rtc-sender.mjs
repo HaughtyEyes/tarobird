@@ -5,7 +5,7 @@ import { screenRtcBitrateBudget, screenRtcEstimateHints, screenRtcLanGuardStart,
 
 const SEND_META_EVERY_MS = 40;
 const STATS_POLL_MS = 1000;
-const LAN_POLL_MS = 250;
+const LAN_POLL_MS = 125;
 const HD_SAMPLE_EARLY_MS = 2;
 const MAX_DC_INPUT_BYTES = SCREEN_MAX_CONTROL_BYTES;
 const MAX_CLOCK_UNCERTAINTY_MS = 500;
@@ -244,8 +244,20 @@ export class ScreenRtcSender {
       this.cMax = encPerf;
     } else {
       const deltaTicks = (rtp - this.prevRtp) | 0;
-      // Ignore duplicate RTP slices from the same frame and reject backward RTP.
+      // One late slice can be reordered. Two advancing pictures on a
+      // clock many seconds behind would otherwise lose every subsequent
+      // receipt while ICE and video stay live. Never re-anchor onto that
+      // clock: retire the peer and let the viewer retry from TCP.
+      if (deltaTicks < -90_000 * 10) {
+        if (this.backwardRtp !== undefined && ((rtp - this.backwardRtp) | 0) > 0) {
+          this.clockInvalid = true;
+          this.fail();
+        }
+        this.backwardRtp = rtp;
+        return;
+      }
       if (deltaTicks <= 0) return;
+      this.backwardRtp = undefined;
       const deltaMs = deltaTicks / 90;
       const monotonicElapsedMs = encPerf - this.firstWrittenPerf;
       if (deltaMs > MAX_RTP_GAP_MS || this.rtpAccumMs + deltaMs > monotonicElapsedMs + MAX_RTP_FUTURE_SLOP_MS) {
@@ -311,12 +323,19 @@ export class ScreenRtcSender {
   #startStatsTimer() {
     clearInterval(this.statsTimer);
     const pinned = this.lanGuard && !this.lanGuard.state.tripped;
-    this.statsTimer = setInterval(() => { void this.#pollStats(); }, pinned ? LAN_POLL_MS : STATS_POLL_MS);
+    this.statsTimer = setInterval(() => {
+      // Poll quickly only during motion. Idle desktops keep the normal cadence.
+      const now = this.perf();
+      if (pinned && (this.lastWrittenPerf === undefined || now - this.lastWrittenPerf > 500)
+        && now - this.lastPollAt < STATS_POLL_MS) return;
+      void this.#pollStats();
+    }, pinned ? LAN_POLL_MS : STATS_POLL_MS);
   }
 
   async #pollStats() {
     if (!this.peer || this.abort.signal.aborted || this.polling || typeof this.peer.getStats !== 'function') return;
     this.polling = true;
+    this.lastPollAt = this.perf();
     try {
       const report = await this.peer.getStats();
       if (this.abort.signal.aborted) return;
@@ -429,7 +448,13 @@ export class ScreenRtcSender {
       this.genFirstWrittenPerf = Math.max(perfMs, this.genResetPerf ?? perfMs);
     }
     this.lastWrittenPerf = perfMs;
-    const timestamp = Math.max((this.lastTimestamp ?? 0) + 1000, Math.floor(perfMs) * 1000);
+    // Chromium keeps OS capture time inside a cloned frame, but uses the
+    // supplied timestamp for a canvas keepalive or downscale. The capture
+    // core already aligns both on the track clock. Replacing it with page
+    // uptime can move the first keepalive days backwards in libwebrtc.
+    const sourceTime = Number.isSafeInteger(frame.timestamp) && frame.timestamp >= 0
+      ? frame.timestamp : Math.floor(perfMs) * 1000;
+    const timestamp = Math.max((this.lastTimestamp ?? -1000) + 1000, sourceTime);
     this.lastTimestamp = timestamp;
     let picture;
     if (rect && (rect.width > this.encode.width || rect.height > this.encode.height) && this.OffscreenCanvas) {

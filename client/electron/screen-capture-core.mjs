@@ -605,6 +605,9 @@ export function createCaptureCore(env) {
     });
     encoder.configure(chosen.config);
     session.encoder = encoder;
+    // The Hub starts its size-change cooldown on every new stream, including
+    // a TCP restart after UDP failed. The adaptation timer keeps its old phase.
+    session.resChangedAt = perf();
     const { width, height } = session.encode;
     send({ type: 'stream', sessionId: session.sessionId, stream: { type: 'stream', streamGeneration, geometryRevision, codec: chosen.codec, codecString: chosen.codecString,
       width, height, contentRect: { x: 0, y: 0, width, height } } });
@@ -732,7 +735,15 @@ export function createCaptureCore(env) {
         // one-second resolution decision and the keyframe quality alone.
         const pressure = reserve > 0 && session.bucket - committed - reserve < PACE_BURST_BYTES / 4;
         const soft = Math.min(session.profile.qpMax, session.profile.qpBase + SCREEN_ADAPTIVE_QP_SOFT_MARGIN);
-        const quantizer = pressure ? Math.max(session.qp, soft) : session.qp;
+        // Once no smaller size is available, waiting a full second per
+        // QP step loses most of the first scroll. React to oversized deltas
+        // while low on bytes, without changing the key or persistent QP.
+        const slot = session.profile.pace * 1000 / Math.min(60, session.profile.fps);
+        const expensive = !key && session.adaptiveResolution && !reserve
+          && session.bucket - committed < PACE_BURST_BYTES / 4 && session.lastDeltaBytes > slot * 1.25;
+        const extra = session.lastDeltaBytes > slot * 2 ? 6 : 3;
+        const quantizer = pressure ? Math.max(session.qp, soft)
+          : expensive ? Math.min(session.profile.qpMax, session.qp + extra) : session.qp;
         options[session.chosen.codec === 'vp8' ? 'vp8' : 'avc'] = { quantizer };
       }
       encoder.encode(source, options);

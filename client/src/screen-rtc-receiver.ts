@@ -1,3 +1,4 @@
+import { ScreenFramePacer, screenPaintLag } from "./screen-frame-pacer.js";
 import { SCREEN_MAX_CONTROL_BYTES, type ScreenJoin } from "../../src/client-protocol/remote-screen.js";
 import { screenRtcAnswerText, screenRtcAudioDirection, screenRtcAudioResultSchema, screenRtcDirection, screenRtcHasAudio, screenRtcHasRoute, screenRtcModeSchema, screenRtcPrepareSchema, screenRtcAnswerSchema,
   SCREEN_RTC_HD_H264_MAX_FPS, SCREEN_RTC_INPUT_CHANNEL, type ScreenRtcAudioReason, type ScreenRtcAudioResult, type ScreenRtcMode, type ScreenRtcFrame } from "../../src/client-protocol/screen-rtc.js";
@@ -69,6 +70,9 @@ type Attempt = {
   disconnectTimer?: ReturnType<typeof setTimeout>;
   mutedSince?: number;
   missingRouteSince?: number;
+  paints?: number;
+  paintSample?: ReturnType<typeof screenPaintLag>;
+  pacer?: ScreenFramePacer | null;
   unpainted?: { since: number; at: number; sequence: number };
   lastPingAt?: number;
   lastPongAt?: number;
@@ -1009,6 +1013,17 @@ export class ScreenRtcReceiver {
         const check = classifyRouteStats(a.mode, transport, local, remote);
         if (check.status === "ok") {
           a.route = check.route;
+          // A still screen may produce just one picture before ICE stats
+          // arrive. Admit it only after both route and stamp are verified.
+          if (!a.painted && !a.ownedVideo && a.lastPicture) {
+            const { timestamp, width, height } = a.lastPicture;
+            const stamp = a.stamps.get(timestamp);
+            if (stamp) {
+              a.stamps.delete(timestamp);
+              this.draw(a, video, width, height, stamp);
+              if (this.attempt !== a) return;
+            }
+          }
           a.missingRouteSince = undefined;
           if (a.painted && a.activatedAt !== undefined && performance.now() - a.activatedAt >= FLAP_STABLE_MS) {
             this.retryAttempts = 0;
@@ -1020,6 +1035,7 @@ export class ScreenRtcReceiver {
         } else if (check.status === "invalid") {
           a.route = undefined;
           if (a.painted) { void this.retire(a, "media"); return; }
+          a.lastPicture = undefined;
         } else if (!a.painted) {
           // Initial admission always requires full positive route verification.
           a.route = undefined;
@@ -1034,6 +1050,12 @@ export class ScreenRtcReceiver {
           }
         }
         if (a.painted && live) {
+          if (check.status === "ok" && !a.ownedVideo && a.pacer === undefined && a.frameConfirmed && a.track
+            && typeof live.framesDecoded === "number" && typeof requestAnimationFrame === "function"
+            && "MediaStreamTrackProcessor" in globalThis) {
+            a.paintSample = screenPaintLag(a.paintSample, performance.now(), live.framesDecoded, a.paints ?? 0);
+            if (a.paintSample.lag >= 2) this.startPacing(a, a.track);
+          }
           const codecEntry = report.get(live.codecId as string) as { mimeType?: string } | undefined;
           const codec = codecEntry?.mimeType?.toLowerCase();
           const decoderImplementation = typeof live.decoderImplementation === "string" && live.decoderImplementation ? live.decoderImplementation : undefined;
@@ -1086,6 +1108,9 @@ export class ScreenRtcReceiver {
         return;
       }
       if (event.track.kind !== "video") return;
+      a.pacer?.stop();
+      a.pacer = undefined;
+      a.paintSample = undefined;
       a.track = event.track;
       const receiver = event.receiver as (RTCRtpReceiver & { playoutDelayHint?: number; jitterBufferTarget?: number }) | undefined;
       if (receiver) {
@@ -1099,13 +1124,22 @@ export class ScreenRtcReceiver {
     const next: VideoFrameRequestCallback = (_now, meta) => {
       if (this.attempt !== a) return;
       a.callback = video.requestVideoFrameCallback(next);
-      if (!a.route) { pollStats(); return; }
+      if (!a.route) {
+        a.lastPicture = !ownedVideo && Number.isInteger(meta.rtpTimestamp) && this.sizeValid(meta.width, meta.height, false)
+          ? { timestamp: meta.rtpTimestamp!, width: meta.width, height: meta.height } : undefined;
+        pollStats();
+        return;
+      }
       if (!Number.isInteger(meta.rtpTimestamp)) return;
       if (!this.sizeValid(meta.width, meta.height, a.painted)) {
         if (a.painted) void this.retire(a);
         return;
       }
       const timestamp = meta.rtpTimestamp!;
+      // A duplicate or older video callback is normal after a paced paint.
+      // It is not evidence that the processor stalled during desktop idle.
+      if (a.pacer?.active && a.lastPicture && ((timestamp - a.lastPicture.timestamp) | 0) <= 0) return;
+      if (a.pacer?.ownsRefresh(performance.now())) return;
       a.lastPicture = { timestamp, width: meta.width, height: meta.height };
       const stamp = a.stamps.get(timestamp);
       a.stamps.delete(timestamp);
@@ -1220,9 +1254,10 @@ export class ScreenRtcReceiver {
     clearInterval(old.statsTimer); old.statsTimer = undefined;
     if (old.disconnectTimer !== undefined) { clearTimeout(old.disconnectTimer); old.disconnectTimer = undefined; }
     if (old.callback !== undefined) { old.video.cancelVideoFrameCallback(old.callback); old.callback = undefined; }
-    if (old.painted && !old.ownedVideo && old.lastPicture) {
+    if (!old.pacer?.active && old.painted && !old.ownedVideo && old.lastPicture) {
       try { this.options.onVideoRetire?.(old.video, old.lastPicture.width, old.lastPicture.height); } catch { /* best-effort snapshot */ }
     }
+    old.pacer?.stop();
     this.retireInputChannel(old, false);
 
     // Paint the confirmed probe picture onto the canvas before rebinding the
@@ -1273,6 +1308,25 @@ export class ScreenRtcReceiver {
     if (p.inputChannel?.readyState !== "open") this.options.onInputChannel?.(false);
   }
 
+  private startPacing(a: Attempt, track: MediaStreamTrack) {
+    try {
+      a.pacer = new ScreenFramePacer(track, (frame, timestamp) => {
+        if (this.attempt !== a || a.track !== track || !a.route) return false;
+        // Both sinks can receive the same first frame. Compare on the RTP
+        // clock across wrap, before changing the displayed stamp or ACK.
+        const prev = a.lastPicture?.timestamp;
+        if (prev !== undefined && ((timestamp - prev) | 0) <= 0) return false;
+        const width = frame.displayWidth, height = frame.displayHeight;
+        if (!this.sizeValid(width, height, true)) { void this.retire(a); return false; }
+        const stamp = a.stamps.get(timestamp);
+        a.stamps.delete(timestamp);
+        if (!this.draw(a, frame, width, height, stamp)) return false;
+        a.lastPicture = { timestamp, width, height };
+        return true;
+      });
+    } catch { a.pacer = null; } // Unsupported track processor: keep direct playback.
+  }
+
   private sizeValid(width: number, height: number, painted: boolean) {
     if (width <= 0 || height <= 0) return false;
     const display = this.join.session.display, quality = screenQualityProfile(this.join.quality);
@@ -1291,8 +1345,9 @@ export class ScreenRtcReceiver {
   private draw(a: Attempt, picture: CanvasImageSource, width: number, height: number, stamp?: ScreenRtcFrame) {
     if (this.attempt !== a || !a.route) return;
     const firstPaint = !a.painted;
-    if (this.onDraw({ picture, width, height, route: a.route, stamp, ...(!a.ownedVideo ? { directVideo: true } : {}) }) === false) return;
+    if (this.onDraw({ picture, width, height, route: a.route, stamp, ...(!a.ownedVideo && picture === a.video ? { directVideo: true } : {}) }) === false) return;
     if (this.attempt !== a) return;
+    a.paints = (a.paints ?? 0) + 1;
     a.painted = true; a.lastPaintAt = performance.now(); a.scratch = undefined;
     a.mutedSince = undefined; a.missingRouteSince = undefined; a.unpainted = undefined;
     if (firstPaint && a.activatedAt === undefined) a.activatedAt = a.lastPaintAt;
@@ -1303,6 +1358,7 @@ export class ScreenRtcReceiver {
       }
       a.onPainted?.();
     }
+    return true;
   }
 
   private async retireProbe(p: Attempt) {
@@ -1333,10 +1389,11 @@ export class ScreenRtcReceiver {
       void this.retireProbe(this.probe);
     }
     if (a.callback !== undefined) { a.video.cancelVideoFrameCallback(a.callback); a.callback = undefined; }
-    if (a.painted && !a.ownedVideo && a.lastPicture) {
+    if (!a.pacer?.active && a.painted && !a.ownedVideo && a.lastPicture) {
       try { this.options.onVideoRetire?.(a.video, a.lastPicture.width, a.lastPicture.height); } catch { /* best-effort snapshot */ }
     }
     this.options.onInputChannel?.(false);
+    a.pacer?.stop();
     this.retireInputChannel(a, false);
     this.detachAudioElement();
     if (this.audioActive) {

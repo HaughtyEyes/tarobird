@@ -5,7 +5,7 @@
 //   node --import tsx client/electron/tests/screen-lan-bench.mjs --lab <dir.noindex> --electron <Electron binary>
 //     --bind <LAN IPv4> [--port 47800] [--quality smooth|balanced|qhd|sharp] [--source-size WxH]
 //     [--local-viewer headless|headed|none] [--plan <json or file>] [--label <text>] [--source-clock raf|timer]
-//     [--shape-kbps N [--shape-queue-ms 300]] [--main-hints]
+//     [--shape-kbps N [--shape-queue-ms 300] [--local-shape-ip <interface IPv4>]] [--main-hints]
 //
 // Then open the printed https://<bind>:<port>/ URL in Chrome/Edge on the other machine.
 import { spawn, execFileSync } from 'node:child_process';
@@ -13,6 +13,7 @@ import { appendFile, cp, mkdir, mkdtemp, readFile, rename, writeFile } from 'nod
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer as createHttpsServer } from 'node:https';
 import { createServer as createNetServer, isIPv4 } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { createSocket as createUdpSocket } from 'node:dgram';
 import { createHash, createHmac, randomUUID, sign } from 'node:crypto';
 import { crc32 } from 'node:zlib';
@@ -34,8 +35,8 @@ import { helperEnvironment } from '../helper-rpc.mjs';
 const { values } = parseArgs({ options: { lab: { type: 'string' }, electron: { type: 'string' }, bind: { type: 'string' }, port: { type: 'string' }, quality: { type: 'string' },
   'source-size': { type: 'string' }, 'local-viewer': { type: 'string' }, plan: { type: 'string' }, label: { type: 'string' }, 'source-clock': { type: 'string' }, 'timeout-min': { type: 'string' },
   'target-fieldtrials': { type: 'string' }, 'viewer-fieldtrials': { type: 'string' }, rounds: { type: 'string' }, 'target-app-trials': { type: 'boolean' },
-  'shape-kbps': { type: 'string' }, 'shape-queue-ms': { type: 'string' }, 'main-hints': { type: 'boolean' } } });
-const usage = 'usage: --lab <dir.noindex> --electron <executable> --bind <LAN IPv4> [--port 47800] [--quality smooth|balanced|qhd|sharp] [--source-size WxH] [--local-viewer headless|headed|none] [--plan default|burst|steady|<json>|<file>] [--label text] [--target-fieldtrials "<trials>"] [--target-app-trials] [--viewer-fieldtrials "<trials>"] [--shape-kbps N [--shape-queue-ms 300]] [--main-hints]';
+  'shape-kbps': { type: 'string' }, 'local-shape-ip': { type: 'string' }, 'shape-queue-ms': { type: 'string' }, 'main-hints': { type: 'boolean' } } });
+const usage = 'usage: --lab <dir.noindex> --electron <executable> --bind <LAN IPv4> [--port 47800] [--quality smooth|balanced|qhd|sharp] [--source-size WxH] [--local-viewer headless|headed|none] [--plan default|burst|steady|<json>|<file>] [--label text] [--target-fieldtrials "<trials>"] [--target-app-trials] [--viewer-fieldtrials "<trials>"] [--shape-kbps N [--shape-queue-ms 300] [--local-shape-ip <interface IPv4>]] [--main-hints]';
 // --shape-kbps: the UDP (WebRTC) media goes through a userspace UDP proxy on the bind address whose
 // target -> viewer direction is a token bucket of N kbps with a FIFO capped at --shape-queue-ms of data.
 const shapeKbps = values['shape-kbps'] !== undefined ? Number(values['shape-kbps']) : undefined;
@@ -53,6 +54,14 @@ const quality = values.quality ?? 'balanced';
 if (!['smooth', 'balanced', 'qhd', 'sharp'].includes(quality)) throw new Error(usage);
 const localViewer = values['local-viewer'] ?? 'none';
 if (!['headless', 'headed', 'none'].includes(localViewer)) throw new Error(usage);
+// Chromium ICE may not use loopback candidates. Keep HTTP and the isolated
+// Hub on loopback, and allow just the two local endpoints through the shaper.
+const localShapeIp = values['local-shape-ip'];
+if (localShapeIp !== undefined && (shapeKbps === undefined || localViewer === 'none' || !bind.startsWith('127.')
+  || !isIPv4(localShapeIp) || !Object.values(networkInterfaces()).flat().some(n => n && !n.internal && n.address === localShapeIp))) {
+  throw new Error('--local-shape-ip needs a local interface IPv4, --shape-kbps, --local-viewer headless|headed and a loopback --bind');
+}
+const shapeBind = localShapeIp ?? bind;
 const sourceClock = values['source-clock'] ?? 'raf';
 if (!['raf', 'timer'].includes(sourceClock)) throw new Error('--source-clock raf|timer');
 const defaultSize = { smooth: [1280, 800], balanced: [1920, 1080], qhd: [2560, 1440], sharp: [3072, 1920] }[quality];
@@ -231,6 +240,7 @@ async function startShaper(host, fromPort, kbps, queueMs, file) {
     if (!peer[side]) peer[side] = { address: rinfo.address, port: rinfo.port };
   };
   p1.on('message', (msg, rinfo) => { // from the target
+    if (localShapeIp && rinfo.address !== localShapeIp) return;
     learn('target', rinfo);
     if (queued + msg.length > queueCap) { both(s => { s.t2v.dropPkts++; s.t2v.dropBytes += msg.length; }); return; }
     queue.push({ msg, at: performance.now() }); queued += msg.length;
@@ -238,6 +248,7 @@ async function startShaper(host, fromPort, kbps, queueMs, file) {
     if (timer === undefined) pump();
   });
   p2.on('message', (msg, rinfo) => { // from the viewer
+    if (localShapeIp && rinfo.address !== localShapeIp) return;
     learn('viewer', rinfo);
     const to = destination('target');
     if (!to) { both(s => { s.v2t.unroutablePkts++; }); return; }
@@ -298,8 +309,8 @@ execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyo
 const tls = { key: await readFile(path.join(run, 'bench.key')), cert: await readFile(path.join(run, 'bench.pem')) };
 const git = args => { try { return execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim(); } catch { return 'unknown'; } };
 const gitInfo = { sha: git(['rev-parse', '--short', 'HEAD']), dirty: git(['status', '--porcelain']).length > 0, branch: git(['rev-parse', '--abbrev-ref', 'HEAD']) };
-const shaper = shapeKbps !== undefined ? await startShaper(bind, hubPort + 1, shapeKbps, shapeQueueMs, path.join(run, 'shaper.jsonl')) : undefined;
-if (shaper) console.log(`shaper: ${shapeKbps} kbps target->viewer, queue ${shapeQueueMs} ms; viewer offer -> ${bind}:${shaper.p1}, target answer -> ${bind}:${shaper.p2}`);
+const shaper = shapeKbps !== undefined ? await startShaper(shapeBind, hubPort + 1, shapeKbps, shapeQueueMs, path.join(run, 'shaper.jsonl')) : undefined;
+if (shaper) console.log(`shaper: ${shapeKbps} kbps target->viewer, queue ${shapeQueueMs} ms; viewer offer -> ${shapeBind}:${shaper.p1}, target answer -> ${shapeBind}:${shaper.p2}`);
 
 const webOrigin = `https://${bind}:${port}`, hubUrl = `https://${bind}:${hubPort}`;
 let hub, child, browser, stop, web, viewerDevice, ownerLogin, viewerLogin, desktopStatus, finished = false, finishing;
@@ -494,7 +505,7 @@ try {
       if (req.method === 'GET' && url.pathname === '/viewer.js') { res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }); res.end(viewerScript); return; }
       if (req.method === 'GET' && url.pathname === '/time') return json(res, 200, { t: Date.now() });
       if (req.method === 'GET' && url.pathname === '/identity') return json(res, 200, hub.auth.publicKey);
-      if (req.method === 'GET' && url.pathname === '/config') return json(res, 200, { quality, source: { w: sourceW, h: sourceH }, hubUrl, label, defaultPlan: plan, plans: PLANS, shape: shaper && { bind, p1: shaper.p1, p2: shaper.p2 } });
+      if (req.method === 'GET' && url.pathname === '/config') return json(res, 200, { quality, source: { w: sourceW, h: sourceH }, hubUrl, label, defaultPlan: plan, plans: PLANS, shape: shaper && { bind: shapeBind, p1: shaper.p1, p2: shaper.p2 } });
       if (req.method !== 'POST') return json(res, 404, {});
       let body = '';
       for await (const chunk of req) { body += chunk; if (body.length > 4 * 1024 * 1024) throw new Error('oversized bench request'); }
@@ -502,7 +513,7 @@ try {
       switch (url.pathname) {
         case '/time': return json(res, 200, { t: Date.now() });
         case '/identity': return json(res, 200, hub.auth.publicKey);
-        case '/config': return json(res, 200, { quality, source: { w: sourceW, h: sourceH }, hubUrl, label, defaultPlan: plan, plans: PLANS, shape: shaper && { bind, p1: shaper.p1, p2: shaper.p2 } });
+        case '/config': return json(res, 200, { quality, source: { w: sourceW, h: sourceH }, hubUrl, label, defaultPlan: plan, plans: PLANS, shape: shaper && { bind: shapeBind, p1: shaper.p1, p2: shaper.p2 } });
         case '/session': {
           if (!['tcp', 'udp'].includes(value.transport)) return json(res, 400, { error: 'transport' });
           const opened = await openSession(value.transport, value.codecs);
@@ -545,7 +556,7 @@ try {
           // The viewer page's shim: the real port behind a candidate it rewrote (viewer = its offer, target = the answer).
           if (!shaper || !['viewer', 'target'].includes(value.side)) return json(res, 400, {});
           shaper.signal(value.side, Number(value.port), String(value.address ?? ''), value.icePwd);
-          say(`shaper: ${value.side} candidate ${value.address}:${value.port} (of ${value.candidates} candidates) -> forwarding to ${bind}:${value.port}`);
+          say(`shaper: ${value.side} candidate ${value.address}:${value.port} (of ${value.candidates} candidates) -> forwarding to ${shapeBind}:${value.port}`);
           return json(res, 200, { ok: true });
         }
         case '/plan': {

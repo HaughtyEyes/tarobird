@@ -338,7 +338,11 @@ at 0.3-0.8 s (38 / 842 / 1953 ms, 307 samples over 250 ms).
 - Sound. Lip sync with zero video delay was not checked.
 - Phones as viewers.
 
-## Also seen, not changed here
+## Keepalive timestamps at the time of this benchmark
+
+The [subsequent HD playback change](remote-screen-hd-pacing.md) preserves
+the track clock for generator writes. The following observation describes
+the earlier build.
 
 The keepalive frame the capture page repeats every 750 ms on a still screen is
 not encoded on the UDP path. The sender stamps frames with a page-relative

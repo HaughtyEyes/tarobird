@@ -1102,7 +1102,7 @@ test('ScreenRtcSender zero-copy VideoFrame clone, 90 kHz interval proof (no dela
       ['out', { type: 'outbound-rtp', kind: 'video', timestamp: at, bytesSent: bytes, retransmittedBytesSent: resent }],
       ['rin', { type: 'remote-inbound-rtp', kind: 'video', timestamp: 0, fractionLost: 0 }],
     ]);
-    const poll = async (total, retry, ms = 250) => {
+    const poll = async (total, retry, ms = 125) => {
       at += ms; bytes += total; resent += retry;
       f.peerRef.onconnectionstatechange(); await tick();
     };
@@ -1133,6 +1133,29 @@ test('ScreenRtcSender zero-copy VideoFrame clone, 90 kHz interval proof (no dela
     assert.equal(f.peerRef.closed, true);
   }
 
+  // A clock that jumps back by hours can keep delivering pixels without
+  // any more usable receipts. Ordinary wrap, duplicates and one late sample
+  // are harmless. A second advancing sample on the wrong clock is not.
+  {
+    const f = await makeFixture();
+    f.sample(1); await tick();
+    const sendTimestamp = rtpTimestamp => {
+      f.advance(50);
+      f.transformFn({ type: 'delta', getMetadata: () => ({ rtpTimestamp }) }, { enqueue() {} });
+    };
+    sendTimestamp(0xfffffff0);
+    sendTimestamp(4484);
+    sendTimestamp(4484);
+    sendTimestamp(0xd0000000);
+    sendTimestamp(18_000);
+    sendTimestamp(0xd0002000);
+    sendTimestamp(0xd0002000);
+    assert.equal(f.sent.some(m => m.type === 'rtc-failed'), false);
+    assert.equal(f.sent.filter(m => m.type === 'rtc-frame').length, 3);
+    sendTimestamp(0xd0003000);
+    assert.equal(f.sent.filter(m => m.type === 'rtc-failed').length, 1);
+    assert.equal(f.sent.filter(m => m.type === 'rtc-frame').length, 3);
+  }
   // Case 1 (calibrated): Gen 1 encodes frame 0, then a Gen 1 keyframe is delayed 2.05s across onGeneration(2).
   // Must NOT re-stamp the delayed Gen 1 keyframe as Gen 2 or fresh captureMs!
   {
@@ -2079,12 +2102,16 @@ test('static screen keepalive feeds active UDP (rtcOnly) sender over >10s withou
   await tick();
   await core.handle({ type: 'rtc-activate', sessionId: 's1', nonce });
   // One initial frame, then 12 seconds of static screen on UDP-only (`rtcOnly: true`).
-  pushFrame({ timestamp: 1000, displayWidth: 1280, displayHeight: 720, visibleRect: { width: 1280, height: 720 }, clone() { return new FakeVideoFrame(this, { timestamp: 1000 }); }, close() {} });
+  const epoch = 560_000_000_000;
+  pushFrame({ timestamp: epoch, displayWidth: 1280, displayHeight: 720, visibleRect: { width: 1280, height: 720 }, clone() { return new FakeVideoFrame(this, { timestamp: epoch }); }, close() {} });
   await tick();
   await advanceTo(12_000);
-  assert.ok(written.length >= Math.floor(12_000 / CAPTURE_KEEPALIVE_MS), `expected UDP keepalive samples over 12s, got ${written.length}`);
-  assert.equal(sent.some(m => m.type === 'rtc-failed'), false);
   await core.handle({ type: 'stop', sessionId: 's1' });
+  assert.ok(written.length >= Math.floor(12_000 / CAPTURE_KEEPALIVE_MS), `expected UDP keepalive samples over 12s, got ${written.length}`);
+  assert.equal(written[0], epoch, 'keep the original TimeTicks epoch through the UDP generator');
+  assert.equal(written[1], epoch + CAPTURE_KEEPALIVE_MS * 1000, 'the canvas keepalive follows the OS frame');
+  assert.ok(written.every((pts, i) => !i || pts > written[i - 1]));
+  assert.equal(sent.some(m => m.type === 'rtc-failed'), false);
 });
 
 test('static screen keepalive preserves coherent monotonic timestamps across track-relative and large TimeTicks epochs', async () => {

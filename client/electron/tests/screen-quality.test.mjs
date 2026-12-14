@@ -701,6 +701,23 @@ async function inFlight(b, count, width = 1818, height = 1136, gap = 100) {
   for (let i = 0; i < count; i++) { b.advance(gap); b.push(b.frame(width, height)); await tick(); b.run(); }
 }
 
+test('a TCP restart after UDP negotiation starts its own resolution cooldown', async () => {
+  const b = browser();
+  await b.core.handle(startMessage('sharp', { fps: 60, adaptiveResolution: true }));
+  const session = b.core.sessions.get('s1');
+  b.advance(4900);
+  session.qp = 31;
+  await b.core.handle({ type: 'reset', sessionId: 's1', streamGeneration: 2, geometryRevision: 1 });
+  // The Hub has just accepted the new stream and rejects a same-generation
+  // size change during the first 1500 ms, even if old pressure persists.
+  session.starved = 1;
+  b.advance(1100); b.adapt(); await tick();
+  assert.equal(session.resIndex, 0);
+  session.starved = 1;
+  b.advance(1100); b.adapt(); await tick();
+  assert.equal(session.resIndex, 1);
+});
+
 test('only adaptive deltas use the soft QP margin while the burst is running low', async () => {
   for (const adaptiveResolution of [true, false]) {
     const b = browser();
@@ -717,6 +734,27 @@ test('only adaptive deltas use the soft QP margin while the burst is running low
     await inFlight(b, 1);
     assert.equal(encoder.encodes[2].avc.quantizer, 28, 'budget refilled, no persistent quality penalty');
   }
+});
+
+test('adaptive TCP responds to delta cost at the smallest size without penalizing a key or an idle screen', async () => {
+  const b = browser();
+  await b.core.handle(startMessage('qhd', { fps: 60, adaptiveResolution: true }));
+  const session = b.core.sessions.get('s1'), encoder = b.encoders[0];
+  session.resIndex = session.ladder.length - 1;
+  session.bucket = 100_000;
+  await inFlight(b, 1);
+  encoder.emit('key', 80_000);
+  await inFlight(b, 1);
+  encoder.emit('delta', 28_000);
+  await inFlight(b, 1);
+  assert.equal(encoder.encodes[0].avc.quantizer, 28);
+  assert.equal(encoder.encodes[1].avc.quantizer, 28, 'no expensive delta yet');
+  assert.ok(encoder.encodes[2].avc.quantizer > 28 && encoder.encodes[2].avc.quantizer <= 40);
+  encoder.emit('delta', 5000);
+  await b.core.handle({ type: 'credit', sessionId: 's1', frameSequence: 3, streamGeneration: 1 });
+  b.advance(1800);
+  await inFlight(b, 1);
+  assert.equal(encoder.encodes[3].avc.quantizer, 28);
 });
 
 test('adaptive TCP keeps enough burst credit to send the downscaled keyframe without a long freeze', async () => {
