@@ -59,11 +59,15 @@ function fixture(options: { sameConversation?: boolean; remote?: boolean; discon
     edges: [{ id: "handoff", fromNodeId: "a", toNodeId: "b" }],
   });
   const orchestrator = new TeamworkOrchestrator();
+  let disconnectedSource = false;
   const callbacks: TeamworkOrchestratorCallbacks = {
     getHosts: () => options.remote ? [source.host, target.host] : [source.host],
     onNodeConversationBound: vi.fn(),
     onRunUpdate: run => {
-      if (options.disconnectSource && run.nodeStates.a?.status === "completed") source.state.status = "offline";
+      if (options.disconnectSource && !disconnectedSource && run.nodeStates.a?.status === "completed") {
+        disconnectedSource = true;
+        source.state.status = "offline";
+      }
     },
   };
   const start = () => orchestrator.start({ workflowId: "workflow", workflow, goal: "Use the files", callbacks });
@@ -79,15 +83,13 @@ function fixture(options: { sameConversation?: boolean; remote?: boolean; discon
 }
 
 it.each([
-  ["source offline", "来源主机离线"],
   ["download failure", "附件下载失败"],
   ["upload failure after a successful copy", "附件上传失败"],
   ["zero-length copy", "上传接口不支持复制空文件"],
   ["over the message limit", "最多"],
   ["over the signed handoff limit", "最多"],
 ] as const)("fails the target before it receives incomplete input for %s", async (scenario, error) => {
-  const remote = scenario === "source offline" || scenario === "over the signed handoff limit";
-  const f = fixture({ remote, disconnectSource: scenario === "source offline" });
+  const f = fixture({ remote: scenario === "over the signed handoff limit" });
   const release = vi.fn(async () => {});
   f.source.file.mockResolvedValue({ blob: new Blob(["x"]), dispose: release });
   vi.mocked(uploadFile).mockResolvedValue("copied_first");
@@ -107,6 +109,30 @@ it.each([
   expect(f.target.calls.mock.calls.filter(([frame]) => frame.mentions.includes("bot_b"))).toEqual([]);
   expect(f.target.http).not.toHaveBeenCalled();
   await expect(run).resolves.toMatchObject({ status: "failed", nodeStates: { b: { error: expect.stringContaining(error) } } });
+});
+
+it("waits for an offline attachment source before dispatching the handoff", async () => {
+  const f = fixture({ remote: true, disconnectSource: true });
+  f.source.file.mockResolvedValue({ blob: new Blob(["x"]), dispose: async () => {} });
+  vi.mocked(uploadFile).mockResolvedValue("copied_attachment");
+
+  const run = f.start();
+  await vi.advanceTimersByTimeAsync(0);
+  f.reply("source", "bot_a", [{ type: "text", text: "Review this file" }, fileBlock(1)]);
+  await vi.advanceTimersByTimeAsync(14_400);
+  expect(f.orchestrator.currentRun?.nodeStates.b?.status).toBe("disconnected");
+  expect(f.orchestrator.currentRun?.nodeStates.b?.lastInputClientMsgId).toBeUndefined();
+  expect(f.source.file).not.toHaveBeenCalled();
+  expect(f.target.http).not.toHaveBeenCalled();
+
+  f.source.state.status = "online";
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(f.source.file).toHaveBeenCalledTimes(1);
+  expect(uploadFile).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(f.target.http.mock.calls.filter(([route]) => route === "/api/teamworks/handoff")).toHaveLength(1));
+  // The mock HTTP does not apply the handoff to the target timeline.
+  f.orchestrator.stop();
+  await expect(run).resolves.toMatchObject({ status: "stopped" });
 });
 
 it("copies every attachment within the message limit even if a successful copy's cleanup fails", async () => {

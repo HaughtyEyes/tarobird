@@ -1,3 +1,5 @@
+import type { TeamworkParticipantRequest } from "../client-protocol/teamwork-participant.js";
+import { networkCanonical } from "../client-protocol/private-network.js";
 import { registerTeamworkParticipant } from "./teamwork-stop.js";
 import { createHash } from "node:crypto";
 import {
@@ -68,6 +70,11 @@ export function teamworkDetailForReader(detail: TeamworkDetail, textReply: boole
   return { workflow: teamworkWorkflowForReader(detail.workflow, false), runs: detail.runs.map(legacyTextPause) };
 }
 
+// Hidden execution copies must not appear as user-created workflows.
+export function executionWorkflowId(localKey: string, originKey: string, workflowId: string) {
+  return localKey === originKey ? workflowId : `twx_${digest([originKey, workflowId])}`;
+}
+
 /** Owner-scoped durable persistence for Team work visual cross-host workflows and run audit records. */
 export class HubTeamworkWorkflows {
   constructor(private readonly store: HubStore, private readonly localKey?: string) {}
@@ -78,7 +85,7 @@ export class HubTeamworkWorkflows {
       await validate?.();
       await this.store.requireOwner(userId);
       const rows = await this.db.all<WorkflowRow>(
-        "SELECT * FROM teamwork_workflows WHERE owner_id=? ORDER BY updated_at DESC, created_at DESC, id",
+        "SELECT * FROM teamwork_workflows WHERE owner_id=? AND id NOT GLOB 'twx_*' ORDER BY updated_at DESC, created_at DESC, id",
         [userId],
       );
       return Promise.all(rows.map(row => this.toWorkflow(row)));
@@ -115,7 +122,7 @@ export class HubTeamworkWorkflows {
       );
       if (existing) return this.toWorkflow(existing);
       const count = await this.db.get<{ count: number }>(
-        "SELECT COUNT(*) AS count FROM teamwork_workflows WHERE owner_id=?",
+        "SELECT COUNT(*) AS count FROM teamwork_workflows WHERE owner_id=? AND id NOT GLOB 'twx_*'",
         [userId],
       );
       if ((count?.count ?? 0) >= WORKFLOW_LIMIT) throw new HubError("teamwork_limit", 409);
@@ -195,21 +202,37 @@ export class HubTeamworkWorkflows {
     });
   }
 
-  admitRun(userId: string, workflowId: string, raw: unknown, validate?: TransactionGuard):
+  admitRun(userId: string, workflowId: string, raw: unknown, validate?: TransactionGuard, participant?: TeamworkParticipantRequest):
     Promise<{ run: TeamworkRun; workflow?: TeamworkWorkflow }> {
     const input = teamworkStartRunSchema.parse(raw ?? {});
-    const runId = input.requestId
+    const runId = participant ? participant.runId : input.requestId
       ? `twr_${digest([userId, workflowId, input.requestId]).slice(0, 28)}`
       : newId("twr");
     return this.db.transaction(async () => {
       await validate?.();
       await this.store.requireOwner(userId);
-      const row = await this.findRow(userId, workflowId);
       const existing = await this.findRun(userId, workflowId, runId);
       if (existing) {
         if (existing.goal !== input.goal) throw new HubError("teamwork_request_conflict", 409);
         return { run: existing };
       }
+      if (participant) {
+        if (!this.localKey || executionWorkflowId(this.localKey, participant.originKey, participant.workflowId) !== workflowId)
+          throw new HubError("teamwork_run_mismatch", 409);
+        if (await this.db.get("SELECT 1 FROM teamwork_runs WHERE id=?", [runId])) throw new HubError("teamwork_run_mismatch", 409);
+        await this.requireNoActiveRun(userId, workflowId);
+        if (participant.originKey !== this.localKey) {
+          const now = Date.now();
+          await this.db.run(
+            `INSERT INTO teamwork_workflows(id,owner_id,revision,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?)
+             ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,config_json=excluded.config_json,updated_at=excluded.updated_at
+             WHERE owner_id=excluded.owner_id`,
+            [workflowId, userId, participant.revision, JSON.stringify(participant.config), now, now]);
+        }
+      }
+      const row = await this.findRow(userId, workflowId);
+      if (participant && networkCanonical(JSON.parse(row.config_json)) !== networkCanonical(participant.config))
+        throw new HubError("teamwork_conflict", 409);
       if (input.revision && row.revision !== input.revision) throw new HubError("teamwork_conflict", 409);
       const workflow = this.workflowFromRow(row);
       if (teamworkUnboundedCycles(workflow).length) throw new HubError("teamwork_unbounded_cycle", 400);
@@ -229,6 +252,11 @@ export class HubTeamworkWorkflows {
         resolvedQuestions: [],
       };
       await this.writeRun(userId, run, true);
+      if (participant && this.localKey) {
+        for (const key of new Set(workflow.nodes.map(node => node.hostPublicKey))) {
+          if (key !== this.localKey) await registerTeamworkParticipant(this.db, { sourceKey: this.localKey, scopeId: runId }, key, runId);
+        }
+      }
       return { run, workflow };
     });
   }
@@ -292,7 +320,7 @@ export class HubTeamworkWorkflows {
     });
   }
 
-  saveRun(userId: string, workflowId: string, raw: unknown, validate?: TransactionGuard): Promise<TeamworkRun> {
+  saveRun(userId: string, workflowId: string, raw: unknown, validate?: TransactionGuard, runner = false): Promise<TeamworkRun> {
     const { run, retryClaimId } = teamworkSaveRunSchema.parse(raw);
     if (run.workflowId !== workflowId) throw new HubError("teamwork_run_mismatch", 400);
     return this.db.transaction(async () => {
@@ -308,6 +336,7 @@ export class HubTeamworkWorkflows {
       }
       if (existing) {
         const previous = teamworkRunSchema.parse(JSON.parse(existing.run_json));
+        if (existing.headless && run.id.startsWith("twp_") && !runner && !existing.retry_claim_id) return previous;
         if ((existing.retry_claim_id ?? undefined) !== retryClaimId) return previous;
         // The claim record owns the attempt identity, including old clients
         // whose snapshots do not carry it.
@@ -359,7 +388,7 @@ export class HubTeamworkWorkflows {
         run.finishedAt = finishedAt;
         run.error = error;
         for (const node of Object.values(run.nodeStates)) {
-          if (node.status !== "running" && node.status !== "queued") continue;
+          if (!["running", "queued", "disconnected", "blocked"].includes(node.status)) continue;
           node.status = "failed";
           node.finishedAt = finishedAt;
           node.error = error;

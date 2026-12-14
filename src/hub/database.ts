@@ -739,6 +739,16 @@ CREATE TABLE IF NOT EXISTS teamwork_workflows (id TEXT PRIMARY KEY, owner_id TEX
 CREATE INDEX IF NOT EXISTS teamwork_workflows_owner ON teamwork_workflows(owner_id,updated_at DESC);
 CREATE TABLE IF NOT EXISTS teamwork_runs (id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, owner_id TEXT NOT NULL, status TEXT NOT NULL, run_json TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, headless INTEGER, retry_claim_id TEXT);
 CREATE INDEX IF NOT EXISTS teamwork_runs_workflow ON teamwork_runs(workflow_id,started_at DESC);
+-- Owner-approved, exact run plans on participating Hosts only. A step receipt
+-- is keyed by logical invocation, never by the transport request/connection.
+CREATE TABLE IF NOT EXISTS teamwork_plans (
+  run_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, device_id TEXT NOT NULL, coordinator TEXT NOT NULL,
+  plan_json TEXT NOT NULL, digest TEXT NOT NULL, touched INTEGER NOT NULL, sealed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS teamwork_steps (
+  run_id TEXT NOT NULL REFERENCES teamwork_plans(run_id) ON DELETE CASCADE, node_id TEXT NOT NULL,
+  round INTEGER NOT NULL, command TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(run_id,node_id,round)
+);
 CREATE TABLE IF NOT EXISTS teamwork_inputs (
   message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
   bot_id TEXT NOT NULL, source_key TEXT NOT NULL, scope_id TEXT NOT NULL, admitted INTEGER NOT NULL DEFAULT 0,

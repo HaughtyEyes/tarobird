@@ -1,3 +1,4 @@
+import type { TeamworkParticipantRequest } from "../client-protocol/teamwork-participant.js";
 import { emptyTeamworkCancellation, type TeamworkCancellation } from "../client-protocol/teamwork-stop.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createHash } from "node:crypto";
@@ -86,7 +87,21 @@ interface RemoteReplyFile {
   file: { id: string; name: string; mime: string; size: number; sha256: string };
 }
 
-interface NodeTurnOutcome {
+export interface ParticipantStep {
+  nodeId: string;
+  round: number;
+  upstream: { edgeId: string; round: number; execution: number }[];
+}
+
+export interface ParticipantExecution {
+  plan: TeamworkParticipantRequest;
+  finish(): Promise<void>;
+  perform(step: ParticipantStep, update: (state: InputReceipt & {
+    conversationId?: string; conversationTitle?: string; pendingApproval?: TeamworkPendingApproval; waiting?: boolean;
+  }) => Promise<void>, signal: AbortSignal): Promise<NodeTurnOutcome>;
+}
+
+export interface NodeTurnOutcome {
   output: string;
   messageId?: string;
   localAttachmentIds: string[];
@@ -116,16 +131,16 @@ export class HubTeamworkRunner {
     this.activeControllers.clear();
   }
 
-  async start(userId: string, workflowId: string, raw: unknown, validate?: TransactionGuard): Promise<TeamworkRun> {
+  async start(userId: string, workflowId: string, raw: unknown, validate?: TransactionGuard, participant?: ParticipantExecution): Promise<TeamworkRun> {
     const { run, workflow } = await this.workflows.admitRun(userId, workflowId, raw, async () => {
       await validate?.();
       if (this.closing) throw new HubError("hub_stopping", 503);
-    });
+    }, participant?.plan);
     if (!workflow || this.closing) return run;
 
     const controller = new AbortController();
     this.activeControllers.set(run.id, controller);
-    const work = this.executeRun(userId, workflow, structuredClone(run), controller).finally(() => {
+    const work = this.executeRun(userId, workflow, structuredClone(run), controller, participant).finally(() => {
       if (this.activeControllers.get(run.id) === controller) {
         this.activeControllers.delete(run.id);
       }
@@ -161,7 +176,7 @@ export class HubTeamworkRunner {
     return result;
   }
 
-  private async ensureLocalConversation(userId: string, workflow: TeamworkWorkflow, node: TeamworkNode, signal: AbortSignal): Promise<string> {
+  async ensureLocalConversation(userId: string, workflow: TeamworkWorkflow, node: TeamworkNode, signal: AbortSignal, bind = true): Promise<string> {
     if (node.conversationId) {
       if (node.kind === "conversation") return node.conversationId;
       const existing = await this.store.db.get<{ id: string }>(
@@ -176,7 +191,7 @@ export class HubTeamworkRunner {
         async () => signal.throwIfAborted());
     }, node.conversationId);
     const binding = { conversationId: created.id, conversationTitle: created.title };
-    await this.workflows.bindNodeConversation(userId, workflow.id, node, binding);
+    if (bind) await this.workflows.bindNodeConversation(userId, workflow.id, node, binding);
     Object.assign(node, binding);
     this.hooks.onConversationsCreated(userId, [created]);
     return created.id;
@@ -266,6 +281,19 @@ export class HubTeamworkRunner {
     await onInputUpdated({ lastInputMessageId: sent.message.id });
     this.hooks.onBotDispatchNeeded(node.botId);
 
+    return this.awaitLocalReply({ userId, workflow, node, conversationId, runId, teamworkTurn,
+      sourceKey: this.hooks.localPublicKey, messageId: sent.message.id, onInputUpdated, onApproval, signal });
+  }
+
+  /** The same completion, confirmation and approval rules apply to a prepared participant turn.
+   * A transport retry reattaches to the exact admitted input, without sending a second prompt. */
+  async awaitLocalReply({ userId, workflow, node, conversationId, runId, teamworkTurn, sourceKey,
+    messageId, onInputUpdated, onApproval, signal, validate }: {
+    userId: string; workflow: TeamworkWorkflow; node: TeamworkNode; conversationId: string;
+    runId: string; teamworkTurn?: TeamworkTurn; sourceKey: string; messageId: string;
+    onInputUpdated: InputUpdated; onApproval: PendingApprovalUpdate; signal: AbortSignal;
+    validate?: TransactionGuard;
+  }): Promise<NodeTurnOutcome> {
     let inactivity = new TeamworkReplyInactivity();
     const pollMs = Math.max(10, this.hooks.pollMs ?? HUB_POLL_MS);
     const interactiveCardMessageIds = new Set<string>();
@@ -273,7 +301,7 @@ export class HubTeamworkRunner {
     let firstProvisionalFailureAt: number | undefined;
     let checkedExecution = false;
     // The input this turn waits on. An owner reply to a text question replaces it.
-    let inputMessageId = sent.message.id;
+    let inputMessageId = messageId;
     let textPause: { output: string; messageId: string; localAttachmentIds: string[]; accepted?: boolean } | undefined;
     let textReplyBusy = false;
     const waiterKey = `${runId}:${node.id}`;
@@ -306,11 +334,11 @@ export class HubTeamworkRunner {
           conversationId,
           clientMsgId: replyClientMsgId,
           teamworkTurn,
-          teamworkWork: { sourceKey: this.hooks.localPublicKey, scopeId: runId },
+          teamworkWork: { sourceKey, scopeId: runId },
           text: answer.text,
           attachments: [],
           mentions: [node.botId],
-        }, async () => signal.throwIfAborted());
+        }, async () => { signal.throwIfAborted(); await validate?.(); });
         if (textPause === pause) await adoptInput(reply.message.id, replyClientMsgId);
         this.hooks.onBotDispatchNeeded(node.botId);
       } finally {
@@ -319,6 +347,7 @@ export class HubTeamworkRunner {
     };
     try {
       while (!signal.aborted) {
+        if (validate) await this.store.db.serial(validate);
         await sleep(Math.min(pollMs, inactivity.remainingMs), undefined, { signal });
         if (textPause) {
           inactivity.renew();
@@ -744,6 +773,7 @@ export class HubTeamworkRunner {
     workflow: TeamworkWorkflow,
     run: TeamworkRun,
     controller: AbortController,
+    participant?: ParticipantExecution,
   ): Promise<void> {
     // Read only the explicitly bound local chats. An exact remote title comes
     // from the saved canvas or the existing cross-host binding receipt.
@@ -767,7 +797,7 @@ export class HubTeamworkRunner {
       outgoing.get(edge.fromNodeId)?.push(edge);
     }
 
-    const edgeDeliveries = new Map<string, { output: string; round: number; attachmentIds: string[]; remoteFiles?: RemoteReplyFile[]; fromLocalBotId?: string }>();
+    const edgeDeliveries = new Map<string, { output: string; round: number; execution: number; attachmentIds: string[]; remoteFiles?: RemoteReplyFile[]; fromLocalBotId?: string }>();
     const edgeRounds = new Map<string, number>();
     const pendingMergeEdges = new Map<string, Set<string>>();
     const activeNodes = new Set<string>();
@@ -776,7 +806,7 @@ export class HubTeamworkRunner {
 
     const persist = async () => {
       run.snapshotSequence = (run.snapshotSequence ?? 0) + 1;
-      const saved = await this.workflows.saveRun(userId, workflow.id, { run }, async () => controller.signal.throwIfAborted()).catch(() => undefined);
+      const saved = await this.workflows.saveRun(userId, workflow.id, { run: structuredClone(run) }, async () => controller.signal.throwIfAborted(), true).catch(() => undefined);
       if (saved?.status === "stopped") controller.abort();
     };
 
@@ -850,7 +880,7 @@ export class HubTeamworkRunner {
 
       try {
         const isRemote = !!node.hostPublicKey && node.hostPublicKey !== this.hooks.localPublicKey;
-        if (isRemote) {
+        if (isRemote && !participant) {
           // A signed reply file can be fetched only by its original sender.
           // Sending it onward would need authority from the remote source Bot,
           // which this runner cannot sign for or borrow from a local Bot.
@@ -859,7 +889,27 @@ export class HubTeamworkRunner {
             throw new Error("cross_host_source_bot_required");
           }
         }
-        const res = isRemote
+        const res = participant ? await participant.perform({
+          nodeId,
+          round: (executedCounts.get(nodeId) ?? 0) + 1,
+          upstream: upstreamDeliveries.map(({ edge, delivery }) => ({
+            edgeId: edge.id, round: delivery.round, execution: delivery.execution,
+          })),
+        }, async ({ conversationId, conversationTitle, pendingApproval, waiting, ...input }) => {
+          controller.signal.throwIfAborted();
+          if (conversationId && conversationId !== node.conversationId) {
+            const binding = { conversationId, conversationTitle: conversationTitle ?? "" };
+            await this.workflows.bindNodeConversation(userId, workflow.id, node, binding);
+            Object.assign(node, binding);
+          }
+          const previous = run.nodeStates[nodeId]!;
+          const next = { ...previous, ...input, pendingApproval,
+            status: waiting ? "disconnected" as const : pendingApproval ? "blocked" as const : "running" as const };
+          if (JSON.stringify(next) === JSON.stringify(previous)) return;
+          run.nodeStates[nodeId] = next;
+          for (const id of triggerEdgeIds) run.edgeStates[id]!.status = waiting ? "disconnected" : "running";
+          await persist();
+        }, controller.signal) : isRemote
           ? await this.runCrossHostNodeTurn(userId, workflow, node, sourceBot!, run.id, prompt, upstreamAttachmentIds, onInputUpdated, onApproval, controller.signal)
           : await this.runLocalNodeTurn(userId, workflow, node, prompt, run.id, teamworkTurn, upstreamAttachmentIds, upstreamRemoteFiles, onInputUpdated, onApproval, controller.signal);
         controller.signal.throwIfAborted();
@@ -868,7 +918,9 @@ export class HubTeamworkRunner {
         const nextRound = (executedCounts.get(nodeId) ?? 0) + 1;
         executedCounts.set(nodeId, nextRound);
         run.nodeStates[nodeId] = {
+          ...(participant ? run.nodeStates[nodeId] : {}),
           status: "completed",
+          pendingApproval: undefined,
           startedAt,
           finishedAt,
           lastMessageId: res.messageId,
@@ -905,6 +957,7 @@ export class HubTeamworkRunner {
           edgeDeliveries.set(edge.id, {
             output: res.output,
             round: used + 1,
+            execution: nextRound,
             attachmentIds: res.localAttachmentIds,
             remoteFiles: res.remoteFiles,
             ...(isRemote ? {} : { fromLocalBotId: node.botId }),
@@ -950,6 +1003,7 @@ export class HubTeamworkRunner {
     if (!controller.signal.aborted) {
       finishTeamworkManualRun(run, Date.now());
       await persist();
+      await participant?.finish();
     }
   }
 }

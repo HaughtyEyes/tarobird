@@ -8852,5 +8852,8 @@
   "最近文件": "Recent files",
   "查看全部": "View all",
   "输入网址": "Enter a URL",
-  "添加插件": "Add plugin"
+  "添加插件": "Add plugin",
+  "等待主机恢复": "Waiting for host to reconnect",
+  "执行主机未连接，请在主机恢复后重试。": "The execution host is offline. Try again after it reconnects.",
+  "尚未确认任务是否启动。请查看运行记录后重试。": "The start has not been confirmed. Check the run history before trying again."
 }

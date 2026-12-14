@@ -117,7 +117,15 @@ function TeamworkListContent({
   });
   const sourceIsCurrent = ({ source }: ListedWorkflow) => sources.some(({ target }) =>
     target.key === source.target.key && target.connection === source.target.connection);
-  const isRunning = (w: ListedWorkflow) => teamworkRuntime.isRunning(w.source.target, w.id) || w.latestRun?.status === "running" || w.latestRun?.status === "watching";
+  const isRunning = (w: ListedWorkflow) => {
+    const target = w.source.target;
+    if (teamworkRuntime.isRunning(target, w.id)) return true;
+    const live = teamworkRuntime.getRun(target, w.id);
+    const saved = w.latestRun;
+    const latest = live && (!saved || live.startedAt > saved.startedAt
+      || (live.id === saved.id && (live.snapshotSequence ?? 0) >= (saved.snapshotSequence ?? 0))) ? live : saved;
+    return latest?.status === "running" || latest?.status === "watching";
+  };
   const running = items.filter(isRunning).length;
 
   // Right-click (or the context-menu key) on the group heading or on a workflow.

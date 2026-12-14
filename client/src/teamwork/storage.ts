@@ -55,6 +55,12 @@ function onlineConnection(target: TeamworkStorageTarget): HubConnection | undefi
   if (target.key && connection?.state.status === "online" && connectionScope(connection) === target.key) return connection;
 }
 
+export { onlineConnection as onlineTeamworkConnection };
+
+export function teamworkOriginKey(target: TeamworkStorageTarget): string | undefined {
+  return target.key && target.remote && scopeIsCurrent(target) ? target.connection?.identity.hubPublicKey : undefined;
+}
+
 function writableHub(target: TeamworkStorageTarget): HubConnection | undefined {
   if (!target.remote) return;
   const connection = onlineConnection(target);
@@ -238,6 +244,12 @@ export async function readTeamworkDetail(workflowId: string, target = teamworkSt
       /* Fallback below */
     }
   }
+  return readCachedTeamworkDetail(workflowId, target);
+}
+
+export function readCachedTeamworkDetail(workflowId: string, target: TeamworkStorageTarget): TeamworkDetail | undefined {
+  const scope = target.key;
+  if (!scope || !scopeIsCurrent(target)) return;
   const local = readLocalWorkflows(scope).find(item => item.id === workflowId);
   if (!local) return undefined;
   const runs = readLocalRuns(readLocalRunMap(scope), workflowId);
@@ -485,6 +497,25 @@ export async function readRemoteTeamworkRun(
   if (!connection) return;
   const raw = await connection.http(`/api/teamworks/${workflowId}${textReplyQuery(connection)}`, { signal: AbortSignal.timeout(8_000) });
   return scopeIsCurrent(target) ? teamworkDetailSchema.parse(raw).runs.find(run => run.id === runId) : undefined;
+}
+
+export async function readAuthoritativeTeamworkDetail(workflowId: string, target: TeamworkStorageTarget): Promise<TeamworkDetail | undefined> {
+  const connection = target.remote && onlineConnection(target);
+  if (!connection) return;
+  const raw = await connection.http(`/api/teamworks/${workflowId}${textReplyQuery(connection)}`, { signal: AbortSignal.timeout(8_000) });
+  if (!scopeIsCurrent(target)) return;
+  const detail = teamworkDetailSchema.parse(raw);
+  if (detail.workflow.id !== workflowId) throw new HubHttpError(409, "teamwork_run_mismatch");
+  return detail;
+}
+
+/** Mirrors a coordinator snapshot and returns the origin Host's authoritative receipt. */
+export async function mirrorTeamworkRun(run: TeamworkRun, target: TeamworkStorageTarget): Promise<TeamworkRun | undefined> {
+  const connection = target.remote && onlineConnection(target);
+  if (!connection) return;
+  const { cancellation: _receipt, ...snapshot } = run;
+  const receipt = teamworkRunSchema.parse(await postRun(connection, run.workflowId, JSON.stringify({ run: snapshot })));
+  if (scopeIsCurrent(target) && receipt.workflowId === run.workflowId && receipt.id === run.id) return receipt;
 }
 
 const pendingRunWrites = new Map<string, Promise<void>>();

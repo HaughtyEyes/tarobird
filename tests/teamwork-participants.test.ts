@@ -1,0 +1,132 @@
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { networkManifestSchema } from "../src/client-protocol/private-network.js";
+import { teamworkWorkflowConfigSchema } from "../src/client-protocol/teamwork.js";
+import { hashSecret } from "../src/hub/auth.js";
+import { networkId } from "../src/hub/private-network.js";
+import { HubServer } from "../src/hub/server.js";
+import { HubError } from "../src/hub/store.js";
+
+const guard = async () => {};
+const hosts: HubServer[] = [];
+let root: string;
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await Promise.all(hosts.splice(0).map(h => h.close()));
+  if (root) await rm(root, { recursive: true, force: true });
+});
+
+async function setup() {
+  root = await mkdtemp(path.join(os.tmpdir(), "participant-"));
+  const [a, b] = await Promise.all(["Writer", "Editor"].map(async name => {
+    const host = await HubServer.start({ stateDir: path.join(root, name) });
+    hosts.push(host);
+    await host.profile.update({ name, revision: 0 });
+    await host.store.db.run("INSERT INTO bots(id,name,engine,secret_hash) VALUES('bot',?,'codex',?)", [name, hashSecret("fixture")]);
+    await host.store.db.run("INSERT INTO devices VALUES('device','owner','Test','desktop',?,0,0,0,NULL)", [host.auth.publicKey]);
+    return host;
+  })) as [HubServer, HubServer];
+  const nonce = randomBytes(32).toString("base64url");
+  const manifest = networkManifestSchema.parse({ v: 2, id: networkId(a.auth.publicKey, nonce), name: "Test", authorityKey: a.auth.publicKey,
+    genesisNonce: nonce, revision: 1, hosts: [a, b].map((hub, i) => ({ publicKey: hub.auth.publicKey, name: i ? "Editor" : "Writer",
+      state: "active", routes: [], protocol: 2, revoked: false })), devices: [], blockedBindings: [], revokedMembers: [] });
+  const membership = { manifest, signature: a.auth.signNetworkManifest(manifest) };
+  for (const hub of [a, b]) {
+    await hub.store.db.run("INSERT INTO meta(key,value) VALUES('private-network:v1',?)", [JSON.stringify({
+      v: 1, routes: [], membership, imported: {}, revokedMembers: [], revokedHosts: [], retiredNetworks: [], admissions: [],
+      peers: [], proofs: [], intents: {}, lastSyncedAt: Date.now(), waiting: false,
+    })]);
+    const peer = hub === a ? b : a;
+    hub.crossHostGroups.registerPeer({ hostId: "peer", publicKey: peer.auth.publicKey, hostName: "Peer", url: peer.url });
+    await hub.botMessages.grant({ sourceHost: hub === a ? "Editor" : "Writer", sourceBot: "bot", targetBot: "bot" }, guard);
+  }
+  const chats = await Promise.all([a, b, a].map((hub, i) => hub.store.createConversation("owner", ["bot"], "Test", "conv_" + i)));
+  const config = teamworkWorkflowConfigSchema.parse({ name: "Handoff", nodes: [a, b, a].map((hub, i) => ({
+    id: "node_" + i, kind: "conversation", hostId: "host" + i, hostName: "Test", hostPublicKey: hub.auth.publicKey,
+    botId: "bot", botName: "Member", conversationId: chats[i]!.id, x: 0, y: 0,
+  })), edges: [0, 1].map(i => ({ id: "edge_" + i, fromNodeId: "node_" + i, toNodeId: "node_" + (i + 1) })) });
+  // The origin is not listening anywhere. The initiating App makes no requests after admission.
+  const lookup = { originKey: randomBytes(32).toString("base64"), workflowId: "tw_example" };
+  const request = { ...lookup, config, goal: "Prepare a draft", revision: "revision_1", runId: "twp_" + randomBytes(16).toString("hex") };
+  const act = (hub: HubServer, action: string, raw: unknown = request) =>
+    hub.teamworkParticipants.owner("owner", "device", action, raw, guard);
+  const latest = async () => (await a.teamworkParticipants.detail("owner", lookup, guard)).detail?.runs[0];
+  const inputs = async (index: number) => (index === 1 ? b : a).store.db.all<{id: string; blocks_json: string}>(
+    "SELECT id,blocks_json FROM messages WHERE conversation_id=? AND author_type='user'", [chats[index]!.id]);
+  const reply = async (index: number, text: string, file?: string) => {
+    const hub = index === 1 ? b : a;
+    const conversationId = chats[index]!.id;
+    await expect.poll(async () => (await inputs(index)).length, { timeout: 12_000 }).toBe(1);
+    const input = (await inputs(index))[0]!;
+    const blocks: import("../src/client-protocol/index.js").Block[] = [{ type: "text", text }];
+    if (file) {
+      const bytes = Buffer.from(file);
+      const { id } = await hub.attachments.create("owner", { conversationId, size: bytes.length, name: "note.txt",
+        mime: "text/plain", sha256: createHash("sha256").update(bytes).digest("hex") });
+      await hub.attachments.putChunk("owner", id, 0, bytes);
+      await hub.attachments.complete("owner", id);
+      blocks.push({ type: "file", attachmentId: id, name: "note.txt", size: bytes.length, mime: "text/plain" });
+    }
+    await hub.store.publishBotMessage("bot", { conversationId, replyTo: input.id, blocks });
+    await hub.store.acknowledgeDelivery("bot", input.id);
+    return input;
+  };
+  return { a, b, act, latest, inputs, reply, request, lookup };
+}
+
+it("finishes a round trip after the initiator exits and recovers a lost step receipt exactly once", async () => {
+  const { a, b, act, latest, inputs, reply, request } = await setup();
+  await act(b, "prepare");
+  const call = a.crossHostGroups.teamworkRequest.bind(a.crossHostGroups);
+  let dropped = false;
+  vi.spyOn(a.crossHostGroups, "teamworkRequest").mockImplementation(async (...args) => {
+    const value = await call(...args);
+    if (!dropped) {
+      dropped = true;
+      throw new HubError("teamwork_peer_unreachable", 503);
+    }
+    return value;
+  });
+  await expect(act(a, "start")).resolves.toMatchObject({ id: request.runId, workflowId: request.workflowId });
+  await expect(act(a, "start")).resolves.toMatchObject({ id: request.runId });
+  await reply(0, "First output", "one");
+  await expect.poll(async () => (await latest())?.nodeStates.node_1?.status, { timeout: 6000 }).toBe("disconnected");
+  const second = await reply(1, "Second output", "two");
+  expect(second.blocks_json).toContain("First output");
+  expect(second.blocks_json).toContain("note.txt");
+  const third = await reply(2, "All done");
+  expect(third.blocks_json).toContain("Second output");
+  expect(third.blocks_json).toContain("note.txt");
+  await expect.poll(async () => (await latest())?.status, { timeout: 6000 }).toBe("completed");
+  expect((await latest())?.edgeStates.edge_1?.transfers).toBe(1);
+  for (const index of [0, 1, 2]) expect(await inputs(index)).toHaveLength(1);
+  expect(await a.teamworks.list("owner")).toEqual([]);
+  expect(await b.teamworks.list("owner")).toEqual([]);
+}, 30_000);
+
+it("requires matching owner plans and rejects a different coordinator or a revoked device", async () => {
+  const { a, b, act, request } = await setup();
+  await act(b, "prepare");
+  await expect(act(b, "prepare", { ...request, goal: "Another goal" })).rejects.toThrow("teamwork_request_conflict");
+  const digest = (await b.store.db.get<{digest: string}>("SELECT digest FROM teamwork_plans"))!.digest;
+  const op = { action: "step", step: { nodeId: "node_1", round: 1, upstream: [] } };
+  const command = { runId: request.runId, digest, op };
+  await expect(b.teamworkParticipants.receive("other", command)).rejects.toThrow("teamwork_invalid_coordinator");
+  await expect(b.teamworkParticipants.receive(a.auth.publicKey, command)).rejects.toThrow("teamwork_step_invalid");
+  await b.store.db.run("UPDATE devices SET revoked=1 WHERE id='device'");
+  await expect(b.teamworkParticipants.receive(a.auth.publicKey, command)).rejects.toThrow("teamwork_consent_expired");
+});
+
+it("checks the directed grant at handoff, even when both plan preparations succeeded", async () => {
+  const { a, b, act, latest, inputs, reply } = await setup();
+  await act(b, "prepare");
+  await act(a, "start");
+  await b.botMessages.grant({ sourceHost: "Writer", sourceBot: "bot", targetBot: "bot", revoke: true }, guard);
+  await reply(0, "Private");
+  await expect.poll(async () => (await latest())?.status, { timeout: 10_000 }).toBe("failed");
+  expect(await inputs(1)).toHaveLength(0);
+  expect((await latest())?.nodeStates.node_1?.error).toMatch(/not_authorized|revoked/);
+}, 15_000);
