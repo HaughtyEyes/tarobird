@@ -45,7 +45,6 @@ export type ConversationSelection = {
 
 export const ConversationList = memo(function ConversationList({ connection, hostId, hostName, slice, showHostBadge = false, showDisconnectedBots = false, visible = true, layout = "bots", selection, filtered = false, inboxFilter, retainedConversationId, conversations, bots, selected, pins, globalPins = [], showGlobalPins = true, activity, select, newChat, openBot }: { connection: HubConnection; hostId?: string; hostName?: string; slice?: SidebarSlice; showHostBadge?: boolean; showDisconnectedBots?: boolean; visible?: boolean; layout?: SidebarLayout; selection?: ConversationSelection; filtered?: boolean; inboxFilter?: InboxFilter; retainedConversationId?: string; conversations: Conversation[]; bots: Bot[]; selected: string; pins: string[]; globalPins?: string[]; showGlobalPins?: boolean; activity: Record<string, ConversationActivity>; select: (id: string) => void; newChat: (botId: string) => void; openBot: (botId: string, destination: "capabilities" | "operations") => void }) {
   const drafts = useDraftPreviews(connection.cache);
-  const sourceHost = showHostBadge && hostName ? <HostSourceBadge name={hostName}/> : null;
   const recent = slice?.kind === "conversation" && slice.recent;
   const hostUnderTime = slice?.kind === "conversation" && !!slice.hostUnderTime && !!hostName;
   const bulk = useConversationBulk();
@@ -55,6 +54,7 @@ export const ConversationList = memo(function ConversationList({ connection, hos
   const showTickets = useTicketConversationsVisible();
   const state = useConnectionSelection(connection, current => ({
     status: current.state.status,
+    hostPlatform: current.state.hostPlatform,
     user: current.state.user,
     foldersAvailable: current.state.foldersAvailable,
     conversationAvatarsAvailable: current.state.conversationAvatarsAvailable,
@@ -62,6 +62,7 @@ export const ConversationList = memo(function ConversationList({ connection, hos
     readOnly: current.isReadOnly,
     closed: current.isClosed,
   }));
+  const sourceHost = showHostBadge && hostName ? <HostSourceBadge name={hostName} platform={state.hostPlatform}/> : null;
   const foldScope = connection.identity.hubPublicKey ? JSON.stringify([connection.identity.hubPublicKey, connection.identity.publicKey]) : undefined;
   const botFolds = useBotConversationFolds(foldScope);
   const topicFolds = useGroupTopicFolds(foldScope);

@@ -705,7 +705,7 @@ function ConversationRow({ row, connection, conversations, dispatcher, dispatche
         </span>
         <span className="mh-row-bottom">
           <span className="mh-row-preview">{!target && draftPreview ? <DraftPreviewText text={draftPreview}/> : <ReferencePreview text={preview}/>}</span>
-          {multiHost && <HostSourceBadge name={row.hostName}/>}
+          {multiHost && <HostSourceBadge name={row.hostName} platform={connection.state.hostPlatform}/>}
           {row.attention.length > 0 && <span className="mh-attention-badge">{t('{0} 条待处理', String(row.attention.length))}</span>}
           {row.unread > 0 && <span className="mh-sr-only">{t('{0} 条未读', String(row.unread))}</span>}
         </span>
@@ -778,7 +778,7 @@ function BotRow({ host, bot, count, showHost, preview = false, onBrowse, onNew, 
           <span className="mh-row-preview">
             {t('{0} 个会话 · 查看全部', String(count))}
           </span>
-          {showHost && <HostSourceBadge name={host.name}/>}
+          {showHost && <HostSourceBadge name={host.name} platform={host.connection.state.hostPlatform}/>}
         </span>
       </span>
     </>

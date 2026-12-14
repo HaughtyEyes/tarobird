@@ -275,6 +275,57 @@ async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await expect(workspace(page).locator('.connection-pill.online')).toBeAttached();
 }
 
+test('source icons follow each authenticated Host even with identical names', async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'sidebar-source-'));
+  const a = await HubServer.start({ stateDir: path.join(root, 'a'), clientDir: path.resolve('dist') });
+  const b = await HubServer.start({ stateDir: path.join(root, 'b'), origins: [a.url] });
+  try {
+    let system: string | undefined = 'win32';
+    for (const hub of [a, b]) {
+      await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES('bot','助手','fixture',1)");
+      await hub.store.createConversation('owner', ['bot'], hub === a ? '设计任务' : '测试任务', 'chat');
+      await page.routeWebSocket(hub.url.replace('http', 'ws') + '/ws', ws => {
+        ws.connectToServer().onMessage(data => {
+          if (typeof data !== 'string') return ws.send(data);
+          const frame = JSON.parse(data);
+          if (frame.type !== 'ready') return ws.send(data);
+          ws.send(JSON.stringify({ ...frame, hostPlatform: hub === a ? 'darwin' : system }));
+        });
+      });
+    }
+    await pair(page, a, '工作站');
+    await mode(page, '按对话').click();
+    await pair(page, b, '工作站', true);
+    const row = (title: string) => sidebar(page).locator('.conversation-row').filter({ hasText: title });
+    const badge = (title: string) => sidebar(page).locator('.conversation-folder').filter({ hasText: title }).locator('.folder-heading .host-source-badge');
+    const first = badge('设计任务');
+    const second = badge('测试任务');
+    await expect(first).toHaveAttribute('aria-description', 'macOS');
+    await expect(second).toHaveAttribute('aria-description', 'Windows');
+    await expect(first.locator('svg path')).toHaveCSS('fill', 'rgb(89, 99, 115)');
+    await expect(second.locator('svg path')).toHaveCSS('fill', 'rgb(50, 135, 216)');
+    await row('测试任务').click();
+    await expect(workspace(page).locator('.conversation-header .host-source-badge')).toHaveAttribute('aria-description', 'Windows');
+    system = 'linux';
+    await page.reload();
+    await expect(second).toHaveAttribute('aria-description', 'Linux');
+    await expect(second.locator('svg')).toHaveCSS('width', '12px');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openMobileHome(page);
+    const home = workspace(page).locator('.mobile-home');
+    for (const os of ['macOS', 'Linux']) await expect(home.locator(`.host-source-badge[aria-description="${os}"]`).first()).toBeVisible();
+    await page.setViewportSize({ width: 1360, height: 900 });
+    for (system of ['future-system', undefined]) {
+      await page.reload();
+      await expect(first).toHaveAttribute('aria-description', 'macOS');
+      await expect(second.locator('.lucide-monitor')).toBeVisible();
+      await row('测试任务').click();
+      await expect(workspace(page).locator('.connection-pill.online')).toBeAttached();
+      await expect(workspace(page).locator('.conversation-header .host-source-badge .lucide-monitor')).toBeVisible();
+    }
+  } finally { await page.close(); await a.close(); await b.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test('phone host grouping defaults off, labels each branch once and retains host-scoped drafts across reload and desktop layout', async ({ page }, info) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'phone-host-grouping-'));
   const a = await HubServer.start({ stateDir: path.join(root, 'a'), clientDir: path.resolve('dist') });
