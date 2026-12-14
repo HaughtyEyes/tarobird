@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { SCHEMES } from '../assets.mjs';
+import { surfaceFixture } from './screen-surface-fixture.mjs';
 import { ScreenCaptureHost } from '../screen-capture-host.mjs';
 import { ScreenService } from '../screen-service.mjs';
 import { screenServiceTicket } from '../screen-host-control.mjs';
@@ -67,7 +68,7 @@ app.dock?.hide();
 // is too late for it).
 
 // process.argv = [Electron, ...Chromium switches, app, ...positional]; drop the switches, then the app path.
-const [hostDir, quality, sw, sh, runDir, sourceClock = 'raf'] = process.argv.slice(1).filter(arg => !arg.startsWith('--')).slice(1);
+const [hostDir, quality, sw, sh, runDir, sourceClock = 'raf', surfaceLab] = process.argv.slice(1).filter(arg => !arg.startsWith('--')).slice(1);
 const width = Number(sw), height = Number(sh);
 if (!hostDir || !quality || !(width > 0) || !(height > 0) || !runDir) { console.error('bench main: bad argv'); process.exit(2); }
 const targetLog = path.join(runDir, 'target.log');
@@ -194,6 +195,9 @@ app.on('web-contents-created', (_event, contents) => {
 
 app.whenReady().then(async () => {
   const synthetic = new BrowserWindow({ show: false, width, height, frame: false, useContentSize: true, enableLargerThanScreen: true,
+    // WGC includes the Windows resize border even on a frameless window.
+    // Keep the fixture pixel-exact without relaxing production validation.
+    ...(surfaceLab && process.platform === 'win32' ? { thickFrame: false, resizable: false, maximizable: false, transparent: false, hasShadow: false } : {}),
     webPreferences: { sandbox: true, backgroundThrottling: false } });
   await synthetic.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(pageSource()));
   const run = code => synthetic.webContents.executeJavaScript(code);
@@ -239,9 +243,10 @@ app.whenReady().then(async () => {
     electron: platform, addon: native, stateDir: path.join(dir, 'service'), platform: 'darwin',
     hostControl: { ticket: id => screenServiceTicket(hostDir, id) },
     captureHost: hooks => new ScreenCaptureHost({
-      ...hooks, electron, root: path.join(dir, 'screen-capture'), preload: path.join(dir, 'capture-preload.cjs'),
+      ...hooks, identify: () => 'fixture', createSurface: surfaceLab ? surfaceFixture(dir, synthetic) : undefined, electron, root: path.join(dir, 'screen-capture'), preload: path.join(dir, 'capture-preload.cjs'),
       resolveSource: async () => synthetic.webContents.mainFrame,
       onMessage: message => {
+        if (message?.type === 'capture-backend' && message.nativeSurface) log('native surface active');
         if (message?.sessionId && typeof message.type === 'string') {
           const counts = captureCounts.get(message.sessionId) ?? {};
           counts[message.type] = (counts[message.type] ?? 0) + 1;
@@ -254,6 +259,7 @@ app.whenReady().then(async () => {
     }),
     log: code => log('service ' + code),
   });
+  if (surfaceLab && process.platform === 'win32') service.geometry.physical = () => ({ x: 0, y: 0, width, height, monitorKey: 'fixture' });
   await service.start();
 
   const scenarioFile = path.join(runDir, 'scenario.json');

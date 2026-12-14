@@ -910,3 +910,37 @@ test('cursor drift without foreign HID input does not misfire local takeover on 
   assert.ok(await until(() => !f.service.input.lease, 1500));
   assert.ok(f.control.sent.some(message => message.type === 'stop' && message.reason === 'screen_local_takeover'));
 });
+
+test('Windows rejects a different monitor with the same bounds before admission or during media attach', async t => {
+  for (const swapBeforeStart of [true, false]) {
+    let identity = 'monitor-one';
+    const f = await windowsService(t, { addon: { ...windowsAddon(), screenSurfaceMonitor: () => identity } });
+    const control = f.register();
+    const session = { id: 'screen_1', desktopId: f.service.desktopId, deviceId: 'viewer', deviceName: 'Viewer', generation: 'generation_1',
+      display: f.service.status().desktop.displays[0], controlAllowed: true, state: 'connecting', createdAt: Date.now() };
+    assert.equal(JSON.stringify(control.sent).includes(identity), false);
+    if (swapBeforeStart) identity = 'monitor-two';
+    control.receive({ type: 'start', session, mediaTicket: 'M'.repeat(43), streamGeneration: 1, codecs: ['h264'] });
+    const [media] = f.ws.find('/screen/v1/target-media');
+    if (swapBeforeStart) assert.equal(media, undefined);
+    else {
+      media.open();
+      identity = 'monitor-two';
+      media.receive({ type: 'attached', sessionId: session.id });
+    }
+    await tick();
+    assert.deepEqual(f.capture.starts, []);
+    assert.ok(control.sent.some(m => m.type === 'stop' && m.reason === 'screen_geometry_changed'));
+  }
+});
+
+test('a Windows output without a monitor device path still admits the browser track and input', async t => {
+  let checks = 0;
+  const f = await controlling(t, { addon: { ...windowsAddon(), screenSurfaceMonitor: () => { checks++; return null; } } });
+  assert.ok(checks >= 3);
+  assert.deepEqual(f.capture.starts, [f.session.id]);
+  assert.equal(f.service.geometry.physical(f.session.display.id).monitorKey, undefined);
+  f.lease();
+  assert.ok(await f.ready());
+  assert.deepEqual(f.capture.stops, []);
+});

@@ -51,7 +51,7 @@ export async function packageDesktop(options) {
   await Promise.all([
     build({ ...desktopMainBundleOptions, entryPoints: [path.join(client, 'electron/main.mjs')], outfile: path.join(source, 'main.mjs') }),
     build({ entryPoints: [path.join(client, 'electron/preload.mjs')], outfile: path.join(source, 'preload.cjs'), bundle: true, format: 'cjs', platform: 'node', target: 'node24', external: ['electron'] }),
-    // Remote screen (#99): isolated capture renderer page and its port-only preload.
+    // Remote screen (#99): isolated capture renderer page and its control port and VideoFrame preload.
     build({ entryPoints: [path.join(client, 'electron/screen-capture-preload.mjs')], outfile: path.join(source, 'screen-capture-preload.cjs'), bundle: true, format: 'cjs', platform: 'node', target: 'node24', external: ['electron'] }),
     build({ entryPoints: [path.join(client, 'electron/screen-capture-page.mjs')], outfile: path.join(source, 'screen-capture/capture.js'), bundle: true, format: 'iife', platform: 'browser', target: 'chrome140' }),
     mkdir(path.join(source, 'screen-capture'), { recursive: true }).then(() => Promise.all([

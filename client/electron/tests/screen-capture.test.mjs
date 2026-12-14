@@ -13,7 +13,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 
 /** Fake browser APIs: encoders record encodes; tests emit their output. */
-function browser({ configGate, rtcEnv } = {}) {
+function browser({ configGate, rtcEnv, claimSurface } = {}) {
   const sent = [], encoders = [], frames = [], timers = [];
   let clock = 1_800_000_000_000, perf = 0, pushFrame;
   class Encoder {
@@ -32,7 +32,7 @@ function browser({ configGate, rtcEnv } = {}) {
       this.readable = { getReader: () => ({ read: () => new Promise(resolve => { pushFrame = value => resolve(value === undefined ? { done: true } : { value, done: false }); }), cancel() {} }) };
     }
   }
-  const core = createCaptureCore({ send: m => sent.push(m), getDisplayMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }),
+  const core = createCaptureCore({ send: m => sent.push(m), claimSurface, getDisplayMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }),
     VideoEncoder: Encoder, VideoFrame: class { constructor() { this.close = () => {}; } }, OffscreenCanvas: class { getContext() { return { drawImage() {} }; } },
     MediaStreamTrackProcessor: Processor, writeScreenFrame, now: () => Math.round(clock), perf: () => perf, ...(rtcEnv ? { rtcEnv } : {}),
     timers: { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {} } });
@@ -1093,6 +1093,35 @@ test('ScreenRtcSender zero-copy VideoFrame clone, 90 kHz interval proof (no dela
     assert.equal(f.remoteOfferReceived.length, 2, 'it happens once per session');
     assert.equal(f.sent.filter(message => message.type === 'rtc-failed').length, 0);
   }
+  // A pinned sender can spend more than its whole encoder budget on RTX
+  // while still waiting for the next receiver report.
+  {
+    const f = await makeFixture();
+    let at = 0, bytes = 0, resent = 0;
+    f.peerRef.getStats = async () => new Map([
+      ['out', { type: 'outbound-rtp', kind: 'video', timestamp: at, bytesSent: bytes, retransmittedBytesSent: resent }],
+      ['rin', { type: 'remote-inbound-rtp', kind: 'video', timestamp: 0, fractionLost: 0 }],
+    ]);
+    const poll = async (total, retry, ms = 125) => {
+      at += ms; bytes += total; resent += retry;
+      f.peerRef.onconnectionstatechange(); await tick();
+    };
+    await poll(0, 0);
+    await poll(1_500_000, 0); // Normal hardware overshoot.
+    await poll(1_500_000, 0);
+    await poll(1_500_000, 1_000_000);
+    await poll(0, 0, 0); // Re-reading one sample is not sustained overload.
+    await poll(10_000, 8_000); // High fraction on an idle link.
+    await poll(10_000, 8_000);
+    await poll(1_500_000, 1_000_000);
+    assert.equal(f.remoteOfferReceived.length, 1);
+    await poll(1_500_000, 1_000_000);
+    assert.equal(f.remoteOfferReceived.length, 2, 'unpin before the next receiver report');
+    assert.match(f.remoteOfferReceived[1], /x-google-min-bitrate=1000;/);
+    await poll(1_500_000, 1_000_000);
+    assert.equal(f.remoteOfferReceived.length, 2);
+    assert.equal(f.setParamsCalls.length, 1);
+  }
   // A pin that cannot be given up ends UDP, so the viewer falls back to TCP.
   {
     const f = await makeFixture();
@@ -1102,6 +1131,44 @@ test('ScreenRtcSender zero-copy VideoFrame clone, 90 kHz interval proof (no dela
     for (let index = 0; index < 3; index += 1) { at += 1000; f.peerRef.onconnectionstatechange(); await tick(); }
     assert.equal(f.sent.filter(message => message.type === 'rtc-failed').length, 1);
     assert.equal(f.peerRef.closed, true);
+  }
+
+  // A clock that jumps back by hours can keep delivering pixels without
+  // any more usable receipts. Ordinary wrap, duplicates and one late sample
+  // are harmless. A second advancing sample on the wrong clock is not.
+  {
+    const f = await makeFixture();
+    f.sample(1); await tick();
+    const sendTimestamp = rtpTimestamp => {
+      f.advance(50);
+      f.transformFn({ type: 'delta', getMetadata: () => ({ rtpTimestamp }) }, { enqueue() {} });
+    };
+    sendTimestamp(0xfffffff0);
+    sendTimestamp(4484);
+    sendTimestamp(4484);
+    sendTimestamp(0xd0000000);
+    sendTimestamp(18_000);
+    sendTimestamp(0xd0002000);
+    sendTimestamp(0xd0002000);
+    assert.equal(f.sent.some(m => m.type === 'rtc-failed'), false);
+    assert.equal(f.sent.filter(m => m.type === 'rtc-frame').length, 3);
+    sendTimestamp(0xd0003000);
+    assert.equal(f.sent.filter(m => m.type === 'rtc-failed').length, 1);
+    assert.equal(f.sent.filter(m => m.type === 'rtc-frame').length, 3);
+  }
+  // Even a two-second reset can exhaust the full control freshness
+  // window. A few reordered frames within that window are ignored.
+  {
+    const f = await makeFixture();
+    f.sample(1); await tick();
+    const sendTimestamp = rtpTimestamp => {
+      f.advance(50);
+      f.transformFn({ type: 'delta', getMetadata: () => ({ rtpTimestamp }) }, { enqueue() {} });
+    };
+    for (const t of [900_000, 891_000, 895_500, 913_500, 733_500]) sendTimestamp(t);
+    assert.equal(f.sent.some(m => m.type === 'rtc-failed'), false);
+    sendTimestamp(738_000);
+    assert.equal(f.sent.filter(m => m.type === 'rtc-failed').length, 1);
   }
 
   // Case 1 (calibrated): Gen 1 encodes frame 0, then a Gen 1 keyframe is delayed 2.05s across onGeneration(2).
@@ -2050,12 +2117,16 @@ test('static screen keepalive feeds active UDP (rtcOnly) sender over >10s withou
   await tick();
   await core.handle({ type: 'rtc-activate', sessionId: 's1', nonce });
   // One initial frame, then 12 seconds of static screen on UDP-only (`rtcOnly: true`).
-  pushFrame({ timestamp: 1000, displayWidth: 1280, displayHeight: 720, visibleRect: { width: 1280, height: 720 }, clone() { return new FakeVideoFrame(this, { timestamp: 1000 }); }, close() {} });
+  const epoch = 560_000_000_000;
+  pushFrame({ timestamp: epoch, displayWidth: 1280, displayHeight: 720, visibleRect: { width: 1280, height: 720 }, clone() { return new FakeVideoFrame(this, { timestamp: epoch }); }, close() {} });
   await tick();
   await advanceTo(12_000);
-  assert.ok(written.length >= Math.floor(12_000 / CAPTURE_KEEPALIVE_MS), `expected UDP keepalive samples over 12s, got ${written.length}`);
-  assert.equal(sent.some(m => m.type === 'rtc-failed'), false);
   await core.handle({ type: 'stop', sessionId: 's1' });
+  assert.ok(written.length >= Math.floor(12_000 / CAPTURE_KEEPALIVE_MS), `expected UDP keepalive samples over 12s, got ${written.length}`);
+  assert.equal(written[0], epoch, 'keep the original TimeTicks epoch through the UDP generator');
+  assert.equal(written[1], epoch + CAPTURE_KEEPALIVE_MS * 1000, 'the canvas keepalive follows the OS frame');
+  assert.ok(written.every((pts, i) => !i || pts > written[i - 1]));
+  assert.equal(sent.some(m => m.type === 'rtc-failed'), false);
 });
 
 test('static screen keepalive preserves coherent monotonic timestamps across track-relative and large TimeTicks epochs', async () => {
@@ -2152,4 +2223,108 @@ test('static screen keepalive preserves coherent monotonic timestamps across tra
   assert.equal(timeTicks.timestamps[1] - timeTicks.timestamps[0], 750_000);
   assert.equal(timeTicks.timestamps[2] - timeTicks.timestamps[1], 750_000);
   assert.equal(timeTicks.timestamps[3], ticksBase + 1_700_000);
+});
+
+test('a transport reset during native measurement permits only a fresh comparison for the same display', async () => {
+  for (const behavior of ['same', 'other display', 'second reset']) {
+    const b = browser({ claimSurface: (_, token) => {
+      assert.equal(token, 'fresh');
+      return { readyState: 'live', read: () => new Promise(() => {}), stop() {} };
+    } });
+    b.track.readyState = 'live';
+    await start(b, { fps: 60, probeSurface: true, profile: { quality: 'sharp', h264Only: true } });
+    for (let i = 0; i < 36; i++) { b.advance(34); b.push(b.frame()); await tick(); }
+    assert.equal(b.sent.filter(m => m.type === 'surface-probe').length, 1);
+    await b.core.handle({ type: 'reset', sessionId: 's1', streamGeneration: 2, geometryRevision: behavior === 'other display' ? 2 : 1 });
+    await b.core.handle({ type: 'surface-switch', sessionId: 's1', token: 'retired' });
+    assert.equal(b.sent.at(-1).type, 'surface-decline');
+    assert.equal(b.sent.at(-1).recheck === true, behavior !== 'other display');
+    assert.equal(b.track.stopped, false);
+    if (behavior !== 'other display') {
+      await b.core.handle({ type: 'surface-switch', sessionId: 's1', token: 'retired' });
+      assert.equal(b.sent.at(-1).type, 'surface-decline');
+      assert.equal(b.sent.at(-1).recheck, undefined);
+      assert.equal(b.track.stopped, false);
+      if (behavior === 'second reset') await b.core.handle({ type: 'reset', sessionId: 's1', streamGeneration: 3, geometryRevision: 1 });
+      await b.core.handle({ type: 'surface-switch', sessionId: 's1', token: 'fresh' });
+      assert.equal(b.sent.at(-1).type, behavior === 'same' ? 'capture-backend' : 'surface-decline');
+      assert.equal(b.sent.at(-1).recheck, undefined);
+      assert.equal(b.track.stopped, behavior === 'same');
+    }
+    await b.core.handle({ type: 'stop', sessionId: 's1' });
+  }
+});
+
+for (const behavior of ['slow', 'recovered', 'idle', 'fast', 'reset', 'lost binding', 'separate pointer']) {
+  test('surface comparison preserves an admitted session and its encoder: ' + behavior, async () => {
+    let accept;
+    const surface = { readyState: 'live', stopped: false, stop() { this.stopped = true; },
+      read: () => new Promise(resolve => { accept = value => resolve({ value }); }) };
+    const b = browser({ claimSurface: (sessionId, token) => {
+      assert.equal(sessionId, 's1');
+      assert.equal(token, 'current');
+      if (behavior === 'lost binding') throw new Error('screen_surface_unavailable');
+      return surface;
+    } });
+    b.track.readyState = 'live';
+    if (behavior === 'separate pointer') {
+      b.track.applyConstraints = async () => {};
+      b.track.getCapabilities = () => ({ cursor: ['never', 'always'] });
+    }
+    await start(b, { fps: 60, probeSurface: true, profile: { quality: 'qhd', h264Only: true } });
+    const push = async ms => { b.advance(ms); b.push(b.frame()); await tick(); };
+    for (let i = 0; i < 74; i++) await push(behavior === 'idle' ? 500 : behavior === 'fast' ? 17 : 34);
+    const slow = !['fast', 'idle', 'separate pointer'].includes(behavior);
+    assert.equal(b.sent.filter(m => m.type === 'surface-probe').length, Number(slow));
+    if (behavior === 'recovered') for (let i = 0; i < 62; i++) await push(17);
+    if (behavior === 'reset') await b.core.handle({ type: 'reset', sessionId: 's1', streamGeneration: 2, geometryRevision: 1 });
+    const previous = b.core.sessions.get('s1').encoder;
+    await b.core.handle({ type: 'surface-switch', sessionId: 's1', token: 'current' });
+    const selected = behavior === 'slow';
+    assert.equal(b.sent.at(-1).type, selected ? 'capture-backend' : 'surface-decline');
+    assert.equal(b.track.stopped, selected);
+    assert.equal(b.core.sessions.get('s1').encoder, previous);
+    if (selected) {
+      const stale = b.frame();
+      b.push(stale);
+      await tick();
+      assert.equal(stale.closed, true);
+      const session = b.core.sessions.get('s1');
+      const previousTs = session.lastFrameTimestamp;
+      b.advance(16);
+      const nativeTs = 86_400_000_000;
+      accept({ ...b.frame(), timestamp: nativeTs });
+      await tick();
+      assert.equal(b.sent.at(-1).type, 'captured');
+      assert.equal(session.lastFrameTimestamp, previousTs + 16_000);
+      b.advance(18);
+      accept({ ...b.frame(), timestamp: nativeTs + 16_667 });
+      await tick();
+      assert.equal(session.lastFrameTimestamp, previousTs + 16_000 + 16_667);
+    }
+    await b.core.handle({ type: 'stop', sessionId: 's1' });
+    assert.equal(surface.stopped, selected);
+    assert.ok(!b.sent.some(m => m.type === 'ended'));
+  });
+}
+test('a faster capture ramps up on adaptive paths and steps up directly on healthy LAN', async () => {
+  for (const tripped of [undefined, true, false]) {
+    let now = 0;
+    const sender = new ScreenRtcSender({
+      command: {}, encode: { width: 2560, height: 1440 }, profile: { h264Only: true, fps: 60 },
+      VideoFrame: class { close() {} }, perf: () => now,
+    });
+    sender.peer = { connectionState: 'connected' };
+    sender.writer = { write: async () => {} };
+    if (tripped !== undefined) sender.lanGuard = { state: { tripped } };
+    sender.onCaptureSwitch(30);
+    for (const [at, target] of [[0, 30], [1200, 45], [2400, 60]]) {
+      now = tripped ? at * 2 : at;
+      sender.sample({ visibleRect: sender.encode }, now, 1);
+      await tick();
+      const fps = 1000 / (sender.nextSampleAt - now);
+      assert.ok(Math.abs(fps - (tripped === false ? 60 : target)) < 0.01);
+    }
+    assert.equal(sender.captureRamp, undefined);
+  }
 });

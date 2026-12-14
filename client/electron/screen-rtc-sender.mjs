@@ -1,10 +1,12 @@
-import { screenRtcApplyStartBitrate, screenRtcAudioCodecs, screenRtcCodecs, screenRtcConfiguration, screenRtcGather, screenRtcHdSupported } from '../../src/client-protocol/screen-rtc-browser.ts';
+import { screenRtcApplyStartBitrate, screenRtcAudioCodecs, screenRtcCodecs, screenRtcConfiguration, screenRtcGather, screenRtcHdRate } from '../../src/client-protocol/screen-rtc-browser.ts';
 import { SCREEN_MAX_CONTROL_BYTES } from '../../src/client-protocol/remote-screen.ts';
 import { SCREEN_RTC_HD_H264_MAX_FPS, SCREEN_RTC_HD_MAX_FPS, SCREEN_RTC_INPUT_CHANNEL, screenRtcEncoderName } from '../../src/client-protocol/screen-rtc.ts';
 import { screenRtcBitrateBudget, screenRtcEstimateHints, screenRtcLanGuardStart, screenRtcLanGuardStep } from '../../src/client-protocol/screen-quality.ts';
 
 const SEND_META_EVERY_MS = 40;
+const MAX_STAMP_AGE_MS = 1800;
 const STATS_POLL_MS = 1000;
+const LAN_POLL_MS = 125;
 const HD_SAMPLE_EARLY_MS = 2;
 const MAX_DC_INPUT_BYTES = SCREEN_MAX_CONTROL_BYTES;
 const MAX_CLOCK_UNCERTAINTY_MS = 500;
@@ -81,8 +83,11 @@ export class ScreenRtcSender {
     const { RTCPeerConnection, MediaStreamTrackGenerator, MediaStream, TransformStream } = this.env;
     const { mode, ice, sessionId, nonce, sdp } = this.command;
     const budget = screenRtcBitrateBudget(this.quality, mode ?? 'relay');
-    if (this.hd && !await screenRtcHdSupported('encoding', this.encode.width, this.encode.height, budget.maxBitrate, this.maxFps, this.abort.signal))
-      throw new Error('screen_rtc_codec_unavailable');
+    if (this.hd) {
+      this.maxFps = await screenRtcHdRate('encoding', this.encode.width, this.encode.height, budget.maxBitrate,
+        this.maxFps, this.abort.signal, this.profile.compatibilityFps);
+      if (!this.maxFps) throw new Error('screen_rtc_codec_unavailable');
+    }
     this.abort.signal.throwIfAborted();
     const peer = this.peer = new RTCPeerConnection({ ...screenRtcConfiguration(mode, ice), encodedInsertableStreams: true });
     this.track = new MediaStreamTrackGenerator({ kind: 'video' });
@@ -170,14 +175,17 @@ export class ScreenRtcSender {
     const answer = await screenRtcGather(peer, await peer.createAnswer(), mode, this.abort.signal);
     const negotiatedH264 = /^a=rtpmap:\d+\s+H264\//im.test(answer);
     const targetFps = this.hd
-      ? Math.min(this.profile.fps, negotiatedH264 ? SCREEN_RTC_HD_H264_MAX_FPS : SCREEN_RTC_HD_MAX_FPS)
+      ? Math.min(this.maxFps, negotiatedH264 ? SCREEN_RTC_HD_H264_MAX_FPS : SCREEN_RTC_HD_MAX_FPS)
       : this.profile.fps;
     this.maxFps = targetFps;
     const params = sender.getParameters();
     if (params.encodings.length) {
       params.encodings[0].maxBitrate = budget.maxBitrate;
       params.encodings[0].maxFramerate = targetFps;
-      params.degradationPreference = this.hd ? 'balanced' : 'maintain-framerate';
+      // A full 3K relay can otherwise shrink to 2048x1280 within seconds
+      // of taking over. Preserve the selected desktop detail on this path.
+      params.degradationPreference = !this.hd ? 'maintain-framerate'
+        : mode === 'relay' && this.quality === 'sharp' ? 'maintain-resolution' : 'balanced';
       await sender.setParameters(params);
     }
     // The LAN estimate is pinned, so it cannot lower the encoder on a slow
@@ -194,8 +202,16 @@ export class ScreenRtcSender {
       } catch { /* optional audio bitrate tuning */ }
     }
     this.abort.signal.throwIfAborted();
-    this.statsTimer = setInterval(() => { void this.#pollStats(); }, STATS_POLL_MS);
+    this.#startStatsTimer();
     this.send({ type: 'rtc-answer', sessionId, nonce, sdp: answer });
+  }
+
+  // An abrupt 30 -> 60 jump can double bytes before the hardware rate
+  // controller reacts. On an adaptive link that backs up the RTP pacer
+  // even at low RTT. Healthy pinned LAN routes can step up immediately.
+  onCaptureSwitch(fps) {
+    if (!Number.isFinite(fps) || fps <= 0 || fps >= this.maxFps || (this.lanGuard && !this.lanGuard.state.tripped)) return;
+    this.captureRamp = { fps, at: this.perf(), duration: this.lanGuard?.state.tripped ? 4800 : 2400 };
   }
 
   onGeneration(streamGeneration) {
@@ -220,7 +236,7 @@ export class ScreenRtcSender {
       this.timestamps.delete(meta.timestamp);
       if (!stamp || stamp.streamGeneration !== this.currentGeneration) return;
       const encodeAgeMs = Math.max(0, encPerf - stamp.capturePerf);
-      if (encodeAgeMs > 1800) return;
+      if (encodeAgeMs > MAX_STAMP_AGE_MS) return;
       const nowWall = this.now();
       const captureMs = Math.abs((nowWall - stamp.captureMs) - encodeAgeMs) > 250 ? Math.round(nowWall - encodeAgeMs) : stamp.captureMs;
       if (this.genAttested && encPerf - this.lastStamp < SEND_META_EVERY_MS) return;
@@ -243,8 +259,20 @@ export class ScreenRtcSender {
       this.cMax = encPerf;
     } else {
       const deltaTicks = (rtp - this.prevRtp) | 0;
-      // Ignore duplicate RTP slices from the same frame and reject backward RTP.
+      // One late slice can be reordered. Two advancing pictures on a
+      // clock behind by the full freshness window would otherwise lose every
+      // receipt while ICE and video stay live. Never re-anchor onto that
+      // clock: retire the peer and let the viewer retry from TCP.
+      if (deltaTicks <= -90 * MAX_STAMP_AGE_MS) {
+        if (this.backwardRtp !== undefined && ((rtp - this.backwardRtp) | 0) > 0) {
+          this.clockInvalid = true;
+          this.fail();
+        }
+        this.backwardRtp = rtp;
+        return;
+      }
       if (deltaTicks <= 0) return;
+      this.backwardRtp = undefined;
       const deltaMs = deltaTicks / 90;
       const monotonicElapsedMs = encPerf - this.firstWrittenPerf;
       if (deltaMs > MAX_RTP_GAP_MS || this.rtpAccumMs + deltaMs > monotonicElapsedMs + MAX_RTP_FUTURE_SLOP_MS) {
@@ -282,7 +310,7 @@ export class ScreenRtcSender {
     if (this.lastOldGenWrittenPerf !== undefined && capPerfMin <= this.lastOldGenWrittenPerf + 0.5) return;
 
     const encodeAgeMs = Math.max(0, encPerf - capPerfMin);
-    if (encodeAgeMs > 1800) return;
+    if (encodeAgeMs > MAX_STAMP_AGE_MS) return;
     // Project the monotonic capture age onto the current OS wall clock so NTP
     // adjustments never falsely invalidate a healthy UDP stream.
     const captureMs = Math.round(this.now() - encodeAgeMs);
@@ -307,8 +335,22 @@ export class ScreenRtcSender {
     });
   }
 
+  #startStatsTimer() {
+    clearInterval(this.statsTimer);
+    const pinned = this.lanGuard && !this.lanGuard.state.tripped;
+    this.statsTimer = setInterval(() => {
+      // Poll quickly only during motion. Idle desktops keep the normal cadence.
+      const now = this.perf();
+      if (pinned && (this.lastWrittenPerf === undefined || now - this.lastWrittenPerf > 500)
+        && now - this.lastPollAt < STATS_POLL_MS) return;
+      void this.#pollStats();
+    }, pinned ? LAN_POLL_MS : STATS_POLL_MS);
+  }
+
   async #pollStats() {
-    if (!this.peer || this.abort.signal.aborted || typeof this.peer.getStats !== 'function') return;
+    if (!this.peer || this.abort.signal.aborted || this.polling || typeof this.peer.getStats !== 'function') return;
+    this.polling = true;
+    this.lastPollAt = this.perf();
     try {
       const report = await this.peer.getStats();
       if (this.abort.signal.aborted) return;
@@ -324,15 +366,42 @@ export class ScreenRtcSender {
           this.powerEfficient = outbound.powerEfficientEncoder;
         }
       }
-      if (remoteInbound) await this.#guardLan(remoteInbound, outbound);
+      await this.#guardLan(remoteInbound, outbound);
     } catch { /* peer closed */ }
+    finally { this.polling = false; }
   }
 
-  /** Each new receiver report moves the LAN guard one step. Once it trips,
-   * the pin is given up for the rest of this session. */
+  /** A pinned pacer can retransmit several times the encoder budget before
+   * the next receiver report. Check local counters independently. Require
+   * two consecutive busy intervals dominated by retries, so a large initial
+   * keyframe, a single Wi-Fi hiccup or repeated stats cannot trip this. */
+  #retryStorm(guard, outbound) {
+    const { timestamp: at, bytesSent: bytes, retransmittedBytesSent: resent } = outbound ?? {};
+    if (![at, bytes, resent].every(Number.isFinite)) {
+      guard.recent = undefined;
+      return false;
+    }
+    const last = guard.recent;
+    if (last && at - last.at < LAN_POLL_MS * 0.8) return false;
+    guard.recent = { at, bytes, resent, overloaded: false };
+    if (!last || at - last.at > LAN_POLL_MS * 2) return false;
+    const sent = bytes - last.bytes, retries = resent - last.resent;
+    const retryBps = retries * 8000 / (at - last.at);
+    guard.recent.overloaded = retries <= sent && retries >= sent * 0.5 && retryBps >= guard.budget.maxBitrate;
+    return guard.recent.overloaded && last.overloaded;
+  }
+
   async #guardLan(remoteInbound, outbound) {
     const guard = this.lanGuard;
-    if (!guard || guard.state.tripped || remoteInbound.timestamp === guard.reportAt) return;
+    if (!guard || guard.state.tripped) return;
+    if (this.#retryStorm(guard, outbound)) {
+      guard.state.tripped = true;
+      await this.#unpinEstimate(guard);
+      return;
+    }
+    // Keep the original sampling period for ordinary loss, RTT and retransmits.
+    if (!Number.isFinite(remoteInbound?.timestamp)) return;
+    if (guard.reportAt !== undefined && remoteInbound.timestamp - guard.reportAt < STATS_POLL_MS * 0.8) return;
     guard.reportAt = remoteInbound.timestamp;
     // What was sent, and sent again, since the previous report.
     let sentBps, resentBps;
@@ -360,6 +429,7 @@ export class ScreenRtcSender {
   async #unpinEstimate(guard) {
     const peer = this.peer;
     if (!peer || this.abort.signal.aborted) return;
+    this.#startStatsTimer();
     try {
       await peer.setRemoteDescription({ type: 'offer', sdp: screenRtcApplyStartBitrate(guard.offerSdp, guard.budget) });
       if (this.abort.signal.aborted) return;
@@ -380,7 +450,13 @@ export class ScreenRtcSender {
       if (rect.width < this.encode.width || rect.height < this.encode.height) { this.fail(); return; }
       // Anchor the cadence to the encoder clock. Restarting the interval at
       // each accepted frame silently halves a 75 Hz source targeting 60 fps.
-      const interval = 1000 / this.maxFps;
+      let fps = this.maxFps;
+      if (this.captureRamp) {
+        const elapsed = Math.max(0, perfMs - this.captureRamp.at);
+        if (elapsed >= this.captureRamp.duration) this.captureRamp = undefined;
+        else fps = Math.min(fps, this.captureRamp.fps + (fps - this.captureRamp.fps) * elapsed / this.captureRamp.duration);
+      }
+      const interval = 1000 / fps;
       const due = this.nextSampleAt ?? perfMs;
       if (perfMs + HD_SAMPLE_EARLY_MS < due) return;
       this.nextSampleAt = perfMs - due >= interval ? perfMs + interval : due + interval;
@@ -393,7 +469,13 @@ export class ScreenRtcSender {
       this.genFirstWrittenPerf = Math.max(perfMs, this.genResetPerf ?? perfMs);
     }
     this.lastWrittenPerf = perfMs;
-    const timestamp = Math.max((this.lastTimestamp ?? 0) + 1000, Math.floor(perfMs) * 1000);
+    // Chromium keeps OS capture time inside a cloned frame, but uses the
+    // supplied timestamp for a canvas keepalive or downscale. The capture
+    // core already aligns both on the track clock. Replacing it with page
+    // uptime can move the first keepalive days backwards in libwebrtc.
+    const sourceTime = Number.isSafeInteger(frame.timestamp) && frame.timestamp >= 0
+      ? frame.timestamp : Math.floor(perfMs) * 1000;
+    const timestamp = Math.max((this.lastTimestamp ?? -1000) + 1000, sourceTime);
     this.lastTimestamp = timestamp;
     let picture;
     if (rect && (rect.width > this.encode.width || rect.height > this.encode.height) && this.OffscreenCanvas) {

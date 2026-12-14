@@ -85,7 +85,7 @@ export class ScreenService {
       : platform === 'linux' && typeof unsupported === 'string' && HOST_REASON.test(unsupported) ? unsupported
       : 'screen_platform_unsupported';
     this.instanceId = `screen-${randomUUID()}`;
-    this.geometry = new ScreenGeometry({ screen: electron.screen, uuidOf: id => addon?.screenDisplayUuid?.(id) ?? null, platform: this.target, monitors: () => addon.screenMonitors() });
+    this.geometry = new ScreenGeometry({ screen: electron.screen, uuidOf: id => addon?.screenDisplayUuid?.(id) ?? null, platform: this.target, monitors: () => addon.screenMonitors(), identify: addon?.screenSurfaceMonitor });
     this.#journal = new HeldJournal({ file: path.join(stateDir, 'screen-control.held.log'), login: () => this.#login(), ...(heldFs ? { fs: heldFs } : {}) });
     this.capture = captureHost?.({ onMessage: message => this.#capture(message), onGone: (sessions, reason) => { for (const id of sessions) this.#end(id, reason, true); } });
     this.input = new ScreenInput({ native: this.#native(), geometry: this.geometry, frames: (id, sequence, generation) => this.#frame(id, sequence, generation),
@@ -487,7 +487,7 @@ export class ScreenService {
     if (session.desktopId !== this.desktopId || this.#sessions.size >= SCREEN_MAX_VIEWERS || this.isUpdating()) return fail('screen_service_stopped');
     // Windows and Linux X11 have no capture permission dialog: what stops capture there is a session that cannot be seen.
     if (this.#journaled ? this.#permission('capture') !== 'granted' : captureState(this.electron.systemPreferences.getMediaAccessStatus('screen')) !== 'granted') return fail(this.#journaled ? 'screen_locked' : 'screen_capture_failed');
-    const display = this.geometry.find(session.display.id);
+    const display = this.geometry.find(session.display.id, true);
     if (!display || display.revision !== session.display.revision) return fail('screen_geometry_changed');
     const media = new this.WebSocketClass(`ws://127.0.0.1:${this.#instancePort}/screen/v1/target-media`, { perMessageDeflate: false, maxPayload: SCREEN_MAX_CONTROL_BYTES, handshakeTimeout: 5000 });
     // `sent*` = what the capture page has actually been told (generation/paused).
@@ -511,12 +511,18 @@ export class ScreenService {
       let attached;
       try { attached = !record.attached && text && text.length <= 1024 && attachedSchema.parse(JSON.parse(text.toString('utf8'))); } catch { attached = undefined; }
       if (!attached || attached.sessionId !== session.id) { media.close(1008, 'screen_media_invalid'); return; }
+      // The media handshake is asynchronous. A same-size monitor can move
+      // into this rectangle before Electron delivers the topology event.
+      if (this.target === 'windows' && this.geometry.find(display.id, true)?.revision !== display.revision) {
+        this.#end(session.id, 'screen_geometry_changed', true);
+        return;
+      }
       record.attached = true; clearTimeout(attachDeadline);
       record.sentGeneration = record.streamGeneration;
       // The session's fixed quality sets the real capture constraints, encoder
       // size, frame rate and quantizer/bitrate (omitted = legacy balanced).
       const profile = screenQualityProfile(quality);
-      this.capture.start({ sessionId: session.id, display, streamGeneration: record.streamGeneration, codecs, encode: encodeSize(display, profile),
+      this.capture.start({ sessionId: session.id, display, physical: this.geometry.physical(display.id), streamGeneration: record.streamGeneration, codecs, encode: encodeSize(display, profile),
         // The Host names a byte budget only when it is not the default; the encoder paces itself 15% below it.
         fps: this.#hostRate ? profile.fps : Math.min(profile.fps, SCREEN_LEGACY_FPS), profile: { quality: quality ?? SCREEN_DEFAULT_QUALITY, qpBase: profile.qpBase, qpMax: profile.qpMax, bitrate: profile.bitrate, h264Only: profile.h264Only,
           ...(mediaBytesPerMs ? { bytesPerMs: Math.floor(mediaBytesPerMs * PACE_SHARE) } : {}) }, ...(flight ? { flight } : {}), ...(adaptiveResolution ? { adaptiveResolution: true } : {}) })
@@ -830,7 +836,7 @@ export class ScreenService {
   }
   #geometryChanged() {
     for (const record of [...this.#sessions.values()]) {
-      const display = this.geometry.find(record.display.id);
+      const display = this.geometry.find(record.display.id, true);
       if (!display || display.revision !== record.display.revision) this.#end(record.session.id, 'screen_geometry_changed', true);
     }
   }

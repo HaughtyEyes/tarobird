@@ -37,6 +37,10 @@ mod screen_macos;
 
 #[cfg(all(target_os = "macos", feature = "addon"))]
 mod cursor_macos;
+#[cfg(all(feature = "addon", any(target_os = "macos", target_os = "windows")))]
+mod screen_surface;
+#[cfg(all(target_os = "windows", any(feature = "addon", test)))]
+mod surface_d3d11;
 // Built for tests on every host: everything except its `os` half is plain logic.
 #[cfg(any(target_os = "windows", test))]
 #[cfg_attr(any(not(target_os = "windows"), not(feature = "addon")), allow(dead_code))]

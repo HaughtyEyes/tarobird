@@ -21,9 +21,9 @@ export class ScreenGeometry {
   #physical = new Map();
   /** `platform`: the target platform (`macos` | `windows` | `linux`). `monitors()`:
    * Windows and Linux X11, the physical rectangles of every monitor from the native addon. */
-  constructor({ screen, uuidOf = () => null, platform = 'macos', monitors = () => [] }) { Object.assign(this, { screen, uuidOf, platform, monitors }); }
+  constructor({ screen, uuidOf = () => null, platform = 'macos', monitors = () => [], identify }) { Object.assign(this, { screen, uuidOf, platform, monitors, identify }); }
 
-  displays() {
+  displays(refreshIdentity = true) {
     const result = [], physicalMonitors = this.platform === 'windows' || this.platform === 'linux', seen = new Set();
     let monitors = [];
     if (physicalMonitors) { try { monitors = this.monitors(); } catch { monitors = []; } }
@@ -38,9 +38,18 @@ export class ScreenGeometry {
       const physical = physicalMonitors ? this.#monitorOf(display, monitors) : undefined;
       if (physicalMonitors && !physical) continue;
       seen.add(id);
+      // Pin a private Windows device identity to the revision we advertise.
+      // Do not enumerate PnP devices on every pointer move or frame ack.
+      if (physical && this.platform === 'windows' && this.identify) {
+        try {
+          const key = refreshIdentity ? this.identify(physical.x, physical.y, physical.width, physical.height)
+            : this.#physical.get(id)?.monitorKey;
+          if (typeof key === 'string' && key) physical.monitorKey = key;
+        } catch { /* Browser capture only when identity is unavailable. */ }
+      }
       if (physical) this.#physical.set(id, physical);
       const shape = [Math.round(x), Math.round(y), Math.round(width), Math.round(height), display.scaleFactor, display.rotation, nativeId,
-        ...(physical ? [physical.x, physical.y, physical.width, physical.height] : [])].join(',');
+        ...(physical ? [physical.x, physical.y, physical.width, physical.height, physical.monitorKey] : [])].join(',');
       if (this.#shapes.get(id) !== shape) { this.#shapes.set(id, shape); this.#revisions.set(id, this.#next++); }
       const name = typeof display.label === 'string' && display.label.trim() ? display.label.trim().slice(0, 128) : `Display ${index + 1}`;
       result.push({ id, nativeId, name, revision: this.#revisions.get(id), x: Math.round(x), y: Math.round(y),
@@ -52,7 +61,7 @@ export class ScreenGeometry {
   }
 
   /** The current description of `id`, or undefined if it is gone. */
-  find(id) { return this.displays().find(display => display.id === id); }
+  find(id, refreshIdentity = false) { return this.displays(refreshIdentity).find(display => display.id === id); }
   /** Windows: the physical rectangle of display `id` as of the last
    * `displays()`/`find()`, or undefined. Never part of the wire description. */
   physical(id) { return this.#physical.get(id); }
