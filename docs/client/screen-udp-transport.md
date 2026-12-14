@@ -11,6 +11,13 @@ and keeps it on TCP. To use UDP again, turn the checkbox on and reopen screen
 viewing to start a new session. The existing screen grant, device membership,
 capture permission and control lease apply on every route.
 
+On TCP, an adaptive stream that can still step down in resolution reserves
+up to half its burst budget for the keyframe that starts the next size.
+The reserve uses the last keyframe size. When the remaining delta budget
+falls below a quarter of the burst, quantizer-mode encoders can use the
+existing three-point QP margin for motion immediately. Text may soften
+briefly. The output gate still charges the actual size of every packet.
+
 The viewer starts with TCP while it attempts LAN, Tailscale, UDP hole punching
 through the configured VPS STUN endpoint, and paired VPS UDP forwarding in
 that order. The Hub accepts offers only for an active screen session. It
@@ -27,6 +34,13 @@ original capture time and geometry before a control lease can use the frame.
 On viewers with a hardware-composited `<video>` overlay, WebRTC renders directly
 without per-frame 2D `<canvas>` copies and captures a single snapshot onto the
 `<canvas>` right before retiring UDP so fallback produces zero black frames.
+After the first UDP picture the viewer watches for a video-only stall.
+If the target keeps reporting new encoded frames for three seconds without
+a single new paint, the viewer returns to TCP and schedules the usual UDP
+retry. A gap longer than 1.5 seconds between new stamps starts the check
+over. A paint clears it. This lets an idle screen stay on UDP and handles
+video loss even when ICE and the input channel remain healthy.
+
 If UDP stalls after a frame stamp was forwarded, the Hub requests a fresh TCP
 keyframe even if the UDP frame was never confirmed. Control then requires a
 fresh confirmed frame of the new generation. In Auto the viewer also returns
@@ -65,8 +79,11 @@ of after the jitter buffer. On a LAN route the sender also pins its bandwidth
 estimate at five times the encoder ceiling, so the pacer does not queue an
 encoder overshoot. It gives that pin up for the rest of the session, back to
 the adaptive estimate, when the receiver's reports show the link cannot carry
-it (sustained loss, retransmission or round-trip time); other routes always
-use the adaptive estimate.
+it (sustained loss, retransmission or round-trip time). The sender also checks
+its own byte counters every 250 ms while pinned. It releases the pin early
+when retransmissions alone reach the encoder bitrate ceiling and account
+for at least half of all bytes sent in each of two consecutive intervals.
+Other routes always use the adaptive estimate.
 Measurements and limits are in
 [remote-screen-udp-lan-latency.md](remote-screen-udp-lan-latency.md). The viewer optionally opens a
 DTLS-authenticated `"screen-input"` ordered DataChannel (strictly gated by

@@ -697,7 +697,14 @@ export function createCaptureCore(env) {
       for (const entry of session.outstanding.values()) unacknowledged += entry.bytes ?? 0;
       if (unacknowledged > FLIGHT_BYTES) { session.held.blocked = true; return; }
     }
-    const need = Math.min(PACE_BURST_BYTES, committed + Math.min(PACE_BURST_BYTES / 2, expect(session.needKey)));
+    // A downshift retires the old delta chain and needs a fresh keyframe.
+    // Spending the entire burst on deltas first can leave the viewer frozen
+    // for lastKeyBytes / pace (over 700 ms for a 300 kB key on a relay).
+    // Reserve the same bounded estimate the next key will need. Only pace
+    // raw frames here: flush() still charges every encoded byte exactly once.
+    const reserve = !session.needKey && session.adaptiveResolution && nextSupportedLadderIndex(session, 1) !== -1
+      ? Math.min(PACE_BURST_BYTES / 2, session.lastKeyBytes) : 0;
+    const need = Math.min(PACE_BURST_BYTES, committed + reserve + Math.min(PACE_BURST_BYTES / 2, expect(session.needKey)));
     // Cadence follows a schedule of slots one interval apart, not the time of
     // the previous encode: a late timer or a late frame delays that one frame
     // only, instead of pushing every later frame back by the same amount.
@@ -719,7 +726,15 @@ export function createCaptureCore(env) {
         source = new VideoFrame(session.canvas, { timestamp: frame.timestamp });
       }
       const options = { keyFrame: key };
-      if (session.chosen.config.bitrateMode === 'quantizer') options[session.chosen.codec === 'vp8' ? 'vp8' : 'avc'] = { quantizer: session.qp };
+      if (session.chosen.config.bitrateMode === 'quantizer') {
+        // During a motion burst use the existing soft QP margin as soon as
+        // the remaining delta budget falls below a quarter burst. Leave the
+        // one-second resolution decision and the keyframe quality alone.
+        const pressure = reserve > 0 && session.bucket - committed - reserve < PACE_BURST_BYTES / 4;
+        const soft = Math.min(session.profile.qpMax, session.profile.qpBase + SCREEN_ADAPTIVE_QP_SOFT_MARGIN);
+        const quantizer = pressure ? Math.max(session.qp, soft) : session.qp;
+        options[session.chosen.codec === 'vp8' ? 'vp8' : 'avc'] = { quantizer };
+      }
       encoder.encode(source, options);
     } finally { if (source !== frame) source.close(); frame.close(); }
   }

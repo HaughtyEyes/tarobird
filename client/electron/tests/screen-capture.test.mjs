@@ -1093,6 +1093,35 @@ test('ScreenRtcSender zero-copy VideoFrame clone, 90 kHz interval proof (no dela
     assert.equal(f.remoteOfferReceived.length, 2, 'it happens once per session');
     assert.equal(f.sent.filter(message => message.type === 'rtc-failed').length, 0);
   }
+  // A pinned sender can spend more than its whole encoder budget on RTX
+  // while still waiting for the next receiver report.
+  {
+    const f = await makeFixture();
+    let at = 0, bytes = 0, resent = 0;
+    f.peerRef.getStats = async () => new Map([
+      ['out', { type: 'outbound-rtp', kind: 'video', timestamp: at, bytesSent: bytes, retransmittedBytesSent: resent }],
+      ['rin', { type: 'remote-inbound-rtp', kind: 'video', timestamp: 0, fractionLost: 0 }],
+    ]);
+    const poll = async (total, retry, ms = 250) => {
+      at += ms; bytes += total; resent += retry;
+      f.peerRef.onconnectionstatechange(); await tick();
+    };
+    await poll(0, 0);
+    await poll(1_500_000, 0); // Normal hardware overshoot.
+    await poll(1_500_000, 0);
+    await poll(1_500_000, 1_000_000);
+    await poll(0, 0, 0); // Re-reading one sample is not sustained overload.
+    await poll(10_000, 8_000); // High fraction on an idle link.
+    await poll(10_000, 8_000);
+    await poll(1_500_000, 1_000_000);
+    assert.equal(f.remoteOfferReceived.length, 1);
+    await poll(1_500_000, 1_000_000);
+    assert.equal(f.remoteOfferReceived.length, 2, 'unpin before the next receiver report');
+    assert.match(f.remoteOfferReceived[1], /x-google-min-bitrate=1000;/);
+    await poll(1_500_000, 1_000_000);
+    assert.equal(f.remoteOfferReceived.length, 2);
+    assert.equal(f.setParamsCalls.length, 1);
+  }
   // A pin that cannot be given up ends UDP, so the viewer falls back to TCP.
   {
     const f = await makeFixture();

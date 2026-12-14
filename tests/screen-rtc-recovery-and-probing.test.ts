@@ -276,6 +276,55 @@ it("does not retire an actively painting UDP connection on a single missing rout
   }
 });
 
+it("keeps an idle UDP screen but recovers when new frame stamps continue without any video paint", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"] });
+  const lab = receiverLab();
+  try {
+    void lab.receiver.start();
+    await vi.advanceTimersByTimeAsync(250);
+    const p = lab.peers[0]!;
+    lab.receiver.receive(makeStamp(10, p.nonce));
+    p.tick(10);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(p.closed).toBe(false);
+    // Motion after a long idle must get its own grace period.
+    lab.receiver.receive(makeStamp(11, p.nonce));
+    await vi.advanceTimersByTimeAsync(500);
+    p.tick(11);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(p.closed).toBe(false);
+    // Replayed metadata and isolated packets are not sustained motion.
+    for (let i = 0; i < 8; i++) {
+      lab.receiver.receive(makeStamp(12, p.nonce));
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    lab.receiver.receive(makeStamp(13, p.nonce));
+    await vi.advanceTimersByTimeAsync(2_000);
+    lab.receiver.receive(makeStamp(14, p.nonce));
+    expect(p.closed).toBe(false);
+    p.tick(14);
+    // A short burst of lost video recovers before the grace expires.
+    for (let i = 0; i < 5; i++) {
+      lab.receiver.receive(makeStamp(15 + i, p.nonce));
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    p.tick(19);
+    expect(p.closed).toBe(false);
+    // ICE and the route stats remain healthy but video alone is stuck.
+    for (let i = 0; i < 16; i++) {
+      lab.receiver.receive(makeStamp(20 + i, p.nonce));
+      await vi.advanceTimersByTimeAsync(250);
+      if (i < 12) expect(p.closed).toBe(false);
+    }
+    expect(p.closed).toBe(true);
+    expect(lab.fallback).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_500);
+    expect(lab.peers.length).toBeGreaterThan(1);
+  } finally {
+    lab.receiver.stop();
+  }
+});
+
 it("automatically retries UDP recovery with backoff after fallback once the route returns, and stops retrying when unauthorized", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"] });
   let routeAvailable = true;

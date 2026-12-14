@@ -69,6 +69,7 @@ type Attempt = {
   disconnectTimer?: ReturnType<typeof setTimeout>;
   mutedSince?: number;
   missingRouteSince?: number;
+  unpainted?: { since: number; at: number; sequence: number };
   lastPingAt?: number;
   lastPongAt?: number;
   dcHeartbeatSupported?: boolean;
@@ -92,6 +93,8 @@ const DC_HEARTBEAT_INTERVAL_MS = 1_500;
 const DC_HEARTBEAT_TIMEOUT_MS = 6_000;
 const TRACK_MUTED_STALL_MS = 5_000;
 const MISSING_ROUTE_STALL_MS = 4_000;
+const VIDEO_STALL_MS = 3_000;
+const VIDEO_STAMP_GAP_MS = 1_500;
 const DIRECT_MODES: readonly ScreenRtcMode[] = ["lan", "tailscale", "p2p"];
 
 /** Realistic initial connect budgets for ICE + DTLS + first IDR keyframe + Hub stamp. */
@@ -496,6 +499,20 @@ export class ScreenRtcReceiver {
       else if (!a.ownedVideo) this.draw(a, a.video, a.lastPicture.width, a.lastPicture.height, stamp);
       else if (a.scratch) this.draw(a, a.scratch, a.lastPicture.width, a.lastPicture.height, stamp);
       return;
+    }
+    // The control channel and ICE can both stay healthy while the video
+    // alone freezes. Require continuous evidence of new encoded frames on
+    // this active attempt. Idle time and isolated late stamps do not count.
+    if (a.painted && !a.isProbe && a.disconnectedAt === undefined) {
+      const now = performance.now(), last = a.unpainted;
+      if (!last || stamp.frameSequence > last.sequence) {
+        const since = last && now - last.at <= VIDEO_STAMP_GAP_MS ? last.since : now;
+        a.unpainted = { since, at: now, sequence: stamp.frameSequence };
+        if (now - since >= VIDEO_STALL_MS) {
+          void this.retire(a, "media");
+          return;
+        }
+      }
     }
     a.stamps.set(stamp.rtpTimestamp, stamp);
     if (a.stamps.size > 120) a.stamps.delete(a.stamps.keys().next().value!);
@@ -929,6 +946,7 @@ export class ScreenRtcReceiver {
       if (this.attempt !== a || !a.painted) return;
       if (a.disconnectedAt === undefined) {
         a.disconnectedAt = performance.now();
+        a.unpainted = undefined;
         // Allow WebRTC's built-in ICE connectivity/consent checks a bounded grace
         // window to recover from transient packet loss before falling back to TCP.
         if (a.disconnectTimer !== undefined) clearTimeout(a.disconnectTimer);
@@ -1276,7 +1294,7 @@ export class ScreenRtcReceiver {
     if (this.onDraw({ picture, width, height, route: a.route, stamp, ...(!a.ownedVideo ? { directVideo: true } : {}) }) === false) return;
     if (this.attempt !== a) return;
     a.painted = true; a.lastPaintAt = performance.now(); a.scratch = undefined;
-    a.mutedSince = undefined; a.missingRouteSince = undefined;
+    a.mutedSince = undefined; a.missingRouteSince = undefined; a.unpainted = undefined;
     if (firstPaint && a.activatedAt === undefined) a.activatedAt = a.lastPaintAt;
     if (firstPaint) {
       if (a.inputChannel?.readyState === "open") {

@@ -5,6 +5,7 @@ import { screenRtcBitrateBudget, screenRtcEstimateHints, screenRtcLanGuardStart,
 
 const SEND_META_EVERY_MS = 40;
 const STATS_POLL_MS = 1000;
+const LAN_POLL_MS = 250;
 const HD_SAMPLE_EARLY_MS = 2;
 const MAX_DC_INPUT_BYTES = SCREEN_MAX_CONTROL_BYTES;
 const MAX_CLOCK_UNCERTAINTY_MS = 500;
@@ -194,7 +195,7 @@ export class ScreenRtcSender {
       } catch { /* optional audio bitrate tuning */ }
     }
     this.abort.signal.throwIfAborted();
-    this.statsTimer = setInterval(() => { void this.#pollStats(); }, STATS_POLL_MS);
+    this.#startStatsTimer();
     this.send({ type: 'rtc-answer', sessionId, nonce, sdp: answer });
   }
 
@@ -307,8 +308,15 @@ export class ScreenRtcSender {
     });
   }
 
+  #startStatsTimer() {
+    clearInterval(this.statsTimer);
+    const pinned = this.lanGuard && !this.lanGuard.state.tripped;
+    this.statsTimer = setInterval(() => { void this.#pollStats(); }, pinned ? LAN_POLL_MS : STATS_POLL_MS);
+  }
+
   async #pollStats() {
-    if (!this.peer || this.abort.signal.aborted || typeof this.peer.getStats !== 'function') return;
+    if (!this.peer || this.abort.signal.aborted || this.polling || typeof this.peer.getStats !== 'function') return;
+    this.polling = true;
     try {
       const report = await this.peer.getStats();
       if (this.abort.signal.aborted) return;
@@ -324,15 +332,42 @@ export class ScreenRtcSender {
           this.powerEfficient = outbound.powerEfficientEncoder;
         }
       }
-      if (remoteInbound) await this.#guardLan(remoteInbound, outbound);
+      await this.#guardLan(remoteInbound, outbound);
     } catch { /* peer closed */ }
+    finally { this.polling = false; }
   }
 
-  /** Each new receiver report moves the LAN guard one step. Once it trips,
-   * the pin is given up for the rest of this session. */
+  /** A pinned pacer can retransmit several times the encoder budget before
+   * the next receiver report. Check local counters independently. Require
+   * two consecutive busy intervals dominated by retries, so a large initial
+   * keyframe, a single Wi-Fi hiccup or repeated stats cannot trip this. */
+  #retryStorm(guard, outbound) {
+    const { timestamp: at, bytesSent: bytes, retransmittedBytesSent: resent } = outbound ?? {};
+    if (![at, bytes, resent].every(Number.isFinite)) {
+      guard.recent = undefined;
+      return false;
+    }
+    const last = guard.recent;
+    if (last && at - last.at < LAN_POLL_MS * 0.8) return false;
+    guard.recent = { at, bytes, resent, overloaded: false };
+    if (!last || at - last.at > LAN_POLL_MS * 2) return false;
+    const sent = bytes - last.bytes, retries = resent - last.resent;
+    const retryBps = retries * 8000 / (at - last.at);
+    guard.recent.overloaded = retries <= sent && retries >= sent * 0.5 && retryBps >= guard.budget.maxBitrate;
+    return guard.recent.overloaded && last.overloaded;
+  }
+
   async #guardLan(remoteInbound, outbound) {
     const guard = this.lanGuard;
-    if (!guard || guard.state.tripped || remoteInbound.timestamp === guard.reportAt) return;
+    if (!guard || guard.state.tripped) return;
+    if (this.#retryStorm(guard, outbound)) {
+      guard.state.tripped = true;
+      await this.#unpinEstimate(guard);
+      return;
+    }
+    // Keep the original sampling period for ordinary loss, RTT and retransmits.
+    if (!Number.isFinite(remoteInbound?.timestamp)) return;
+    if (guard.reportAt !== undefined && remoteInbound.timestamp - guard.reportAt < STATS_POLL_MS * 0.8) return;
     guard.reportAt = remoteInbound.timestamp;
     // What was sent, and sent again, since the previous report.
     let sentBps, resentBps;
@@ -360,6 +395,7 @@ export class ScreenRtcSender {
   async #unpinEstimate(guard) {
     const peer = this.peer;
     if (!peer || this.abort.signal.aborted) return;
+    this.#startStatsTimer();
     try {
       await peer.setRemoteDescription({ type: 'offer', sdp: screenRtcApplyStartBitrate(guard.offerSdp, guard.budget) });
       if (this.abort.signal.aborted) return;

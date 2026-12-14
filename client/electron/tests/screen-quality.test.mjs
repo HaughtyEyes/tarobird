@@ -701,6 +701,53 @@ async function inFlight(b, count, width = 1818, height = 1136, gap = 100) {
   for (let i = 0; i < count; i++) { b.advance(gap); b.push(b.frame(width, height)); await tick(); b.run(); }
 }
 
+test('only adaptive deltas use the soft QP margin while the burst is running low', async () => {
+  for (const adaptiveResolution of [true, false]) {
+    const b = browser();
+    await b.core.handle(startMessage('balanced', { fps: 60, adaptiveResolution }));
+    const encoder = b.encoders[0];
+    await inFlight(b, 1);
+    encoder.emit('key', 320_000);
+    await inFlight(b, 1);
+    assert.equal(encoder.encodes[0].avc.quantizer, 28);
+    assert.equal(encoder.encodes[1].avc.quantizer, adaptiveResolution ? 31 : 28);
+    encoder.emit('delta', 1000);
+    await b.core.handle({ type: 'credit', sessionId: 's1', frameSequence: 2, streamGeneration: 1 });
+    b.advance(1000);
+    await inFlight(b, 1);
+    assert.equal(encoder.encodes[2].avc.quantizer, 28, 'budget refilled, no persistent quality penalty');
+  }
+});
+
+test('adaptive TCP keeps enough burst credit to send the downscaled keyframe without a long freeze', async () => {
+  const b = browser();
+  await b.core.handle(startMessage('balanced', { fps: 60, adaptiveResolution: true }));
+  const session = b.core.sessions.get('s1');
+  const pictures = () => b.sent.filter(m => m.type === 'frame');
+  let seen = 0;
+  // Motion overwhelms the remote budget. Use the full pacing path, including
+  // the pre-encode estimate and actual wire size of the replacement key.
+  for (let ms = 0; ms < 3500; ms += 5) {
+    b.advance(5); b.run();
+    if (ms % 20 === 0) { b.push(b.frame(1818, 1136)); await tick(); }
+    const encoder = b.encoders.at(-1);
+    while (encoder.emitted < encoder.encodes.length) {
+      const key = encoder.encodes[encoder.emitted].keyFrame;
+      encoder.emit(key ? 'key' : 'delta', key ? (session.resIndex ? 150_000 : 300_000) : (session.resIndex ? 5000 : 22_000));
+    }
+    const frames = pictures();
+    while (seen < frames.length) await b.core.handle({ type: 'credit', sessionId: 's1', frameSequence: frames[seen++].sequence, streamGeneration: 1 });
+    if (ms % 1000 === 995) { b.adapt(); await tick(); }
+  }
+  const frames = pictures();
+  const nextKey = frames.findIndex((frame, i) => i > 0 && frame.key);
+  assert.ok(nextKey > 0);
+  const gap = frames[nextKey].at - frames[nextKey - 1].at;
+  assert.ok(gap < 100, `gap around resize was ${gap} ms`);
+  assert.ok(hubReplay(frames) >= 0);
+  assert.equal(session.resIndex, 1);
+});
+
 test('output gate (GG1 probe): three in-flight encodes returning 400 KiB each at once leave paced, in order, inside the Hub bucket', async () => {
   const b = browser(); await b.core.handle(startMessage('balanced')); await tick();
   const session = b.core.sessions.get('s1');
