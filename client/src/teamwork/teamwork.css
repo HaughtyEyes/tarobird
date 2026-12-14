@@ -161,7 +161,8 @@
   color: var(--on-primary, #fff);
 }
 .teamwork-btn.is-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background: var(--primary-hover, var(--primary-bg, #333));
+  border-color: var(--primary-hover, var(--primary-bg, #333));
 }
 .teamwork-btn.is-danger {
   color: #dc2626;
@@ -1211,6 +1212,9 @@
   align-items: flex-end;
   gap: 8px;
 }
+.teamwork-command-row > .teamwork-btn {
+  height: 36px;
+}
 .teamwork-command-row > svg {
   align-self: center;
 }
@@ -1627,7 +1631,6 @@
 
 .teamwork-past-goals-btn {
   flex-shrink: 0;
-  height: 36px;
   padding: 0 10px;
   gap: 5px;
   white-space: nowrap;
@@ -2003,12 +2006,9 @@
   .teamwork-goal-editor {
     flex: 1 1 100%;
   }
-  .teamwork-command-row .teamwork-btn {
+  .teamwork-command-row > .teamwork-btn {
     max-width: 100%;
-  }
-  .teamwork-past-goals-btn {
     height: 32px;
-    font-size: 12px;
   }
   .teamwork-latest-goal-bar:not(.is-expanded) .teamwork-latest-goal-label {
     display: none;
@@ -2054,9 +2054,8 @@
   .teamwork-goal-editor {
     flex: 1 1 100%;
   }
-  .teamwork-past-goals-btn {
+  .teamwork-command-row > .teamwork-btn {
     height: 32px;
-    font-size: 12px;
   }
   .teamwork-latest-goal-bar {
     padding: 5px 8px;
