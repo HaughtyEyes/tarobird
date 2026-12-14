@@ -32,6 +32,7 @@ async function checkChatHeaderAlignment(page: Page) {
   };
   const title = await box(brand.locator(".wordmark-text"));
   const toggle = await box(brand.locator(".sidebar-toggle"));
+  const glyph = await box(brand.locator(".sidebar-toggle > svg"));
   const team = await box(brand.locator(".agent-bus-entry"));
   const create = await box(brand.locator(".sidebar-create-trigger"));
   const avatar = await box(header.locator(".chat-identity > .profile-avatar"));
@@ -42,6 +43,14 @@ async function checkChatHeaderAlignment(page: Page) {
   }
   expect(toggle.x).toBeGreaterThanOrEqual(title.x + title.width - 0.5);
   expect(toggle.x - title.x - title.width).toBeLessThanOrEqual(4);
+  // Leave breathing room after the wordmark. Only the ink moves down,
+  // keeping the hit target on the same centre line as the other buttons.
+  const gap = glyph.x - title.x - title.width;
+  expect(gap).toBeGreaterThanOrEqual(9);
+  expect(gap).toBeLessThanOrEqual(10.5);
+  expect(mid(glyph) - mid(toggle)).toBeCloseTo(1);
+  expect(toggle.height).toBe(32);
+  expect(toggle.width).toBeGreaterThanOrEqual(26);
   expect(team.x).toBeGreaterThanOrEqual(toggle.x + toggle.width - 0.5);
   expect(create.x).toBeGreaterThanOrEqual(team.x + team.width - 0.5);
   const row = await box(brand);
