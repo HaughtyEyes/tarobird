@@ -189,6 +189,12 @@ kbd{font:500 11px/1 var(--font-sans);color:var(--muted)}
 .brand.desktop-chat-brand{height:var(--conversation-bar-height,56px);flex-shrink:0;gap:0}
 .brand.desktop-chat-brand>.sidebar-toggle,
 .brand.desktop-chat-brand>.agent-bus-entry+.sidebar-create-trigger{margin-left:0}
+/* Allow extra space only when the name and all three controls fit.
+   Optically centre the glyph on the lettering without moving its hit area. */
+@container sidebar-brand (min-width:164px){
+  .brand.desktop-chat-brand>.wordmark{margin-right:4px}
+  .brand.desktop-chat-brand>.sidebar-toggle>svg{transform:translateY(1px)}
+}
 /* Size against the space left after the native window controls. */
 @container sidebar-brand (max-width:185px){
   .brand>.sidebar-create-trigger{width:28px;flex:none;padding:0}
