@@ -195,6 +195,9 @@ app.on('web-contents-created', (_event, contents) => {
 
 app.whenReady().then(async () => {
   const synthetic = new BrowserWindow({ show: false, width, height, frame: false, useContentSize: true, enableLargerThanScreen: true,
+    // WGC includes the Windows resize border even on a frameless window.
+    // Keep the fixture pixel-exact without relaxing production validation.
+    ...(surfaceLab && process.platform === 'win32' ? { thickFrame: false, resizable: false, maximizable: false, transparent: false, hasShadow: false } : {}),
     webPreferences: { sandbox: true, backgroundThrottling: false } });
   await synthetic.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(pageSource()));
   const run = code => synthetic.webContents.executeJavaScript(code);

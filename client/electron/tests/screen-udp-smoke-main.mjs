@@ -29,6 +29,9 @@ app.whenReady().then(async () => {
   // a narrower VideoFrame, correctly rejected by the HD sender.
   const fullSize = (surfaceLab || process.platform === 'win32') && width >= 2560;
   const synthetic = new BrowserWindow({ show: false, width, height, frame: false,
+    // WGC includes the Windows resize border even on a frameless window.
+    // Keep the fixture pixel-exact without relaxing production validation.
+    ...(surfaceLab && process.platform === 'win32' ? { thickFrame: false, resizable: false, maximizable: false, transparent: false, hasShadow: false } : {}),
     ...(fullSize ? { useContentSize: true, enableLargerThanScreen: true } : {}),
     webPreferences: { sandbox: true, backgroundThrottling: false } });
   if (fullSize) synthetic.setContentSize(width, height);
