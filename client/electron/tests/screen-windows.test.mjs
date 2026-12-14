@@ -933,3 +933,14 @@ test('Windows rejects a different monitor with the same bounds before admission 
     assert.ok(control.sent.some(m => m.type === 'stop' && m.reason === 'screen_geometry_changed'));
   }
 });
+
+test('a Windows output without a monitor device path still admits the browser track and input', async t => {
+  let checks = 0;
+  const f = await controlling(t, { addon: { ...windowsAddon(), screenSurfaceMonitor: () => { checks++; return null; } } });
+  assert.ok(checks >= 3);
+  assert.deepEqual(f.capture.starts, [f.session.id]);
+  assert.equal(f.service.geometry.physical(f.session.display.id).monitorKey, undefined);
+  f.lease();
+  assert.ok(await f.ready());
+  assert.deepEqual(f.capture.stops, []);
+});

@@ -29,7 +29,10 @@ function pipeline(platform, behavior = {}) {
   const frame = timestamp => ({ displayWidth: options.width, displayHeight: options.height, timestamp,
     closed: 0, close() { this.closed++; } });
   let time = 0;
-  const readers = surfaceReaders(message => host.message(message), () => time);
+  const readers = surfaceReaders(message => {
+    if (behavior.holdAcceptance && message.type === 'surface-accepted') return;
+    host.message(message);
+  }, () => time);
   const host = new ScreenSurfaceHost({
     sessionId: 'test', options: behavior.options ?? options, identify: behavior.identify, platform, timeoutMs: behavior.timeoutMs,
     failed: () => failures.push('ended'),
@@ -217,7 +220,7 @@ test('Windows pins the admitted monitor before probing and refuses a new occupan
   const identify = () => monitor;
   const options = surfaceOptions({ ...hd, physical: rect, identify }, 'win32');
   assert.equal(options.monitorKey, 'first');
-  for (const unavailable of [() => 'replacement', () => undefined, () => '', () => { throw new Error('unavailable'); }]) {
+  for (const unavailable of [() => null, () => 'replacement', () => undefined, () => '', () => { throw new Error('unavailable'); }]) {
     assert.equal(surfaceOptions({ ...hd, physical: rect, identify: unavailable }, 'win32'), undefined);
   }
   const { host, sources, readers, failures, messages } = pipeline('win32', { options, identify });
@@ -247,4 +250,19 @@ test('a failed challenger cannot terminate Chromium while the renderer is declin
   assert.equal(sources[0].stopped, true);
   assert.deepEqual(failures, []);
   assert.throws(() => readers.claim('test', token), /screen_surface_unavailable/);
+});
+
+test('terminal unbind releases a claimed reader even if its acknowledgement is still in flight', async () => {
+  const { host, readers, sources, failures } = pipeline('win32', { holdAcceptance: true });
+  host.message({ type: 'surface-probe' });
+  sources[0].offer(1);
+  await tick();
+  const reader = readers.claim('test', host.token);
+  (await reader.read()).value.close();
+  const pending = reader.read();
+  host.message({ type: 'surface-error', token: host.token });
+  assert.deepEqual(await pending, { done: true });
+  assert.equal(reader.readyState, 'ended');
+  assert.equal(sources[0].stopped, true);
+  assert.deepEqual(failures, []);
 });

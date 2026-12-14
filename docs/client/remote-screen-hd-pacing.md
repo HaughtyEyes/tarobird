@@ -126,8 +126,10 @@ to them through [Electron sharedTexture](https://www.electronjs.org/docs/latest/
   binds the monitor device identity and physical rectangle to the
   advertised display revision. Admission, media attachment and native
   capture recheck that identity, including after a pause. The identity
-  stays private to the target. An ambiguous match disables the native
-  probe. The producer uses a free-threaded
+  stays private to the target. A forced display output can have a valid
+  desktop rectangle with no monitor interface. Missing or ambiguous
+  identity keeps that session on Chromium, including on resume.
+  The producer uses a free-threaded
   [capture frame pool](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture)
   and a bounded D3D11 texture pool. A GPU copy with a fence makes each
   shared handle independent of the short-lived WGC frame. A size mismatch

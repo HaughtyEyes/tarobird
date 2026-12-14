@@ -2225,7 +2225,7 @@ test('static screen keepalive preserves coherent monotonic timestamps across tra
   assert.equal(timeTicks.timestamps[3], ticksBase + 1_700_000);
 });
 
-for (const behavior of ['slow', 'recovered', 'idle', 'fast', 'reset', 'separate pointer']) {
+for (const behavior of ['slow', 'recovered', 'idle', 'fast', 'reset', 'lost binding', 'separate pointer']) {
   test('surface comparison preserves an admitted session and its encoder: ' + behavior, async () => {
     let accept;
     const surface = { readyState: 'live', stopped: false, stop() { this.stopped = true; },
@@ -2233,6 +2233,7 @@ for (const behavior of ['slow', 'recovered', 'idle', 'fast', 'reset', 'separate 
     const b = browser({ claimSurface: (sessionId, token) => {
       assert.equal(sessionId, 's1');
       assert.equal(token, 'current');
+      if (behavior === 'lost binding') throw new Error('screen_surface_unavailable');
       return surface;
     } });
     b.track.readyState = 'live';
