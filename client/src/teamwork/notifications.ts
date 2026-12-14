@@ -1,5 +1,6 @@
 import type { TeamworkNode, TeamworkRun, TeamworkWorkflow } from "../../../src/client-protocol/teamwork.js";
 import { notificationAllowed, notificationShowsPreview, quietNow } from "../../../src/client-protocol/push.js";
+import { invoke, isElectron } from "../desktop-bridge.js";
 import type { HubConnection } from "../connection.js";
 import {
   desktopNotificationPermission, desktopNotificationsSupported, showDesktopNotification, type TeamworkDesktopNotice,
@@ -162,10 +163,25 @@ export function watchTeamworkNotifications(getHosts: () => readonly ConnectedHos
   const observed = new Map<string, ObservedSource>();
   let stopped = false;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-  const desktopIsBackground = () => document.visibilityState !== "visible" || !document.hasFocus();
+  const pageInBackground = () => document.visibilityState !== "visible" || !document.hasFocus();
+  let focusGeneration = 0;
+  const focused = () => { focusGeneration++; };
+  window.addEventListener("focus", focused);
+  // Hidden or minimized Electron windows may still report a focused document.
+  // Ask the native window only on a new event, never on idle polls.
+  async function desktopInBackground() {
+    if (!isElectron()) return pageInBackground();
+    try {
+      const state = await invoke<{ visible: boolean; minimized: boolean; focused: boolean }>("desktop_window_read");
+      return state.minimized || state.visible === false || state.focused === false;
+    } catch {
+      return pageInBackground();
+    }
+  }
 
   async function deliver(source: NoticeSource, state: ObservedSource, events: NoticeEvent[], stillCurrent: () => boolean) {
-    if (!desktopIsBackground()) return;
+    const generation = focusGeneration;
+    if (!await desktopInBackground() || !stillCurrent()) return;
     const eligible = events.flatMap(event => {
       const preferences = notificationSettings(source, event, getHosts);
       return preferences ? [{ event, preview: notificationShowsPreview(preferences) }] : [];
@@ -174,7 +190,7 @@ export function watchTeamworkNotifications(getHosts: () => readonly ConnectedHos
         || await desktopNotificationPermission(false) !== "granted") return;
     for (const { event, preview } of eligible) {
       const resolve = (): TeamworkDesktopNotice | undefined => {
-        if (!state.available || !stillCurrent() || !desktopIsBackground()) return;
+        if (!state.available || !stillCurrent() || generation !== focusGeneration || (!isElectron() && !pageInBackground())) return;
         const current = state.tracker.current(event, teamworkRuntime.getRun(source.target, event.workflow.id));
         const preferences = current && notificationSettings(source, current, getHosts);
         if (!current || !preferences) return;
@@ -250,6 +266,7 @@ export function watchTeamworkNotifications(getHosts: () => readonly ConnectedHos
   poll();
   return () => {
     stopped = true;
+    window.removeEventListener("focus", focused);
     stopChanges();
     clearInterval(timer);
     clearTimeout(refreshTimer);

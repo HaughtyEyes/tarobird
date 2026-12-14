@@ -1946,6 +1946,7 @@ export function TeamworkWorkspace({
   // Resolve clicks only after the exact workflow and run have been loaded.
   // A stale notice must not silently target the newest run or a different card.
   const handledNotice = useRef<number | undefined>(undefined);
+  const focusingNotice = useRef(false);
   useEffect(() => {
     const notice = notificationFocus;
     if (!notice || handledNotice.current === notice.requestId || notice.workflowId !== currentWorkflowId
@@ -1969,10 +1970,11 @@ export function TeamworkWorkspace({
       return;
     }
     setSelectedEdgeId(undefined);
-    setSelectedNodeId(nodeId);
+    setSelectedNodeId(undefined);
     const epoch = workflowEpochRef.current;
     requestAnimationFrame(() => {
-      if (workflowEpochRef.current !== epoch || activeRunRef.current?.id !== run.id) return;
+      if (workflowEpochRef.current !== epoch || activeRunRef.current?.id !== run.id
+          || handledNotice.current !== notice.requestId) return;
       const node = nodeById.get(nodeId);
       const stage = stageRef.current;
       if (!stage || !node) return;
@@ -1982,8 +1984,14 @@ export function TeamworkWorkspace({
         x: Math.round(rect.width / 2 - (node.x + NODE_WIDTH / 2) * previous.zoom),
         y: Math.round(rect.height / 2 - (node.y + NODE_HEIGHT / 2) * previous.zoom),
       }));
-      Array.from(stage.querySelectorAll<HTMLElement>("[data-node-id]"))
-        .find(el => el.dataset.nodeId === nodeId)?.focus({ preventScroll: true });
+      // Focus the notified step without opening the editor over its status and actions.
+      focusingNotice.current = true;
+      try {
+        Array.from(stage.querySelectorAll<HTMLElement>("[data-node-id]"))
+          .find(el => el.dataset.nodeId === nodeId)?.focus({ preventScroll: true });
+      } finally {
+        focusingNotice.current = false;
+      }
     });
   }, [notificationFocus, currentWorkflowId, loadedDetailId, orderedRunHistory, activeRun, nodeById,
     waitingNodeById, inspectPastRun, openWaitingNode]);
@@ -3337,7 +3345,7 @@ export function TeamworkWorkspace({
                   role="group"
                   aria-label={node.conversationTitle || node.botName}
                   onFocus={event => {
-                    if (event.target === event.currentTarget) {
+                    if (event.target === event.currentTarget && !focusingNotice.current) {
                       setSelectedNodeId(node.id);
                       setSelectedEdgeId(undefined);
                     }

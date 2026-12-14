@@ -25,7 +25,7 @@ function owner(hostKey: string, status = "online", supports = true) {
 }
 
 function node(id: string, host: string) {
-  return { id, kind: "bot" as const, hostId: host, hostPublicKey: host, hostName: host, botId: `bot_${host}`, botName: host, role: "", x: 0, y: 0 };
+  return { id, kind: "bot" as const, hostId: host, hostPublicKey: host, hostName: host, botId: `bot_${host}`, botName: host, conversationTitle: "", role: "", x: 0, y: 0 };
 }
 
 const workflow: TeamworkWorkflow = {

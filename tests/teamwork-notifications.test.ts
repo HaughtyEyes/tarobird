@@ -118,6 +118,27 @@ describe("Teamwork notification watch through desktop delivery", () => {
     vi.stubGlobal("document", { visibilityState: "hidden", hasFocus: () => false });
   });
 
+  it("uses the minimized native window when the renderer still reports foreground focus", async () => {
+    const host = harness(`hub_${"a".repeat(64)}`, "owner_a");
+    vi.stubGlobal("document", { visibilityState: "visible", hasFocus: () => true });
+    const invoke = vi.fn().mockResolvedValue({ visible: false, minimized: true, focused: false });
+    Object.assign(window, { tarobotDesktop: { engine: "electron", version: 1, platform: "darwin", invoke,
+      openSocket: vi.fn(), on: vi.fn() } });
+    const stop = watchTeamworkNotifications(() => [host] as unknown as ConnectedHost[]);
+    try {
+      await vi.advanceTimersByTimeAsync(10);
+      expect(invoke).not.toHaveBeenCalled();
+      host.connection.http.mockResolvedValue({ items: [{ ...workflow, latestRun: { ...run(), status: "completed", snapshotSequence: 90 } }] });
+      await vi.advanceTimersByTimeAsync(8_100);
+      expect(invoke).toHaveBeenCalledWith("desktop_window_read", {});
+      await vi.waitFor(() => expect(ipc.showDesktopNotification).toHaveBeenCalledTimes(1));
+      window.dispatchEvent(new Event("focus"));
+      expect(ipc.showDesktopNotification.mock.calls[0]![1]()).toBeUndefined();
+    } finally {
+      stop();
+    }
+  });
+
   it("delivers for each full Host/owner scope, stays quiet after denial, and never starts a permission request", async () => {
     const first = harness(`hub_${"a".repeat(64)}`, "owner_a");
     const second = harness(`hub_${"b".repeat(64)}`, "owner_b", "synthetic-other-host");

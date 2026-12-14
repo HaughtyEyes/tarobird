@@ -30,6 +30,8 @@ test.describe("Team work in-place node Agent replacement (Scheme A)", () => {
     const node = page.locator('.teamwork-node[data-node-id="node_win_build"]');
     await page.goto(`${baseUrl}?disconnect=unsent&focusNotice=1`);
     await expect(node).toBeFocused();
+    await expect(page.locator(".teamwork-inspector")).toHaveCount(0);
+    await node.locator(".teamwork-node-status").hover({ trial: true });
     await expect(node.locator(".teamwork-node-status")).toHaveText("可继续");
     const resume = node.getByRole("button", { name: "继续", exact: true });
     await expect(resume).toBeVisible();
