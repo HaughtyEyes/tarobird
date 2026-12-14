@@ -630,6 +630,7 @@
   "下载并安装": "Download and install",
   "下载更新": "Download update",
   "下载会在后台进行，可关闭设置继续聊天。": "Downloads in the background. You can close Settings and keep chatting.",
+  "下载在后台进行，你可以继续使用 TaroBird。": "You can keep using TaroBird while the update downloads in the background.",
   "正在后台下载并验证签名…": "Downloading and verifying signature in the background…",
   "更新下载中 {0}%": "Downloading update {0}%",
   "正在下载 TaroBird {0} · {1}%": "Downloading TaroBird {0} · {1}%",
