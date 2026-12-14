@@ -3,6 +3,7 @@ import { idSchema } from "./index.js";
 import { teamworkEntryNodes, teamworkWorkflowConfigSchema, TEAMWORK_GOAL_MAX, type TeamworkWorkflowConfig } from "./teamwork.js";
 import { teamworkHostKeySchema } from "./teamwork-stop.js";
 
+export const TEAMWORK_CONTINUE_CAPABILITY = "teamwork.continue.v1";
 export const TEAMWORK_PARTICIPANT_CAPABILITY = "teamwork.participant.v1";
 export const TEAMWORK_PARTICIPANT_ROUTE = "/api/group-mail/teamwork-step";
 export const teamworkParticipantId = z.string().regex(/^twp_[a-f0-9]{32}$/);

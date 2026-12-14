@@ -158,6 +158,32 @@ it("restores the active graph after a coordinator restart without repeating a co
   expect(await next.teamworks.list("owner")).toEqual([]);
 }, 30_000);
 
+it("wakes only the requested wait and recovers the original remote step without replay", async () => {
+  const { a, b, act, latest, inputs, reply, request, lookup } = await setup();
+  await act(b, "prepare");
+  const transport = a.crossHostGroups.teamworkRequest.bind(a.crossHostGroups);
+  let loseReceipt = true;
+  vi.spyOn(a.crossHostGroups, "teamworkRequest").mockImplementation(async (...args) => {
+    const result = await transport(...args);
+    if (loseReceipt) throw new HubError("teamwork_peer_unreachable", 503);
+    return result;
+  });
+  const resume = { ...lookup, runId: request.runId, input: { nodeId: "node_1", round: 1 } };
+  await act(a, "start");
+  await reply(0, "Original task");
+  await expect.poll(async () => (await latest())?.nodeStates.node_1?.status, { timeout: 9000 }).toBe("disconnected");
+  await reply(1, "Already delivered", "unique");
+  await expect(act(a, "resume", { ...resume, workflowId: "tw_other" })).rejects.toMatchObject({ code: "teamwork_run_mismatch" });
+  await expect(act(a, "resume", { ...resume, input: { nodeId: "node_1", round: 2 } })).rejects.toMatchObject({ code: "teamwork_retry_conflict" });
+  await expect(act(b, "resume", resume)).rejects.toMatchObject({ code: "teamwork_retry_conflict" });
+  loseReceipt = false;
+  await expect(act(a, "resume", resume)).resolves.toEqual({ ok: true });
+  await expect(act(a, "resume", resume)).rejects.toMatchObject({ code: "teamwork_retry_conflict" });
+  expect((await reply(2, "Done")).blocks_json).toContain("Already delivered");
+  await expect.poll(async () => (await latest())?.status, { timeout: 9000 }).toBe("completed");
+  for (const index of [0, 1, 2]) expect(await inputs(index)).toHaveLength(1);
+}, 25_000);
+
 it("keeps a stopped run stopped across a restart while a participant is disconnected", async () => {
   const { a, b, act, latest, inputs, reply, restartCoordinator, request, lookup } = await setup();
   await act(b, "prepare");

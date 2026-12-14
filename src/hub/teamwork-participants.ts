@@ -71,6 +71,9 @@ const unreachable = (error: unknown) => error instanceof HubError && error.code 
 
 export class HubTeamworkParticipants {
   private readonly pending = new Map<string, AbortController>();
+  // A resume can only shorten an existing coordinator wait. Never construct a
+  // command, open a new run or dispatch a second input from an owner click.
+  private readonly waits = new Map<string, AbortController>();
   private readonly closing = new AbortController();
   private sealTimer?: NodeJS.Timeout;
   private flushingSeals = false;
@@ -111,7 +114,7 @@ export class HubTeamworkParticipants {
   }
 
   async owner(userId: string, deviceId: string, action: string, raw: unknown, guard: TransactionGuard) {
-    if (action === "reply" || action === "stop") {
+    if (action === "reply" || action === "stop" || action === "resume") {
       const { originKey, workflowId, runId, input } = control.parse(raw);
       const id = executionWorkflowId(this.key, originKey, workflowId);
       if (action === "stop") return externalRun(await this.runner.stop(userId, id, runId, input, guard), workflowId);
@@ -121,6 +124,13 @@ export class HubTeamworkParticipants {
       });
       if (plan.userId !== userId || originKey !== plan.originKey || workflowId !== plan.workflowId)
         throw new HubError("teamwork_run_mismatch", 409);
+      if (action === "resume") {
+        const step = z.object({ nodeId: idSchema, round }).strict().parse(input);
+        const wake = this.waits.get(JSON.stringify([plan.runId, step.nodeId, step.round]));
+        if (plan.coordinator !== this.key || !wake || wake.signal.aborted) throw new HubError("teamwork_retry_conflict", 409);
+        wake.abort();
+        return { ok: true };
+      }
       await this.runner.answerTextQuestion(userId, workflowId, runId, teamworkTextReplyInputSchema.parse(input));
       return { ok: true };
     }
@@ -422,6 +432,18 @@ export class HubTeamworkParticipants {
     const key = plan.config.nodes.find(n => n.id === step.nodeId)!.hostPublicKey;
     let backoff = 1000;
     let successfulPolls = 0;
+    const waitKey = JSON.stringify([plan.runId, step.nodeId, step.round]);
+    const pause = async (progress: Parameters<typeof update>[0]) => {
+      const wake = new AbortController();
+      this.waits.set(waitKey, wake);
+      try {
+        await update({ ...progress, waiting: true });
+        await sleep(this.hooks.pollMs ?? backoff, undefined, { signal: AbortSignal.any([signal, wake.signal]) })
+          .catch(error => { if (!wake.signal.aborted) throw error; });
+      } finally {
+        if (this.waits.get(waitKey) === wake) this.waits.delete(waitKey);
+      }
+    };
     for (;;) {
       signal.throwIfAborted();
       await this.db.serial(() => this.validate(plan));
@@ -429,15 +451,20 @@ export class HubTeamworkParticipants {
         const receipt = receiptSchema.parse(await this.call(plan, key, { action: "step", step }, signal));
         backoff = ++successfulPolls < 6 ? 1000 : 3000;
         const { status, output, messageId, files: _files, error, ...progress } = receipt;
-        await update({ ...progress, waiting: status === "waiting" });
+        if (status === "waiting") {
+          await pause(progress);
+          continue;
+        }
+        await update({ ...progress, waiting: false });
         if (status === "completed") return { output: output ?? "", messageId, localAttachmentIds: [] };
         if (status === "failed") throw new Error(error ?? "teamwork_node_failed");
       } catch (error) {
         signal.throwIfAborted();
         if (!unreachable(error)) throw error;
         successfulPolls = 0;
-        await update({ waiting: true });
         backoff = Math.min(8_000, backoff * 2);
+        await pause({});
+        continue;
       }
       await sleep(this.hooks.pollMs ?? backoff, undefined, { signal });
     }

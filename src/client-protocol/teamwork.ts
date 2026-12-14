@@ -546,6 +546,29 @@ export function teamworkEntryNodes(nodes: readonly TeamworkNode[], edges: readon
   return teamworkDependencies(nodes, edges).entries;
 }
 
+/** A disconnected snapshot is not proof of non-delivery. Only a versioned,
+ * pre-send failure can be resumed by the App. Live participant waits instead
+ * wake the coordinator, which owns the original immutable step. */
+export function teamworkContinuation(
+  workflow: Pick<TeamworkWorkflowConfig, "nodes" | "edges">, run: TeamworkRun, nodeId: string,
+): "continue" | "unconfirmed" | undefined {
+  const node = run.nodeStates[nodeId];
+  if (run.status !== "failed" || run.triggerMode !== "manual" || !node
+    || (node.status !== "disconnected" && node.status !== "failed") || node.error !== "node_host_disconnected"
+    || node.startedAt === undefined || node.finishedAt === undefined || run.cancellation) return;
+  if (run.snapshotSequence === undefined || node.lastInputClientMsgId || node.lastInputMessageId
+    || node.lastMessageId || node.roundsCompleted || node.pendingApproval || node.fullOutput || node.outputExcerpt
+    || (run.id.startsWith("twp_") && !run.cancellationAttempt?.startsWith("twretry_"))) return "unconfirmed";
+  if (workflow.nodes.length !== Object.keys(run.nodeStates).length || workflow.edges.length !== Object.keys(run.edgeStates).length
+    || workflow.nodes.some(item => !Object.hasOwn(run.nodeStates, item.id))
+    || workflow.edges.some(item => !Object.hasOwn(run.edgeStates, item.id))) return;
+  const { forwardIncoming } = teamworkDependencies(workflow.nodes, workflow.edges);
+  const inputs = forwardIncoming.get(nodeId) ?? [];
+  const delivered = (edge: TeamworkEdge) => run.nodeStates[edge.fromNodeId]?.status === "completed";
+  if (inputs.length && !inputs.some(edge => delivered(edge) && teamworkDependenciesReady(edge, inputs, delivered))) return;
+  return "continue";
+}
+
 export function teamworkDependenciesReady(
   edge: TeamworkEdge,
   forwardInputs: readonly TeamworkEdge[],

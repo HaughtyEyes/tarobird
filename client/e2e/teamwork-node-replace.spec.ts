@@ -21,6 +21,31 @@ test.describe("Team work in-place node Agent replacement (Scheme A)", () => {
     await server.close();
   });
 
+  test("opens the notified node and continues an unsent disconnected step only once", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.addEventListener("teamwork-fixture-send", event => {
+        document.body.dataset.dispatched = (document.body.dataset.dispatched ?? "") + (event as CustomEvent<string>).detail;
+      });
+    });
+    const node = page.locator('.teamwork-node[data-node-id="node_win_build"]');
+    await page.goto(`${baseUrl}?disconnect=unsent&focusNotice=1`);
+    await expect(node).toBeFocused();
+    await expect(node.locator(".teamwork-node-status")).toHaveText("可继续");
+    const resume = node.getByRole("button", { name: "继续", exact: true });
+    await expect(resume).toBeVisible();
+    await expect(page.locator(".teamwork-node-continue")).toHaveCount(1);
+    await resume.click();
+    await expect(page.locator(".teamwork-node.is-completed")).toHaveCount(2);
+    await expect(page.locator("body")).toHaveAttribute("data-dispatched", "conv_build");
+    await expect(resume).toHaveCount(0);
+    await page.goto(`${baseUrl}?disconnect=sent`);
+    await expect(node.locator(".teamwork-node-status")).toHaveText("结果待确认");
+    await expect(node.getByRole("button", { name: /继续|重试/ })).toHaveCount(0);
+    await page.goto(`${baseUrl}?disconnect=old-host`);
+    await expect(node).toBeVisible();
+    await expect(resume).toHaveCount(0);
+  });
+
   test("clicks node avatar/name to swap to cross-host Bot & existing conversation, keeps role and edges, and supports Undo", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", err => errors.push(err.message));

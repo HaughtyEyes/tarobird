@@ -1070,6 +1070,16 @@
   color: var(--text);
 }
 
+.teamwork-node-status.is-resumable,
+.teamwork-node-mini-btn.teamwork-node-continue {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+.teamwork-node-mini-btn.teamwork-node-continue:hover {
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
 /* Connector Port Handle */
 .teamwork-port {
   position: absolute;

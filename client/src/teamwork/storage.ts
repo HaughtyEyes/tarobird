@@ -192,6 +192,33 @@ function textReplyQuery(connection: HubConnection): string {
   return connection.state.hostCapabilities?.includes(TEAMWORK_TEXT_REPLY_CAPABILITY) ? "?textReply=1" : "";
 }
 
+// The sidebar and desktop reminder observer may read the same owner-scoped
+// list at once. Share only in-flight requests from the same authenticated session.
+type TeamworkListResponse = { items: unknown[] };
+const workflowListRequests = new WeakMap<HubConnection, { scope: string; epoch: number; result: Promise<TeamworkListResponse> }>();
+
+function requestTeamworkWorkflowList(connection: HubConnection, scope: string): Promise<TeamworkListResponse> {
+  const epoch = connection.sessionEpoch;
+  const existing = workflowListRequests.get(connection);
+  if (existing?.scope === scope && existing.epoch === epoch) return existing.result;
+  const result = connection.http<TeamworkListResponse>(
+    `/api/teamworks${textReplyQuery(connection)}`, { signal: AbortSignal.timeout(8_000) },
+  ).finally(() => {
+    if (workflowListRequests.get(connection)?.result === result) workflowListRequests.delete(connection);
+  });
+  workflowListRequests.set(connection, { scope, epoch, result });
+  return result;
+}
+
+/** Delivers an owner-authorized snapshot, without falling back to historical cache on read failure. */
+export async function readAuthoritativeTeamworkWorkflows(target: TeamworkStorageTarget): Promise<TeamworkWorkflow[] | undefined> {
+  const connection = target.remote && onlineConnection(target);
+  if (!connection || !target.key) return;
+  const response = await requestTeamworkWorkflowList(connection, target.key);
+  if (onlineConnection(target) !== connection) return;
+  return response.items.map(item => teamworkWorkflowSchema.parse(item));
+}
+
 /** Load Team work workflows from Hub if supported, with seamless local fallback for older/offline Hubs. */
 export async function listTeamworkWorkflows(target = teamworkStorageTarget()): Promise<TeamworkWorkflow[]> {
   const scope = target.key;
@@ -199,7 +226,7 @@ export async function listTeamworkWorkflows(target = teamworkStorageTarget()): P
   const connection = onlineConnection(target);
   if (connection && target.remote) {
     try {
-      const response = await connection.http<{ items: unknown[] }>(`/api/teamworks${textReplyQuery(connection)}`);
+      const response = await requestTeamworkWorkflowList(connection, scope);
       const items = (response.items ?? [])
         .map(item => teamworkWorkflowSchema.safeParse(item))
         .filter((r): r is { success: true; data: TeamworkWorkflow } => r.success)

@@ -11,7 +11,7 @@ import { currentSystemPushToken, systemPushResetRevision } from "./native-push-t
 import { stopSystemPushMaintenance } from "./system-push.js";
 import { apnsTopicFor, ApnsTopicError, nativeApnsTopic } from "./apns-topic.js";
 import { runtimeHostId, type RuntimeHost } from "./host-registry.js";
-import { clearDesktopNotifications, desktopNotificationDenied, desktopNotificationPermission, desktopNotificationsSupported, listenDesktopNotifications, observeDesktopNotificationIntent, showDesktopNotification, type DesktopNotificationIntent } from "./desktop-notifications.js";
+import { clearDesktopNotifications, desktopNotificationDenied, desktopNotificationPermission, desktopNotificationsSupported, listenDesktopNotifications, observeDesktopNotificationIntent, showDesktopNotification, type DesktopNotificationIntent, type TeamworkNotificationTarget } from "./desktop-notifications.js";
 import { clearIOSDeliveredNotifications } from "./notification-system-settings.js";
 
 const pushScope = (id: string) => `/push-host/${id}/`;
@@ -134,7 +134,7 @@ export async function enableNotifications(connection: HubConnection, state: Noti
   }
   await updateNotificationPreferences(connection, { ...state.preferences, enabled: true });
 }
-export function installPushActions(scope = new ListenerScope()): () => void {
+export function installPushActions(scope = new ListenerScope(), openTeamwork?: (target: TeamworkNotificationTarget) => boolean): () => void {
   const navigate = (value: unknown) => { const payload = pushPayloadSchema.safeParse(value); if (payload.success) navigateDeepLink(notificationLink(payload.data)); };
   if (isDesktop()) {
     const intent: DesktopNotificationIntent = { supersededAt: -1, routing: false };
@@ -144,7 +144,7 @@ export function installPushActions(scope = new ListenerScope()): () => void {
     scope.listen<unknown>(async (emit, active) => {
       const supported = await desktopNotificationsSupported(); if (!active()) return;
       if (supported) {
-        return listenDesktopNotifications(scope, active, (target) => navigateDeepLink(notificationLink(target)), intent);
+        return listenDesktopNotifications(scope, active, (target) => "teamwork" in target ? openTeamwork?.(target) ?? true : navigateDeepLink(notificationLink(target)), intent);
       }
       stopEarlyIntent();
       if (isElectron()) throw new Error("native_notifications_unavailable");
