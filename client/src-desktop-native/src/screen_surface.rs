@@ -25,6 +25,14 @@ pub struct ScreenSurfaceOptions {
     pub y: i32,
     // Accepted only by the window-only lab build.
     pub window_id: Option<f64>,
+    pub monitor_key: Option<String>,
+}
+
+#[cfg(all(target_os = "windows", not(feature = "screen-lab")))]
+#[napi]
+pub fn screen_surface_monitor(x: i32, y: i32, width: i32, height: i32) -> Option<String> {
+    use crate::screen_windows::{capture_monitor, Rect};
+    capture_monitor(Rect { x, y, width, height }).map(|(_, key)| key)
 }
 
 type Wake = ThreadsafeFunction<(), (), (), Status, false, true>;

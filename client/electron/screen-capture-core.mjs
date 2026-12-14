@@ -134,7 +134,13 @@ export function createCaptureCore(env) {
           return;
         }
         const track = session.track, reader = session.reader;
-        const surface = env.claimSurface(session.sessionId, message.token);
+        let surface;
+        try { surface = env.claimSurface(session.sessionId, message.token); }
+        catch {
+          // A failed or paused probe can unbind while the switch is queued.
+          send({ type: 'surface-decline', sessionId: session.sessionId, token: message.token });
+          return;
+        }
         session.rtc?.onCaptureSwitch(session.captureCadence.fps);
         session.rtcProbe?.onCaptureSwitch(session.captureCadence.fps);
         session.track = session.surface = surface;

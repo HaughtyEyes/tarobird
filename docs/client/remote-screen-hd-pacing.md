@@ -123,7 +123,11 @@ to them through [Electron sharedTexture](https://www.electronjs.org/docs/latest/
   scales to the requested size. The capture interval allows four extra
   samples per second to cover refresh jitter. Output remains capped at 60.
 - On Windows the [WGC producer](../../client/src-desktop-native/src/surface_windows.rs)
-  uses the existing physical monitor match, a free-threaded
+  binds the monitor device identity and physical rectangle to the
+  advertised display revision. Admission, media attachment and native
+  capture recheck that identity, including after a pause. The identity
+  stays private to the target. An ambiguous match disables the native
+  probe. The producer uses a free-threaded
   [capture frame pool](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture)
   and a bounded D3D11 texture pool. A GPU copy with a fence makes each
   shared handle independent of the short-lived WGC frame. A size mismatch
@@ -135,7 +139,9 @@ to them through [Electron sharedTexture](https://www.electronjs.org/docs/latest/
   handles. The sandbox receives transferable frames for its current
   binding. At most three surface leases are in flight, plus a replaceable
   pending sample. Pausing drops the stream. On resume a fresh binding
-  rejects late frames. A native error after takeover ends the session.
+  rejects late frames. The renderer acknowledges takeover only when it
+  claims the source. Errors before that point leave the browser track
+  running. A native error after takeover ends the session.
   A blocked transfer has a deadline while a static desktop can stay idle.
   Audio, input grants, CLI behavior and the wire protocol are unchanged.
 

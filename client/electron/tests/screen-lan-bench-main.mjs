@@ -240,7 +240,7 @@ app.whenReady().then(async () => {
     electron: platform, addon: native, stateDir: path.join(dir, 'service'), platform: 'darwin',
     hostControl: { ticket: id => screenServiceTicket(hostDir, id) },
     captureHost: hooks => new ScreenCaptureHost({
-      ...hooks, createSurface: surfaceLab ? surfaceFixture(dir, synthetic) : undefined, electron, root: path.join(dir, 'screen-capture'), preload: path.join(dir, 'capture-preload.cjs'),
+      ...hooks, identify: () => 'fixture', createSurface: surfaceLab ? surfaceFixture(dir, synthetic) : undefined, electron, root: path.join(dir, 'screen-capture'), preload: path.join(dir, 'capture-preload.cjs'),
       resolveSource: async () => synthetic.webContents.mainFrame,
       onMessage: message => {
         if (message?.type === 'capture-backend' && message.nativeSurface) log('native surface active');
@@ -256,7 +256,7 @@ app.whenReady().then(async () => {
     }),
     log: code => log('service ' + code),
   });
-  if (surfaceLab && process.platform === 'win32') service.geometry.physical = () => ({ x: 0, y: 0, width, height });
+  if (surfaceLab && process.platform === 'win32') service.geometry.physical = () => ({ x: 0, y: 0, width, height, monitorKey: 'fixture' });
   await service.start();
 
   const scenarioFile = path.join(runDir, 'scenario.json');

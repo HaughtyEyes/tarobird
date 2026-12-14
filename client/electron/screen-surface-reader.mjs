@@ -7,6 +7,7 @@ export function surfaceReaders(send, perf = () => performance.now()) {
       readyState: 'live',
       getSettings: () => ({ cursor: 'always', width, height }),
       read() {
+        if (this.readyState === 'ended') return Promise.resolve({ done: true });
         if (this.frame) {
           const value = this.frame;
           this.frame = undefined;
@@ -35,10 +36,12 @@ export function surfaceReaders(send, perf = () => performance.now()) {
     readers.set(sessionId, reader);
     send({ type: 'surface-bound', token, sessionId });
   }
-  function unbind({ sessionId, token }) {
+  function unbind({ sessionId, token, terminal }) {
     const reader = readers.get(sessionId);
     if (!reader || reader.token !== token) return;
-    if (reader.claimed) reader.clear();
+    // A fatal unbind may cross the in-flight acceptance. Only a reader
+    // actually claimed by capture should end the session in that case.
+    if (reader.claimed && !terminal) reader.clear();
     else reader.stop();
   }
   function receive(token, frame) {
@@ -68,6 +71,7 @@ export function surfaceReaders(send, perf = () => performance.now()) {
         reader.first = true;
         const fast = reader.claimed || (elapsed <= 800 && intervals * 1000 >= elapsed * 46);
         send({ type: fast ? 'surface-first' : 'surface-error', token, sessionId });
+        if (reader.claimed) send({ type: 'surface-accepted', token, sessionId });
       }
       return;
     }
@@ -77,6 +81,7 @@ export function surfaceReaders(send, perf = () => performance.now()) {
     const reader = readers.get(sessionId);
     if (!reader?.first || reader.token !== token || reader.claimed) throw new Error('screen_surface_unavailable');
     reader.claimed = true;
+    send({ type: 'surface-accepted', token, sessionId });
     return reader;
   }
   return { bind, unbind, receive, claim };

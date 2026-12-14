@@ -15,10 +15,11 @@ test('native capture uses only an exact HD display binding and leaves other rout
   assert.equal(surfaceOptions({ ...hd, profile: { quality: 'balanced' } }, 'darwin'), undefined);
   assert.equal(surfaceOptions(hd, 'linux'), undefined);
   assert.equal(surfaceOptions(hd, 'win32'), undefined);
-  const physical = { x: -2560, y: -10, ...hd.encode };
-  assert.deepEqual(surfaceOptions({ ...hd, physical }, 'win32'), { ...physical, displayId: 0, fps: 60 });
+  const physical = { x: -2560, y: -10, ...hd.encode, monitorKey: 'first' };
+  assert.equal(surfaceOptions({ ...hd, physical }, 'win32'), undefined);
+  assert.deepEqual(surfaceOptions({ ...hd, physical, identify: () => 'first' }, 'win32'), { ...physical, displayId: 0, fps: 60, monitorKey: 'first' });
   for (const changes of [{ width: 3840 }, { height: 1536 }, { x: 1.5 }, { y: undefined }]) {
-    assert.equal(surfaceOptions({ ...hd, physical: { ...physical, ...changes } }, 'win32'), undefined);
+    assert.equal(surfaceOptions({ ...hd, physical: { ...physical, ...changes }, identify: () => 'first' }, 'win32'), undefined);
   }
 });
 
@@ -30,7 +31,7 @@ function pipeline(platform, behavior = {}) {
   let time = 0;
   const readers = surfaceReaders(message => host.message(message), () => time);
   const host = new ScreenSurfaceHost({
-    sessionId: 'test', options, platform, timeoutMs: behavior.timeoutMs,
+    sessionId: 'test', options: behavior.options ?? options, identify: behavior.identify, platform, timeoutMs: behavior.timeoutMs,
     failed: () => failures.push('ended'),
     send: message => {
       messages.push(message);
@@ -208,4 +209,42 @@ test('a blocked arrival ends a stalled GPU stream while an idle desktop stays li
   assert.equal(sources[0].stopped, true);
   for (const transfer of transfers) transfer.allReferencesReleased();
   reader.stop();
+});
+
+test('Windows pins the admitted monitor before probing and refuses a new occupant on resume', async () => {
+  let monitor = 'first';
+  const rect = { x: 0, y: 0, ...hd.encode, monitorKey: 'first' };
+  const identify = () => monitor;
+  const options = surfaceOptions({ ...hd, physical: rect, identify }, 'win32');
+  assert.equal(options.monitorKey, 'first');
+  for (const unavailable of [() => 'replacement', () => undefined, () => '', () => { throw new Error('unavailable'); }]) {
+    assert.equal(surfaceOptions({ ...hd, physical: rect, identify: unavailable }, 'win32'), undefined);
+  }
+  const { host, sources, readers, failures, messages } = pipeline('win32', { options, identify });
+  host.message({ type: 'surface-probe' });
+  sources[0].offer(1);
+  await tick();
+  const reader = readers.claim('test', host.token);
+  host.pause();
+  monitor = 'replacement';
+  host.resume();
+  assert.equal(sources.length, 1);
+  assert.deepEqual(failures, ['ended']);
+  assert.ok(messages.every(message => !('monitorKey' in message)));
+  reader.stop();
+});
+
+test('a failed challenger cannot terminate Chromium while the renderer is declining the switch', async () => {
+  const { host, sources, failures, messages, readers } = pipeline('darwin');
+  host.message({ type: 'surface-probe' });
+  sources[0].offer(1);
+  await tick();
+  const token = host.token;
+  assert.equal(messages.at(-1).type, 'surface-switch');
+  host.message({ type: 'surface-accepted', token: 'stale' });
+  host.message({ type: 'surface-error', token });
+  host.message({ type: 'surface-decline', token });
+  assert.equal(sources[0].stopped, true);
+  assert.deepEqual(failures, []);
+  assert.throws(() => readers.claim('test', token), /screen_surface_unavailable/);
 });

@@ -529,10 +529,33 @@ mod os {
         Ok(monitor_handles()?.into_iter().map(|(_, rect)| rect).collect())
     }
     #[cfg(all(feature = "addon", not(feature = "screen-lab")))]
-    pub(crate) fn capture_monitor(expected: Rect) -> Option<HMONITOR> {
+    pub(crate) fn capture_monitor(expected: Rect) -> Option<(HMONITOR, String)> {
+        use windows::core::PCWSTR;
+        use windows::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW, MONITORINFOEXW};
+        use windows::Win32::UI::WindowsAndMessaging::EDD_GET_DEVICE_INTERFACE_NAME;
         let mut matches = monitor_handles().ok()?.into_iter().filter(|(_, rect)| *rect == expected);
         let (monitor, _) = matches.next()?;
-        matches.next().is_none().then_some(monitor)
+        if matches.next().is_some() { return None; }
+        // Coordinates alone can select a replacement monitor after a hotplug
+        // or a layout change. Pin the monitor interface and runtime handle.
+        // This value is main-process only and never goes on the wire.
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        let mut device = DISPLAY_DEVICEW { cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+        let mut other = device;
+        // SAFETY: All three native buffers remain live for these synchronous
+        // calls. The adapter name is a NUL-terminated fixed-size GDI field.
+        unsafe {
+            if !GetMonitorInfoW(monitor, &mut info.monitorInfo).as_bool()
+                || !info.szDevice.contains(&0) || info.szDevice[0] == 0 { return None; }
+            let name = PCWSTR(info.szDevice.as_ptr());
+            if !EnumDisplayDevicesW(name, 0, &mut device, EDD_GET_DEVICE_INTERFACE_NAME).as_bool()
+                || EnumDisplayDevicesW(name, 1, &mut other, EDD_GET_DEVICE_INTERFACE_NAME).as_bool() { return None; }
+        }
+        let end = device.DeviceID.iter().position(|&c| c == 0)?;
+        if end == 0 { return None; }
+        let path = String::from_utf16(&device.DeviceID[..end]).ok()?;
+        Some((monitor, format!("{:p}:{}", monitor.0, path)))
     }
     /// Physical pixels, the units of every point this backend posts.
     pub fn cursor() -> Result<(i32, i32), String> {

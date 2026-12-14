@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 // Main only. No pointer, NT handle, monitor choice or source factory is
 // exposed through the sandbox port. Use the actual surface format on each OS.
-export function surfaceOptions({ display, physical, encode, fps, profile }, platform = process.platform) {
+export function surfaceOptions({ display, physical, encode, fps, profile, identify }, platform = process.platform) {
   if (!profile?.h264Only || fps !== 60 || !['qhd', 'sharp'].includes(profile.quality)) return;
   const options = { width: encode.width, height: encode.height, fps, displayId: 0, x: 0, y: 0 };
   if (platform === 'darwin') {
@@ -14,7 +14,11 @@ export function surfaceOptions({ display, physical, encode, fps, profile }, plat
   // on CPU when the selected profile is smaller than the physical display.
   if (platform === 'win32' && physical?.width === encode.width && physical.height === encode.height
     && Number.isInteger(physical.x) && Number.isInteger(physical.y)) {
-    return { ...options, x: physical.x, y: physical.y };
+    const rect = { ...options, x: physical.x, y: physical.y };
+    try {
+      const key = identify?.(rect.x, rect.y, rect.width, rect.height);
+      if (typeof key === 'string' && key && key === physical.monitorKey) return { ...rect, monitorKey: key };
+    } catch { /* Ambiguous or unavailable: stay on the admitted track. */ }
   }
 }
 
@@ -22,12 +26,12 @@ export function surfaceOptions({ display, physical, encode, fps, profile }, plat
  * it into a VideoFrame in the sandbox. Until then the caller can still use
  * the original capture track. A failure after takeover ends the stream. */
 export class ScreenSurfaceHost {
-  #source; #timer; #blocked; #attempted = false; #active = false; #closed = false; #leases = 0; #sending = false;
-  constructor({ sessionId, options, create, sharedTexture, target, send, failed, platform = process.platform, timeoutMs = 1800 }) {
-    Object.assign(this, { sessionId, options, create, sharedTexture, target, send, failed, platform, timeoutMs });
+  #source; #timer; #blocked; #attempted = false; #offered = false; #active = false; #closed = false; #leases = 0; #sending = false;
+  constructor({ sessionId, options, create, identify, sharedTexture, target, send, failed, platform = process.platform, timeoutMs = 1800 }) {
+    Object.assign(this, { sessionId, options, create, identify, sharedTexture, target, send, failed, platform, timeoutMs });
   }
-  #tell(type) {
-    this.send({ type, sessionId: this.sessionId, token: this.token, width: this.options.width, height: this.options.height });
+  #tell(type, extra) {
+    this.send({ type, ...extra, sessionId: this.sessionId, token: this.token, width: this.options.width, height: this.options.height });
   }
   resume() {
     if (!this.#attempted || this.#closed || this.token) return;
@@ -45,14 +49,19 @@ export class ScreenSurfaceHost {
     if (!token || token !== this.token) return;
     if (type === 'surface-bound' && !this.#source) {
       try {
+        const { x, y, width, height, monitorKey } = this.options;
+        if (monitorKey && this.identify(x, y, width, height) !== monitorKey) { this.#fail(); return; }
         this.#source = this.create(this.options, () => { if (this.token === token) this.#pump(true); });
       } catch { this.#fail(); }
     } else if (type === 'surface-first' && this.#source) {
-      clearTimeout(this.#timer);
-      if (!this.#active) {
-        this.#active = true;
+      if (this.#active) clearTimeout(this.#timer);
+      else if (!this.#offered) {
+        this.#offered = true;
         this.#tell('surface-switch');
       }
+    } else if (type === 'surface-accepted' && this.#offered && this.#source) {
+      clearTimeout(this.#timer);
+      this.#active = true;
     } else if (type === 'surface-decline') this.close();
     else if (type === 'surface-error') this.#fail();
   }
@@ -105,14 +114,14 @@ export class ScreenSurfaceHost {
     }
   }
   pause() {
-    if (this.#attempted && !this.#active) this.#closed = true;
+    if (this.#attempted && !this.#offered) this.#closed = true;
     clearTimeout(this.#blocked);
     this.#blocked = undefined;
     clearTimeout(this.#timer);
     const source = this.#source;
     this.#source = undefined;
     if (this.token) {
-      try { this.#tell('surface-unbind'); } catch { /* renderer gone */ }
+      try { this.#tell('surface-unbind', this.#closed ? { terminal: true } : undefined); } catch { /* renderer gone */ }
       this.token = undefined;
     }
     source?.stop();

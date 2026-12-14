@@ -94,8 +94,20 @@ fn item(opts: &ScreenSurfaceOptions) -> Result<GraphicsCaptureItem> {
             width: opts.width as i32,
             height: opts.height as i32,
         };
-        let monitor = capture_monitor(rect).ok_or(E_FAIL)?;
-        unsafe { interop.CreateForMonitor(monitor) }
+        let expected = opts.monitor_key.as_ref().ok_or(E_FAIL)?;
+        let resolve = || {
+            capture_monitor(rect)
+                .filter(|(_, key)| key == expected)
+                .map(|(monitor, _)| monitor)
+                .ok_or(E_FAIL)
+        };
+        let monitor = resolve()?;
+        let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor)? };
+        // Recheck after WGC binds the item, before any frame can be acquired.
+        if resolve()? != monitor {
+            return Err(E_FAIL.into());
+        }
+        Ok(item)
     }
 }
 

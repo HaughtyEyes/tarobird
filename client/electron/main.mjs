@@ -112,7 +112,7 @@ else {
     // same way the native core does (`<id>/host`, or an existing legacy Host).
     screenService = new ScreenService({ electron, addon, stateDir: paths.stateDir, log: code => console.warn('TaroBird screen:', code),
       hostControl: { ticket: desktopId => desktopScreenTicket(paths.hostStateDir, desktopId) },
-      captureHost: hooks => new ScreenCaptureHost({ electron, createSurface: addon.ScreenSurfaceSource && ((options, wake) => new addon.ScreenSurfaceSource(options, wake)),
+      captureHost: hooks => new ScreenCaptureHost({ electron, identify: addon.screenSurfaceMonitor, createSurface: addon.ScreenSurfaceSource && ((options, wake) => new addon.ScreenSurfaceSource(options, wake)),
         root: path.join(application, 'screen-capture'), preload: path.join(application, 'screen-capture-preload.cjs'),
         resolveSource: display => desktopSource(electron.desktopCapturer, display, { displayCount: electron.screen.getAllDisplays().length }), ...hooks }),
       onSharing: items => { lifecycle.setSharing(items); (screenIndicator ??= new ScreenIndicator({ electron, root: path.join(application, 'screen-capture') })).update(items); },

@@ -68,7 +68,7 @@ app.whenReady().then(async () => {
     electron: platform, addon: native, stateDir: path.join(dir, 'service'), platform: 'darwin',
     hostControl: { ticket: id => screenServiceTicket(hostDir, id) },
     captureHost: hooks => new ScreenCaptureHost({
-      ...hooks, createSurface: surfaceLab ? surfaceFixture(dir, synthetic) : undefined,
+      ...hooks, identify: () => 'fixture', createSurface: surfaceLab ? surfaceFixture(dir, synthetic) : undefined,
       onMessage: message => {
         if (message?.type === 'capture-backend' && message.nativeSurface) writeFileSync(path.join(dir, 'surface-active'), 'active');
         hooks.onMessage(message);
@@ -78,7 +78,7 @@ app.whenReady().then(async () => {
     }),
     log: code => console.error(code),
   });
-  if (surfaceLab && process.platform === 'win32') service.geometry.physical = () => ({ x: 0, y: 0, width, height });
+  if (surfaceLab && process.platform === 'win32') service.geometry.physical = () => ({ x: 0, y: 0, width, height, monitorKey: 'fixture' });
   await service.start();
   const cpuSampler = process.argv.includes('--sample-cpu') ? setInterval(() => {
     const capture = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().startsWith('tarobot-screen://'));

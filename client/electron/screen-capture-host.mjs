@@ -41,8 +41,8 @@ export class ScreenCaptureHost {
   #surfaces = new Map();
   #window; #port; #ready; #pending; #pendingAudio; #starting = Promise.resolve(); #sessions = new Set(); #sources = new Map(); #pausedSessions = new Set(); #audioSessions = new Set(); #generation = 0; #waiters = new Map(); #audioWaiters = new Map(); #requests = new Map(); #audioRequests = new Map(); #closes = 0;
   #openAbort; #discard = 0; #discardAudio = 0; #audioSeq = 0; #latestAudioSeq = new Map(); #unconsumedCancelledAudioSeqs = new Set(); #detach; #opened = false;
-  constructor({ electron, root, preload, resolveSource, createSurface, onMessage, onGone, partition = 'screen-capture-v1', startTimeoutMs = 15000 }) {
-    Object.assign(this, { electron, root, preload, resolveSource, createSurface, onMessage, onGone, partition, startTimeoutMs });
+  constructor({ electron, root, preload, resolveSource, createSurface, identify, onMessage, onGone, partition = 'screen-capture-v1', startTimeoutMs = 15000 }) {
+    Object.assign(this, { electron, root, preload, resolveSource, createSurface, identify, onMessage, onGone, partition, startTimeoutMs });
   }
   get active() { return !!this.#window && !this.#window.isDestroyed(); }
 
@@ -206,6 +206,10 @@ export class ScreenCaptureHost {
    * and the queue moves on. */
   start({ sessionId, display, physical, streamGeneration, codecs, encode, fps = 15, profile, flight, adaptiveResolution }) {
     if (this.#requests.has(sessionId) || this.#sessions.has(sessionId)) return Promise.reject(new Error('screen_capture_duplicate'));
+    // Snapshot the Windows monitor before any queued start or asynchronous
+    // source selection. Revalidate it on both the first probe and resume.
+    const options = this.createSurface && this.electron.sharedTexture
+      && surfaceOptions({ display, physical, encode, fps, profile, identify: this.identify });
     let cancel, release;
     const cancelled = new Promise((_, reject) => { cancel = (reason = 'screen_capture_cancelled') => reject(new Error(reason)); });
     cancelled.catch(() => {});
@@ -240,10 +244,8 @@ export class ScreenCaptureHost {
       if (!source) throw new Error('screen_display_unavailable');
       this.#sessions.add(sessionId);
       this.#sources.set(sessionId, source);
-      const options = this.createSurface && this.electron.sharedTexture
-        && surfaceOptions({ display, physical, encode, fps, profile });
       if (options) {
-        const surface = new ScreenSurfaceHost({ sessionId, options, create: this.createSurface,
+        const surface = new ScreenSurfaceHost({ sessionId, options, create: this.createSurface, identify: this.identify,
           sharedTexture: this.electron.sharedTexture, target: () => this.#window.webContents.mainFrame,
           send: message => this.#send(message),
           failed: () => {
