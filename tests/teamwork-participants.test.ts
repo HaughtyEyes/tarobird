@@ -192,4 +192,23 @@ it("allows an independent branch to finish while its sibling waits, then retires
   await expect.poll(() => b.store.db.get("SELECT sealed,plan_json FROM teamwork_plans WHERE run_id=?", [request.runId]))
     .toEqual({ sealed: 1, plan_json: "{}" });
   expect(await b.store.db.all("SELECT * FROM teamwork_steps")).toHaveLength(0);
+  await act(b, "prepare");
+  await expect(act(a, "start")).resolves.toMatchObject({ id: request.runId, status: "completed" });
+  expect(await inputs(1)).toHaveLength(1);
 }, 25_000);
+
+it("isolates an unreadable checkpoint on startup, without replaying its original input", async () => {
+  const { a, b, act, request, inputs, latest, restartCoordinator } = await setup();
+  await act(b, "prepare");
+  await act(a, "start");
+  await expect.poll(async () => (await latest())?.nodeStates.node_0?.lastInputMessageId, { timeout: 6_000 }).toBeTruthy();
+  await a.store.db.serial(() => a.store.db.run("UPDATE teamwork_plans SET checkpoint='broken' WHERE run_id=?", [request.runId]));
+  const restarted = await restartCoordinator();
+  expect((await latest())?.status).toBe("failed");
+  expect((await latest())?.error).toBe("teamwork_hub_interrupted");
+  expect(await inputs(0)).toHaveLength(1);
+  expect(await inputs(1)).toHaveLength(0);
+  expect(await restarted.store.db.get("SELECT sealed FROM teamwork_plans WHERE run_id=?", [request.runId])).toEqual({ sealed: 1 });
+  const fresh = await restarted.store.createConversation("owner", ["bot"], "Another job", "another_job");
+  expect(fresh.id).toBeTruthy();
+}, 15_000);

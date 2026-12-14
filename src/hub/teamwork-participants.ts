@@ -32,6 +32,11 @@ const stepSchema = z.object({
   nodeId: idSchema, round,
   upstream: z.array(z.object({ edgeId: idSchema, round, execution: round }).strict()).max(96),
 }).strict();
+const checkpointSchema = z.object({
+  deliveries: z.array(z.tuple([idSchema, z.object({ round, execution: round }).strict()])),
+  merges: z.array(z.tuple([idSchema, z.array(idSchema)])),
+  frontier: z.array(z.tuple([idSchema, z.object({ triggers: z.array(idSchema), upstream: stepSchema.shape.upstream.optional() }).strict()])),
+}).strict();
 const edgeRef = z.object({ edgeId: idSchema, execution: round, conversationId: idSchema, targetRound: round }).strict();
 const peerRequest = z.object({
   runId: teamworkParticipantId, digest: z.string().length(64),
@@ -130,6 +135,12 @@ export class HubTeamworkParticipants {
       if (old) {
         if (old.digest !== digest || old.owner_id !== userId || old.device_id !== deviceId)
           throw new HubError("teamwork_request_conflict", 409);
+        // An acknowledgement may have been lost after a fast completion.
+        // Repeated prepare never reopens a sealed plan. Start can only read its existing run.
+        if (old.sealed && action === "start" && !await this.db.get(
+          "SELECT 1 FROM teamwork_runs WHERE id=? AND owner_id=?", [input.runId, userId])) {
+          throw new HubError("teamwork_consent_expired", 409);
+        }
         return;
       }
       await this.bots.network.requireMessagePeerInTransaction(coordinator);
@@ -173,20 +184,35 @@ export class HubTeamworkParticipants {
   }
 
   async resume() {
-    const rows = await this.db.serial(() => this.db.all<PlanRow & { run_json: string; checkpoint: string | null }>(
-      `SELECT p.*, r.run_json FROM teamwork_plans p JOIN teamwork_runs r ON r.id=p.run_id AND r.owner_id=p.owner_id
+    const rows = await this.db.serial(() => this.db.all<PlanRow & { run_id: string; workflow_id: string; run_json: string; checkpoint: string | null }>(
+      `SELECT p.*, r.run_json, r.workflow_id FROM teamwork_plans p JOIN teamwork_runs r ON r.id=p.run_id AND r.owner_id=p.owner_id
        WHERE p.coordinator=? AND r.status='running' AND r.headless=1 AND r.retry_claim_id IS NULL AND p.sealed=0`, [this.key]));
     for (const row of rows) {
-      const run = teamworkRunSchema.parse(JSON.parse(row.run_json));
-      const input = teamworkParticipantRequest.parse(JSON.parse(row.plan_json));
-      if (run.workflowId !== executionWorkflowId(this.key, input.originKey, input.workflowId) || run.id !== input.runId) continue;
-      const plan = { ...input, userId: row.owner_id, coordinator: row.coordinator, digest: row.digest };
-      const execution = this.execution(plan);
-      if (row.checkpoint) execution.checkpoint = JSON.parse(row.checkpoint);
-      // Use the admitted graph, never a later edit to the saved workflow. Each
-      // step checks revocation and looks up its existing input before work.
-      this.runner.launch(plan.userId, { ...structuredClone(input.config), revision: input.revision, id: run.workflowId,
-        createdAt: run.startedAt, updatedAt: run.startedAt }, run, execution);
+      try {
+        const run = teamworkRunSchema.parse(JSON.parse(row.run_json));
+        const input = teamworkParticipantRequest.parse(JSON.parse(row.plan_json));
+        if (run.workflowId !== row.workflow_id || run.id !== row.run_id || run.id !== input.runId || run.status !== "running"
+          || run.workflowId !== executionWorkflowId(this.key, input.originKey, input.workflowId)
+          || hashSecret(networkCanonical(input)) !== row.digest || teamworkCoordinator(input.config) !== this.key) {
+          throw new Error("teamwork_run_mismatch");
+        }
+        const plan = { ...input, userId: row.owner_id, coordinator: row.coordinator, digest: row.digest };
+        const execution = this.execution(plan);
+        if (row.checkpoint !== null) {
+          execution.checkpoint = checkpointSchema.parse(JSON.parse(row.checkpoint));
+          for (const [nodeId, state] of execution.checkpoint.frontier) {
+            if (!run.nodeStates[nodeId] || state.triggers.some(id => !run.edgeStates[id])) throw new Error("teamwork_step_invalid");
+          }
+        } else if (run.snapshotSequence) throw new Error("teamwork_step_missing");
+        // Use the admitted graph, never a later edit to the saved workflow.
+        this.runner.launch(plan.userId, { ...structuredClone(input.config), revision: input.revision, id: run.workflowId,
+          createdAt: run.startedAt, updatedAt: run.startedAt }, run, execution);
+      } catch {
+        // Polling another Host must not block startup, even on this failure path.
+        if (await this.workflows.interruptParticipant(row.run_id)) {
+          this.hooks.track(this.runner.cancelParticipant(row.run_id));
+        }
+      }
     }
   }
 
@@ -230,16 +256,22 @@ export class HubTeamworkParticipants {
 
   async receive(source: string, raw: unknown): Promise<unknown> {
     const { runId, digest, op } = peerRequest.parse(raw);
+    if (op.action === "seal") {
+      // Retiring authority is safe after device revocation. A peer still has
+      // to prove the coordinator identity and exact plan digest.
+      await this.db.transaction(async () => {
+        if (!await this.db.get("SELECT 1 FROM teamwork_plans WHERE run_id=? AND digest=? AND coordinator=?",
+          [runId, digest, source])) throw new HubError("teamwork_plan_mismatch", 403);
+        await sealTeamworkPlan(this.db, { scopeId: runId, sourceKey: source });
+      });
+      return { ok: true };
+    }
     const plan = await this.db.serial(() => this.load(runId));
     if (plan.digest !== digest) throw new HubError("teamwork_plan_mismatch", 403);
-    if (op.action === "step" || op.action === "seal" || op.action === "renew") {
+    if (op.action === "step" || op.action === "renew") {
       if (source !== plan.coordinator) throw new HubError("teamwork_invalid_coordinator", 403);
       if (op.action === "renew") {
         await this.db.serial(() => this.db.run("UPDATE teamwork_plans SET touched=? WHERE run_id=? AND sealed=0", [Date.now(), runId]));
-        return { ok: true };
-      }
-      if (op.action === "seal") {
-        await this.db.transaction(() => sealTeamworkPlan(this.db, work(plan)));
         return { ok: true };
       }
       return this.step(plan, op.step);

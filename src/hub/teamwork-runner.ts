@@ -185,6 +185,10 @@ export class HubTeamworkRunner {
     await waiter.answer(input);
   }
 
+  async cancelParticipant(runId: string) {
+    await this.hooks.cancelWork?.(runId);
+  }
+
   async cancelStoppedWork(run: TeamworkRun): Promise<TeamworkCancellation> {
     const result = await this.hooks.cancelWork?.(run.cancellationAttempt ?? run.id) ?? emptyTeamworkCancellation();
     if (!Object.values(result).some(Boolean) && Object.values(run.nodeStates).some(node => node.lastInputClientMsgId || node.lastInputMessageId)) {
@@ -843,11 +847,21 @@ export class HubTeamworkRunner {
       // Never retire receipts or advance a prepared branch past a failed
       // checkpoint. A newer independent snapshot may already include it.
       while (!controller.signal.aborted) {
-        const saved = await this.workflows.saveRun(userId, workflow.id, { run: copy },
-          async () => controller.signal.throwIfAborted(), checkpoint).catch(() => undefined);
-        if (saved?.status === "stopped") controller.abort();
-        if (saved || !participant) break;
-        await sleep(2_000, undefined, { signal: controller.signal }).catch(() => undefined);
+        try {
+          const saved = await this.workflows.saveRun(userId, workflow.id, { run: copy },
+            async () => controller.signal.throwIfAborted(), checkpoint);
+          if (saved.status === "stopped") controller.abort();
+          break;
+        } catch (error) {
+          if (!participant || controller.signal.aborted) break;
+          const code = error instanceof Error && "code" in error ? String(error.code) : "";
+          if (!/^SQLITE_(BUSY|LOCKED|IOERR)(_|$)/.test(code)) {
+            controller.abort();
+            if (await this.workflows.interruptParticipant(run.id)) await this.cancelParticipant(run.id);
+            break;
+          }
+          await sleep(2_000, undefined, { signal: controller.signal }).catch(() => undefined);
+        }
       }
     };
 
@@ -1043,7 +1057,7 @@ export class HubTeamworkRunner {
         activeNodes.delete(nodeId);
         frontier.delete(nodeId);
         if (!controller.signal.aborted) {
-          const code = err instanceof Error ? err.message : "teamwork_node_failed";
+          const code = err instanceof Error ? err.message.slice(0, 500) : "teamwork_node_failed";
           run.nodeStates[nodeId] = { ...run.nodeStates[nodeId]!, status: "failed", finishedAt: Date.now(), pendingApproval: undefined, error: code };
           for (const eid of triggerEdgeIds) {
             run.edgeStates[eid] = { ...run.edgeStates[eid]!, status: "failed", error: code };

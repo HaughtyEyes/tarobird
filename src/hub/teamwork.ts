@@ -1,6 +1,6 @@
 import type { TeamworkParticipantRequest } from "../client-protocol/teamwork-participant.js";
 import { networkCanonical } from "../client-protocol/private-network.js";
-import { registerTeamworkParticipant } from "./teamwork-stop.js";
+import { registerTeamworkParticipant, sealTeamworkPlan } from "./teamwork-stop.js";
 import { createHash } from "node:crypto";
 import {
   settleStoppedTeamworkRun,
@@ -389,27 +389,52 @@ export class HubTeamworkWorkflows {
         if (this.localKey && row.headless && row.id.startsWith("twp_") && await this.db.get(
           "SELECT 1 FROM teamwork_plans WHERE run_id=? AND sealed=0 AND coordinator=? AND owner_id=?",
           [row.id, this.localKey, row.owner_id])) continue;
-        const run = teamworkRunSchema.parse(JSON.parse(row.run_json));
-        const finishedAt = Date.now();
-        const error = "teamwork_hub_interrupted";
-        run.status = "failed";
-        run.finishedAt = finishedAt;
-        run.error = error;
-        for (const node of Object.values(run.nodeStates)) {
-          if (!["running", "queued", "disconnected", "blocked"].includes(node.status)) continue;
-          node.status = "failed";
-          node.finishedAt = finishedAt;
-          node.error = error;
-          delete node.pendingApproval;
-        }
-        for (const edge of Object.values(run.edgeStates)) {
-          if (edge.status !== "running") continue;
-          edge.status = "failed";
-          edge.error = error;
-        }
-        await this.writeRun(row.owner_id, run, true);
+        await this.interruptRow(row);
       }
     });
+  }
+
+  /** Never let one unreadable plan prevent unrelated work or the Host from starting. */
+  interruptParticipant(runId: string): Promise<boolean> {
+    return this.db.transaction(async () => {
+      const row = await this.db.get<RunRow>(
+        "SELECT * FROM teamwork_runs WHERE id=? AND status='running' AND headless=1 AND retry_claim_id IS NULL", [runId]);
+      if (!row || !this.localKey || !row.id.startsWith("twp_")) return false;
+      await this.interruptRow(row);
+      await sealTeamworkPlan(this.db, { sourceKey: this.localKey, scopeId: runId });
+      return true;
+    });
+  }
+
+  private async interruptRow(row: RunRow) {
+    let run: TeamworkRun;
+    try {
+      run = teamworkRunSchema.parse(JSON.parse(row.run_json));
+      if (run.id !== row.id || run.workflowId !== row.workflow_id) throw new Error("teamwork_run_mismatch");
+    } catch {
+      // Preserve the indexed identity. Never dispatch from a malformed snapshot.
+      run = { id: row.id, workflowId: row.workflow_id, goal: "", triggerMode: "manual", questionPolicy: "pause_branch",
+        status: "failed", startedAt: row.started_at, nodeStates: {}, edgeStates: {}, resolvedQuestions: [] };
+    }
+    run.snapshotSequence = (run.snapshotSequence ?? 0) + 1;
+    const finishedAt = Date.now();
+    const error = "teamwork_hub_interrupted";
+    run.status = "failed";
+    run.finishedAt = finishedAt;
+    run.error = error;
+    for (const node of Object.values(run.nodeStates)) {
+      if (!["running", "queued", "disconnected", "blocked"].includes(node.status)) continue;
+      node.status = "failed";
+      node.finishedAt = finishedAt;
+      node.error = error;
+      delete node.pendingApproval;
+    }
+    for (const edge of Object.values(run.edgeStates)) {
+      if (edge.status !== "running" && edge.status !== "disconnected") continue;
+      edge.status = "failed";
+      edge.error = error;
+    }
+    await this.writeRun(row.owner_id, run, true);
   }
 
   private async writeRun(userId: string, run: TeamworkRun, headless = false, retryClaimId?: string): Promise<void> {
