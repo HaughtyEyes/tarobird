@@ -435,6 +435,8 @@ test.describe("Team work edges", () => {
 
     // 6. Genuinely short non-truncated full pill does not pop up a redundant tooltip.
     await expect(plainPill).toHaveAttribute("data-label-mode", "full");
+    // Bring the bottom edge above the latest-goal strip before testing a real hover.
+    await page.getByRole("button", { name: "Zoom out", exact: true }).click();
     await plainPill.hover();
     await expect(tooltip).toHaveCount(0);
 
@@ -442,6 +444,7 @@ test.describe("Team work edges", () => {
     await page.setViewportSize({ width: 500, height: 640 });
     await page.goto(`${baseUrl}?layout=short_tooltips&lang=en`);
     await expect(page.locator(".teamwork-edge-pill")).toHaveCount(5);
+    await page.getByRole("button", { name: "Expand left sessions panel", exact: true }).click();
     await page.waitForTimeout(300);
     await topChip.focus();
     await expect(tooltip).toBeVisible();
