@@ -10,6 +10,7 @@ import { HubHttpError } from "../http-error.js";
 import { getLocale, t } from "../i18n.js";
 import { isActiveTeamworkRun, latestTeamworkRun, pendingTeamworkApproval } from "./run-attention.js";
 import { teamworkRuntime } from "./runtime-manager.js";
+import { rememberReminders, sidebarReminders } from "./sidebar-reminders.js";
 import {
   listTeamworkWorkflows, readAuthoritativeTeamworkWorkflows, subscribeTeamworksChanged, teamworkStorageTarget,
 } from "./storage.js";
@@ -157,28 +158,28 @@ type ObservedSource = {
   tracker: TeamworkNotificationTracker;
 };
 
+const pageInBackground = () => document.visibilityState !== "visible" || !document.hasFocus();
+// Hidden or minimized Electron windows may still report a focused document.
+// Ask the native window only on a new event, never on idle polls.
+export async function desktopInBackground() {
+  if (!isElectron()) return pageInBackground();
+  try {
+    const state = await invoke<{ visible: boolean; minimized: boolean; focused: boolean }>("desktop_window_read");
+    return state.minimized || state.visible === false || state.focused === false;
+  } catch {
+    return pageInBackground();
+  }
+}
+
 /** Runs above the canvas and sidebar so hiding either or changing the Host
  * filter cannot replay notices or stop monitoring another authorized Host. */
 export function watchTeamworkNotifications(getHosts: () => readonly ConnectedHost[]): () => void {
   const observed = new Map<string, ObservedSource>();
   let stopped = false;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-  const pageInBackground = () => document.visibilityState !== "visible" || !document.hasFocus();
   let focusGeneration = 0;
   const focused = () => { focusGeneration++; };
   window.addEventListener("focus", focused);
-  // Hidden or minimized Electron windows may still report a focused document.
-  // Ask the native window only on a new event, never on idle polls.
-  async function desktopInBackground() {
-    if (!isElectron()) return pageInBackground();
-    try {
-      const state = await invoke<{ visible: boolean; minimized: boolean; focused: boolean }>("desktop_window_read");
-      return state.minimized || state.visible === false || state.focused === false;
-    } catch {
-      return pageInBackground();
-    }
-  }
-
   async function deliver(source: NoticeSource, state: ObservedSource, events: NoticeEvent[], stillCurrent: () => boolean) {
     const generation = focusGeneration;
     if (!await desktopInBackground() || !stillCurrent()) return;
@@ -232,6 +233,11 @@ export function watchTeamworkNotifications(getHosts: () => readonly ConnectedHos
       if (!workflows || !stillCurrent()) return;
       state.available = true;
       const events = state.tracker.observe(workflows, workflowId => teamworkRuntime.getRun(source.target, workflowId));
+      // Start the clock even when another Host is selected or the sidebar is hidden.
+      for (const workflow of new Set(events.map(event => event.workflow))) {
+        const run = latestTeamworkRun(workflow.latestRun, teamworkRuntime.getRun(source.target, workflow.id));
+        rememberReminders(sidebarReminders(source.target.key, workflow, run));
+      }
       if (events.length) void deliver(source, state, events, stillCurrent).catch(() => undefined);
     } catch (error) {
       state.available = false;

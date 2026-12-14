@@ -7,7 +7,8 @@ import { HubHttpError } from "../http-error.js";
 import { t, useLocale } from "../i18n.js";
 import { inspectTeamworkPendingMessage, loadTeamworkPendingMessage } from "./inline-questions.js";
 import { isActiveTeamworkRun, latestTeamworkRun } from "./run-attention.js";
-import { summarizeTeamworkSidebar, teamworkSidebarStatus, type TeamworkSidebarStatus, type TeamworkSidebarStatusKind } from "./sidebar-status.js";
+import { sidebarReminders, rememberReminders, subscribeReminderChanges } from "./sidebar-reminders.js";
+import { summarizeTeamworkSidebar, type TeamworkSidebarStatus, type TeamworkSidebarStatusKind } from "./sidebar-status.js";
 import {
   deleteTeamworkDraft,
   listTeamworkWorkflows,
@@ -249,6 +250,7 @@ function TeamworkListContent({
   });
   const sourceIsCurrent = ({ source }: ListedWorkflow) => sources.some(({ target }) =>
     target.key === source.target.key && target.connection === source.target.connection);
+  const now = Date.now();
   const rows = items.map(item => {
     const target = item.source.target;
     const live = teamworkRuntime.getRun(target, item.id);
@@ -257,8 +259,21 @@ function TeamworkListContent({
     const retrying = latest?.status === "failed" && (!live ||
       (live.status === "failed" && latest.id === live.id && latest.snapshotSequence === live.snapshotSequence))
       && teamworkRuntime.isRunning(target, item.id);
-    return { item, status: teamworkSidebarStatus(item.nodes, latest), locked: isActiveTeamworkRun(latest) || retrying };
+    const reminders = sidebarReminders(target.key, item, latest, now);
+    return { item, reminders, status: reminders.status, locked: isActiveTeamworkRun(latest) || retrying };
   });
+  useEffect(() => {
+    if (!visible) return;
+    for (const { reminders } of rows) rememberReminders(reminders);
+  }, [visible, rows]);
+  const nextExpiry = rows.reduce((soonest, row) => Math.min(soonest, row.reminders.nextExpiry), Infinity);
+  useEffect(() => {
+    if (!visible) return;
+    const refresh = () => setRuntimeTick(tick => tick + 1);
+    const off = subscribeReminderChanges(refresh);
+    const timer = Number.isFinite(nextExpiry) ? setTimeout(refresh, Math.max(0, nextExpiry - Date.now())) : undefined;
+    return () => { off(); clearTimeout(timer); };
+  }, [visible, nextExpiry]);
   const aggregate = summarizeTeamworkSidebar(rows.map(row => row.status));
   const { counts } = aggregate;
   const aggregateLabel = [
@@ -372,10 +387,12 @@ function TeamworkListContent({
                 {items.length}
               </span>
             </span>
-            <span className="teamwork-sidebar-aggregate">
-              <StatusIndicator kind={aggregate.kind} label={aggregateLabel} />
-              {counts.pending > 0 && <span className="teamwork-sidebar-pending-count" aria-hidden="true">{counts.pending}</span>}
-            </span>
+            {aggregate.kind !== "idle" && (
+              <span className="teamwork-sidebar-aggregate">
+                <StatusIndicator kind={aggregate.kind} label={aggregateLabel} />
+                {counts.pending > 0 && <span className="teamwork-sidebar-pending-count" aria-hidden="true">{counts.pending}</span>}
+              </span>
+            )}
           </button>
           {create && (
             <button className="icon-button" aria-label={t("新建 Team work")} onClick={create}>
