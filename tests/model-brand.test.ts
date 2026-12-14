@@ -109,7 +109,7 @@ describe("Bot model brand", () => {
     };
     const byName = new Map(provenance.assets.map(entry => [entry.name, entry]));
     const svgs = readdirSync(dir).filter(name => name.endsWith(".svg")).sort();
-    expect(svgs).toEqual(["claude.svg", "deepseek.svg", "gemini.svg", "kimi.svg", "omp.svg", "openai.svg", "opencode.svg", "pi.svg"]);
+    expect(svgs).toEqual(["antigravity.svg", "claude.svg", "deepseek.svg", "kimi-dark.svg", "kimi.svg", "omp-color.svg", "omp.svg", "openai.svg", "opencode-dark.svg", "opencode.svg", "pi.svg"]);
     for (const file of svgs) {
       const name = file.slice(0, -4);
       const entry = byName.get(name);
@@ -117,6 +117,8 @@ describe("Bot model brand", () => {
       const digest = createHash("sha256").update(readFileSync(path.join(dir, file))).digest("hex");
       expect(entry?.sha256).toBe(digest);
     }
+    expect(byName.get("omp-color")?.license).toBe("MIT");
+    expect(byName.get("antigravity")?.url).toMatch(/antigravity-color\.svg$/);
     expect(byName.get("pi")?.license).toBeTruthy();
     expect(byName.get("pi")?.url).toBeTruthy();
     expect(byName.get("omp")?.license).toBeTruthy();

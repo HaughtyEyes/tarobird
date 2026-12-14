@@ -46,6 +46,34 @@ test("model logos follow real Gateway configuration updates on desktop and phone
         expect(mark.x - label.x - label.width).toBeGreaterThanOrEqual(5);
       }
     }
+    // The app can override the OS appearance. Brand artwork must also work
+    // offline, with a system-ink silhouette in forced colors.
+    const markFor = (id: string) => desktop.locator(`[data-bot-name="${id}"] .bot-brand-icon:visible`).first();
+    await desktop.emulateMedia({ colorScheme: "dark" });
+    await desktop.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await expect(markFor("gpt")).toHaveCSS("background-color", "rgb(0, 0, 0)");
+    await expect(markFor("claude")).toHaveCSS("background-color", "rgb(217, 119, 87)");
+    await expect(markFor("ds")).toHaveCSS("background-color", "rgb(77, 107, 254)");
+    await expect(markFor("agy")).toHaveCSS("mask-image", "none");
+    for (const id of ["agy", "kimi"]) {
+      const loaded = await markFor(id).evaluate(async el => {
+        const src = getComputedStyle(el).backgroundImage.match(/^url\("(.+)"\)$/)?.[1];
+        if (!src || !(src.startsWith("data:image/") || new URL(src).origin === location.origin)) return false;
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        return img.naturalWidth > 0;
+      });
+      expect(loaded).toBe(true);
+    }
+    const lightKimi = await markFor("kimi").evaluate(el => getComputedStyle(el).backgroundImage);
+    await desktop.evaluate(() => { document.documentElement.dataset.theme = "system"; });
+    await expect(markFor("gpt")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(markFor("kimi")).not.toHaveCSS("background-image", lightKimi);
+    await desktop.emulateMedia({ forcedColors: "active" });
+    await expect(markFor("agy")).not.toHaveCSS("mask-image", "none");
+    await expect(markFor("agy")).toHaveCSS("background-image", "none");
+    await desktop.emulateMedia({ forcedColors: "none", colorScheme: "light" });
     await expect(mobileHome(phone).locator('.mh-row').filter({ hasText: "一起讨论" }).locator('.bot-brand-icon')).toHaveCount(0);
     // A very long Bot name must preserve a readable mark and ellipsize its label.
     await hub.store.db.run("UPDATE bots SET name=? WHERE id='gpt'", ["研究与项目进度跟踪的 OpenAI 长名称助手"]);

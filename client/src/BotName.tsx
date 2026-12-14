@@ -4,13 +4,13 @@ import { configuredModelLabel, isHarnessBrand, modelBrandNames, resolveModelBran
 import { t, useLocale, type SupportedLocale } from "./i18n.js";
 import openai from "./assets/model-brands/openai.svg";
 import claude from "./assets/model-brands/claude.svg";
-import gemini from "./assets/model-brands/gemini.svg";
+import antigravity from "./assets/model-brands/antigravity.svg";
 import deepseek from "./assets/model-brands/deepseek.svg";
 import kimi from "./assets/model-brands/kimi.svg";
 import pi from "./assets/model-brands/pi.svg";
 import omp from "./assets/model-brands/omp.svg";
 import opencode from "./assets/model-brands/opencode.svg";
-const icons: Record<ModelBrand, string> = { openai, claude, gemini, deepseek, kimi, pi, omp, opencode };
+const icons: Record<ModelBrand, string> = { openai, claude, gemini: antigravity, deepseek, kimi, pi, omp, opencode };
 
 export function describeModelBrand(identity?: ModelIdentity, match = resolveModelBrand(identity)): string | undefined {
   if (!match) return undefined;

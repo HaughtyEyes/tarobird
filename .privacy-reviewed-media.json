@@ -3124,18 +3124,11 @@
       "note": "SVG source and rendered brand/model logo review; local artwork references checked, no private data or external resource references."
     },
     {
-      "path": "client/src/assets/model-brands/gemini.svg",
-      "sha256": "87d5b3c4be75a66f54c1936482a263df68185545b741129badd1b7c2449c18d3",
-      "reviewer": "codex",
-      "method": "visual-review",
-      "note": "SVG source and rendered brand/model logo review; local artwork references checked, no private data or external resource references."
-    },
-    {
       "path": "client/src/assets/model-brands/kimi.svg",
-      "sha256": "ed08131b46acf70e6e2144eceb775e74098b58ea65fa21eaee04be7b05cfe63b",
+      "sha256": "fb386854f341fa4d03ffcc21827eee59ae72ec9bb0542479177ce20ae619ddfb",
       "reviewer": "codex",
       "method": "visual-review",
-      "note": "SVG source and rendered brand/model logo review; local artwork references checked, no private data or external resource references."
+      "note": "Reviewed the rendered brand mark and SVG source. Only local artwork, no private data or external references."
     },
     {
       "path": "client/src/assets/model-brands/openai.svg",
@@ -3152,6 +3145,34 @@
       "note": "Original monochrome geometric SVG icon for oh-my-pi (omp); full SVG source reviewed, no private data or external resource references."
     },
     {
+      "path": "client/src/assets/model-brands/antigravity.svg",
+      "sha256": "652128cf55a28bb958563ee372d0bd00208d9e6fd446f523f77aafd811eef8ca",
+      "reviewer": "codex",
+      "method": "visual-review",
+      "note": "Reviewed the rendered brand mark and SVG source. Only local artwork, no private data or external references."
+    },
+    {
+      "path": "client/src/assets/model-brands/kimi-dark.svg",
+      "sha256": "74a7292aeb0220445d14c5d397d75760e2e8c6ed6a9e5fe4f3023471bf62a9ff",
+      "reviewer": "codex",
+      "method": "visual-review",
+      "note": "Reviewed the rendered brand mark and SVG source. Only local artwork, no private data or external references."
+    },
+    {
+      "path": "client/src/assets/model-brands/omp-color.svg",
+      "sha256": "d66cd359fe20f0fe8768082dfa741ee85fadd1d28145b5d2cf9d2243625265e9",
+      "reviewer": "codex",
+      "method": "visual-review",
+      "note": "Reviewed the rendered brand mark and SVG source. Only local artwork, no private data or external references."
+    },
+    {
+      "path": "client/src/assets/model-brands/opencode-dark.svg",
+      "sha256": "502ff18efbef0432d8a702481669767c0738d744d18c45d6c3bd3b776d2d6a8e",
+      "reviewer": "codex",
+      "method": "visual-review",
+      "note": "Reviewed the rendered brand mark and SVG source. Only local artwork, no private data or external references."
+    },
+    {
       "path": "client/src/assets/model-brands/pi.svg",
       "sha256": "f3d267fcef20d39070cd899a69a3644477fda23bd8ab1dfcdbb052d1578bc998",
       "reviewer": "antigravity",
@@ -3160,10 +3181,10 @@
     },
     {
       "path": "client/src/assets/model-brands/opencode.svg",
-      "sha256": "cef7fbeea1176c4a57356b7618c843ffbf5439a8def9f33d4e901639ab141580",
-      "reviewer": "antigravity",
+      "sha256": "8fb1cffb7171c85d4c12a8219250f31a397e316b53e94ca14c171452eb3efed7",
+      "reviewer": "codex",
       "method": "visual-review",
-      "note": "Monochrome geometric nested-square SVG icon for OpenCode; full 1-line SVG source reviewed, no private data or external resource references."
+      "note": "Reviewed the rendered brand mark and SVG source. Only local artwork, no private data or external references."
     },
     {
       "path": "client/src/brand/apple-touch-icon.png",
