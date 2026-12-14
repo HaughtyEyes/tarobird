@@ -71,7 +71,10 @@ test("double and triple clicks preserve counts; line and page wheel deltas becom
  const target=page.locator("canvas");await target.click({clickCount:3});
  await expect.poll(()=>page.evaluate(()=>(window as any).screenFixture.commands.filter((c:any)=>c.type==="input"&&c.event.kind==="button"&&c.event.down).map((c:any)=>c.event.clicks))).toEqual([1,2,3]);
  const wheel=await target.evaluate(el=>{const a=new WheelEvent("wheel",{deltaMode:1,deltaX:-2,deltaY:3,cancelable:true});el.dispatchEvent(a);const b=new WheelEvent("wheel",{deltaMode:2,deltaY:100,cancelable:true});el.dispatchEvent(b);return[a.defaultPrevented,b.defaultPrevented];});expect(wheel).toEqual([true,true]);
- await expect.poll(()=>page.evaluate(()=>(window as any).screenFixture.commands.filter((c:any)=>c.type==="input"&&c.event.kind==="wheel").map((c:any)=>[c.event.dx,c.event.dy]))).toEqual([[-32,2000]]);
+  // The first tick is sent immediately. The page delta follows as a separate, bounded tick.
+  await expect.poll(() => page.evaluate(() => (window as any).screenFixture.commands
+    .filter((c: any) => c.type === "input" && c.event.kind === "wheel")
+    .map((c: any) => [c.event.dx, c.event.dy]))).toEqual([[-32, 48], [0, 2000]]);
 });
 
 test("held key repeat reaches the target but IME composition keystrokes do not",async({page})=>{
@@ -118,11 +121,28 @@ test("Escape reaches the remote desktop; the explicit exit chord releases contro
  await expect(page.getByRole("button",{name:"开始控制",exact:true})).toBeEnabled();
 });
 
-test("coalesced wheel data is discarded on local release instead of leaking into a new lease",async({page})=>{
- await page.getByRole("button",{name:"开始控制",exact:true}).click();await expect(page.getByRole("button",{name:"停止控制",exact:true})).toBeVisible();
- await page.locator("canvas").evaluate(el=>{for(let i=0;i<120;i++)el.dispatchEvent(new WheelEvent("wheel",{deltaY:5,cancelable:true}));(document.querySelector('[aria-label="本地聊天草稿"]') as HTMLTextAreaElement).focus();});
- await page.waitForTimeout(60);
- expect(await page.evaluate(()=>(window as any).screenFixture.commands.filter((c:any)=>c.type==="input"&&c.event.kind==="wheel"))).toEqual([]);
+test("coalesced wheel data is discarded on local release instead of leaking into a new lease", async ({ page }) => {
+  const start = page.getByRole("button", { name: "开始控制", exact: true });
+  const canvas = page.locator("canvas");
+  const ticks = () => page.evaluate(() => (window as any).screenFixture.commands
+    .filter((c: any) => c.type === "input" && c.event.kind === "wheel")
+    .map((c: any) => c.event.dy));
+
+  await start.click();
+  await expect(page.getByRole("status")).toContainText("正在控制");
+  await canvas.evaluate(el => {
+    for (let i = 0; i < 120; i++) el.dispatchEvent(new WheelEvent("wheel", { deltaY: 5, cancelable: true }));
+    (document.querySelector('[aria-label="本地聊天草稿"]') as HTMLTextAreaElement).focus();
+  });
+  await expect(start).toBeEnabled();
+  // The first tick was already dispatched. Only the queued tail is cancelled.
+  await expect.poll(ticks).toEqual([5]);
+  await start.click();
+  await expect(page.getByRole("status")).toContainText("正在控制");
+  await canvas.evaluate(el => el.dispatchEvent(new WheelEvent("wheel", { deltaY: -7, cancelable: true })));
+  await expect.poll(ticks).toEqual([5, -7]);
+  await page.waitForTimeout(80); // More than two 34 ms TCP wheel windows.
+  expect(await ticks()).toEqual([5, -7]);
 });
 
 
@@ -784,10 +804,18 @@ test("Phase 3: adaptive TCP resolution update preserves control, updates HUD, an
   await expect(page.getByRole("button", { name: "停止控制", exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("remote-screen-phase3-adaptive-zh.png") });
 
-  // Manual Refresh frame in More screen actions requests a fresh keyframe and recovers cleanly.
+  // Refresh advances the stream generation. The focused viewer requests a fresh
+  // control lease after the new keyframe. Only an explicit Stop should end control.
+  const before = await page.evaluate(() => (window as any).screenFixture.commands.length);
   await page.getByRole("button", { name: "屏幕更多操作", exact: true }).click();
   await page.getByRole("button", { name: "刷新画面", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).screenFixture.commands.some((c: any) => c.type === "keyframe"))).toBe(true);
+  const actions = () => page.evaluate(offset => (window as any).screenFixture.commands.slice(offset)
+    .map((c: any) => c.type)
+    .filter((type: string) => ["keyframe", "control", "release"].includes(type)), before);
+  await expect.poll(actions).toEqual(["keyframe", "control"]);
+  await expect(page.getByRole("status")).toContainText("正在控制");
+  await page.getByRole("button", { name: "停止控制", exact: true }).click();
+  await expect.poll(actions).toEqual(["keyframe", "control", "release"]);
   await expect(page.getByRole("button", { name: "开始控制", exact: true })).toBeEnabled();
 });
 
