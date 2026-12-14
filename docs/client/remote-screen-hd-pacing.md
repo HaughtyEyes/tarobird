@@ -126,9 +126,12 @@ to them through [Electron sharedTexture](https://www.electronjs.org/docs/latest/
   binds the monitor device identity and physical rectangle to the
   advertised display revision. Admission, media attachment and native
   capture recheck that identity, including after a pause. The identity
-  stays private to the target. A forced display output can have a valid
-  desktop rectangle with no monitor interface. Missing or ambiguous
-  identity keeps that session on Chromium, including on resume.
+  stays private to the target. A laptop can report a forced internal
+  output with no monitor interface. Only when both Windows APIs report
+  one display and the active internal path matches the same GDI name
+  may its source and target adapter identifiers and endpoint IDs stand
+  in for that interface. A missing or ambiguous identity prevents a
+  native probe. A changed identity invalidates the old display binding.
   The producer uses a free-threaded
   [capture frame pool](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture)
   and a bounded D3D11 texture pool. A GPU copy with a fence makes each
@@ -152,7 +155,9 @@ sessions requesting 60 FPS without a separately controllable cursor
 qualify. Two consecutive 500–800 ms intervals of 22–38 real capture FPS
 trigger one comparison. Keepalives do not count. The original stream
 continues until the renderer measures at least 46 native FPS over
-500–800 ms. Recheck the original cadence, generation and live track at
+500–800 ms. If the first complete sample is too slow, allow one more
+independent sample on the same source within the existing timeout.
+Recheck the original cadence, generation and live track at
 takeover. A failed comparison or 1.8 s startup timeout retains the
 original stream. Never infer the speed of a desktop from static content.
 

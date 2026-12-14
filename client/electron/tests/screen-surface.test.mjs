@@ -266,3 +266,21 @@ test('terminal unbind releases a claimed reader even if its acknowledgement is s
   assert.equal(sources[0].stopped, true);
   assert.deepEqual(failures, []);
 });
+
+test('a slow native warm-up must still pass one full fast sample within the existing deadline', () => {
+  let time = 0;
+  const messages = [];
+  const readers = surfaceReaders(message => messages.push(message.type), () => time);
+  readers.bind({ sessionId: 'test', token: 'probe', ...hd.encode });
+  const push = () => readers.receive('probe', { displayWidth: 2560, displayHeight: 1440, close() {} });
+  push();
+  for (let i = 0; i < 15; i++) { time += 34; push(); }
+  assert.deepEqual(messages, ['surface-bound']);
+  assert.throws(() => readers.claim('test', 'probe'), /screen_surface_unavailable/);
+  for (let i = 0; i < 29; i++) { time += 17; push(); }
+  assert.deepEqual(messages, ['surface-bound']);
+  time += 17;
+  push();
+  assert.deepEqual(messages, ['surface-bound', 'surface-first']);
+  readers.claim('test', 'probe').stop();
+});

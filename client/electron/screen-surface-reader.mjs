@@ -21,6 +21,7 @@ export function surfaceReaders(send, perf = () => performance.now()) {
         this.token = undefined;
         this.first = false;
         this.frames = 0;
+        this.rechecked = false;
         this.since = undefined;
       },
       stop() {
@@ -68,8 +69,16 @@ export function surfaceReaders(send, perf = () => performance.now()) {
         // Keep the original track until the challenger actually sustains
         // 46 FPS for half a second. A resumed native track is already owned.
         if (!reader.claimed && elapsed < 500) return;
-        reader.first = true;
         const fast = reader.claimed || (elapsed <= 800 && intervals * 1000 >= elapsed * 46);
+        // GPU setup can skew the first window. Take at most one fresh
+        // sample on the same binding, within the original host deadline.
+        if (!fast && !reader.rechecked && elapsed <= 800) {
+          reader.rechecked = true;
+          reader.since = at;
+          reader.frames = 1;
+          return;
+        }
+        reader.first = true;
         send({ type: fast ? 'surface-first' : 'surface-error', token, sessionId });
         if (reader.claimed) send({ type: 'surface-accepted', token, sessionId });
       }
