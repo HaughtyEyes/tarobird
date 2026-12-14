@@ -3,6 +3,8 @@ import { settleStoppedTeamworkRun, TEAMWORK_TEXT_REPLY_CAPABILITY, type Teamwork
 import type { AdhdHost } from "../AdhdBoard.js";
 import { HubHttpError } from "../http-error.js";
 import { TeamworkOrchestrator, type TeamworkTextReplyAnswer } from "./orchestrator.js";
+import { isParticipantRun } from "./participant.js";
+import { TeamworkParticipants } from "./participant-runtime.js";
 import {
   answerRemoteTeamworkTextQuestion,
   claimTeamworkRetry,
@@ -43,6 +45,14 @@ class TeamworkRuntimeManager {
   private hostsProvider: () => AdhdHost[] = () => [];
   private conversationBindHandlers = new Map<string, BindHandler>();
   private readonly pendingBindings = new Map<string, Promise<void>>();
+  private readonly participants = new TeamworkParticipants(() => this.hostsProvider(), (target, run) => {
+    const key = runKey(target, run.workflowId);
+    const current = this.runs.get(key);
+    if (this.sessions.has(key) || (current && (current.startedAt > run.startedAt
+      || (current.id === run.id && current.cancellationAttempt !== run.cancellationAttempt)
+      || (current.id === run.id && (current.snapshotSequence ?? 0) > (run.snapshotSequence ?? 0))))) return;
+    void this.storeRun(target, run, false);
+  });
 
   setHostsProvider(getHosts: () => AdhdHost[]): void {
     this.hostsProvider = getHosts;
@@ -80,10 +90,16 @@ class TeamworkRuntimeManager {
   }
 
   /** Answer a node paused on a plain-text question, in this App or on the Host that runs it. */
-  async answerTextQuestion(target: TeamworkStorageTarget, workflowId: string, runId: string, nodeId: string, answer: TeamworkTextReplyAnswer): Promise<void> {
+  async answerTextQuestion(target: TeamworkStorageTarget, workflowId: string, runId: string, nodeId: string, answer: TeamworkTextReplyAnswer,
+    participant?: { workflow: TeamworkWorkflow; run: TeamworkRun; nodeHostKey: string },
+  ): Promise<void> {
     const session = this.sessions.get(runKey(target, workflowId));
     if (session) {
       await session.orchestrator.answerTextQuestion(nodeId, answer);
+      return;
+    }
+    if (participant && participant.workflow.id === workflowId && participant.run.id === runId && isParticipantRun(participant.run)) {
+      await this.participants.reply(target, participant.workflow, participant.run, participant.nodeHostKey, { nodeId, ...answer });
       return;
     }
     if (!isRemoteTeamwork(target)) throw new Error("teamwork_text_reply_not_waiting");
@@ -94,6 +110,24 @@ class TeamworkRuntimeManager {
     const run = this.getRun(target, workflowId);
     const session = this.sessions.get(runKey(target, workflowId));
     return !!session && (run?.status === "running" || run?.status === "watching" || session.orchestrator.retryInProgress);
+  }
+
+  readSavedDetail(target: TeamworkStorageTarget, workflow: TeamworkWorkflow) {
+    return this.participants.read(target, workflow);
+  }
+
+  watchParticipantRuns(): () => void {
+    return this.participants.watch();
+  }
+
+  async startSaved(target: TeamworkStorageTarget, workflow: TeamworkWorkflow, goal: string, onAdmitted?: () => void): Promise<TeamworkRun> {
+    if (this.sessions.has(runKey(target, workflow.id))) throw new HubHttpError(409, "teamwork_active_run");
+    const run = await this.participants.start(target, workflow, goal);
+    if (run) {
+      onAdmitted?.();
+      return run;
+    }
+    return this.start(target, workflow.id, workflowConfig(workflow), goal, onAdmitted);
   }
 
   private async persistBoundConversation(
@@ -277,13 +311,14 @@ class TeamworkRuntimeManager {
     }
   }
 
-  async stop(target: TeamworkStorageTarget, workflowId: string, run: TeamworkRun): Promise<TeamworkRun> {
+  async stop(target: TeamworkStorageTarget, workflowId: string, run: TeamworkRun, workflow?: TeamworkWorkflow): Promise<TeamworkRun> {
     const key = runKey(target, workflowId);
     const session = this.sessions.get(key);
     const current = this.runs.get(key);
     if (current?.id === run.id && current.cancellationAttempt !== run.cancellationAttempt) {
       throw new HubHttpError(409, "teamwork_stop_stale");
     }
+    if (workflow?.id === workflowId && isParticipantRun(run)) return this.participants.stop(target, workflow, run);
     const ownsRun = session && current?.id === run.id;
     const origin = ownsRun ? session.target : target;
     const remote = isRemoteTeamwork(origin);
@@ -326,6 +361,7 @@ class TeamworkRuntimeManager {
 
   async retryNode(target: TeamworkStorageTarget, workflow: TeamworkWorkflow, run: TeamworkRun, nodeId: string): Promise<void> {
     if (run.workflowId !== workflow.id || run.status !== "failed") return;
+    if (isParticipantRun(run)) await this.participants.flushFailedRun(target, workflow, run);
     const workflowId = workflow.id;
     const current = this.getRun(target, workflowId);
     const config = workflowConfig(workflow);

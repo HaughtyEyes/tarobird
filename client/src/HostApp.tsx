@@ -895,7 +895,12 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   useEffect(() => {
     const getTeamworkHosts = () => teamworkHostsRef.current;
     teamworkRuntime.setHostsProvider(getTeamworkHosts);
-    return watchTeamworkRunWrites(getTeamworkHosts);
+    const stopRunWrites = watchTeamworkRunWrites(getTeamworkHosts);
+    const stopParticipantReads = teamworkRuntime.watchParticipantRuns();
+    return () => {
+      stopRunWrites();
+      stopParticipantReads();
+    };
   }, []);
   const viewingHistory = (entry: ConnectedHost) => historyHostId === entry.host.id && networkHostBlocked(entry, localHostKey);
   // One host: no scope chrome at all (the workspace menu names it and manages

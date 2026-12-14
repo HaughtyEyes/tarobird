@@ -1,3 +1,4 @@
+import type { TeamworkParticipantRequest } from "../client-protocol/teamwork-participant.js";
 import { emptyTeamworkCancellation, type TeamworkCancellation } from "../client-protocol/teamwork-stop.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createHash } from "node:crypto";
@@ -86,7 +87,31 @@ interface RemoteReplyFile {
   file: { id: string; name: string; mime: string; size: number; sha256: string };
 }
 
-interface NodeTurnOutcome {
+export interface ParticipantStep {
+  nodeId: string;
+  round: number;
+  upstream: { edgeId: string; round: number; execution: number }[];
+}
+
+// The graph frontier and visible run are committed together. Commands already
+// handed off keep the same input references, even across parallel any-joins.
+interface ParticipantCheckpoint {
+  deliveries: [string, { round: number; execution: number }][];
+  merges: [string, string[]][];
+  frontier: [string, { triggers: string[]; upstream?: ParticipantStep["upstream"] }][];
+}
+
+export interface ParticipantExecution {
+  checkpoint?: ParticipantCheckpoint;
+  plan: TeamworkParticipantRequest;
+  finish(): Promise<void>;
+  renew(signal: AbortSignal): void;
+  perform(step: ParticipantStep, update: (state: InputReceipt & {
+    conversationId?: string; conversationTitle?: string; pendingApproval?: TeamworkPendingApproval; waiting?: boolean;
+  }) => Promise<void>, signal: AbortSignal): Promise<NodeTurnOutcome>;
+}
+
+export interface NodeTurnOutcome {
   output: string;
   messageId?: string;
   localAttachmentIds: string[];
@@ -116,22 +141,29 @@ export class HubTeamworkRunner {
     this.activeControllers.clear();
   }
 
-  async start(userId: string, workflowId: string, raw: unknown, validate?: TransactionGuard): Promise<TeamworkRun> {
+  async start(userId: string, workflowId: string, raw: unknown, validate?: TransactionGuard, participant?: ParticipantExecution): Promise<TeamworkRun> {
     const { run, workflow } = await this.workflows.admitRun(userId, workflowId, raw, async () => {
       await validate?.();
       if (this.closing) throw new HubError("hub_stopping", 503);
-    });
-    if (!workflow || this.closing) return run;
+    }, participant?.plan);
+    if (workflow) this.launch(userId, workflow, run, participant);
+    return run;
+  }
 
+  launch(userId: string, workflow: TeamworkWorkflow, run: TeamworkRun, participant?: ParticipantExecution) {
+    if (this.closing || this.activeControllers.has(run.id)) return;
     const controller = new AbortController();
     this.activeControllers.set(run.id, controller);
-    const work = this.executeRun(userId, workflow, structuredClone(run), controller).finally(() => {
+    const renew = participant && setInterval(() => {
+      if (!controller.signal.aborted) participant.renew(controller.signal);
+    }, 3_600_000).unref();
+    const work = this.executeRun(userId, workflow, structuredClone(run), controller, participant).finally(() => {
+      if (renew) clearInterval(renew);
       if (this.activeControllers.get(run.id) === controller) {
         this.activeControllers.delete(run.id);
       }
     });
     this.hooks.trackRun?.(work);
-    return run;
   }
 
   async stop(userId: string, workflowId: string, runId: string, raw: unknown, validate?: TransactionGuard): Promise<TeamworkRun> {
@@ -153,6 +185,10 @@ export class HubTeamworkRunner {
     await waiter.answer(input);
   }
 
+  async cancelParticipant(runId: string) {
+    await this.hooks.cancelWork?.(runId);
+  }
+
   async cancelStoppedWork(run: TeamworkRun): Promise<TeamworkCancellation> {
     const result = await this.hooks.cancelWork?.(run.cancellationAttempt ?? run.id) ?? emptyTeamworkCancellation();
     if (!Object.values(result).some(Boolean) && Object.values(run.nodeStates).some(node => node.lastInputClientMsgId || node.lastInputMessageId)) {
@@ -161,7 +197,7 @@ export class HubTeamworkRunner {
     return result;
   }
 
-  private async ensureLocalConversation(userId: string, workflow: TeamworkWorkflow, node: TeamworkNode, signal: AbortSignal): Promise<string> {
+  async ensureLocalConversation(userId: string, workflow: TeamworkWorkflow, node: TeamworkNode, signal: AbortSignal, bind = true): Promise<string> {
     if (node.conversationId) {
       if (node.kind === "conversation") return node.conversationId;
       const existing = await this.store.db.get<{ id: string }>(
@@ -176,7 +212,7 @@ export class HubTeamworkRunner {
         async () => signal.throwIfAborted());
     }, node.conversationId);
     const binding = { conversationId: created.id, conversationTitle: created.title };
-    await this.workflows.bindNodeConversation(userId, workflow.id, node, binding);
+    if (bind) await this.workflows.bindNodeConversation(userId, workflow.id, node, binding);
     Object.assign(node, binding);
     this.hooks.onConversationsCreated(userId, [created]);
     return created.id;
@@ -266,6 +302,19 @@ export class HubTeamworkRunner {
     await onInputUpdated({ lastInputMessageId: sent.message.id });
     this.hooks.onBotDispatchNeeded(node.botId);
 
+    return this.awaitLocalReply({ userId, workflow, node, conversationId, runId, teamworkTurn,
+      sourceKey: this.hooks.localPublicKey, messageId: sent.message.id, onInputUpdated, onApproval, signal });
+  }
+
+  /** The same completion, confirmation and approval rules apply to a prepared participant turn.
+   * A transport retry reattaches to the exact admitted input, without sending a second prompt. */
+  async awaitLocalReply({ userId, workflow, node, conversationId, runId, teamworkTurn, sourceKey,
+    messageId, onInputUpdated, onApproval, signal, validate }: {
+    userId: string; workflow: TeamworkWorkflow; node: TeamworkNode; conversationId: string;
+    runId: string; teamworkTurn?: TeamworkTurn; sourceKey: string; messageId: string;
+    onInputUpdated: InputUpdated; onApproval: PendingApprovalUpdate; signal: AbortSignal;
+    validate?: TransactionGuard;
+  }): Promise<NodeTurnOutcome> {
     let inactivity = new TeamworkReplyInactivity();
     const pollMs = Math.max(10, this.hooks.pollMs ?? HUB_POLL_MS);
     const interactiveCardMessageIds = new Set<string>();
@@ -273,7 +322,7 @@ export class HubTeamworkRunner {
     let firstProvisionalFailureAt: number | undefined;
     let checkedExecution = false;
     // The input this turn waits on. An owner reply to a text question replaces it.
-    let inputMessageId = sent.message.id;
+    let inputMessageId = messageId;
     let textPause: { output: string; messageId: string; localAttachmentIds: string[]; accepted?: boolean } | undefined;
     let textReplyBusy = false;
     const waiterKey = `${runId}:${node.id}`;
@@ -306,11 +355,11 @@ export class HubTeamworkRunner {
           conversationId,
           clientMsgId: replyClientMsgId,
           teamworkTurn,
-          teamworkWork: { sourceKey: this.hooks.localPublicKey, scopeId: runId },
+          teamworkWork: { sourceKey, scopeId: runId },
           text: answer.text,
           attachments: [],
           mentions: [node.botId],
-        }, async () => signal.throwIfAborted());
+        }, async () => { signal.throwIfAborted(); await validate?.(); });
         if (textPause === pause) await adoptInput(reply.message.id, replyClientMsgId);
         this.hooks.onBotDispatchNeeded(node.botId);
       } finally {
@@ -319,6 +368,7 @@ export class HubTeamworkRunner {
     };
     try {
       while (!signal.aborted) {
+        if (validate) await this.store.db.serial(validate);
         await sleep(Math.min(pollMs, inactivity.remainingMs), undefined, { signal });
         if (textPause) {
           inactivity.renew();
@@ -744,6 +794,7 @@ export class HubTeamworkRunner {
     workflow: TeamworkWorkflow,
     run: TeamworkRun,
     controller: AbortController,
+    participant?: ParticipantExecution,
   ): Promise<void> {
     // Read only the explicitly bound local chats. An exact remote title comes
     // from the saved canvas or the existing cross-host binding receipt.
@@ -767,17 +818,51 @@ export class HubTeamworkRunner {
       outgoing.get(edge.fromNodeId)?.push(edge);
     }
 
-    const edgeDeliveries = new Map<string, { output: string; round: number; attachmentIds: string[]; remoteFiles?: RemoteReplyFile[]; fromLocalBotId?: string }>();
+    const edgeDeliveries = new Map<string, { output: string; round: number; execution: number; attachmentIds: string[]; remoteFiles?: RemoteReplyFile[]; fromLocalBotId?: string }>();
     const edgeRounds = new Map<string, number>();
     const pendingMergeEdges = new Map<string, Set<string>>();
     const activeNodes = new Set<string>();
     const executedCounts = new Map<string, number>();
     const MAX_NODE_EXECUTIONS = 12;
+    const snapshot = participant?.checkpoint;
+    const frontier = new Map<string, { triggers: string[]; upstream?: ParticipantStep["upstream"] }>(
+      snapshot?.frontier ?? entries.map(node => [node.id, { triggers: [] }]));
+    if (snapshot) {
+      for (const [id, delivery] of snapshot.deliveries) {
+        edgeDeliveries.set(id, { ...delivery, output: "", attachmentIds: [] });
+        edgeRounds.set(id, delivery.round);
+      }
+      for (const [id, edges] of snapshot.merges) pendingMergeEdges.set(id, new Set(edges));
+      for (const [id, state] of Object.entries(run.nodeStates)) executedCounts.set(id, state.roundsCompleted);
+    }
 
     const persist = async () => {
       run.snapshotSequence = (run.snapshotSequence ?? 0) + 1;
-      const saved = await this.workflows.saveRun(userId, workflow.id, { run }, async () => controller.signal.throwIfAborted()).catch(() => undefined);
-      if (saved?.status === "stopped") controller.abort();
+      const checkpoint = participant ? JSON.stringify({
+        deliveries: [...edgeDeliveries].map(([id, { round, execution }]) => [id, { round, execution }]),
+        merges: [...pendingMergeEdges].map(([id, edges]) => [id, [...edges]]),
+        frontier: [...frontier],
+      } satisfies ParticipantCheckpoint) : undefined;
+      const copy = structuredClone(run);
+      // Never retire receipts or advance a prepared branch past a failed
+      // checkpoint. A newer independent snapshot may already include it.
+      while (!controller.signal.aborted) {
+        try {
+          const saved = await this.workflows.saveRun(userId, workflow.id, { run: copy },
+            async () => controller.signal.throwIfAborted(), checkpoint);
+          if (saved.status === "stopped") controller.abort();
+          break;
+        } catch (error) {
+          if (!participant || controller.signal.aborted) break;
+          const code = error instanceof Error && "code" in error ? String(error.code) : "";
+          if (!/^SQLITE_(BUSY|LOCKED|IOERR)(_|$)/.test(code)) {
+            controller.abort();
+            if (await this.workflows.interruptParticipant(run.id)) await this.cancelParticipant(run.id);
+            break;
+          }
+          await sleep(2_000, undefined, { signal: controller.signal }).catch(() => undefined);
+        }
+      }
     };
 
     const runNode = async (nodeId: string, triggerEdgeIds: string[]): Promise<void> => {
@@ -786,10 +871,16 @@ export class HubTeamworkRunner {
       if (!node || activeNodes.has(nodeId)) return;
       if ((executedCounts.get(nodeId) ?? 0) >= MAX_NODE_EXECUTIONS) return;
       activeNodes.add(nodeId);
+      const prior = frontier.get(nodeId);
+      const command = prior?.upstream ?? (incoming.get(nodeId) ?? []).flatMap(edge => {
+        const delivery = edgeDeliveries.get(edge.id);
+        return delivery ? [{ edgeId: edge.id, round: delivery.round, execution: delivery.execution }] : [];
+      });
+      if (participant) frontier.set(nodeId, { triggers: triggerEdgeIds, upstream: command });
       // A revision can continue through more than one forward connection.
       const revising = triggerEdgeIds.some(id => feedbackIds.has(id) || (edgeDeliveries.get(id)?.round ?? 0) > 1);
-      const startedAt = Date.now();
-      run.nodeStates[nodeId] = { ...run.nodeStates[nodeId]!, status: "running", startedAt, error: undefined, lastInputClientMsgId: undefined, lastInputMessageId: undefined };
+      const startedAt = prior?.upstream ? run.nodeStates[nodeId]?.startedAt ?? Date.now() : Date.now();
+      if (!prior?.upstream) run.nodeStates[nodeId] = { ...run.nodeStates[nodeId]!, status: "running", startedAt, error: undefined, lastInputClientMsgId: undefined, lastInputMessageId: undefined };
       for (const eid of triggerEdgeIds) {
         run.edgeStates[eid] = { ...run.edgeStates[eid]!, status: "running" };
       }
@@ -850,7 +941,7 @@ export class HubTeamworkRunner {
 
       try {
         const isRemote = !!node.hostPublicKey && node.hostPublicKey !== this.hooks.localPublicKey;
-        if (isRemote) {
+        if (isRemote && !participant) {
           // A signed reply file can be fetched only by its original sender.
           // Sending it onward would need authority from the remote source Bot,
           // which this runner cannot sign for or borrow from a local Bot.
@@ -859,7 +950,25 @@ export class HubTeamworkRunner {
             throw new Error("cross_host_source_bot_required");
           }
         }
-        const res = isRemote
+        const res = participant ? await participant.perform({
+          nodeId,
+          round: (executedCounts.get(nodeId) ?? 0) + 1,
+          upstream: command,
+        }, async ({ conversationId, conversationTitle, pendingApproval, waiting, ...input }) => {
+          controller.signal.throwIfAborted();
+          if (conversationId && conversationId !== node.conversationId) {
+            const binding = { conversationId, conversationTitle: conversationTitle ?? "" };
+            await this.workflows.bindNodeConversation(userId, workflow.id, node, binding);
+            Object.assign(node, binding);
+          }
+          const previous = run.nodeStates[nodeId]!;
+          const next = { ...previous, ...input, pendingApproval,
+            status: waiting ? "disconnected" as const : pendingApproval ? "blocked" as const : "running" as const };
+          if (JSON.stringify(next) === JSON.stringify(previous)) return;
+          run.nodeStates[nodeId] = next;
+          for (const id of triggerEdgeIds) run.edgeStates[id]!.status = waiting ? "disconnected" : "running";
+          await persist();
+        }, controller.signal) : isRemote
           ? await this.runCrossHostNodeTurn(userId, workflow, node, sourceBot!, run.id, prompt, upstreamAttachmentIds, onInputUpdated, onApproval, controller.signal)
           : await this.runLocalNodeTurn(userId, workflow, node, prompt, run.id, teamworkTurn, upstreamAttachmentIds, upstreamRemoteFiles, onInputUpdated, onApproval, controller.signal);
         controller.signal.throwIfAborted();
@@ -868,7 +977,9 @@ export class HubTeamworkRunner {
         const nextRound = (executedCounts.get(nodeId) ?? 0) + 1;
         executedCounts.set(nodeId, nextRound);
         run.nodeStates[nodeId] = {
+          ...(participant ? run.nodeStates[nodeId] : {}),
           status: "completed",
+          pendingApproval: undefined,
           startedAt,
           finishedAt,
           lastMessageId: res.messageId,
@@ -889,7 +1000,7 @@ export class HubTeamworkRunner {
         }
         const approved = isReviewLoopApproved(res.output);
         recordTeamworkOneWayReview(run, triggerEdgeIds, oneWayReviewIds, approved);
-        await persist();
+        if (!participant) await persist();
         controller.signal.throwIfAborted();
 
         const downstream = new Map<string, string[]>();
@@ -905,6 +1016,7 @@ export class HubTeamworkRunner {
           edgeDeliveries.set(edge.id, {
             output: res.output,
             round: used + 1,
+            execution: nextRound,
             attachmentIds: res.localAttachmentIds,
             remoteFiles: res.remoteFiles,
             ...(isRemote ? {} : { fromLocalBotId: node.botId }),
@@ -932,11 +1044,20 @@ export class HubTeamworkRunner {
           }
         }
         activeNodes.delete(nodeId);
+        if (participant) {
+          frontier.delete(nodeId);
+          for (const [id, triggers] of downstream) {
+            if (frontier.has(id) || (executedCounts.get(id) ?? 0) >= MAX_NODE_EXECUTIONS) downstream.delete(id);
+            else frontier.set(id, { triggers });
+          }
+          await persist();
+        }
         await Promise.all([...downstream.entries()].map(([tid, eids]) => runNode(tid, eids)));
       } catch (err) {
         activeNodes.delete(nodeId);
+        frontier.delete(nodeId);
         if (!controller.signal.aborted) {
-          const code = err instanceof Error ? err.message : "teamwork_node_failed";
+          const code = err instanceof Error ? err.message.slice(0, 500) : "teamwork_node_failed";
           run.nodeStates[nodeId] = { ...run.nodeStates[nodeId]!, status: "failed", finishedAt: Date.now(), pendingApproval: undefined, error: code };
           for (const eid of triggerEdgeIds) {
             run.edgeStates[eid] = { ...run.edgeStates[eid]!, status: "failed", error: code };
@@ -946,10 +1067,11 @@ export class HubTeamworkRunner {
       }
     };
 
-    await Promise.all(entries.map(node => runNode(node.id, [])));
+    await Promise.all([...frontier].map(([id, { triggers }]) => runNode(id, triggers)));
     if (!controller.signal.aborted) {
       finishTeamworkManualRun(run, Date.now());
       await persist();
+      if (!controller.signal.aborted) await participant?.finish();
     }
   }
 }

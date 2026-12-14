@@ -286,7 +286,6 @@ async function readRetryArtifacts(
 
 const UPSTREAM_QA_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1200;
-const NODE_RECONNECT_GRACE_MS = 12_000;
 // Bound a stalled local cache read without discarding an in-flight snapshot on a timer tick.
 const CACHE_READ_TIMEOUT_MS = 15_000;
 
@@ -496,11 +495,71 @@ export class TeamworkOrchestrator {
       ?? hosts.find(h => h.host.id === node.hostId);
   }
 
+  private trackNodeHost(node: TeamworkNode, callbacks: TeamworkOrchestratorCallbacks) {
+    const current = () => this.findHost(callbacks.getHosts(), node);
+    const original = current();
+    if (!original?.connection) throw new Error("node_host_disconnected");
+    const connection = original.connection;
+    const deviceId = connection.identity?.deviceId;
+    const publicKey = connection.identity?.hubPublicKey;
+    const registrationId = original.host.registrationId;
+    let user = connection.state.user;
+    const read = () => {
+      const host = current();
+      const nextUser = connection.state.user;
+      if (!host || host.host.publicKey !== node.hostPublicKey || host.host.registrationId !== registrationId ||
+        host.connection !== connection || host.blocked || connection.isClosed || connection.isReadOnly || connection.isAuthRejected ||
+        connection.state.routeDiagnosis?.code === "identity-mismatch" || connection.identity?.deviceId !== deviceId ||
+        connection.identity?.hubPublicKey !== publicKey || (publicKey && publicKey !== node.hostPublicKey) ||
+        (host.host.state && host.host.state !== "ready") ||
+        (user && (user.id !== nextUser?.id || user.role !== nextUser?.role))) {
+        throw new Error("node_host_disconnected");
+      }
+      user ??= nextUser;
+      return host;
+    };
+    return { connection, read };
+  }
+
+  private async waitForNodeHosts(
+    hosts: readonly ReturnType<TeamworkOrchestrator["trackNodeHost"]>[],
+    signal: AbortSignal,
+    setWaiting: (waiting: boolean) => void,
+  ): Promise<void> {
+    signal.throwIfAborted();
+    const online = () => hosts.map(host => host.read().connection!.state.status).every(status => status === "online");
+    if (online()) return;
+    await new Promise<void>((resolve, reject) => {
+      const finish = (settle: () => void) => {
+        clearInterval(timer);
+        for (const unsubscribe of subscriptions) unsubscribe();
+        signal.removeEventListener("abort", onAbort);
+        settle();
+      };
+      const onAbort = () => finish(() => reject(signal.reason));
+      const check = () => {
+        try {
+          signal.throwIfAborted();
+          if (online()) finish(resolve);
+        } catch (error) {
+          finish(() => reject(error));
+        }
+      };
+      const subscriptions = hosts.map(host => host.connection.subscribe(check));
+      const timer = setInterval(check, POLL_INTERVAL_MS);
+      signal.addEventListener("abort", onAbort, { once: true });
+      setWaiting(true);
+      check();
+    });
+    setWaiting(false);
+  }
+
   private async ensureNodeConversation(
     node: TeamworkNode,
     workflow: { id: string; name: string },
     callbacks: TeamworkOrchestratorCallbacks,
     signal: AbortSignal,
+    beforeCreate?: () => Promise<void>,
   ): Promise<{ host: AdhdHost; conversationId: string }> {
     const hosts = callbacks.getHosts();
     const host = this.findHost(hosts, node);
@@ -520,6 +579,7 @@ export class TeamworkOrchestrator {
     const connection = host.connection;
     const created = await allocateTeamworkConversation(async previous => {
       const { requestId, title } = await teamworkConversationRequest(workflow, node, previous);
+      if (beforeCreate) await beforeCreate();
       signal.throwIfAborted();
       return connection.createConversation({
         v: 1,
@@ -633,6 +693,7 @@ export class TeamworkOrchestrator {
     limit: number,
     signal: AbortSignal,
     callbacks: TeamworkOrchestratorCallbacks,
+    beforeUpload: () => Promise<void>,
   ): Promise<string[]> {
     if (artifacts.length === 0) return [];
     const connection = targetHost.connection;
@@ -664,6 +725,7 @@ export class TeamworkOrchestrator {
         const mime = blob.type || art.mime || "application/octet-stream";
         const name = art.mime.startsWith("image/") ? imageExportFilename(art.name, mime) : art.name;
         const file = new File([blob], name, { type: mime });
+        await beforeUpload();
         const uploadedId = await uploadFile(connection, targetConversationId, file, () => {}, { signal }).catch(cause => {
           signal.throwIfAborted();
           throw new Error(t("附件上传失败：{0}", label), { cause });
@@ -682,7 +744,8 @@ export class TeamworkOrchestrator {
 
   private async sendNodeInput(target: TeamworkNode, sources: readonly TeamworkNode[], hosts: AdhdHost[],
     intent: Pick<TeamworkHandoffIntent, "conversationId" | "clientMsgId" | "text" | "attachments">, signal: AbortSignal,
-    workflowTurn = false, work?: TeamworkWorkBinding): Promise<boolean> {
+    workflowTurn = false, work?: TeamworkWorkBinding, beforeDispatch?: () => Promise<void>): Promise<boolean> {
+    if (beforeDispatch) await beforeDispatch();
     const targetHost = this.findHost(hosts, target);
     const conn = targetHost?.connection;
     if (!conn || targetHost.blocked || conn.state.status !== "online") throw new Error("teamwork_target_offline");
@@ -690,11 +753,21 @@ export class TeamworkOrchestrator {
       && sources.findIndex(other => other.hostPublicKey === n.hostPublicKey && other.botId === n.botId) === i);
     const waitForBackground = workflowTurn && conn.state.hostCapabilities?.includes(TEAMWORK_BACKGROUND_CAPABILITY) === true;
     const teamworkWork = conn.state.hostCapabilities?.includes(TEAMWORK_STOP_CAPABILITY) ? work : undefined;
+    const postDispatch = async (route: string, body: unknown) => {
+      signal.throwIfAborted();
+      try {
+        await conn.http(route, { method: "POST", signal, body: JSON.stringify(body) });
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!beforeDispatch || !transientUploadError(error)) throw error;
+        // A lost HTTP receipt can follow an accepted turn. Let the reply
+        // waiter reconcile this same input without sending the POST again.
+      }
+    };
     signal.throwIfAborted();
     if (!remote.length) {
       if (waitForBackground || teamworkWork) {
-        await conn.http("/api/teamworks/dispatch", { method: "POST", signal,
-          body: JSON.stringify({ ...intent, targetBot: target.botId, teamworkWork }) });
+        await postDispatch("/api/teamworks/dispatch", { ...intent, targetBot: target.botId, teamworkWork });
       } else {
         await conn.send({ v: 1, type: "message.send", ...intent, mentions: [target.botId] });
       }
@@ -706,6 +779,7 @@ export class TeamworkOrchestrator {
       sources: remote.map(n => ({ hostPublicKey: n.hostPublicKey, botId: n.botId })) };
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(networkCanonical(handoff)));
     const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+    if (beforeDispatch) await beforeDispatch();
     const proofs = await Promise.all(remote.map(async node => {
       const source = this.findHost(hosts, node);
       if (!source?.connection || source.blocked || source.connection.state.status !== "online") throw new Error("teamwork_source_offline");
@@ -713,8 +787,8 @@ export class TeamworkOrchestrator {
         body: JSON.stringify({ sourceBot: node.botId, targetKey: target.hostPublicKey, targetBot: target.botId,
           conversationId: intent.conversationId, clientMsgId: intent.clientMsgId, digest }) });
     }));
-    signal.throwIfAborted();
-    await conn.http("/api/teamworks/handoff", { method: "POST", signal, body: JSON.stringify({ intent: handoff, proofs }) });
+    if (beforeDispatch) await beforeDispatch();
+    await postDispatch("/api/teamworks/handoff", { intent: handoff, proofs });
     return waitForBackground;
   }
 
@@ -732,39 +806,59 @@ export class TeamworkOrchestrator {
     callbacks: TeamworkOrchestratorCallbacks;
   }): Promise<{ output: string; messageId?: string; artifacts: TeamworkArtifactRef[] }> {
     input.signal.throwIfAborted();
+    const setWaiting = (waiting: boolean) => {
+      const previous = input.run.nodeStates[input.node.id]!;
+      const status = waiting ? "disconnected" : previous.pendingApproval ? "blocked" : "running";
+      if (input.signal.aborted || previous.status === status) return;
+      input.run.nodeStates[input.node.id] = { ...previous, status };
+      input.callbacks.onRunUpdate({ ...input.run, nodeStates: { ...input.run.nodeStates } });
+    };
+    const target = this.trackNodeHost(input.node, input.callbacks);
+    const upstreamNodes = (input.upstreamInputs ?? []).map(item => item.fromNode);
+    const remoteNodes = upstreamNodes.filter(node => node.hostPublicKey !== input.node.hostPublicKey);
+    const hosts = [target, ...Array.from(new Map(remoteNodes.map(node => [node.hostPublicKey, node])).values(),
+      node => this.trackNodeHost(node, input.callbacks))];
+    const beforeDispatch = () => this.waitForNodeHosts(hosts, input.signal, setWaiting);
+    await beforeDispatch();
     if (input.upstreamInputs?.length) {
-      const checks = await checkTeamworkCrossHostPermissions(
-        [input.node, ...input.upstreamInputs.map(item => item.fromNode)],
-        input.upstreamInputs.map(item => item.edge),
-        input.callbacks.getHosts(),
-      );
-      input.signal.throwIfAborted();
-      if (checks.some(check => check.status !== "allowed")) throw new Error("teamwork_cross_host_grant_required");
+      for (;;) {
+        const epochs = hosts.map(host => host.connection.sessionEpoch);
+        const checks = await checkTeamworkCrossHostPermissions(
+          [input.node, ...upstreamNodes], input.upstreamInputs.map(item => item.edge), input.callbacks.getHosts(),
+        );
+        await beforeDispatch();
+        if (hosts.some((host, index) => host.connection.sessionEpoch !== epochs[index])) continue;
+        if (checks.some(check => check.status !== "allowed")) throw new Error("teamwork_cross_host_grant_required");
+        break;
+      }
     }
     const { host, conversationId } = await this.ensureNodeConversation(
       input.node,
       { id: input.run.workflowId, name: input.workflow.name },
       input.callbacks,
       input.signal,
+      beforeDispatch,
     );
     const conn = host.connection!;
     const clientMsgId = teamworkInputClientMsgId(input.node, conversationId);
-    const needsSignedHandoff = input.upstreamInputs?.some(item => item.fromNode.hostPublicKey !== input.node.hostPublicKey);
     const attachments = await this.prepareTargetAttachments(
       input.upstreamArtifacts ?? [],
       host,
       conversationId,
-      needsSignedHandoff ? TEAMWORK_HANDOFF_ATTACHMENT_LIMIT : MESSAGE_ATTACHMENT_LIMIT,
+      remoteNodes.length ? TEAMWORK_HANDOFF_ATTACHMENT_LIMIT : MESSAGE_ATTACHMENT_LIMIT,
       input.signal,
       input.callbacks,
+      beforeDispatch,
     );
 
-    input.signal.throwIfAborted();
+    await beforeDispatch();
+    const work = await input.callbacks.bindWork?.(input.run, input.node.hostPublicKey, input.signal);
+    await beforeDispatch();
+    const dispatchEpoch = conn.sessionEpoch;
     input.run.nodeStates[input.node.id] = { ...input.run.nodeStates[input.node.id]!, lastInputClientMsgId: clientMsgId, lastInputMessageId: undefined };
     input.callbacks.onRunUpdate({ ...input.run, nodeStates: { ...input.run.nodeStates } });
-    const hostWaitsForBackground = await this.sendNodeInput(input.node, (input.upstreamInputs ?? []).map(item => item.fromNode), input.callbacks.getHosts(),
-      { clientMsgId, conversationId, text: input.prompt(), attachments }, input.signal, true,
-      await input.callbacks.bindWork?.(input.run, input.node.hostPublicKey, input.signal));
+    const hostWaitsForBackground = await this.sendNodeInput(input.node, upstreamNodes, input.callbacks.getHosts(),
+      { clientMsgId, conversationId, text: input.prompt(), attachments }, input.signal, true, work, beforeDispatch);
     input.signal.throwIfAborted();
 
     const observedConfirmations = new Set<string>();
@@ -784,8 +878,10 @@ export class TeamworkOrchestrator {
 
     return await new Promise<{ output: string; messageId?: string; artifacts: TeamworkArtifactRef[] }>((resolve, reject) => {
       let settled = false;
-      let reconnectDeadline: number | undefined;
-      let cacheReadStartedAt: number | undefined;
+      let disconnected = false;
+      let sessionEpoch = dispatchEpoch;
+      let observation = 0;
+      let cacheRead: { startedAt: number } | undefined;
       let checkingLegacyResult = false;
       let checkingExecution = false;
       const finish = (fn: () => void) => {
@@ -803,15 +899,16 @@ export class TeamworkOrchestrator {
       const checkInputStatus = async () => {
         if (typeof conn.http !== "function") return false;
         checkingExecution = true;
+        const revision = observation;
         const request = queueRequest([input.signal], 6_000);
         try {
           const params = new URLSearchParams({ conversationId, botId: input.node.botId, clientMsgId: watchClientMsgId });
           const result = await request.wait(conn.http<{ state?: unknown }>(`/api/teamworks/input-status?${params}`, { signal: request.signal }));
-          if (settled || !canInspectReply(this.findHost(input.callbacks.getHosts(), input.node))) return false;
+          if (!isCurrentObservation(revision)) return true;
           return inactivity.keepWaiting(result?.state);
         } catch (error) {
           // A brief transport failure leaves ownership unresolved. A missing route on an old Host does not.
-          return !input.signal.aborted && transientUploadError(error) && inactivity.keepWaiting("unknown");
+          return !isCurrentObservation(revision) || transientUploadError(error) && inactivity.keepWaiting("unknown");
         } finally {
           request.dispose();
           checkingExecution = false;
@@ -819,23 +916,22 @@ export class TeamworkOrchestrator {
       };
 
       const inspect = async (executionChecked = false) => {
-        if (settled || checkingLegacyResult || checkingExecution) return;
-        const latestHost = this.findHost(input.callbacks.getHosts(), input.node);
-        if (!canInspectReply(latestHost)) return;
+        if (!canInspectReply() || checkingLegacyResult || checkingExecution) return;
+        const revision = observation;
         const checkingDeadline = !inactivity.remainingMs;
-        if (cacheReadStartedAt !== undefined) {
-          if (checkingDeadline && Date.now() - cacheReadStartedAt >= CACHE_READ_TIMEOUT_MS) {
-            if (await checkInputStatus() || settled || !canInspectReply(this.findHost(input.callbacks.getHosts(), input.node))) return;
-            if (cacheReadStartedAt !== undefined) finish(() => reject(new Error("node_reply_timeout")));
+        if (cacheRead) {
+          if (checkingDeadline && Date.now() - cacheRead.startedAt >= CACHE_READ_TIMEOUT_MS) {
+            if (await checkInputStatus() || !isCurrentObservation(revision)) return;
+            if (cacheRead) finish(() => reject(new Error("node_reply_timeout")));
             else await inspect(true);
           }
           return;
         }
 
-        cacheReadStartedAt = Date.now();
+        const reading = cacheRead = { startedAt: Date.now() };
         const messages = await conn.cache.messages(conversationId).catch(() => [] as Message[]);
-        cacheReadStartedAt = undefined;
-        if (settled || checkingExecution || !canInspectReply(this.findHost(input.callbacks.getHosts(), input.node))) return;
+        if (cacheRead === reading) cacheRead = undefined;
+        if (!isCurrentObservation(revision) || checkingExecution) return;
         if (textPause && inspectTextPause(messages)) return;
         const newBotMessages = repliesToInput(messages, watchClientMsgId, input.node.botId, watchMessageId);
         for (const reply of newBotMessages) {
@@ -925,7 +1021,10 @@ export class TeamworkOrchestrator {
               });
             }
 
-            if (settled || input.signal.aborted) return;
+            if (!isCurrentObservation(revision)) {
+              if (input.workflow.questionPolicy === "upstream_resolve" && input.upstreamNode) manualQuestions.add(pendingQ.messageId);
+              return;
+            }
             const resolved = resolveAutonomousAskUserQuestion(
               pendingQInput,
               {
@@ -1016,11 +1115,13 @@ export class TeamworkOrchestrator {
             checkingLegacyResult = true;
             try {
               const count = await legacyBackgroundTaskCount(conn, completed, input.signal);
+              if (!isCurrentObservation(revision)) return;
               if (count !== 0 || !final && !artifacts.length) {
                 const inputId = newBotMessages[0]?.replyTo;
                 const fresh = count === 1 && inputId
                   ? await readLegacyTurnReplies(conn, conversationId, inputId, watchClientMsgId, input.node.botId, input.signal)
                   : undefined;
+                if (!isCurrentObservation(revision)) return;
                 const latest = fresh ?? [];
                 if (latest.some(reply => reply.blocks.some(block => block.type === "card" && isTeamworkConfirmationCard(block)))) return;
                 const stillActive = latest.some(reply => reply.status === "pending" || reply.status === "streaming" || hasActiveRunCard(reply.blocks))
@@ -1035,6 +1136,7 @@ export class TeamworkOrchestrator {
                   && await legacyBackgroundTaskCount(conn, freshCompleted, input.signal) === 1
                   ? await legacyReviewedReply(conn, freshCompleted, input.signal)
                   : undefined;
+                if (!isCurrentObservation(revision)) return;
                 if (result === "pending" && !expired) return;
                 if (!result || result === "pending") {
                   finish(() => reject(new Error(t("未确认后台任务的最终结果。尚未交付给下游，请在节点对话中查看结果。"))));
@@ -1044,7 +1146,7 @@ export class TeamworkOrchestrator {
                 artifacts = extractMessageArtifacts(freshCompleted, input.node.hostPublicKey);
               }
             } catch (error) {
-              finish(() => reject(error));
+              if (isCurrentObservation(revision)) finish(() => reject(error));
               return;
             } finally {
               checkingLegacyResult = false;
@@ -1099,6 +1201,7 @@ export class TeamworkOrchestrator {
         const pause = textPause;
         if (settled || !pause || answer.messageId !== pause.messageId) throw new Error("teamwork_text_reply_not_waiting");
         if (textAnswerBusy) throw new Error("teamwork_text_reply_busy");
+        if (!canInspectReply()) throw new Error("teamwork_target_offline");
         if (answer.text === undefined) {
           finish(() => resolve({ output: pause.output, messageId: pause.messageId, artifacts: pause.artifacts }));
           return;
@@ -1108,7 +1211,8 @@ export class TeamworkOrchestrator {
           const replyClientMsgId = makeClientId("twreply");
           const waits = await this.sendNodeInput(input.node, [], input.callbacks.getHosts(),
             { clientMsgId: replyClientMsgId, conversationId, text: answer.text, attachments: [] }, input.signal, true,
-            await input.callbacks.bindWork?.(input.run, input.node.hostPublicKey, input.signal));
+            await input.callbacks.bindWork?.(input.run, input.node.hostPublicKey, input.signal),
+            () => this.waitForNodeHosts([target], input.signal, setWaiting));
           if (!settled && textPause === pause) adoptInput(replyClientMsgId, undefined, waits);
         } finally {
           textAnswerBusy = false;
@@ -1136,28 +1240,40 @@ export class TeamworkOrchestrator {
         return false;
       };
 
-      const canInspectReply = (latestHost: AdhdHost | undefined) => {
-        const now = Date.now();
-        if (!latestHost || latestHost.connection !== conn || latestHost.blocked || conn.isReadOnly || conn.isClosed ||
-          (reconnectDeadline !== undefined && now >= reconnectDeadline)) {
-          finish(() => reject(new Error("node_host_disconnected")));
+      const canInspectReply = () => {
+        if (settled) return false;
+        try {
+          target.read();
+          const online = conn.state.status === "online";
+          const reauthenticated = sessionEpoch !== conn.sessionEpoch;
+          if (!online || (disconnected || reauthenticated) && conn.state.syncProgress) {
+            if (!disconnected) {
+              disconnected = true;
+              observation++;
+              cacheRead = undefined;
+              setWaiting(true);
+            }
+            return false;
+          }
+          if (disconnected || reauthenticated) {
+            if (conn.hasLiveConversation?.(conversationId) === false) throw new Error("node_host_disconnected");
+            // Read the original input from the newly synchronized cache. The
+            // reply inactivity window measures how long we could observe it.
+            disconnected = false;
+            sessionEpoch = conn.sessionEpoch;
+            observation++;
+            cacheRead = undefined;
+            inactivity.renew();
+            setWaiting(false);
+          }
+          return true;
+        } catch (error) {
+          finish(() => reject(error));
           return false;
         }
-        if (conn.state.status !== "online") {
-          // The Host owns the accepted turn. Keep watching its original input
-          // across a brief transport outage and let the connection resync it.
-          reconnectDeadline ??= now + NODE_RECONNECT_GRACE_MS;
-          return false;
-        }
-        reconnectDeadline = undefined;
-        return true;
       };
-
-      const inspectWhenConnected = () => {
-        if (settled) return;
-        if (conn.state.status === "online") void inspect();
-        else canInspectReply(this.findHost(input.callbacks.getHosts(), input.node));
-      };
+      const isCurrentObservation = (revision: number) => canInspectReply() && revision === observation;
+      const inspectWhenConnected = () => { void inspect(); };
       const unsubscribe = conn.subscribe(inspectWhenConnected);
       const timer = setInterval(inspectWhenConnected, POLL_INTERVAL_MS);
       inspectWhenConnected();
@@ -1262,6 +1378,7 @@ export class TeamworkOrchestrator {
         ...run.nodeStates[nodeId]!,
         status: "running",
         startedAt,
+        finishedAt: undefined,
         error: undefined,
         pendingApproval: undefined,
       };
@@ -1506,7 +1623,7 @@ export class TeamworkOrchestrator {
         : [];
       const edge = handoff?.edge;
       inFlight.add(target.id);
-      run.nodeStates[target.id] = { ...run.nodeStates[target.id]!, status: "running", startedAt, error: undefined, pendingApproval: undefined };
+      run.nodeStates[target.id] = { ...run.nodeStates[target.id]!, status: "running", startedAt, finishedAt: undefined, error: undefined, pendingApproval: undefined };
       if (handoff) run.edgeStates[handoff.edge.id] = { ...run.edgeStates[handoff.edge.id]!, status: "running", preview: handoff.output.output.slice(0, 140), error: undefined };
       emit();
       try {
@@ -1820,6 +1937,7 @@ export class TeamworkOrchestrator {
         ...input.run.nodeStates[targetNode.id]!,
         status: "running",
         startedAt,
+        finishedAt: undefined,
         error: undefined,
         pendingApproval: undefined,
         lastInputClientMsgId: undefined,
@@ -1918,8 +2036,9 @@ export class TeamworkOrchestrator {
       if (!started) throw err;
       const code = err instanceof Error ? err.message : "teamwork_retry_failed";
       for (const id of visitedInRetry) {
-        if (input.run.nodeStates[id]?.status === "running") {
-          input.run.nodeStates[id] = { ...input.run.nodeStates[id]!, status: "failed", finishedAt: Date.now(), error: code };
+        const node = input.run.nodeStates[id];
+        if (node?.status === "running" || node?.status === "disconnected" && node.startedAt !== undefined && node.finishedAt === undefined) {
+          input.run.nodeStates[id] = { ...node, status: "failed", finishedAt: Date.now(), error: code };
           for (const edge of incomingMap.get(id) ?? []) {
             if (input.run.edgeStates[edge.id]?.status === "running") {
               input.run.edgeStates[edge.id] = { ...input.run.edgeStates[edge.id]!, status: "failed", error: code };

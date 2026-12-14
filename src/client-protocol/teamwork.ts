@@ -289,7 +289,8 @@ export type TeamworkRun = z.infer<typeof teamworkRunSnapshotSchema>;
 export function settleStoppedTeamworkRun(run: TeamworkRun, finishedAt = run.finishedAt ?? run.startedAt): TeamworkRun {
   const nodeStates = { ...run.nodeStates };
   for (const [id, node] of Object.entries(run.nodeStates)) {
-    if (node.status === "running" || node.status === "queued" || node.status === "blocked") {
+    if (node.status === "running" || node.status === "queued" || node.status === "blocked" ||
+      node.status === "disconnected" && node.startedAt !== undefined && node.finishedAt === undefined) {
       // Keep Team work v1 readable by older clients. The reason distinguishes
       // an interrupted handoff from idle nodes which were never started.
       nodeStates[id] = { ...node, status: "idle", finishedAt, error: TEAMWORK_STOPPED, pendingApproval: undefined };
@@ -299,7 +300,7 @@ export function settleStoppedTeamworkRun(run: TeamworkRun, finishedAt = run.fini
   }
   const edgeStates = { ...run.edgeStates };
   for (const [id, edge] of Object.entries(run.edgeStates)) {
-    if (edge.status === "running") edgeStates[id] = { ...edge, status: "idle", error: TEAMWORK_STOPPED };
+    if (edge.status === "running" || edge.status === "disconnected") edgeStates[id] = { ...edge, status: "idle", error: TEAMWORK_STOPPED };
   }
   return { ...run, status: "stopped", finishedAt, nodeStates, edgeStates };
 }

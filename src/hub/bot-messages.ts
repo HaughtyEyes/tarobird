@@ -606,6 +606,13 @@ export class BotMessages {
     });
   }
 
+  /** Recheck the exact edge inside the transaction admitting the prepared step.
+   * The signature is verified by authorizePassport before the transaction. */
+  async requireParticipantGrant(proof: BotPassport, botId: string, conversationId: string) {
+    await this.allowed(proof, botId, conversationId);
+    await this.requireTeamworkRecipient(conversationId, botId);
+  }
+
   async admitTeamworkHandoff(userId: string, raw: unknown, guard: Guard): Promise<{ messageId: string }> {
     const { intent, proofs } = teamworkHandoffSchema.parse(raw);
     if (intent.targetKey !== this.auth.publicKey || proofs.length !== intent.sources.length || isBotControl(intent.text)) {
