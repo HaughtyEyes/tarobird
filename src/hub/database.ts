@@ -745,6 +745,10 @@ CREATE TABLE IF NOT EXISTS teamwork_plans (
   run_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, device_id TEXT NOT NULL, coordinator TEXT NOT NULL,
   plan_json TEXT NOT NULL, digest TEXT NOT NULL, checkpoint TEXT, touched INTEGER NOT NULL, sealed INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS teamwork_pending_seals (
+  run_id TEXT NOT NULL REFERENCES teamwork_plans(run_id) ON DELETE CASCADE, target_key TEXT NOT NULL,
+  retry_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(run_id,target_key)
+);
 CREATE TABLE IF NOT EXISTS teamwork_steps (
   run_id TEXT NOT NULL REFERENCES teamwork_plans(run_id) ON DELETE CASCADE, node_id TEXT NOT NULL,
   round INTEGER NOT NULL, command TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(run_id,node_id,round)

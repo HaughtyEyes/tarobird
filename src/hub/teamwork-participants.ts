@@ -72,6 +72,9 @@ const unreachable = (error: unknown) => error instanceof HubError && error.code 
 export class HubTeamworkParticipants {
   private readonly pending = new Map<string, AbortController>();
   private readonly closing = new AbortController();
+  private sealTimer?: NodeJS.Timeout;
+  private flushingSeals = false;
+  private moreSeals = false;
   constructor(
     private readonly store: HubStore,
     private readonly workflows: HubTeamworkWorkflows,
@@ -88,6 +91,7 @@ export class HubTeamworkParticipants {
   private get db() { return this.store.db; }
   close() {
     this.closing.abort();
+    clearTimeout(this.sealTimer);
     for (const controller of this.pending.values()) controller.abort();
   }
 
@@ -172,7 +176,7 @@ export class HubTeamworkParticipants {
     return {
       plan,
       perform: (step, update, signal) => this.perform(plan, step, update, signal),
-      finish: () => this.finish(plan),
+      finish: async () => this.scheduleSeals(),
       renew: signal => {
         const peers = new Set(plan.config.nodes.map(node => node.hostPublicKey));
         peers.delete(this.key);
@@ -184,6 +188,7 @@ export class HubTeamworkParticipants {
   }
 
   async resume() {
+    this.scheduleSeals();
     const rows = await this.db.serial(() => this.db.all<PlanRow & { run_id: string; workflow_id: string; run_json: string; checkpoint: string | null }>(
       `SELECT p.*, r.run_json, r.workflow_id FROM teamwork_plans p JOIN teamwork_runs r ON r.id=p.run_id AND r.owner_id=p.owner_id
        WHERE p.coordinator=? AND r.status='running' AND r.headless=1 AND r.retry_claim_id IS NULL AND p.sealed=0`, [this.key]));
@@ -241,6 +246,56 @@ export class HubTeamworkParticipants {
       coordinator: row.coordinator, digest: row.digest };
     await this.validate(plan);
     return plan;
+  }
+
+  // A seal is idempotent and cannot launch work. Keep at most one bounded
+  // batch in flight. A slow or sleeping peer must not delay Host startup.
+  private scheduleSeals(delay = 0) {
+    if (this.closing.signal.aborted) return;
+    if (this.flushingSeals) { this.moreSeals = true; return; }
+    clearTimeout(this.sealTimer);
+    this.sealTimer = setTimeout(() => {
+      this.flushingSeals = true;
+      this.moreSeals = false;
+      let next: number | undefined = 30_000;
+      this.hooks.track(this.flushSeals().then(ms => { next = ms; }).finally(() => {
+        this.flushingSeals = false;
+        if (this.moreSeals) this.scheduleSeals();
+        else if (next !== undefined) this.scheduleSeals(next);
+      }));
+    }, delay).unref();
+  }
+
+  private async flushSeals(): Promise<number | undefined> {
+    const now = Date.now();
+    const rows = await this.db.serial(() => this.db.all<{
+      run_id: string; digest: string; target_key: string; attempts: number;
+    }>(`SELECT s.run_id,p.digest,s.target_key,s.attempts FROM teamwork_pending_seals s
+        JOIN teamwork_plans p ON p.run_id=s.run_id
+        WHERE p.coordinator=? AND p.sealed=1 AND p.touched>=? AND s.retry_at<=?
+        ORDER BY s.retry_at LIMIT 8`, [this.key, now - PLAN_IDLE_MS, now]));
+    await Promise.all(rows.map(async row => {
+      const { run_id: runId, digest, target_key: target } = row;
+      const signal = this.closing.signal;
+      if (signal.aborted) return;
+      try {
+        const response = await this.hooks.request(target, { runId, digest, op: { action: "seal" } }, signal);
+        z.object({ ok: z.literal(true) }).parse(response);
+      } catch {
+        if (signal.aborted) return;
+        const delay = Math.min(300_000, 2_000 * 2 ** Math.min(row.attempts, 8));
+        await this.db.serial(() => this.db.run(
+          "UPDATE teamwork_pending_seals SET attempts=attempts+1,retry_at=? WHERE run_id=? AND target_key=?",
+          [Date.now() + delay, runId, target]));
+        return;
+      }
+      await this.db.serial(() => this.db.run("DELETE FROM teamwork_pending_seals WHERE run_id=? AND target_key=?", [runId, target]));
+    }));
+    const next = await this.db.serial(() => this.db.get<{ retry_at: number }>(
+      `SELECT s.retry_at FROM teamwork_pending_seals s JOIN teamwork_plans p ON p.run_id=s.run_id
+       WHERE p.coordinator=? AND p.sealed=1 AND p.touched>=? ORDER BY s.retry_at LIMIT 1`,
+      [this.key, Date.now() - PLAN_IDLE_MS]));
+    return next && Math.max(0, next.retry_at - Date.now());
   }
 
   private async finish(plan: Plan) {

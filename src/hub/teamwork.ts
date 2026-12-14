@@ -362,8 +362,19 @@ export class HubTeamworkWorkflows {
       }
       await this.writeRun(userId, run, false, active ? retryClaimId : undefined);
       if (checkpoint) {
-        await this.db.run("UPDATE teamwork_plans SET checkpoint=?, touched=? WHERE run_id=? AND sealed=0",
-          [active ? checkpoint : null, Date.now(), run.id]);
+        if (!active && this.localKey) {
+          // The terminal snapshot may become visible just before shutdown. Retire
+          // local authority and remember every peer acknowledgement still owed
+          // in this same commit, without retaining the graph or any step output.
+          await this.db.run(`INSERT OR IGNORE INTO teamwork_pending_seals(run_id,target_key)
+            SELECT p.run_id,t.target_key FROM teamwork_plans p JOIN teamwork_participants t
+              ON t.source_key=p.coordinator AND t.scope_id=p.run_id AND t.target_scope=p.run_id
+            WHERE p.run_id=? AND p.coordinator=? AND p.sealed=0`, [run.id, this.localKey]);
+          await sealTeamworkPlan(this.db, { sourceKey: this.localKey, scopeId: run.id });
+        } else {
+          await this.db.run("UPDATE teamwork_plans SET checkpoint=?, touched=? WHERE run_id=? AND sealed=0",
+            [checkpoint, Date.now(), run.id]);
+        }
       }
       return run;
     });

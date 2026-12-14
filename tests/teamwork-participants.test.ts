@@ -25,8 +25,10 @@ async function setup() {
     const host = await HubServer.start({ stateDir: path.join(root, name) });
     hosts.push(host);
     await host.profile.update({ name, revision: 0 });
-    await host.store.db.run("INSERT INTO bots(id,name,engine,secret_hash) VALUES('bot',?,'codex',?)", [name, hashSecret("fixture")]);
-    await host.store.db.run("INSERT INTO devices VALUES('device','owner','Test','desktop',?,0,0,0,NULL)", [host.auth.publicKey]);
+    await host.store.db.transaction(async () => {
+      await host.store.db.run("INSERT INTO bots(id,name,engine,secret_hash) VALUES('bot',?,'codex',?)", [name, hashSecret("fixture")]);
+      await host.store.db.run("INSERT INTO devices VALUES('device','owner','Test','desktop',?,0,0,0,NULL)", [host.auth.publicKey]);
+    });
     return host;
   })) as [HubServer, HubServer];
   const nonce = randomBytes(32).toString("base64url");
@@ -35,10 +37,10 @@ async function setup() {
       state: "active", routes: [], protocol: 2, revoked: false })), devices: [], blockedBindings: [], revokedMembers: [] });
   const membership = { manifest, signature: a.auth.signNetworkManifest(manifest) };
   for (const hub of [a, b]) {
-    await hub.store.db.run("INSERT INTO meta(key,value) VALUES('private-network:v1',?)", [JSON.stringify({
+    await hub.store.db.serial(() => hub.store.db.run("INSERT INTO meta(key,value) VALUES('private-network:v1',?)", [JSON.stringify({
       v: 1, routes: [], membership, imported: {}, revokedMembers: [], revokedHosts: [], retiredNetworks: [], admissions: [],
       peers: [], proofs: [], intents: {}, lastSyncedAt: Date.now(), waiting: false,
-    })]);
+    })]));
     const peer = hub === a ? b : a;
     hub.crossHostGroups.registerPeer({ hostId: "peer", publicKey: peer.auth.publicKey, hostName: "Peer", url: peer.url });
     await hub.botMessages.grant({ sourceHost: hub === a ? "Editor" : "Writer", sourceBot: "bot", targetBot: "bot" }, guard);
@@ -212,3 +214,32 @@ it("isolates an unreadable checkpoint on startup, without replaying its original
   const fresh = await restarted.store.createConversation("owner", ["bot"], "Another job", "another_job");
   expect(fresh.id).toBeTruthy();
 }, 15_000);
+
+it("retries a lost final seal after coordinator shutdown without replaying any node", async () => {
+  const { a, b, act, request, inputs, reply, latest, restartCoordinator } = await setup();
+  const call = a.crossHostGroups.teamworkRequest.bind(a.crossHostGroups);
+  let interrupted = false;
+  vi.spyOn(a.crossHostGroups, "teamworkRequest").mockImplementation(async (...args) => {
+    if ((args[1] as { op: { action: string } }).op.action === "seal") {
+      interrupted = true;
+      throw new HubError("teamwork_peer_unreachable", 503);
+    }
+    return call(...args);
+  });
+  await act(b, "prepare");
+  await act(a, "start");
+  await reply(0, "One");
+  await reply(1, "Two");
+  await reply(2, "Three");
+  await expect.poll(() => interrupted, { timeout: 6_000 }).toBe(true);
+  expect((await latest())?.status).toBe("completed");
+  const sealed = () => b.store.db.get("SELECT sealed,plan_json FROM teamwork_plans WHERE run_id=?", [request.runId]);
+  expect(await sealed()).toMatchObject({ sealed: 0 });
+  await b.store.db.run("UPDATE devices SET revoked=1 WHERE id='device'");
+  const restarted = await restartCoordinator();
+  await expect.poll(sealed, { timeout: 8_000 }).toEqual({ sealed: 1, plan_json: "{}" });
+  await expect.poll(() => restarted.store.db.get("SELECT 1 FROM teamwork_pending_seals WHERE run_id=?", [request.runId]))
+    .toBeUndefined();
+  expect((await latest())?.status).toBe("completed");
+  for (const i of [0, 1, 2]) expect(await inputs(i)).toHaveLength(1);
+}, 30_000);
