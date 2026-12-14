@@ -29,14 +29,26 @@ export function formatBotNameAriaLabel(name: string, description: string | undef
   return `${name}${locale === "en" ? ", " : locale === "ja" ? "、" : "，"}${description}`;
 }
 
+function BotBrandGlyph({ brand }: { brand: ModelBrand }) {
+  return <span className="bot-brand-icon" aria-hidden="true" style={{ "--brand-icon": `url("${icons[brand]}")` } as CSSProperties}/>;
+}
+
+/** The name still carries the accessible description when its mark is shown separately. */
+export function BotModelMark({ bot, className }: { bot: ModelIdentity; className: string }) {
+  const match = resolveModelBrand(bot);
+  return match && <span className={`bot-name-compact ${className}`} data-model-brand={match.brand} data-brand-source={match.source} title={describeModelBrand(bot, match)} aria-hidden="true">
+    <BotBrandGlyph brand={match.brand}/>
+  </span>;
+}
+
 /** Current Bot configuration, not attribution of a past message to a model. */
-export function BotName({ id, name, bot, compact = false }: { id: string; name: string; bot?: ModelIdentity; compact?: boolean }) {
+export function BotName({ id, name, bot, compact = false, hideBrandIcon = false }: { id: string; name: string; bot?: ModelIdentity; compact?: boolean; hideBrandIcon?: boolean }) {
   const locale = useLocale();
   const directory = useBotDirectory(), identity = bot ?? directory.find(value => value.id === id);
   const match = resolveModelBrand(identity);
   const description = describeModelBrand(identity, match);
   return <span className={`bot-name${compact ? " bot-name-compact" : ""}`} data-bot-name={id} data-model-brand={match?.brand} data-brand-source={match?.source} title={description} aria-label={formatBotNameAriaLabel(name, description, locale)}>
     <span className="bot-name-label">{name}</span>
-    {match && <span className="bot-brand-icon" aria-hidden="true" style={{ "--brand-icon": `url("${icons[match.brand]}")` } as CSSProperties}/>}
+    {match && !hideBrandIcon && <BotBrandGlyph brand={match.brand}/>}
   </span>;
 }

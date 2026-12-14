@@ -5,7 +5,7 @@ import { DiffViewerTrigger } from "./DiffViewerTrigger.js";
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { placeRunSteers } from "./run-steers.js";
 import { createPortal, flushSync } from "react-dom";
-import { ArrowLeftFromLine, ArrowRightToLine, Check, ChevronRight, ChevronsLeft, ChevronsRight, CircleStop, Copy, Download, GitBranch, ListTree, LoaderCircle, RefreshCw, Search } from "lucide-react";
+import { ArrowLeftFromLine, ArrowRightToLine, Check, ChevronRight, ChevronsLeft, ChevronsRight, Copy, Download, GitBranch, ListTree, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import type { Block, Message } from "../../src/client-protocol/index.js";
 import { RUN_ENTRY_LIMIT, runPageSchema, scopedJournal, isGoalTurnEnded, runOutcomeHint, type RunOutcomeHint, type ScopedJournal, type RunEntry, type RunPage, type RunSummary } from "../../src/client-protocol/run.js";
 import type { HubConnection } from "./connection.js";
@@ -209,7 +209,10 @@ export function RunPresentation({ run, block, message, connection, backgroundSou
     {backgroundNote && <p className="run-notice">{backgroundNote}</p>}
     <div className="native-run-actions">{scoped && !inlineScopedReply && reportPreview.needsReader && <button type="button" ref={reportTrigger} className="run-report-trigger" onClick={() => open({ key, kind: "report" })}>{t(commandOutput ? "查看命令输出" : "查看完整回复")}</button>}{!scopeUnsupported && <button ref={trigger} className="run-process-trigger" onClick={() => open({ key, kind: "process" })} aria-label={t("查看运行过程")}><ChevronRight size={14}/><span>{run.count ? t("过程 · {0} 个动作", run.count) : t("查看运行过程")}</span></button>}
       {!scoped && <DiffViewerTrigger connection={connection} message={message}/>}
-      {!scoped && active && !interrupted && <button className="run-stop" disabled={disconnected || waiting} onClick={() => void stop()}><CircleStop size={14}/>{waiting ? t("等待停止确认") : waitingInKimiQueue ? t("停止等待") : waitingForBackground || waitingForNativeInput ? t("取消等待") : t("停止")}</button>}
+      {!scoped && active && !interrupted && <button className="run-stop" disabled={disconnected || waiting} onClick={() => void stop()}>
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="2.5" width="9" height="9" rx="2" fill="currentColor"/></svg>
+        {waiting ? t("等待停止确认") : waitingInKimiQueue ? t("停止等待") : waitingForBackground || waitingForNativeInput ? t("取消等待") : t("停止")}
+      </button>}
     </div>{error && <p role="alert">{error}</p>}
     {!scoped && active && !interrupted && !disconnected && stopState === "unconfirmed" && <p className="run-notice" role="status">{t("尚未收到停止确认。请核对运行状态，需要时可再次停止。")}</p>}
     {readers}
