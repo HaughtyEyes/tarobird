@@ -6,6 +6,8 @@ import type { Message } from "../../src/client-protocol/index.js";
 import type { TeamworkNode, TeamworkRun, TeamworkWorkflow } from "../../src/client-protocol/teamwork.js";
 import type { HubConnection } from "../src/connection.js";
 import { TeamworkList, type TeamworkListSource } from "../src/teamwork/TeamworkList.js";
+import { useMobileTeamworks } from "../src/teamwork/MobileTeamworkList.js";
+import { notifyTeamworksChanged } from "../src/teamwork/storage.js";
 import { latestTeamworkRun } from "../src/teamwork/run-attention.js";
 import { forgetSidebarReminders, rememberReminders, sidebarReminders } from "../src/teamwork/sidebar-reminders.js";
 import { summarizeTeamworkSidebar, teamworkSidebarStatus } from "../src/teamwork/sidebar-status.js";
@@ -300,6 +302,43 @@ it("shows a host prefix and typed actionable rows, and keeps the pending count w
     await act(async () => { toggle.click(); });
   } finally {
     vi.useRealTimers();
+    await act(async () => { root.unmount(); });
+    vi.unstubAllGlobals();
+  }
+});
+
+it("refreshes once when changes arrive during a mobile status read, without waiting for a poll", async () => {
+  const dom = parseHTML("<!doctype html><html><body><div id='root'></div></body></html>");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("window", dom.window);
+  vi.stubGlobal("document", dom.document);
+  vi.stubGlobal("HTMLElement", dom.HTMLElement);
+  vi.stubGlobal("Node", dom.Node);
+  vi.stubGlobal("Event", dom.window.Event);
+  const container = dom.document.getElementById("root") as HTMLElement;
+  const root = createRoot(container);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const http = vi.fn(async () => ({ items: [workflow("next", "text_reply")] }))
+    .mockImplementationOnce(async () => { await gate; return { items: [] }; });
+  const connection = {
+    identity: { hubPublicKey: "remote-key" }, sessionEpoch: 1, http,
+    state: { status: "online", user: { role: "owner", id: "owner" } },
+  } as unknown as HubConnection;
+  const sources = [{
+    hostId: "remote", hostName: "Remote", target: { connection, key: JSON.stringify(["remote-key", "owner"]), remote: true },
+  }];
+  function Badge() {
+    return createElement("span", null, useMobileTeamworks(sources, true, false).counts.pending);
+  }
+  try {
+    await act(async () => { root.render(createElement(Badge)); });
+    await act(async () => { notifyTeamworksChanged(); notifyTeamworksChanged(); });
+    expect(http).toHaveBeenCalledTimes(1);
+    await act(async () => { release(); });
+    expect(http).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toBe("1");
+  } finally {
     await act(async () => { root.unmount(); });
     vi.unstubAllGlobals();
   }

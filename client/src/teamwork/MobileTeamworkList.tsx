@@ -45,26 +45,36 @@ export function useMobileTeamworks(sources = noSources, visible: boolean, viewin
   const active = visible && foreground && sources.length > 0;
   const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({});
   const [retry, setRetry] = useState(0);
+  // A change during a read invalidates that snapshot. Remember it across tab
+  // transitions that share the same in-flight request, and coalesce bursts.
+  const invalidated = useRef(new WeakSet<NonNullable<Snapshot["connection"]>>());
   useEffect(() => {
     if (!active) return;
     let disposed = false;
     const pending = new Set<string>();
-    const load = () => {
-      for (const { target } of sources) {
-        const connection = target.remote && onlineTeamworkConnection(target);
-        if (!connection || connection.isClosed || connection.isAuthRejected || pending.has(target.key)) continue;
-        const epoch = connection.sessionEpoch;
-        pending.add(target.key);
-        void readAuthoritativeTeamworkWorkflows(target, "summary").catch(() => undefined).then(items => {
-          pending.delete(target.key);
-          if (disposed || connection.isClosed || connection.isAuthRejected ||
-            connection.sessionEpoch !== epoch || onlineTeamworkConnection(target) !== connection) return;
-          setSnapshots(previous => ({ ...previous, [target.key]: { connection, epoch, items } }));
-        });
+    const read = (target: TeamworkListSource["target"], changed = false) => {
+      const connection = target.remote && onlineTeamworkConnection(target);
+      if (!connection || connection.isClosed || connection.isAuthRejected) return;
+      if (pending.has(target.key)) {
+        if (changed) invalidated.current.add(connection);
+        return;
       }
+      const epoch = connection.sessionEpoch;
+      pending.add(target.key);
+      void readAuthoritativeTeamworkWorkflows(target, "summary").catch(() => undefined).then(items => {
+        pending.delete(target.key);
+        if (disposed || connection.isClosed || connection.isAuthRejected ||
+          connection.sessionEpoch !== epoch || onlineTeamworkConnection(target) !== connection) return;
+        if (invalidated.current.delete(connection)) {
+          read(target);
+          return;
+        }
+        setSnapshots(previous => ({ ...previous, [target.key]: { connection, epoch, items } }));
+      });
     };
+    const load = () => sources.forEach(({ target }) => read(target));
     load();
-    const off = subscribeTeamworksChanged(load);
+    const off = subscribeTeamworksChanged(() => sources.forEach(({ target }) => read(target, true)));
     const timer = window.setInterval(load, 8000);
     return () => {
       disposed = true;
