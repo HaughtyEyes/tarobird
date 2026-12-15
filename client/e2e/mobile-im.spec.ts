@@ -625,7 +625,20 @@ test('phone filters with counts give up padding before wrapping, and keep full p
     await hub.store.publishBotMessage('alpha',{conversationId:working.id,status:'streaming',blocks:[{type:'text',text:'正在整理…'}]});
     await page.setViewportSize({width:412,height:844});await page.goto(hub.url);await pair(page,hub);
     const filters=home(page).getByRole('group',{name:'筛选会话',exact:true});
-    for (const badge of ['sidebar-unread-total','sidebar-pending-total','sidebar-working-total']) await expect(filters.locator(`.mh-chip .${badge}`)).toBeVisible();
+    const canTrim=await page.evaluate(()=>CSS.supports('text-box','trim-both cap alphabetic') && CSS.supports('align-content','center'));
+    for (const badge of ['sidebar-unread-total','sidebar-pending-total','sidebar-working-total']) {
+      const count=filters.locator(`.mh-chip .${badge}`);
+      await expect(count).toBeVisible();
+      await expect(count).toHaveCSS('height','17px');
+      if (canTrim) {
+        await expect(count).toHaveCSS('text-box-trim','trim-both');
+        await expect(count).toHaveCSS('text-box-edge','cap alphabetic');
+        await expect(count).toHaveCSS('align-content','center');
+        await expect(count).toHaveCSS('text-align','center');
+      } else {
+        await expect(count).toHaveCSS('display','inline-flex');
+      }
+    }
     const geometry=()=>filters.evaluate(bar=>{
       const chips=[...bar.querySelectorAll<HTMLElement>('.mh-chip')];
       const labels=chips.map(chip=>chip.querySelector('.mh-chip-label')!.getBoundingClientRect());
