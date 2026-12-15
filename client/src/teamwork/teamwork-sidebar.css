@@ -44,13 +44,6 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 20%, transparent);
 }
 
-.teamwork-sidebar-idle-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
 .teamwork-sidebar-aggregate { gap: 3px; }
 .teamwork-sidebar-pending-count {
   color: var(--orange);
