@@ -89,7 +89,10 @@ test('phone 最近 icon lists every Host\'s conversations newest first, ignoring
     await expect(home(page).getByRole('heading', { name: '最近', exact: true })).toBeVisible();
     await expect(recentButton()).toHaveAttribute('aria-pressed', 'true');
     await expect(titles()).toHaveText(['合同条款核对', '部署检查', '周报整理']);
-    await expect(recentList().locator('.host-source-badge')).toHaveText(['macmini', 'studio-b', 'macmini']);
+    const sources = recentList().locator('.host-source-badge');
+    await expect(sources).toHaveText(['macmini', 'studio-b', 'macmini']);
+    await expect(sources.locator('svg')).toHaveCount(0);
+    await expect(sources.nth(1)).toHaveAttribute('aria-label', '运行于 studio-b');
     await expect(home(page).locator('.folder-heading')).toHaveCount(0);
     await home(page).screenshot({ path: info.outputPath('recent-list-zh.png'), animations: 'disabled' });
 

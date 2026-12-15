@@ -714,7 +714,7 @@ function ConversationRow({ row, connection, conversations, dispatcher, dispatche
         </span>
         <span className="mh-row-bottom">
           <span className="mh-row-preview">{!target && draftPreview ? <DraftPreviewText text={draftPreview}/> : <ReferencePreview text={preview}/>}</span>
-          {multiHost && <HostSourceBadge name={row.hostName} platform={connection.state.hostPlatform}/>}
+          {multiHost && <HostSourceBadge name={row.hostName} platform={connection.state.hostPlatform} showIcon={!recent}/>}
           {row.attention.length > 0 && <span className="mh-attention-badge">{t('{0} 条待处理', String(row.attention.length))}</span>}
           {row.unread > 0 && <span className="mh-sr-only">{t('{0} 条未读', String(row.unread))}</span>}
         </span>
@@ -852,7 +852,7 @@ function BotsPane({ hosts, activeHostId, needle, browseBot, botCounts, newChat, 
                 {bots.map((bot) => (
                   <li key={bot.id}>
                     <AvatarProvider connection={host.connection} conversations={host.conversations} directory={host.bots}>
-                      <BotRow host={host} bot={bot} count={botCounts.get(botScopeKey(host.id, bot.id)) ?? 0} showHost={hosts.length > 1} onBrowse={browseBot} onNew={newChat} onSettings={settingsBot} />
+                      <BotRow host={host} bot={bot} count={botCounts.get(botScopeKey(host.id, bot.id)) ?? 0} showHost={false} onBrowse={browseBot} onNew={newChat} onSettings={settingsBot} />
                     </AvatarProvider>
                   </li>
                 ))}

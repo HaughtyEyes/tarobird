@@ -36,10 +36,10 @@ export function HostPlatformIcon({ platform, size = 12 }: { platform?: HostPlatf
 }
 
 /** A location hint, not a host switch: row actions stay bound to their owner. */
-export function HostSourceBadge({ name, platform, header = false }: { name: string; platform?: HostPlatform; header?: boolean }) {
+export function HostSourceBadge({ name, platform, header = false, showIcon = true }: { name: string; platform?: HostPlatform; header?: boolean; showIcon?: boolean }) {
   const label = t("运行于 {0}", name);
   const system = platform && platformLabels[platform];
   return <span className={`host-source-badge${header ? " runtime-host-label header-host-source" : ""}`} title={system ? `${label} · ${system}` : label} aria-label={label} aria-description={system}>
-    <HostPlatformIcon platform={platform}/><span>{header && <span className="host-source-prefix">{label.slice(0, label.indexOf(name))}</span>}{name}{header && <span className="host-source-prefix">{label.slice(label.indexOf(name) + name.length)}</span>}</span>
+    {showIcon && <HostPlatformIcon platform={platform}/>}<span>{header && <span className="host-source-prefix">{label.slice(0, label.indexOf(name))}</span>}{name}{header && <span className="host-source-prefix">{label.slice(label.indexOf(name) + name.length)}</span>}</span>
   </span>;
 }
