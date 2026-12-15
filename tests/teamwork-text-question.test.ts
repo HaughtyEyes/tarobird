@@ -35,6 +35,33 @@ describe("teamworkTextQuestionExcerpt", () => {
     expect(teamworkTextQuestionExcerpt(text, "auto_resolve")).toBeUndefined();
   });
 
+  it.each([
+    "设备离线，我没有弹 [本人确认] 卡，就算你确认了也发不出去。",
+    "我未弹出【 本人确认 】卡片，任务已结束。",
+    "这不是这个节点的 [本人确认] 卡片。操作已完成。",
+    "即使您批准了，也无法继续。",
+    "没有弹 [本人确认] 卡。为什么？设备离线。",
+  ])("ignores a report about an absent card or ineffective consent: %s", text => {
+    for (const policy of ["auto_resolve", "upstream_resolve", "pause_branch"] as const) {
+      expect(teamworkTextQuestionExcerpt(text, policy)).toBeUndefined();
+    }
+  });
+
+  it.each([
+    "没有弹 [本人确认] 卡。现在需要你确认。",
+    "没弹出【本人确认】卡片，请确认是否发布？",
+    "即使你确认了也无法上传。回我一个「继续」再试。",
+    "这个节点没有弹 [本人确认] 卡。\n[本人确认] 正式发送",
+    "不是这个节点的 [本人确认] 卡片。你确认后才会提交。",
+    "就算其他检查通过，也需要你确认。",
+    "我没有弹\n\n[本人确认] 卡片发布",
+    "没有弹 [本人确认] 卡，麻烦你批准发送。",
+    "没有弹 [本人确认] 卡，确认后我再发布。",
+    "未弹出 [本人确认] 卡片，能否继续发送？",
+  ])("keeps a real request alongside narration: %s", text => {
+    expect(teamworkTextQuestionExcerpt(text, "auto_resolve")).toBe(text);
+  });
+
   it("pauses a trailing question only in pause_branch", () => {
     const text = "Two cover options are ready. Which one do you prefer?";
     expect(teamworkTextQuestionExcerpt(text, "pause_branch")).toBeTruthy();
@@ -151,6 +178,22 @@ describe("Host-run text question", () => {
     await f.reply(f.convA.id, "bot_a", "Posted after the owner's reply.");
     const downstream = await f.reply(f.convB.id, "bot_b", "Summary done");
     expect(downstream.input.text).toContain("Posted after the owner's reply.");
+  });
+
+  it("does not ask again when the answer after an in-chat reply describes an absent card", async () => {
+    const f = await fixture();
+    const { snapshot } = await f.start();
+    await f.reply(f.convA.id, "bot_a", "需要你确认是否整理预览，回我一个「好的」。");
+    await expect.poll(async () => (await snapshot()).nodeStates.a?.status).toBe("blocked");
+    expect(await f.inputs(f.convB.id)).toHaveLength(0);
+    const typed = await f.store.sendMessage("owner", { conversationId: f.convA.id, clientMsgId: "owner_preview", text: "好的", attachments: [] });
+    await expect.poll(async () => (await snapshot()).nodeStates.a?.lastInputMessageId).toBe(typed.message.id);
+    const report = "预览完成。我没弹 [本人确认] 卡，设备离线，就算你确认了也发不出去。";
+    await f.reply(f.convA.id, "bot_a", report);
+    const downstream = await f.reply(f.convB.id, "bot_b", "Summary done");
+    expect(downstream.input.text).toContain(report);
+    await expect.poll(async () => (await snapshot()).status).toBe("completed");
+    expect(await f.inputs(f.convB.id)).toHaveLength(1);
   });
 
   it("does not adopt a Bot's message or a second workflow as the owner's answer", async () => {
