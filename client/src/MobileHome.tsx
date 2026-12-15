@@ -32,7 +32,7 @@ import {
   type RefObject,
   useId,
 } from 'react';
-import { BarChart3, CalendarClock, Archive as ArchiveIcon, ArrowLeft, ChevronDown, Cpu, Globe, History, LayoutGrid, Settings, Bell, ShieldCheck, Wifi, WifiOff, RefreshCw, MonitorCog, Puzzle, Workflow } from 'lucide-react';
+import { BarChart3, CalendarClock, Archive as ArchiveIcon, ArrowLeft, ChevronDown, Cpu, Globe, History, LayoutGrid, Settings, Bell, ShieldCheck, Wifi, WifiOff, RefreshCw, MonitorCog, Puzzle, Workflow, Check } from 'lucide-react';
 import type { Conversation } from '../../src/client-protocol/index.js';
 import { Avatar, AvatarProvider, ConversationAvatar } from './Avatar.js';
 import { BotReferences, ReferencePreview, useBotDirectory } from './BotReferences.js';
@@ -50,7 +50,7 @@ import { MobileConversationActions } from './MobileConversationActions.js';
 import { mobileListAvatarSizes, type LayoutDensity } from './layout-density.js';
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from './plugin-registry.js';
 import { nativePlatform } from './native.js';
-import { MobileTeamworkList, type MobileTeamworkListProps } from './teamwork/MobileTeamworkList.js';
+import { MobileTeamworkList, useMobileTeamworks, type MobileTeamworkListProps } from './teamwork/MobileTeamworkList.js';
 import './sidebar-layout.css';
 
 const ListAvatarSize = createContext(48);
@@ -202,6 +202,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
   const positions = props.scrollPositions ?? localScroll;
   const body = useRef<HTMLDivElement>(null);
   const visible = props.visible ?? true;
+  const workflows = useMobileTeamworks(props.teamwork?.sources, visible, tab === 'teamwork');
   useSceneMotion(body, scrollKey, visible, 0);
   const bulk = useConversationBulk();
   const actionTrigger = useRef<HTMLElement | null>(null);
@@ -415,10 +416,10 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
           />
         )}
         {tab === 'bots' && <BotsPane {...pane} />}
-        {tab === 'teamwork' && props.teamwork && <MobileTeamworkList {...props.teamwork} visible={visible}/>}
+        {tab === 'teamwork' && props.teamwork && <MobileTeamworkList data={workflows} open={props.teamwork.open}/>}
         {tab === 'me' && <>{header}<MePane {...pane} /></>}
       </div>
-      {bulk?.active ? <ConversationBulkActions/> : <TabBar tab={tab} teamwork={!!props.teamwork} setTab={(next) => { if (next === 'messages' && tab === 'messages' && overview) setOverview(false); else if (next === 'messages' && tab === 'messages' && recent) setRecent(false); else setTab(next); }} unread={totalUnread} />}
+      {bulk?.active ? <ConversationBulkActions/> : <TabBar tab={tab} teamwork={props.teamwork && workflows.counts} setTab={(next) => { if (next === 'messages' && tab === 'messages' && overview) setOverview(false); else if (next === 'messages' && tab === 'messages' && recent) setRecent(false); else setTab(next); }} unread={totalUnread} />}
       {visible && actionTarget && actionHost && <MobileConversationActions key={`${actionTarget.hostId}\0${actionTarget.conversationId}`} host={actionHost} conversationId={actionTarget.conversationId} returnFocus={actionTrigger} close={() => setActionTarget(undefined)}/>}
     </div></ListAvatarSize.Provider>
   );
@@ -1374,7 +1375,18 @@ function CreateMenu({ hostName, targets, disabled, onCreate }: {
   );
 }
 
-function TabBar({ tab, setTab, unread, teamwork }: { tab: MobileTab; setTab: (value: MobileTab) => void; unread: number; teamwork: boolean }) {
+type WorkflowCounts = ReturnType<typeof useMobileTeamworks>['counts'];
+
+function workflowBadge(counts: WorkflowCounts) {
+  if (counts.pending) return { kind: 'pending', content: badgeText(counts.pending), label: t('{0} 项待处理', counts.pending) };
+  if (counts.failed) return { kind: 'failed', content: badgeText(counts.failed), label: t('{0} 个工作流失败', counts.failed) };
+  if (counts.running) return { kind: 'running', content: null, label: t('{0} 个工作流正在运行', counts.running) };
+  if (counts.completed) return { kind: 'completed', content: <Check size={11} strokeWidth={3}/>, label: t('{0} 个工作流已完成', counts.completed) };
+}
+
+function TabBar({ tab, setTab, unread, teamwork }: { tab: MobileTab; setTab: (value: MobileTab) => void; unread: number; teamwork?: WorkflowCounts }) {
+  const hint = teamwork && workflowBadge(teamwork);
+  const description = useId();
   const items: Array<{ id: MobileTab; label: string; icon: ReactNode }> = [
     { id: 'messages', label: t('消息'), icon: <MessageTabIcon size={22} /> },
     { id: 'bots', label: t('Bot'), icon: <BotIcon size={22} /> },
@@ -1382,22 +1394,26 @@ function TabBar({ tab, setTab, unread, teamwork }: { tab: MobileTab; setTab: (va
   ];
   if (teamwork) items.splice(2, 0, { id: 'teamwork', label: t('工作流'), icon: <Workflow size={22}/> });
   return (
-    <nav className="mh-tabbar" data-teamwork={teamwork || undefined} aria-label={t('主导航')}>
+    <nav className="mh-tabbar" data-teamwork={teamwork ? true : undefined} aria-label={t('主导航')}>
       {items.map((item) => {
         const badge = item.id === 'messages' && unread > 0;
+        const workflow = item.id === 'teamwork' && hint;
         return (
           <button
             key={item.id}
             type="button"
             className="mh-tab"
             aria-current={tab === item.id ? 'page' : undefined}
+            aria-describedby={workflow ? description : undefined}
             onClick={() => setTab(item.id)}
           >
             <span className="mh-tab-icon" aria-hidden="true">
               {item.icon}
               {badge && <span className="mh-tab-badge">{badgeText(unread)}</span>}
+              {workflow && <span className="mh-workflow-badge" data-state={workflow.kind}>{workflow.content}</span>}
             </span>
             <span className="mh-tab-label">{item.label}</span>
+            {workflow && <span hidden id={description}>{workflow.label}</span>}
             {badge && <span className="mh-sr-only">{t('{0} 条未读', String(unread))}</span>}
           </button>
         );

@@ -30,7 +30,7 @@ test("desktop plugin tabs keep separate guest sessions when switching conversati
     };
     await select("alpha");
     await openWorkspacePage(page, "插件市场");
-    const modal = page.locator("dialog.plugins-modal-dialog[open]");
+    const modal = page.locator(".settings-content > section:not([hidden]):has(> .plugins-view)");
     const card = modal.locator('[data-plugin-id="tarobird.quick-scratchpad"]').first();
     await card.getByRole("button", { name: "安装", exact: true }).click();
     await modal.getByRole("button", { name: "确认并安装" }).click();

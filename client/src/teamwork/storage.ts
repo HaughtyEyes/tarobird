@@ -196,26 +196,32 @@ function textReplyQuery(connection: HubConnection): string {
 // The sidebar and desktop reminder observer may read the same owner-scoped
 // list at once. Share only in-flight requests from the same authenticated session.
 type TeamworkListResponse = { items: unknown[] };
-const workflowListRequests = new WeakMap<HubConnection, { scope: string; epoch: number; result: Promise<TeamworkListResponse> }>();
+type ListRequest = { scope: string; epoch: number; result: Promise<TeamworkListResponse> };
+const workflowListRequests = new WeakMap<HubConnection, ListRequest>();
+// Compact rows must never satisfy an editor, cache or notification request.
+const summaryRequests = new WeakMap<HubConnection, ListRequest>();
 
-function requestTeamworkWorkflowList(connection: HubConnection, scope: string): Promise<TeamworkListResponse> {
+function requestTeamworkWorkflowList(connection: HubConnection, scope: string, summary = false): Promise<TeamworkListResponse> {
+  const requests = summary ? summaryRequests : workflowListRequests;
   const epoch = connection.sessionEpoch;
-  const existing = workflowListRequests.get(connection);
+  const existing = requests.get(connection);
   if (existing?.scope === scope && existing.epoch === epoch) return existing.result;
+  let query = textReplyQuery(connection);
+  if (summary) query += query ? "&summary=1" : "?summary=1";
   const result = connection.http<TeamworkListResponse>(
-    `/api/teamworks${textReplyQuery(connection)}`, { signal: AbortSignal.timeout(8_000) },
+    `/api/teamworks${query}`, { signal: AbortSignal.timeout(8_000) },
   ).finally(() => {
-    if (workflowListRequests.get(connection)?.result === result) workflowListRequests.delete(connection);
+    if (requests.get(connection)?.result === result) requests.delete(connection);
   });
-  workflowListRequests.set(connection, { scope, epoch, result });
+  requests.set(connection, { scope, epoch, result });
   return result;
 }
 
 /** Delivers an owner-authorized snapshot, without falling back to historical cache on read failure. */
-export async function readAuthoritativeTeamworkWorkflows(target: TeamworkStorageTarget): Promise<TeamworkWorkflow[] | undefined> {
+export async function readAuthoritativeTeamworkWorkflows(target: TeamworkStorageTarget, projection: "full" | "summary" = "full"): Promise<TeamworkWorkflow[] | undefined> {
   const connection = target.remote && onlineConnection(target);
   if (!connection || !target.key) return;
-  const response = await requestTeamworkWorkflowList(connection, target.key);
+  const response = await requestTeamworkWorkflowList(connection, target.key, projection === "summary");
   if (onlineConnection(target) !== connection) return;
   return response.items.map(item => teamworkWorkflowSchema.parse(item));
 }

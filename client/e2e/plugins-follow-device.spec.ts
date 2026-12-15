@@ -42,7 +42,7 @@ async function pairHost(page: Page, hub: HubServer, name: string, add: boolean, 
 }
 
 async function installScratchpad(page: Page) {
-  const modal = page.getByRole("dialog", { name: "插件市场", exact: true });
+  const modal = page.getByRole("region", { name: "插件市场", exact: true }).or(page.getByRole("dialog", { name: "插件市场", exact: true }));
   await expect(modal).toBeVisible();
   const card = modal.locator('[data-plugin-id="tarobird.quick-scratchpad"]').first();
   await card.getByRole("button", { name: "安装" }).click();

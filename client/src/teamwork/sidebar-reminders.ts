@@ -34,6 +34,7 @@ function load(key: string): Map<string, number> {
 
 export function sidebarReminders(
   scope: string, workflow: Pick<TeamworkWorkflow, "id" | "nodes">, run: TeamworkRun | undefined, now = Date.now(),
+  completionDuration = DAY,
 ) {
   const key = keyFor(scope, workflow.id);
   let saved: Map<string, number> | undefined;
@@ -45,10 +46,13 @@ export function sidebarReminders(
     const previous = saved.get(id);
     // A question may arrive days after a long-running workflow began.
     const expiry = previous ?? Math.min(now, endedAt ?? now) + DAY;
-    if (expiry <= now) return false;
+    // Short-lived completion marks share the original occurrence clock and read
+    // receipts. Polls, remounts and opening another window must not restart it.
+    const visibleUntil = run?.status === "completed" ? expiry - DAY + completionDuration : expiry;
+    if (visibleUntil <= now) return false;
     if (previous === undefined && (endedAt === undefined || endedAt > now)) needsClock = true;
     entries.set(id, expiry);
-    nextExpiry = Math.min(nextExpiry, expiry);
+    nextExpiry = Math.min(nextExpiry, visibleUntil);
     return true;
   });
   return { key, status, entries, nextExpiry, needsClock };

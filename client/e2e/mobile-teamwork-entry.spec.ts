@@ -123,7 +123,9 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
     await expect(pendingRow).toContainText("待处理");
     await expect(list(page).getByRole("button", { name: /Alpha Running/ })).toContainText("执行中");
     await expect(mobileHome(page).getByRole("button", { name: "新建", exact: true })).toHaveCount(0);
+    const detail = page.waitForResponse(response => new URL(response.url()).pathname === `/api/teamworks/${pending.id}` && response.ok());
     await pendingRow.click();
+    expect((await (await detail).json()).workflow.latestRun.goal).toBe("Fixture goal");
     await expect(phoneWorkflow(page).locator(".teamwork-phone-header strong")).toHaveText("Bravo Pending");
 
     await page.setViewportSize({ width: 900, height: 500 });
@@ -196,3 +198,75 @@ for (const platform of ["ios", "android"]) {
     }
   });
 }
+
+test("workflow tab acknowledges only visible occurrences and keeps the actual rows intact", async ({ page }) => {
+  const root = await fixtureDir();
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const workflow = await create(hub, "Phone badge", [botNode(hub, "Studio", "first", 30), botNode(hub, "Studio", "second", 300)]);
+    const startedAt = Date.now() - 30_000;
+    const write = async (id: string, state: "running" | "failed" | "completed", question?: string, age = 0) => {
+      const finishedAt = state === "running" ? undefined : Date.now() - age;
+      await hub.teamworks.saveRun("owner", workflow.id, { run: {
+        id, workflowId: workflow.id, startedAt: startedAt + Number(id.slice(-1)), finishedAt, status: state,
+        goal: "Demo", triggerMode: "manual", questionPolicy: "pause_branch", edgeStates: {}, resolvedQuestions: [],
+        nodeStates: Object.fromEntries(workflow.nodes.map(node => [node.id, {
+          status: question ? "blocked" : state, roundsCompleted: 0, finishedAt,
+          pendingApproval: question ? { messageId: question + node.id, ...(node.id === "first" ? { kind: "text_reply", detail: "Review?" } : {}) } : undefined,
+        }])),
+      } });
+      await page.evaluate(() => window.dispatchEvent(new Event("tarobird:teamworks-changed")));
+    };
+    await page.goto(hub.url);
+    await pair(page, hub);
+    const tab = nav(page).getByRole("button", { name: "工作流", exact: true });
+    const messages = nav(page).getByRole("button", { name: "消息", exact: true });
+    const mark = tab.locator(".mh-workflow-badge");
+    await expect(tab).toBeVisible();
+    await expect(mark).toHaveCount(0);
+    await write("twr_mobile_1", "running");
+    await expect(mark).toHaveAttribute("data-state", "running");
+    const compact = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/teamworks" && url.searchParams.get("summary") === "1" && response.ok();
+    });
+    await write("twr_mobile_1", "running", "q1");
+    await expect(mark).toHaveAttribute("data-state", "pending");
+    await expect(mark).toHaveText("2");
+    await expect(tab).toHaveAccessibleDescription("2 项待处理");
+    expect((await (await compact).json()).items[0].latestRun.goal).toBe("");
+    await tab.tap();
+    await expect(list(page)).toContainText("等你回复");
+    await messages.tap();
+    await expect(mark).toHaveCount(0);
+    await write("twr_mobile_1", "running", "q2");
+    await expect(mark).toHaveText("2");
+    await write("twr_mobile_1", "failed");
+    await expect(mark).toHaveAttribute("data-state", "failed");
+    await expect(mark).toHaveText("1");
+    await tab.tap();
+    await expect(list(page)).toContainText("失败");
+    await expect(mark).toHaveCount(0);
+    await messages.tap();
+    await page.reload();
+    await waitForClientOnline(page);
+    await expect(tab).toBeVisible();
+    await expect(mark).toHaveCount(0);
+    await write("twr_mobile_2", "completed");
+    await expect(mark).toHaveAttribute("data-state", "completed");
+    await tab.tap();
+    await expect(list(page)).toContainText("已完成");
+    await messages.tap();
+    await expect(mark).toHaveCount(0);
+    await write("twr_mobile_3", "completed", undefined, 9_000);
+    await expect(mark).toHaveAttribute("data-state", "completed");
+    await expect(mark).toHaveCount(0);
+    await tab.tap();
+    await expect(list(page)).toContainText("已完成");
+  } finally {
+    await page.close();
+    await hub.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
