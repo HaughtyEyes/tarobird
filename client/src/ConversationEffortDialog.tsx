@@ -1,3 +1,4 @@
+import { DEEPSEEK_CATALOG_CLIENT_TIMEOUT_MS, DEEPSEEK_CATALOG_INTERACTIVE_QUERY } from "../../src/client-protocol/deepseek-catalog-timing.js";
 import { antigravityConversationPreset, antigravityPreset, antigravityPresets } from "../../src/client-protocol/antigravity-presets.js";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Check, LoaderCircle } from "lucide-react";
@@ -218,9 +219,12 @@ export function useConversationEffortState({ connection, conversation, bot, onli
     setLoading(true);
     setError(undefined);
     try {
-      const query = refresh && bot.engine === "antigravity" ? "?refresh=1" : "";
+      const params = new URLSearchParams();
+      if (refresh && (bot.engine === "antigravity" || bot.engine === "deepseek")) params.set("refresh", "1");
+      if (bot.engine === "deepseek") params.set(DEEPSEEK_CATALOG_INTERACTIVE_QUERY, "1");
+      const query = params.size ? "?" + params : "";
       const raw = await connection.http(`/api/bots/${encodeURIComponent(bot.id)}/model${query}`, {
-        signal: AbortSignal.any([controller.signal, timeoutSignal(20_000)]),
+        signal: AbortSignal.any([controller.signal, timeoutSignal(bot.engine === "deepseek" ? DEEPSEEK_CATALOG_CLIENT_TIMEOUT_MS : 20_000)]),
       });
       const parsed = modelSettingsSchema.parse(raw);
       if (alive.current && seq === requestSeq.current) {
@@ -249,7 +253,7 @@ export function useConversationEffortState({ connection, conversation, bot, onli
       return await connection.setConversationModel(conversation.id, bot.id, model, {
         scope,
         ...(catalog?.settings ? { catalog: { view: catalog.view, revision: catalog.settings.revision } } : {}),
-        signal: timeoutSignal(20_000),
+        signal: timeoutSignal(bot.engine === "deepseek" ? DEEPSEEK_CATALOG_CLIENT_TIMEOUT_MS : 20_000),
       });
     } catch (err) {
       if (alive.current) setError(err);
@@ -257,7 +261,7 @@ export function useConversationEffortState({ connection, conversation, bot, onli
     } finally {
       if (alive.current) setSaving(false);
     }
-  }, [bot.id, connection, conversation.id, saving, catalog, online]);
+  }, [bot.id, bot.engine, connection, conversation.id, saving, catalog, online]);
 
   const save = useCallback(async (effort: EffortValue, scope: ConversationSettingScope = "conversation"): Promise<Conversation | undefined> => {
     if (saving || (catalog && online && !catalog.settings)) return undefined;
@@ -267,7 +271,7 @@ export function useConversationEffortState({ connection, conversation, bot, onli
       return await connection.setConversationEffort(conversation.id, bot.id, effort, {
         scope,
         ...(catalog?.settings ? { catalog: { view: catalog.view, revision: catalog.settings.revision } } : {}),
-        signal: timeoutSignal(20_000),
+        signal: timeoutSignal(bot.engine === "deepseek" ? DEEPSEEK_CATALOG_CLIENT_TIMEOUT_MS : 20_000),
       });
     } catch (err) {
       if (alive.current) setError(err);
@@ -275,7 +279,7 @@ export function useConversationEffortState({ connection, conversation, bot, onli
     } finally {
       if (alive.current) setSaving(false);
     }
-  }, [bot.id, connection, conversation.id, saving, catalog, online]);
+  }, [bot.id, bot.engine, connection, conversation.id, saving, catalog, online]);
 
   return { settings: catalog ? catalog.settings : settings, botModelOverrides, loading: catalog ? catalog.busy : loading, saving, error: error ?? catalog?.error, load: catalog ? () => { setError(undefined); return catalog.reload(); } : load, save, saveModel };
 }

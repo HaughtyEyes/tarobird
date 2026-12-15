@@ -37,6 +37,7 @@ export type ModelCatalogOptions = {
   reread?: boolean;
   /** The caller can wait for interactive DeepSeek discovery, including cold Windows profile preparation. */
   interactiveDeepSeek?: boolean;
+  onDeepSeekRead?: (current: () => Promise<boolean>) => void;
   /** DeepSeek's persistent catalog home. A managed Bot shares its Host's. */
   deepseekCatalogHome?: string;
   deepseekConfigSource?: DeepSeekConfigSource;
@@ -55,7 +56,7 @@ export async function readModelCatalogAnswer(engine: InstanceEngine, env = proce
   if (engine === "deepseek") {
     const catalogHome = options.deepseekCatalogHome ?? (env.TAROBOT_HOST_DIR?.trim() ? deepseekCatalogHome(env.TAROBOT_HOST_DIR.trim()) : undefined);
     const timing = options.interactiveDeepSeek ? deepSeekInteractiveCatalogTiming(process.platform) : {};
-    const result = await discoverDeepSeekModels(env, cwd, fresh, { ...timing, catalogHome, source: options.deepseekConfigSource, reread }), selected = result.models.find(model => model.id === result.defaultModel);
+    const result = await discoverDeepSeekModels(env, cwd, fresh, { ...timing, interactive: options.interactiveDeepSeek, onRead: options.onDeepSeekRead, catalogHome, source: options.deepseekConfigSource, reread }), selected = result.models.find(model => model.id === result.defaultModel);
     return { choices: [{ id: "", ...(selected ? { label: `${selected.provider} / ${selected.label}`, provider: selected.provider, modelId: selected.modelId } : {}), efforts: selected?.efforts ?? [""] }, ...result.models], status: result.status, answered: result.status !== "unavailable", ...(result.failureReason ? { failureReason: result.failureReason } : {}), ...(result.sourceUnavailable ? { deepseekSourceUnavailable: true } : {}) };
   }
   if (engine === "pi") {

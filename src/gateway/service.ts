@@ -57,6 +57,7 @@ import { gatewayActiveWorkCount } from "./activity.js";
 import { effortSettings } from "../runtime/effort-settings.js";
 import { CODEX_PICKER_CATALOG_CAPABILITY, modelPatchSchema } from "../client-protocol/model.js";
 import { CodexPickerCatalog } from "../runtime/codex-picker-catalog.js";
+import { DeepSeekSettingsCatalog } from "../runtime/deepseek-settings-catalog.js";
 import { modelSettings } from "../runtime/model-settings.js";
 import { runWithTurnConfigContext } from "../runtime/turn-config-context.js";
 import { speedSettings } from "../runtime/speed-settings.js";
@@ -139,6 +140,7 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
   }
   const quotaEngine = quotaEngineSchema.safeParse(options.engine);
   const channel = new GatewayChannel(new GatewayTransport({ ...options, engineQuotaAccountMatch: quotaEngine.success, externalRouteAlertUnconfigured: !options.notifyRouteAlert }));
+  const deepSeekCatalog = options.engine === "deepseek" ? new DeepSeekSettingsCatalog(options.stateDir) : undefined;
   const codexCatalog = options.engine === "codex" ? new CodexPickerCatalog(options.stateDir, options.secret,
     () => buildEngineEnvironment(process.env, "gateway"), () => {
       if (channel.transport.capabilities.includes(CODEX_PICKER_CATALOG_CAPABILITY)) {
@@ -589,10 +591,20 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
       if (method === "permissions.get") z.object({}).strict().parse(raw);
       return z.json().parse(await permissionSettings(options.stateDir, options.engine as InstanceEngine, activeWorkCount, method === "permissions.set" ? raw : undefined));
     }
+    if (method === "model.deepseek.prepare" && deepSeekCatalog) return deepSeekCatalog.prepare(raw);
+    // Null keeps legacy Hub requests within their short RPC deadline. Direct
+    // commands (undefined) and the prepare RPC use interactive discovery.
+    let prepared = null;
+    if (deepSeekCatalog && /^(model|effort)\.(get|set)$/.test(method) && raw && typeof raw === "object" && "deepseekRead" in raw) {
+      const { deepseekRead, ...params } = raw;
+      prepared = deepSeekCatalog.get(z.uuid().parse(deepseekRead));
+      if (!prepared) return { ok: false, error: method.startsWith("model.") ? "model_conflict" : "effort_conflict" };
+      raw = params;
+    }
     if (method === "effort.get" || method === "effort.set") {
       if (method === "effort.get") z.object({}).strict().parse(raw);
       else await channel.waitForPendingTurnStartups(meta);
-      return z.json().parse(await effortSettings(options.stateDir, options.engine as InstanceEngine, activeWorkCount, method === "effort.set" ? raw : undefined, method === "effort.set" ? meta : undefined));
+      return z.json().parse(await effortSettings(options.stateDir, options.engine as InstanceEngine, activeWorkCount, method === "effort.set" ? raw : undefined, method === "effort.set" ? meta : undefined, prepared));
     }
     if (method === "chrome.get" || method === "chrome.set") {
       if (method === "chrome.get") z.object({}).strict().parse(raw);
@@ -612,7 +624,7 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
     if (method === "model.get" || method === "model.set") {
       const refresh = method === "model.get" ? z.object({ refresh: z.boolean().optional() }).strict().parse(raw).refresh : false;
       if (method === "model.set") await channel.waitForPendingTurnStartups(meta);
-      return z.json().parse(await modelSettings(options.stateDir, options.engine as InstanceEngine, activeWorkCount, method === "model.set" ? raw : undefined, method === "model.set" ? meta : undefined, refresh));
+      return z.json().parse(await modelSettings(options.stateDir, options.engine as InstanceEngine, activeWorkCount, method === "model.set" ? raw : undefined, method === "model.set" ? meta : undefined, refresh, undefined, prepared));
     }
     if (method === "speed.get" || method === "speed.set") {
       const readInput = method === "speed.get" ? z.object({ conversationId: idSchema.optional() }).strict().parse(raw) : undefined;
