@@ -16,7 +16,7 @@ import { botAgentSignal, buildConversationRows as buildMobileRows, buildRecentRo
 export { buildConversationRows as buildMobileRows, unreadFor, formatRowTime, type InboxHost as MobileHost, type InboxRow as MobileConversationRow } from './conversation-inbox.js';
 import { MobileListOptions } from "./MobileListOptions.js";
 import { HostSourceBadge } from "./HostSourceBadge.js";
-import { BotModelMark, BotName } from "./BotName.js";
+import { BotName } from "./BotName.js";
 import {
   createContext,
   memo,
@@ -35,7 +35,7 @@ import {
 import { BarChart3, CalendarClock, Archive as ArchiveIcon, ArrowLeft, ChevronDown, Cpu, Globe, History, LayoutGrid, Settings, Bell, ShieldCheck, Wifi, WifiOff, RefreshCw, MonitorCog, Puzzle, Workflow, Check } from 'lucide-react';
 import type { Conversation } from '../../src/client-protocol/index.js';
 import { Avatar, AvatarProvider, ConversationAvatar } from './Avatar.js';
-import { BotReferences, ReferencePreview, useBotDirectory } from './BotReferences.js';
+import { BotReferences, ReferencePreview } from './BotReferences.js';
 import { OverviewPhone, type OverviewSelection } from './ConversationOverview.js';
 import type { Bot, HubConnection } from './connection.js';
 import { useAnyHostResourcesAvailable } from './ResourcesPanel.js';
@@ -680,8 +680,6 @@ function ConversationRow({ row, connection, conversations, dispatcher, dispatche
   const isGroup = conversation.type === 'group' && !conversation.parentId;
   const title = titleOf(conversation);
   const botId = conversation.botIds[0];
-  const directory = useBotDirectory();
-  const rowBot = conversation.type === 'direct' && !conversation.parentId ? directory.find(bot => bot.id === botId) : undefined;
   const tag = conversation.parentId ? conversations.find(parent => parent.id === conversation.parentId)?.title ?? t('独立话题') : isGroup ? t('群组') : row.botNames.join(locale === 'en' ? ', ' : '、');
   const target = attentionOnly ? row.attention[0] : undefined;
   const attentionLabel = target?.kind === 'approval' ? t('审批请求') : t('回答请求');
@@ -703,14 +701,11 @@ function ConversationRow({ row, connection, conversations, dispatcher, dispatche
       <span className="mh-row-main">
         <span className="mh-row-top">
           <span className="mh-row-title">{title}</span>
-          {tag && <span className="mh-row-tag">{isGroup || conversation.parentId ? tag : <BotName id={botId ?? ""} name={tag} bot={rowBot} compact hideBrandIcon/>}</span>}
+          {tag && <span className="mh-row-tag">{isGroup || conversation.parentId ? tag : <BotName id={botId ?? ""} name={tag} compact/>}</span>}
           {(row.pinned || row.globallyPinned) && (
             <span className="mh-pin" role="img" aria-label={row.globallyPinned ? t('已全局置顶') : t('已分组置顶')}><PinIcon size={13} /></span>
           )}
-          <span className="mh-row-clock">
-            {tag && rowBot && <BotModelMark bot={rowBot} className="mh-row-model"/>}
-            <span className="mh-row-time">{formatRowTime(target?.at ?? row.activityAt, locale)}</span>
-          </span>
+          <span className="mh-row-time">{formatRowTime(target?.at ?? row.activityAt, locale)}</span>
         </span>
         <span className="mh-row-bottom">
           <span className="mh-row-preview">{!target && draftPreview ? <DraftPreviewText text={draftPreview}/> : <ReferencePreview text={preview}/>}</span>

@@ -13,7 +13,7 @@ import { openSettings, closeSettings } from "./fixtures/settings.js";
 
 const phoneRow = (phone: Page, id: string) =>
   mobileHome(phone).locator(".mh-row-top").filter({ has: phone.locator(`[data-bot-name="${id}"]`) });
-const phoneMark = (phone: Page, id: string) => phoneRow(phone, id).locator(".mh-row-clock .mh-row-model .bot-brand-icon");
+const phoneMark = (phone: Page, id: string) => phoneRow(phone, id).locator(".mh-row-tag .bot-name .bot-brand-icon");
 
 test("model logos follow real Gateway configuration updates on desktop and phone, then survive offline reload", async ({ browser }, info) => {
   test.setTimeout(120_000);
@@ -48,12 +48,13 @@ test("model logos follow real Gateway configuration updates on desktop and phone
     for (const [id, , , , brand] of cases) for (const page of [desktop, phone]) {
       const name = page.locator(`[data-bot-name="${id}"]`).filter({ visible: true }).first();
       const icon = page === phone ? phoneMark(phone, id!) : name.locator(".bot-brand-icon");
-      if (page === phone) await expect(name.locator(".bot-brand-icon")).toHaveCount(0);
+      if (page === phone) await expect(phoneRow(phone, id!).locator(".bot-brand-icon")).toHaveCount(brand ? 1 : 0);
       if (brand) await expect(name).toHaveAttribute("data-model-brand", brand); else await expect(icon).toHaveCount(0);
       if (brand) {
         await expect(icon).toBeVisible();
         const label = (await name.locator('.bot-name-label').boundingBox())!, mark = (await icon.boundingBox())!;
         expect(mark.x - label.x - label.width).toBeGreaterThanOrEqual(5);
+        if (page === phone) expect(mark.x - label.x - label.width).toBeLessThanOrEqual(7);
       }
     }
     // The app can override the OS appearance. Brand artwork must also work
@@ -102,7 +103,7 @@ test("model logos follow real Gateway configuration updates on desktop and phone
         const name = page === phone ? mobileHome(phone).locator('[data-bot-name="agy"]').first() : desktop.locator('.header-bot-name [data-bot-name="agy"]');
         if (brand) await expect(name).toHaveAttribute("data-model-brand", brand); else await expect(name.locator(".bot-brand-icon")).toHaveCount(0);
       }
-      if (brand) await expect(phoneRow(phone, "agy").locator(".mh-row-model")).toHaveAttribute("data-model-brand", brand);
+      if (brand) await expect(phoneMark(phone, "agy")).toBeVisible();
       else await expect(phoneMark(phone, "agy")).toHaveCount(0);
       const sidebarName = desktop.locator('.bot-tree[data-bot-id="agy"] [data-bot-name="agy"]');
       if (brand) await expect(sidebarName).toHaveAttribute('data-model-brand', brand); else await expect(sidebarName.locator('.bot-brand-icon')).toHaveCount(0);
@@ -124,7 +125,7 @@ test("model logos follow real Gateway configuration updates on desktop and phone
     await expect(phone.locator('.header-bot-name')).toHaveCount(0);
     await openMobileHome(phone);
     await expect(mobileHome(phone).locator('[data-bot-name="agy"]').first()).toHaveCSS('gap', '0px');
-    await expect(phoneRow(phone, "gpt").locator(".mh-row-model")).toBeHidden();
+    await expect(phoneMark(phone, "gpt")).toBeHidden();
     await expect(desktop.locator('.header-bot-name .bot-brand-icon')).toBeVisible();
     await phone.reload(); await waitForClientOnline(phone);
     await expect(phone.locator('.bot-brand-icon:visible')).toHaveCount(0);
@@ -154,15 +155,16 @@ test("model logos follow real Gateway configuration updates on desktop and phone
       expect((await phoneMark(phone, "gpt").boundingBox())!.width).toBe(12);
       expect(await longName.locator('.bot-name-label').evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
       const labelBox = (await longName.locator('.bot-name-label').boundingBox())!, markBox = (await phoneMark(phone, "gpt").boundingBox())!;
-      expect(markBox.x - labelBox.x - labelBox.width).toBeGreaterThanOrEqual(5);
+      expect(markBox.x - labelBox.x - labelBox.width).toBeCloseTo(6, 0);
       const clock = phoneRow(phone, "gpt").locator(".mh-row-time");
       await expect(clock).toHaveText(/^\d{2}:\d{2}$/);
       const timeBox = (await clock.boundingBox())!;
-      expect(timeBox.x - markBox.x - markBox.width).toBeCloseTo(6, 0);
-      expect(Math.abs(timeBox.y + timeBox.height / 2 - markBox.y - markBox.height / 2)).toBeLessThan(1);
+      expect(timeBox.x - markBox.x - markBox.width).toBeGreaterThanOrEqual(6);
+      expect(Math.abs(labelBox.y + labelBox.height / 2 - markBox.y - markBox.height / 2)).toBeLessThan(1);
       await expect(phoneRow(phone, "kimi").locator(".mh-row-time")).toBeEmpty();
       for (const id of ["claude", "kimi"]) {
-        expect((await phoneMark(phone, id).boundingBox())!.x).toBeCloseTo(markBox.x, 0);
+        const label = (await phoneRow(phone, id).locator(".bot-name-label").boundingBox())!;
+        expect((await phoneMark(phone, id).boundingBox())!.x - label.x - label.width).toBeCloseTo(6, 0);
       }
       await expect(longName.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await phone.screenshot({ path: info.outputPath(`brands-${palette}-${theme}-320.png`), animations: "disabled" });

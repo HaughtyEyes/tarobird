@@ -571,14 +571,6 @@
     :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .conversation-inbox .inbox-row-bot {
       display: flex;
     }
-    :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .conversation-inbox .inbox-row-model {
-      display: inline-flex;
-    }
-    :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern]:not([data-model-icons=hidden]) .sidebar.is-modern-sidebar .conversation-inbox .conversation-row:has(.inbox-row-model) {
-      --inbox-model-space: 15px;
-      --inbox-time-width: min(5.5ch, 3.1em);
-      --inbox-time-height: 1.5em;
-    }
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-list-context {

@@ -934,27 +934,16 @@
     color: var(--muted);
   }
 
-  .mobile-home .mh-row-clock {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    margin-inline-start: auto;
-    padding-inline-start: 8px;
-    white-space: nowrap;
-  }
-
-  /* Keep the icon column stable for empty conversations and short day labels. Longer dates can expand. */
-  :root:not([data-model-icons=hidden]) .mobile-home .mh-row-model + .mh-row-time {
-    min-inline-size: min(5.5ch, 3.1em);
-    text-align: end;
-  }
-
-  :root[data-model-icons=hidden] .mobile-home .mh-row-model {
-    display: none;
+  /* Let long names truncate before the compact icon or its label padding clips. */
+  :root:not([data-model-icons=hidden]) .mobile-home .mh-row-tag:has(.bot-brand-icon) {
+    min-inline-size: 30px;
   }
 
   .mobile-home .mh-row-time {
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: 8px;
+    white-space: nowrap;
     color: var(--muted);
     font-size: 11.5px;
     font-weight: 400;
