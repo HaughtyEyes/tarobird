@@ -94,6 +94,25 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       document.documentElement.dataset.desktopEngine = "electron";
       document.documentElement.dataset.windowChrome = "windows-overlay";
     });
+    const dragArea = rail.locator(".desktop-nav-rail-drag");
+    const wordmark = sidebar(page).locator(".sidebar-list-column > .brand .wordmark");
+    await expect(wordmark.locator(".wordmark-icon-sidebar")).toBeHidden();
+    await expect(wordmark.locator(".wordmark-text")).toBeVisible();
+    const mark = await dragArea.evaluate(el => {
+      const style = getComputedStyle(el, "::before");
+      return { image: style.backgroundImage, size: [style.width, style.height], hit: style.pointerEvents };
+    });
+    expect(mark.image).toContain("url(");
+    expect(mark.size).toEqual(["22px", "22px"]);
+    expect(mark.hit).toBe("none");
+    await expect(dragArea).toHaveCSS("justify-items", "center");
+    await expect(dragArea).toHaveCSS("align-items", "center");
+    const strip = (await dragArea.boundingBox())!;
+    const first = (await rail.getByRole("button", { name: "按对话", exact: true }).boundingBox())!;
+    expect(Math.abs(strip.x + strip.width / 2 - first.x - first.width / 2)).toBeLessThan(1);
+    const title = (await wordmark.locator(".wordmark-text").boundingBox())!;
+    expect(Math.abs(title.x - (await wordmark.boundingBox())!.x)).toBeLessThan(1);
+    expect(Math.abs(title.y + title.height / 2 - strip.y - strip.height / 2)).toBeLessThan(1);
     const windowsCovered = () => page.evaluate(() => {
       const hits: string[] = [];
       for (let y = 3; y < 48; y += 6) for (let x = innerWidth - 142; x < innerWidth; x += 6) {
@@ -112,6 +131,8 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       document.documentElement.dataset.windowChrome = "mac-overlay";
     });
     await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(78);
+    await expect(wordmark.locator(".wordmark-icon-sidebar")).toBeVisible();
+    expect(await dragArea.evaluate(el => getComputedStyle(el, "::before").backgroundImage)).toBe("none");
     await expect.poll(() => sidebar(page).evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(330);
     expect(await hitsUnderMacControls(page)).toEqual([null, null, null, null, null]);
 
