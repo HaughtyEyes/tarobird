@@ -826,3 +826,63 @@ it.runIf(process.platform !== "win32")("never spawns the login shell for a bare 
   await probeLoginShellEnvironment({ env: { HOME: os.homedir(), PATH: "/usr/bin:/bin" }, commands: ["codex"], shell: "/bin/sh", runner });
   expect(calls.filter(call => isShellProbe(call.args))).toHaveLength(1);
 });
+
+it.runIf(process.platform !== "win32" && !!resolveEngineExecutable("/bin/zsh")).each(["timeout", "abort"])(
+  "reaps a login shell command substitution that ignores TERM on %s", async kind => {
+    const home = await fixture();
+    const pidFile = path.join(home, "inner.pid");
+    await file(home, ".zshrc", `
+zmodload zsh/system
+held=$(trap '' TERM HUP; print -r -- "$sysparams[pid]" > "$HOME/inner.pid"; while (( SECONDS < 6 )); do sleep 0.1; done)
+`);
+    const controller = new AbortController();
+    const result = probeLoginShellEnvironment({
+      shell: "/bin/zsh", env: { HOME: home, ZDOTDIR: home, PATH: "/usr/bin:/bin" },
+      timeoutMs: kind === "timeout" ? 1200 : 5000, signal: controller.signal,
+    }).catch(error => error.name);
+    let pid = 0;
+    const alive = () => {
+      if (pid <= 1) return false;
+      try { process.kill(pid, 0); return true; }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return false; throw error; }
+    };
+    try {
+      await expect.poll(async () => {
+        pid = Number(await readFile(pidFile, "utf8").catch(() => "0"));
+        return alive();
+      }, { timeout: 1500 }).toBe(true);
+      if (kind === "abort") controller.abort();
+      await expect.poll(alive, { timeout: 3000 }).toBe(false);
+      if (kind === "abort") expect(await result).toBe("DiscoveryAbortedError");
+      else expect(await result).toMatchObject({ status: "timeout" });
+    } finally {
+      controller.abort();
+      if (alive()) process.kill(pid, "SIGKILL");
+      await result;
+    }
+  }, 10_000,
+);
+
+it.runIf(process.platform !== "win32" && !!resolveEngineExecutable("/bin/zsh"))(
+  "keeps a successful login profile's background helper even when it inherits the probe pipes", async () => {
+    const home = await fixture();
+    await file(home, ".zshrc", `
+export PATH="$HOME/bin:$PATH"
+sleep 5 &!
+print -r -- "$!" > "$HOME/background.pid"
+`);
+    await mkdir(path.join(home, "bin"));
+    const result = await probeLoginShellEnvironment({
+      shell: "/bin/zsh", env: { HOME: home, ZDOTDIR: home, PATH: "/usr/bin:/bin" }, timeoutMs: 1200,
+    });
+    const pid = Number(await readFile(path.join(home, "background.pid"), "utf8"));
+    expect(pid).toBeGreaterThan(1);
+    try {
+      expect(result.status).toBe("ok");
+      expect(result.pathDirs).toContain(path.join(home, "bin"));
+      expect(() => process.kill(pid, 0)).not.toThrow();
+    } finally {
+      try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+    }
+  },
+);
