@@ -886,7 +886,7 @@ if (query.has("longPhone")) {
   }));
   workflow.edges = workflow.nodes.slice(1).map((node, index) => ({
     id: "link_" + index, fromNodeId: workflow.nodes[index]!.id, toNodeId: node.id, relation: "handoff",
-    taskPrompt: "传递处理结果", mergePolicy: "all", payloadMode: "full_reply", curveStyle: "auto",
+    taskPrompt: "传递处理结果", mergePolicy: "all", maxRounds: 1, payloadMode: "full_reply", curveStyle: "auto",
   }));
 }
 let workflowStore = [...seededWorkflows];
@@ -2041,7 +2041,9 @@ function AppFixture() {
       <TeamworkWorkspace
         phoneView={query.has("phoneView")}
         key={mount}
-        notificationFocus={query.has("focusNotice") ? {
+        notificationFocus={query.has("pastNotice") ? {
+          workflowId: "tw_demo_flow", runId: "run_past_1", requestId: 2,
+        } : query.has("focusNotice") ? {
           workflowId: "tw_live_flow", runId: "twr_failed_1", nodeId: "node_win_build", requestId: 1,
         } : undefined}
         target={fixtureTarget}

@@ -1751,6 +1751,9 @@ export function TeamworkWorkspace({
   // Run workflow (on-demand OR watch)
   const needsForeground = phoneView && phoneReady && currentWorkflow &&
     (running ? workflowIsExecuting : !planParticipantLaunch(currentWorkflow, target, hosts));
+  useEffect(() => {
+    if (phoneView && !phoneReady) setWaitingPanelOpen(false);
+  }, [phoneView, phoneReady]);
   const [phoneStarting, setPhoneStarting] = useState(false);
   const handleStartRun = async () => {
     if (phoneView && (!phoneReady || graphDirty || running || runSyncPending)) return;
@@ -2007,7 +2010,7 @@ export function TeamworkWorkspace({
     [box.id, { x: box.x, y: box.y, width: box.w, height: box.h }] as const)), [phoneMeasured, nodeBoxes]);
   const phoneFocusId = activeWaitingNodes[0]?.node.id ??
     displayNodes.find(node => activeRun?.nodeStates[node.id]?.status === "running")?.id;
-  const phoneResumeId = phoneView && activeRun && !phoneFocusId
+  const phoneResumeId = phoneView && activeRun?.status === "failed" && !phoneFocusId
     ? displayNodes.find(node => teamworkContinuation(config, activeRun, node.id) === "continue")?.id : undefined;
   const { stageProps, controls, focus: focusPhoneNode } = usePhoneViewport({
     enabled: phoneView, stageRef, viewport, setViewport, boxes: phoneBoxes,
@@ -2351,12 +2354,13 @@ export function TeamworkWorkspace({
   );
 
   const edgeLabel = useCallback((edge: TeamworkEdge, status: EdgeDisplayStatus) => {
+    if (phoneView && status === "blocked_permission") return t("待授权");
     const from = nodeById.get(edge.fromNodeId), to = nodeById.get(edge.toNodeId);
     const unavailableLabel = status !== "disconnected" ? undefined
       : activeRun?.status === "running" ? t("等待主机恢复")
       : [from, to].some(node => node && unavailableInBrowser(node.hostPublicKey)) ? browserPeerRouteLabel() : undefined;
     return edgePillText(edge, config.edges, status, unavailableLabel);
-  }, [nodeById, unavailableInBrowser, config.edges, activeRun?.status]);
+  }, [nodeById, unavailableInBrowser, config.edges, activeRun?.status, phoneView]);
 
   const edgeLabelWidth = useCallback((edgeId: string) => {
     const edge = config.edges.find(e => e.id === edgeId);

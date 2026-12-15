@@ -285,7 +285,16 @@ export function usePhoneViewport({ enabled, stageRef, viewport, setViewport, box
       const remembered = key && readPhoneViewport(key);
       const box = (focusId && boxes.get(focusId)) || boxes.values().next().value!;
       session.current = { storageKey, size, boxes };
-      publish(phoneScreenView(remembered ?? { ...boxCenter(box), zoom: fitWidth(size, box) }, size, bounds));
+      // Start near the top of an idle long graph. Keep a short flow fully
+      // visible instead of clipping its last action under the zoom controls.
+      const zoom = fitWidth(size, box);
+      const first = boxCenter(box);
+      if (bounds.height * zoom <= size.height - INSET * 2) {
+        first.y = boxCenter(bounds).y;
+      } else if (!focusId && box.y === bounds.y) {
+        first.y = bounds.y + (size.height / 2 - INSET) / zoom;
+      }
+      publish(phoneScreenView(remembered ?? { ...first, zoom }, size, bounds));
     } else if (previous.size !== size || previous.boxes !== boxes) {
       const world = reframePhoneWorldView(phoneWorldView(view.current, previous.size), previous.boxes, boxes);
       if (previous.returnView) previous.returnView = reframePhoneWorldView(previous.returnView, previous.boxes, boxes);

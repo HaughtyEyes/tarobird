@@ -951,28 +951,24 @@ function FocusCardContent({
       if (controlsLocked) return;
       setSubmitError("");
       editedDraftKeyRef.current = draftStorageKey;
-      setLocalValues(prev => {
-        const parsed = questionDraftSchema.shape.values.safeParse({
-          ...prev,
-          [fieldName]: nextValue,
-        });
-        const next = parsed.success ? parsed.data : prev;
-        onDraftChange?.(item.key, next);
-        const conn = item.host?.connection;
-        if (
-          conn &&
-          draftStorageKey &&
-          message &&
-          typeof conn.cache?.saveQuestionDraft === "function"
-        ) {
-          void conn.cache
-            .saveQuestionDraft(message.id, draftStorageKey, { values: next, step: 0 }, conn.identity)
-            .catch(() => undefined);
-        }
-        return next;
+      // Publish and persist drafts from the input event. A React state updater
+      // can run during render and must not update the parent or write storage.
+      const parsed = questionDraftSchema.shape.values.safeParse({
+        ...localValues,
+        [fieldName]: nextValue,
       });
+      if (!parsed.success) return;
+      const next = parsed.data;
+      setLocalValues(next);
+      onDraftChange?.(item.key, next);
+      const conn = item.host?.connection;
+      if (conn && draftStorageKey && message && typeof conn.cache?.saveQuestionDraft === "function") {
+        void conn.cache
+          .saveQuestionDraft(message.id, draftStorageKey, { values: next, step: 0 }, conn.identity)
+          .catch(() => undefined);
+      }
     },
-    [controlsLocked, draftStorageKey, item.host?.connection, item.key, message, onDraftChange],
+    [controlsLocked, draftStorageKey, item.host?.connection, item.key, localValues, message, onDraftChange],
   );
 
   const submitInteraction = useCallback(

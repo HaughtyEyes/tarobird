@@ -11,3 +11,11 @@ Wait until the App shows that the run has started. You can then close the App. T
 - Closing the App does not revoke approval. Revoking the initiating device or removing required access can prevent further work. Remote preparations expire after seven days without renewal from their coordinator. Active coordinators renew them hourly. When a run finishes, its coordinator saves the pending cleanup notifications alongside the result. If a notification is lost, the coordinator retries it after reconnecting or restarting without sending the work again.
 
 Watch mode, upstream-assisted questions, retries of failed nodes and launches with older participants still use the App execution path. Keep the App running for these cases.
+
+## Monitoring and controlling work from a phone
+
+Open **Workflows** in the bottom navigation. On wide mobile screens, use the workflow button in the sidebar. Each entry names the storage host separately from the number of participating hosts and Bots. The mobile list and launch checks require a live connection to the storage host.
+
+Drag with one finger and pinch to zoom. Tap the zoom percentage for presets or fit to width. Open the overview to jump to a step, or return to the previous view. The phone arranges the graph vertically without changing its saved positions.
+
+You can edit the overall goal while idle, run or stop a workflow, answer questions and continue eligible interrupted steps. If delivery is uncertain, check the original conversation before taking further action. Use a computer to edit nodes, links and permissions. Keep the App in the foreground whenever it coordinates the run.

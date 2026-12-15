@@ -90,7 +90,7 @@ export function MobileTeamworkList({ sources, open, visible = true }: MobileTeam
           <span className="mobile-teamwork-icon"><Workflow size={21} aria-hidden="true"/></span>
           <span className="mobile-teamwork-copy">
             <strong>{workflow.name}</strong>
-            <small>{source.hostName} · {phoneTeamworkSummary(workflow.nodes)}</small>
+            <small>{phoneTeamworkSummary(workflow.nodes)} · {t("保存于 {0}", source.hostName)}</small>
           </span>
           <span className="mobile-teamwork-status">{t(status.kind === "pending" && status.approval.kind === "text_reply" ? "等你回复" : labels[status.kind])}</span>
           <ChevronRight size={16} aria-hidden="true" className="mobile-teamwork-chevron"/>

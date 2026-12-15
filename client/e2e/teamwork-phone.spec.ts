@@ -126,3 +126,25 @@ test("long phone flow pans from a node, pinches, keeps zoom and opens a step fro
   await expect(page.locator(".teamwork-topbar, .teamwork-port")).toHaveCount(0);
   await expect(page.locator("body")).not.toHaveAttribute("data-saved");
 });
+
+test("an older notification cannot redirect the active phone controls to a historical run", async ({ page }) => {
+  await page.goto(url + "pastNotice=1&pastGoals=active");
+  await expect(page.locator(".teamwork-latest-goal-bar")).toContainText("正在执行当前跨主机发布回归任务");
+  await expect(page.locator(".teamwork-command-row .is-danger")).toBeEnabled();
+  await page.getByRole("button", { name: "查看历史目标" }).tap();
+  await expect(page.locator(".teamwork-past-goal-item.is-current")).toContainText("正在执行当前跨主机发布回归任务");
+  await expect(page.locator(".teamwork-past-goal-action")).toHaveCount(0);
+  await expect(page.locator("body")).not.toHaveAttribute("data-send");
+});
+
+test("a phone can answer a text question without launching another conversation", async ({ page }) => {
+  await page.goto(url + "inlineQuestions=1&showcase=1&textReply=1");
+  await page.locator(".teamwork-waiting-pill").tap();
+  const card = page.getByTestId("teamwork-focus-card");
+  await expect(card.locator(".teamwork-focus-open-chat")).toHaveCount(0);
+  await card.getByRole("textbox", { name: "回复 Codex" }).fill("暂不发布");
+  await card.getByRole("button", { name: "回复并继续" }).tap();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, "__teamworkTextReplies"))).toEqual([
+    { nodeId: "node_publish", messageId: "msg_text_ask", text: "暂不发布" },
+  ]);
+});
