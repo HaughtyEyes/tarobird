@@ -759,7 +759,7 @@ function FocusCardContent({
   externalDraft: QuestionDraft["values"] | undefined;
   onDraftChange?: (itemKey: string, values: QuestionDraft["values"]) => void;
   onSelectNode: (nodeId: string) => void;
-  onOpenConversation: (hostId: string, conversationId: string) => void;
+  onOpenConversation?: (hostId: string, conversationId: string) => void;
   onRetryLoad: (itemKey: string) => void;
   onMarkResolved: (itemKey: string) => void;
   onAfterSubmit: () => void;
@@ -951,28 +951,24 @@ function FocusCardContent({
       if (controlsLocked) return;
       setSubmitError("");
       editedDraftKeyRef.current = draftStorageKey;
-      setLocalValues(prev => {
-        const parsed = questionDraftSchema.shape.values.safeParse({
-          ...prev,
-          [fieldName]: nextValue,
-        });
-        const next = parsed.success ? parsed.data : prev;
-        onDraftChange?.(item.key, next);
-        const conn = item.host?.connection;
-        if (
-          conn &&
-          draftStorageKey &&
-          message &&
-          typeof conn.cache?.saveQuestionDraft === "function"
-        ) {
-          void conn.cache
-            .saveQuestionDraft(message.id, draftStorageKey, { values: next, step: 0 }, conn.identity)
-            .catch(() => undefined);
-        }
-        return next;
+      // Publish and persist drafts from the input event. A React state updater
+      // can run during render and must not update the parent or write storage.
+      const parsed = questionDraftSchema.shape.values.safeParse({
+        ...localValues,
+        [fieldName]: nextValue,
       });
+      if (!parsed.success) return;
+      const next = parsed.data;
+      setLocalValues(next);
+      onDraftChange?.(item.key, next);
+      const conn = item.host?.connection;
+      if (conn && draftStorageKey && message && typeof conn.cache?.saveQuestionDraft === "function") {
+        void conn.cache
+          .saveQuestionDraft(message.id, draftStorageKey, { values: next, step: 0 }, conn.identity)
+          .catch(() => undefined);
+      }
     },
-    [controlsLocked, draftStorageKey, item.host?.connection, item.key, message, onDraftChange],
+    [controlsLocked, draftStorageKey, item.host?.connection, item.key, localValues, message, onDraftChange],
   );
 
   const submitInteraction = useCallback(
@@ -1117,7 +1113,7 @@ function FocusCardContent({
             </div>
           )}
           <p className="teamwork-waiting-fallback-note" role="status">
-            {t("暂时无法在此加载完整提问卡片，可重试或打开原对话处理。")}
+            {onOpenConversation ? t("暂时无法在此加载完整提问卡片，可重试或打开原对话处理。") : t("暂时无法读取提问，请重试。")}
           </p>
           <div className="teamwork-waiting-fallback-actions">
             <button
@@ -1128,7 +1124,7 @@ function FocusCardContent({
               <RotateCcw size={13} aria-hidden="true" />
               {t("重试")}
             </button>
-            {item.conversationId && (
+            {item.conversationId && onOpenConversation && (
               <button
                 type="button"
                 className="teamwork-btn"
@@ -1559,6 +1555,7 @@ export interface TeamworkFrozenFocusSession {
 }
 
 export function TeamworkInlineQuestionsDrawer({
+  questionsOnly = false,
   waitingNodes,
   cardStates,
   submissionGuard,
@@ -1579,6 +1576,7 @@ export function TeamworkInlineQuestionsDrawer({
   onTextReply,
   onClose,
 }: {
+  questionsOnly?: boolean;
   waitingNodes: readonly TeamworkWaitingNode[];
   cardStates: Readonly<Record<string, TeamworkPendingCardState>>;
   submissionGuard: TeamworkInlineSubmissionGuard;
@@ -1675,7 +1673,7 @@ export function TeamworkInlineQuestionsDrawer({
   const mobileSubtitle = textReply
     ? t("你回复后这一步接着做")
     : downstreamNames.length > 0
-      ? t("提交后自动交接给{0}", formatDownstreamNames(downstreamNames.slice(0, 1), locale))
+      ? t("提交后自动交接给{0}", formatDownstreamNames(questionsOnly ? downstreamNames : downstreamNames.slice(0, 1), locale))
       : t("当前节点已暂停，等待你提交后自动继续");
 
   return (
@@ -1777,7 +1775,7 @@ export function TeamworkInlineQuestionsDrawer({
                   {focusedOfflineHost ? t("已断开") : t("只读模式")}
                 </span>
               )}
-              {focused.conversationId && (
+              {!questionsOnly && focused.conversationId && (
                 <button
                   type="button"
                   className="teamwork-btn teamwork-focus-open-chat"
@@ -1803,7 +1801,12 @@ export function TeamworkInlineQuestionsDrawer({
             </div>
           </header>
 
-          {textReply ? (
+          {questionsOnly && (focusedState?.status === "ready" || focusedState?.status === "offline") &&
+            focusedState.message && (focusedState.message.id !== focused.pendingApproval.messageId ||
+              focusedState.message.conversationId !== focused.conversationId ||
+              focusedState.message.authorId !== focused.node.botId) ? (
+            <div className="teamwork-focus-body" role="status">{t("暂时无法读取提问，请重试。")}</div>
+          ) : textReply ? (
             <TextReplyContent
               key={focused.key}
               item={focused}
@@ -1814,6 +1817,9 @@ export function TeamworkInlineQuestionsDrawer({
               onDraftChange={onDraftChange}
               onMarkResolved={onMarkResolved}
             />
+          ) : questionsOnly && (focusedState?.status === "ready" || focusedState?.status === "offline")
+            && (!focusedState.questionActionId || !focusedState.questionData) ? (
+            <div className="teamwork-focus-body" role="status">{t("此操作需要在电脑上确认。")}</div>
           ) : (
           <FocusCardContent
             key={focused.key}
@@ -1827,7 +1833,7 @@ export function TeamworkInlineQuestionsDrawer({
             externalDraft={drafts?.[focused.key]}
             onDraftChange={onDraftChange}
             onSelectNode={onSelectNode}
-            onOpenConversation={onOpenConversation}
+            onOpenConversation={questionsOnly ? undefined : onOpenConversation}
             onRetryLoad={onRetryLoad}
             onMarkResolved={onMarkResolved}
             onAfterSubmit={onRefreshAfterSubmit}

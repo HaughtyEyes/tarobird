@@ -1,0 +1,119 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ChevronRight, Workflow } from "lucide-react";
+import type { TeamworkWorkflow } from "../../../src/client-protocol/teamwork.js";
+import { useBackAction } from "../back-navigation.js";
+import { t, useLocale } from "../i18n.js";
+import type { TeamworkListSource } from "./TeamworkList.js";
+import { phoneTeamworkSummary } from "./phone-summary.js";
+import { teamworkSidebarStatus } from "./sidebar-status.js";
+import { onlineTeamworkConnection, readAuthoritativeTeamworkWorkflows, subscribeTeamworksChanged } from "./storage.js";
+import "./mobile-teamwork-list.css";
+
+export type MobileTeamworkListProps = {
+  sources: readonly TeamworkListSource[];
+  open: (source: TeamworkListSource, workflowId: string) => void;
+};
+
+type Snapshot = {
+  connection: TeamworkListSource["target"]["connection"];
+  epoch: number;
+  items?: TeamworkWorkflow[];
+};
+
+const labels = {
+  pending: "待处理",
+  running: "执行中",
+  failed: "失败",
+  disconnected: "等待重连",
+  completed: "已完成",
+  idle: "待机",
+} as const;
+const priority = { pending: 0, running: 1, failed: 2, disconnected: 2, completed: 3, idle: 3 };
+
+export function MobileTeamworkList({ sources, open, visible = true }: MobileTeamworkListProps & { visible?: boolean }) {
+  useLocale();
+  const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({});
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!visible) return;
+    let disposed = false;
+    const pending = new Set<string>();
+    const load = () => {
+      for (const { target } of sources) {
+        const connection = target.remote && onlineTeamworkConnection(target);
+        if (!connection || connection.isClosed || connection.isAuthRejected || pending.has(target.key)) continue;
+        const epoch = connection.sessionEpoch;
+        pending.add(target.key);
+        void readAuthoritativeTeamworkWorkflows(target).catch(() => undefined).then(items => {
+          pending.delete(target.key);
+          if (disposed || connection.isClosed || connection.isAuthRejected ||
+            connection.sessionEpoch !== epoch || onlineTeamworkConnection(target) !== connection) return;
+          setSnapshots(previous => ({ ...previous, [target.key]: { connection, epoch, items } }));
+        });
+      }
+    };
+    load();
+    const off = subscribeTeamworksChanged(load);
+    const timer = window.setInterval(load, 8000);
+    return () => {
+      disposed = true;
+      off();
+      window.clearInterval(timer);
+    };
+  }, [retry, sources, visible]);
+
+  let loading = false;
+  let failed = false;
+  const rows = sources.flatMap(source => {
+    const { target } = source;
+    const connection = target.remote && onlineTeamworkConnection(target);
+    if (!connection || connection.isClosed || connection.isAuthRejected) {
+      failed = true;
+      return [];
+    }
+    const snapshot = snapshots[target.key];
+    if (!snapshot || snapshot.connection !== connection || snapshot.epoch !== connection.sessionEpoch) {
+      loading = true;
+      return [];
+    }
+    if (!snapshot.items) {
+      failed = true;
+      return [];
+    }
+    return snapshot.items.map(workflow => ({ source, workflow, status: teamworkSidebarStatus(workflow.nodes, workflow.latestRun) }));
+  }).sort((a, b) => priority[a.status.kind] - priority[b.status.kind] || b.workflow.updatedAt - a.workflow.updatedAt);
+
+  return <section className="mobile-teamwork-list" aria-label={t("工作流")} aria-busy={loading}>
+    {rows.length > 0 && <ul className="mobile-teamwork-rows">
+      {rows.map(({ source, workflow, status }) => <li key={JSON.stringify([source.target.key, workflow.id])}>
+        <button type="button" className="mobile-teamwork-row" data-status={status.kind} onClick={() => open(source, workflow.id)}>
+          <span className="mobile-teamwork-icon"><Workflow size={21} aria-hidden="true"/></span>
+          <span className="mobile-teamwork-copy">
+            <strong>{workflow.name}</strong>
+            <small>{phoneTeamworkSummary(workflow.nodes)} · {t("保存于 {0}", source.hostName)}</small>
+          </span>
+          <span className="mobile-teamwork-status">{t(status.kind === "pending" && status.approval.kind === "text_reply" ? "等你回复" : labels[status.kind])}</span>
+          <ChevronRight size={16} aria-hidden="true" className="mobile-teamwork-chevron"/>
+        </button>
+      </li>)}
+    </ul>}
+    {loading && <p className="mobile-teamwork-message" role="status">{t("正在读取工作流…")}</p>}
+    {failed && <div className="mobile-teamwork-message" role="status">
+      <p>{t(rows.length ? "部分主机的工作流暂时无法读取" : "工作流暂时无法读取")}</p>
+      <button type="button" className="mobile-teamwork-retry" onClick={() => setRetry(n => n + 1)}>{t("重试")}</button>
+    </div>}
+    {!rows.length && !loading && !failed && <p className="mobile-teamwork-message" role="status">{t("暂无已保存的工作流")}</p>}
+  </section>;
+}
+
+export function WideMobileTeamworkList({ close, ...props }: MobileTeamworkListProps & { close: () => void }) {
+  const root = useRef<HTMLElement>(null);
+  useBackAction(root, close);
+  return <main ref={root} className="mobile-teamwork-wide">
+    <header>
+      <button type="button" className="icon-button" aria-label={t("返回消息列表")} onClick={close}><ArrowLeft size={22}/></button>
+      <h1>{t("工作流")}</h1>
+    </header>
+    <MobileTeamworkList {...props}/>
+  </main>;
+}

@@ -121,6 +121,24 @@ export class TeamworkParticipants {
     }
   }
 
+  /** A mobile viewer can read the live coordinator without starting a sync job,
+   * updating bindings, mirroring runs or sending cancellation requests. */
+  async observe(target: TeamworkStorageTarget, workflow: TeamworkWorkflow): Promise<TeamworkDetail | undefined> {
+    const origin = await readAuthoritativeTeamworkDetail(workflow.id, target);
+    if (!origin) return;
+    const route = participantRoute(origin.workflow, target, this.getHosts());
+    if (!route || route.originKey === route.coordinatorKey) return origin;
+    const detail = await readParticipantDetail(route, target, this.getHosts).catch(() => undefined);
+    if (teamworkOriginKey(target) !== route.originKey) return;
+    if (!detail || !ownsParticipantRoute(route, this.getHosts())) return origin;
+    const byId = new Map(origin.runs.map(run => [run.id, run]));
+    const latest = origin.workflow.latestRun;
+    if (latest && !byId.has(latest.id)) byId.set(latest.id, latest);
+    for (const run of detail.runs) byId.set(run.id, visibleRun(byId.get(run.id), run));
+    const runs = orderTeamworkRuns([...byId.values()], undefined, workflow.id).slice(0, 20);
+    return { workflow: { ...origin.workflow, latestRun: runs[0] }, runs };
+  }
+
   read(target: TeamworkStorageTarget, workflow: TeamworkWorkflow): Promise<TeamworkDetail | undefined> {
     const key = scopeKey(target, workflow.id);
     const route = this.tracked.get(key)?.route ?? participantRoute(workflow, target, this.getHosts());

@@ -32,7 +32,7 @@ import {
   type RefObject,
   useId,
 } from 'react';
-import { BarChart3, CalendarClock, Archive as ArchiveIcon, ArrowLeft, ChevronDown, Cpu, Globe, History, LayoutGrid, Settings, Bell, ShieldCheck, Wifi, WifiOff, RefreshCw, MonitorCog, Puzzle } from 'lucide-react';
+import { BarChart3, CalendarClock, Archive as ArchiveIcon, ArrowLeft, ChevronDown, Cpu, Globe, History, LayoutGrid, Settings, Bell, ShieldCheck, Wifi, WifiOff, RefreshCw, MonitorCog, Puzzle, Workflow } from 'lucide-react';
 import type { Conversation } from '../../src/client-protocol/index.js';
 import { Avatar, AvatarProvider, ConversationAvatar } from './Avatar.js';
 import { BotReferences, ReferencePreview } from './BotReferences.js';
@@ -50,15 +50,15 @@ import { MobileConversationActions } from './MobileConversationActions.js';
 import { mobileListAvatarSizes, type LayoutDensity } from './layout-density.js';
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from './plugin-registry.js';
 import { nativePlatform } from './native.js';
+import { MobileTeamworkList, type MobileTeamworkListProps } from './teamwork/MobileTeamworkList.js';
 import './sidebar-layout.css';
 
 const ListAvatarSize = createContext(48);
 
-// Phone-only IM home (messages / bots / me). Pure view: every action is a
-// callback; the scoped action sheet owns explicit conversation writes.
+// Phone home. The scoped action sheet owns explicit conversation writes.
 // Hidden on desktop by mobile-im.css; the desktop sidebar is untouched.
 
-export type MobileTab = 'messages' | 'bots' | 'me';
+export type MobileTab = 'messages' | 'bots' | 'teamwork' | 'me';
 export type MobileFilter = MobileInboxFilter;
 type BotScope = { hostId: string; botId: string };
 /** recent: 最近, the desktop sidebar's one list of every conversation by time (#744, #862). */
@@ -89,6 +89,7 @@ export type MobileHomeProps = {
   activeConversation?: OverviewSelection;
   tab: MobileTab;
   setTab: (value: MobileTab) => void;
+  teamwork?: MobileTeamworkListProps;
   archived?: (hostId: string, ids: string[]) => void;
   select: (hostId: string, conversationId: string, messageId?: string) => void;
   newChat: (hostId: string, botId: string) => void;
@@ -192,11 +193,12 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
   const { filter, botScope } = inbox;
   const overview = tab === 'messages' && !!inbox.overview;
   const recent = tab === 'messages' && !overview && !!inbox.recent;
+  const browseConversations = tab === 'messages' || tab === 'bots';
   const scrollKey: MobileScrollKey = overview ? 'overview' : recent ? 'recent' : tab;
   const messageListConditions = JSON.stringify([inbox.query, filter, activeHostFilter]);
   const query = tab === 'bots' ? inbox.botQuery ?? '' : inbox.query;
   const updateInbox = props.updateInbox ?? setLocalInbox;
-  const localScroll = useRef<MobileScrollPositions>({ messages: 0, bots: 0, me: 0, overview: 0, recent: 0 });
+  const localScroll = useRef<MobileScrollPositions>({ messages: 0, bots: 0, teamwork: 0, me: 0, overview: 0, recent: 0 });
   const positions = props.scrollPositions ?? localScroll;
   const body = useRef<HTMLDivElement>(null);
   const visible = props.visible ?? true;
@@ -231,7 +233,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
   const [searchTab, setSearchTab] = useState<MobileTab>();
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const searching = tab !== 'me' && !overview && (searchTab === tab || !!query);
+  const searching = browseConversations && !overview && (searchTab === tab || !!query);
   const focusSearch = useRef(false);
   useLayoutEffect(() => { setSearchTab(undefined); }, [tab]);
   const setQuery = (query: string) => {
@@ -325,7 +327,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
   const title = overview ? t('对话全览')
     : recent ? t('最近')
     : scoped ? scopeBot ? t('{0} 的对话', scopeBot.name) : t('Bot 已不可用')
-    : tab === 'messages' ? t('消息') : tab === 'bots' ? t('Bot') : t('我的');
+    : tab === 'messages' ? t('消息') : tab === 'bots' ? t('Bot') : tab === 'teamwork' ? t('工作流') : t('我的');
   const showHostSwitch = tab === 'messages' && !overview && !scoped && hostFilterOptions.length > 1 && !!changeHostFilter;
   const filteredCreateHost = tab === 'messages' && selectedFilterHost?.connection.state.status === 'online' ? selectedFilterHost : undefined;
   const singleCreateHost = totalHosts === 1 && activeHost?.connection.state.status === 'online' && activeHost.connection.state.user?.role === 'owner' ? activeHost.name : undefined;
@@ -355,20 +357,20 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
             ) : (
               <h1 className="mh-title" title={title}>{title}</h1>
             )}
-            {noticeHidden && tab !== 'me' && noticeHost && <button type="button" className="mh-offline-dot" aria-label={t('「{0}」未连接，显示连接提示', noticeHost.name)} title={t('「{0}」未连接，显示连接提示', noticeHost.name)} onClick={() => setNoticeDismissal(noticeHost.connection)}><i aria-hidden="true"/></button>}
+            {noticeHidden && browseConversations && noticeHost && <button type="button" className="mh-offline-dot" aria-label={t('「{0}」未连接，显示连接提示', noticeHost.name)} title={t('「{0}」未连接，显示连接提示', noticeHost.name)} onClick={() => setNoticeDismissal(noticeHost.connection)}><i aria-hidden="true"/></button>}
             {scoped && hosts.length > 1 && scopeHost && <span className="mh-scope-host">{scopeHost.name}</span>}
             {overview && selectedFilterOption && <span className="mh-scope-host">{selectedFilterOption.name}</span>}
           </div>
           <div className="mh-title-actions">
             {tab === 'messages' && !scoped && <button type="button" className="mh-icon-button mh-recent-trigger" aria-label={t('最近对话')} title={t('所有对话按时间排列')} aria-pressed={recent} onClick={() => setRecent(!recent)}><History size={20}/></button>}
             {tab === 'messages' && !scoped && <button type="button" className="mh-icon-button mh-overview-trigger" aria-label={t('对话全览')} title={t('对话全览')} aria-pressed={overview} onClick={() => setOverview(!overview)}><LayoutGrid size={20}/></button>}
-            {tab !== 'me' && !overview && <button ref={searchTrigger} type="button" className="mh-icon-button" aria-label={searching ? t('关闭搜索') : t('搜索会话或 Bot')} aria-expanded={searching} onClick={() => {
+            {browseConversations && !overview && <button ref={searchTrigger} type="button" className="mh-icon-button" aria-label={searching ? t('关闭搜索') : t('搜索会话或 Bot')} aria-expanded={searching} onClick={() => {
               if (searching) closeSearch();
               else { focusSearch.current = true; setSearchTab(tab); }
             }}>{searching ? <CloseIcon size={22}/> : <SearchIcon size={22}/>}</button>}
             {tab === 'messages' && !overview && scopeHost && scopeBot ? (
               <button type="button" className="mh-icon-button" aria-label={t('与 {0} 新建对话', scopeBot.name)} onClick={() => props.newChat(scopeHost.id, scopeBot.id)}><PlusIcon size={22}/></button>
-            ) : tab !== 'me' && (
+            ) : browseConversations && (
               <CreateMenu
                 hostName={singleCreateHost}
                 targets={filteredCreateHost && {
@@ -390,7 +392,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
         /></div>}
       </header>
       {props.notice}
-      {tab !== 'me' && !noticeHidden && noticeHost && episode !== undefined && <HomeConnectionNotice key={noticeHost.id + ':' + episode} host={noticeHost} manage={() => props.open('hosts')} dismiss={() => setNoticeDismissal(noticeHost.connection, episode)}/>}
+      {browseConversations && !noticeHidden && noticeHost && episode !== undefined && <HomeConnectionNotice key={noticeHost.id + ':' + episode} host={noticeHost} manage={() => props.open('hosts')} dismiss={() => setNoticeDismissal(noticeHost.connection, episode)}/>}
   </>);
   return (
     <ListAvatarSize.Provider value={mobileListAvatarSizes[props.density ?? 'standard']}><div className="mobile-home" data-tab={tab} data-overview={overview || undefined} data-recent={recent || undefined} data-bulk={bulk?.active || undefined}>
@@ -413,9 +415,10 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
           />
         )}
         {tab === 'bots' && <BotsPane {...pane} />}
+        {tab === 'teamwork' && props.teamwork && <MobileTeamworkList {...props.teamwork} visible={visible}/>}
         {tab === 'me' && <>{header}<MePane {...pane} /></>}
       </div>
-      {bulk?.active ? <ConversationBulkActions/> : <TabBar tab={tab} setTab={(next) => { if (next === 'messages' && tab === 'messages' && overview) setOverview(false); else if (next === 'messages' && tab === 'messages' && recent) setRecent(false); else setTab(next); }} unread={totalUnread} />}
+      {bulk?.active ? <ConversationBulkActions/> : <TabBar tab={tab} teamwork={!!props.teamwork} setTab={(next) => { if (next === 'messages' && tab === 'messages' && overview) setOverview(false); else if (next === 'messages' && tab === 'messages' && recent) setRecent(false); else setTab(next); }} unread={totalUnread} />}
       {visible && actionTarget && actionHost && <MobileConversationActions key={`${actionTarget.hostId}\0${actionTarget.conversationId}`} host={actionHost} conversationId={actionTarget.conversationId} returnFocus={actionTrigger} close={() => setActionTarget(undefined)}/>}
     </div></ListAvatarSize.Provider>
   );
@@ -1366,14 +1369,15 @@ function CreateMenu({ hostName, targets, disabled, onCreate }: {
   );
 }
 
-function TabBar({ tab, setTab, unread }: { tab: MobileTab; setTab: (value: MobileTab) => void; unread: number }) {
+function TabBar({ tab, setTab, unread, teamwork }: { tab: MobileTab; setTab: (value: MobileTab) => void; unread: number; teamwork: boolean }) {
   const items: Array<{ id: MobileTab; label: string; icon: ReactNode }> = [
     { id: 'messages', label: t('消息'), icon: <MessageTabIcon size={22} /> },
     { id: 'bots', label: t('Bot'), icon: <BotIcon size={22} /> },
     { id: 'me', label: t('我的'), icon: <UserIcon size={22} /> },
   ];
+  if (teamwork) items.splice(2, 0, { id: 'teamwork', label: t('工作流'), icon: <Workflow size={22}/> });
   return (
-    <nav className="mh-tabbar" aria-label={t('主导航')}>
+    <nav className="mh-tabbar" data-teamwork={teamwork || undefined} aria-label={t('主导航')}>
       {items.map((item) => {
         const badge = item.id === 'messages' && unread > 0;
         return (

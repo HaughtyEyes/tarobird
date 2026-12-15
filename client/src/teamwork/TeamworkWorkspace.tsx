@@ -6,6 +6,8 @@ import {
   useLayoutEffect,
   useImperativeHandle,
   type Ref,
+  type ReactNode,
+  type HTMLAttributes,
   useRef,
   useState,
   useSyncExternalStore,
@@ -124,7 +126,7 @@ import {
   type AlignmentGuide,
 } from "./layout.js";
 import { teamworkRuntime } from "./runtime-manager.js";
-import { canWakeCoordinator, isParticipantRun, participantRoute } from "./participant.js";
+import { canWakeCoordinator, isParticipantRun, participantRoute, planParticipantLaunch } from "./participant.js";
 import { TEAMWORK_CONTINUE_CAPABILITY } from "../../../src/client-protocol/teamwork-participant.js";
 import { desktopInBackground, type TeamworkNotificationFocus } from "./notifications.js";
 import { sidebarReminders, rememberReminders } from "./sidebar-reminders.js";
@@ -148,6 +150,8 @@ import {
   hasPendingTeamworkRunWrite,
   isRemoteTeamwork,
   listTeamworkWorkflows,
+  onlineTeamworkConnection,
+  readAuthoritativeTeamworkDetail,
   subscribeTeamworksChanged,
   type TeamworkStorageTarget,
   TeamworkLocalStorageError,
@@ -178,7 +182,23 @@ import {
   type TeamworkFrozenFocusSession,
   type TeamworkTextReplyHandler,
 } from "./TeamworkInlineQuestionsDrawer.js";
+import { useBackAction } from "../back-navigation.js";
+import { phoneNodeBoxes } from "./phone-layout.js";
+import { phoneTeamworkSummary } from "./phone-summary.js";
+import { PhoneZoomControls, usePhoneViewport } from "./phone-viewport.js";
 import "./teamwork.css";
+import "./phone-canvas.css";
+
+function CanvasPlane({ phone, planeRef, handlers, children }: {
+  phone: boolean;
+  planeRef: Ref<HTMLDivElement>;
+  handlers: HTMLAttributes<HTMLDivElement>;
+  children: ReactNode;
+}) {
+  // Put touch capture on the canvas only, never on the answer sheet or goal editor.
+  if (!phone) return <>{children}</>;
+  return <div className="teamwork-phone-plane" ref={planeRef} {...handlers}>{children}</div>;
+}
 
 const NODE_DRAG_THRESHOLD_PX = 4;
 
@@ -314,6 +334,7 @@ export function TeamworkWorkspace({
   initialWorkflowId,
   notificationFocus,
   startBlank = false,
+  phoneView = false,
   showing,
   leaveGuard,
   close,
@@ -328,6 +349,8 @@ export function TeamworkWorkspace({
   notificationFocus?: TeamworkNotificationFocus;
   /** Open on a new unsaved draft instead of a saved workflow. */
   startBlank?: boolean;
+  /** Set by the opener for the lifetime of this surface, including rotation. */
+  phoneView?: boolean;
   /** Reports the saved workflow on screen (also a new draft once saved), so
    * the opener can reopen that one if Team work is mounted again. */
   showing?: (workflowId: string) => void;
@@ -680,6 +703,8 @@ export function TeamworkWorkspace({
     return () => { generation++; unsubscribe(); };
   }, [currentWorkflow?.id, target]);
 
+  const [phoneLoadFailed, setPhoneLoadFailed] = useState(false);
+  const [phoneStale, setPhoneStale] = useState(false);
   useEffect(() => {
     const workflowId = currentWorkflow?.id;
     if (!workflowId || !isRemoteTeamwork(target)) return;
@@ -690,10 +715,18 @@ export function TeamworkWorkspace({
       const workflow = currentWorkflowRef.current;
       if (!workflow || workflow.id !== workflowId) return;
       pending = true;
-      void teamworkRuntime.readSavedDetail(target, workflow).then(detail => {
+      const reading = phoneView
+        ? teamworkRuntime.observeSavedDetail(target, workflow)
+        : teamworkRuntime.readSavedDetail(target, workflow);
+      void reading.then(detail => {
         if (!alive || !detail || teamworkRuntime.isRunning(target, workflowId)) return;
         const base = currentWorkflowRef.current;
         const remote = detail.workflow;
+        if (phoneView && base && remote.revision !== base.revision &&
+          !mergeTeamworkBindings(base, configRef.current, remote)) {
+          setPhoneStale(true);
+          return;
+        }
         if (
           base &&
           base.id === workflowId &&
@@ -711,16 +744,23 @@ export function TeamworkWorkspace({
         }
         const workflowRuns = detail.runs.filter(run => run.workflowId === workflowId);
         setRunHistory(workflowRuns);
-        setActiveRun(previous => workflowRuns.find(run => run.id === previous?.id) ?? workflowRuns[0]);
-      }).catch(() => undefined).finally(() => { pending = false; });
+        setActiveRun(previous => phoneView
+          ? workflowRuns.find(runIsActive) ?? workflowRuns[0]
+          : workflowRuns.find(run => run.id === previous?.id) ?? workflowRuns[0]);
+      }).catch(error => {
+        if (alive && phoneView && error instanceof HubHttpError && [401, 403, 404].includes(error.status)) {
+          setPhoneLoadFailed(true);
+        }
+      }).finally(() => { pending = false; });
     };
     refresh();
     const timer = setInterval(refresh, 2_500);
     return () => { alive = false; clearInterval(timer); };
-  }, [currentWorkflow?.id, target, target.connection?.state.status]);
+  }, [currentWorkflow?.id, target, target.connection?.state.status, phoneView]);
 
   // Fit a given node list (or current nodes) cleanly in view, accounting for the bottom command bar
   const fitNodesToView = useCallback((targetNodes: readonly TeamworkNode[]) => {
+    if (phoneView) return;
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect || targetNodes.length === 0) {
       setViewport({ x: 36, y: 24, zoom: 1 });
@@ -736,7 +776,7 @@ export function TeamworkWorkspace({
     const x = (rect.width - bw * zoom) / 2 - minX * zoom;
     const y = (rect.height - bh * zoom) / 2 - minY * zoom;
     setViewport({ x: Math.round(x), y: Math.round(y), zoom: Number(zoom.toFixed(2)) });
-  }, []);
+  }, [phoneView]);
 
   const refreshWorkflowChoices = async () => {
     const epoch = workflowEpochRef.current;
@@ -767,8 +807,23 @@ export function TeamworkWorkspace({
     setAssistantCollapsed(true);
     const epoch = ++workflowEpochRef.current;
     setLoadedDetailId(undefined);
-    const list = await listTeamworkWorkflows(target);
+    setPhoneLoadFailed(false);
+    setPhoneStale(false);
+    // A missing or revoked selection must never open a different workflow.
+    const selected = phoneView && selectId
+      ? await readAuthoritativeTeamworkDetail(selectId, target).catch(() => undefined)
+      : undefined;
+    const list = phoneView ? selected ? [selected.workflow] : [] : await listTeamworkWorkflows(target);
     if (workflowEpochRef.current !== epoch) return;
+    if (phoneView && !selected) {
+      setCurrentWorkflow(undefined);
+      setActiveRun(undefined);
+      setRunHistory([]);
+      setWaitingPanelOpen(false);
+      setConfig(emptyWorkflowConfig());
+      setPhoneLoadFailed(true);
+      return;
+    }
     setWorkflows(list);
     if (!list.length) setAssistantCollapsed(false);
     const chosen = (selectId ? list.find(w => w.id === selectId) : undefined) ?? list[0];
@@ -812,7 +867,7 @@ export function TeamworkWorkspace({
       );
       setRunHistory(initialRuns);
       setActiveRun((runIsActive(liveRun) ? liveRun : undefined) ?? initialRuns[0] ?? liveRun ?? chosen.latestRun);
-      const detail = await teamworkRuntime.readSavedDetail(target, chosen);
+      const detail = selected ?? await teamworkRuntime.readSavedDetail(target, chosen);
       if (workflowEpochRef.current !== epoch) return;
       const latestLiveRun = teamworkRuntime.getRun(target, chosen.id);
       if (detail) {
@@ -835,7 +890,7 @@ export function TeamworkWorkspace({
           ? [latestLiveRun, ...detailRuns.filter(r => r.id !== latestLiveRun.id)]
           : detailRuns;
         setRunHistory(mergedRuns);
-        setActiveRun(mergedRuns[0] ?? chosen.latestRun ?? latestLiveRun);
+        setActiveRun((phoneView ? mergedRuns.find(runIsActive) : undefined) ?? mergedRuns[0] ?? chosen.latestRun ?? latestLiveRun);
       } else {
         const fallbackRuns = orderTeamworkRuns(
           chosen.latestRun ? [chosen.latestRun] : [],
@@ -850,7 +905,7 @@ export function TeamworkWorkspace({
       setLoadedDetailId(chosen.id);
       requestAnimationFrame(() => fitNodesToView(chosen.nodes));
     }
-  }, [fitNodesToView, target, resetAssistant]);
+  }, [fitNodesToView, target, resetAssistant, phoneView]);
 
   const loadedInitialRef = useRef<string | symbol | undefined>(undefined);
   const INITIAL_EMPTY = useRef(Symbol("initial"));
@@ -877,7 +932,7 @@ export function TeamworkWorkspace({
     if (dirtyRef.current && loadedInitialRef.current === key) return;
     const reopened = loadedInitialRef.current === key;
     loadedInitialRef.current = key;
-    if (startBlank) {
+    if (startBlank && !phoneView) {
       // Open the draft once. A reconnect re-runs this effect, and by then the draft may be saved.
       if (reopened) return;
       // Same as 新建工作流 on the canvas: an unsaved draft, with the saved list still in the switcher.
@@ -890,7 +945,7 @@ export function TeamworkWorkspace({
       return;
     }
     void loadWorkflows(initialWorkflowId);
-  }, [loadWorkflows, initialWorkflowId, startBlank, target]);
+  }, [loadWorkflows, initialWorkflowId, startBlank, target, phoneView]);
 
   // Re-fit view smoothly when opening/closing side drawers so nodes never hide behind them
   useEffect(() => {
@@ -1010,7 +1065,7 @@ export function TeamworkWorkspace({
   const syncCommandBarLayout = useCallback(() => {
     const stage = stageRef.current;
     const commandBar = commandBarRef.current;
-    if (!stage || !commandBar) return;
+    if (phoneView || !stage || !commandBar) return;
     stage.style.setProperty("--teamwork-command-height", `${commandBar.offsetHeight}px`);
     if (stage.clientHeight <= 0) return;
     positionMinimapAboveWaitingActions(stage);
@@ -1025,7 +1080,7 @@ export function TeamworkWorkspace({
       stage.style.setProperty("--teamwork-popover-bottom", "calc(100% + 8px)");
       stage.style.setProperty("--teamwork-popover-max-height", `${Math.max(0, availableAbove)}px`);
     }
-  }, []);
+  }, [phoneView]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -1099,6 +1154,7 @@ export function TeamworkWorkspace({
     recordHistory = true,
     coalesceKey?: string,
   ) => {
+    if (phoneView) return;
     const prev = configRef.current;
     const next = updater(prev);
     if (next === prev) return;
@@ -1121,7 +1177,7 @@ export function TeamworkWorkspace({
     }
     setDirty(true);
     setErrorBanner("");
-  }, []);
+  }, [phoneView]);
 
   const handleUndo = useCallback(() => {
     const stack = undoStackRef.current;
@@ -1167,7 +1223,7 @@ export function TeamworkWorkspace({
   useImperativeHandle(leaveGuard, () => guardUnsaved, [guardUnsaved]);
 
   const handleStageKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (pendingLeaveAction || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (phoneView || pendingLeaveAction || event.defaultPrevented || event.nativeEvent.isComposing) return;
     if (event.key === "Escape" && keyboardConnectFrom) {
       event.preventDefault();
       setKeyboardConnectFrom(undefined);
@@ -1250,12 +1306,16 @@ export function TeamworkWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hoveredEdgeId, focusedEdgeId]);
 
+  const phoneReady = !phoneLoadFailed && !phoneStale && !!currentWorkflow && currentWorkflow.id === initialWorkflowId &&
+    loadedDetailId === currentWorkflow.id && !!onlineTeamworkConnection(target) && !!target.remote;
   const handleSave = useCallback(async (
     { saveGoal = true, proposal }: { saveGoal?: boolean; proposal?: TeamworkWorkflowConfig } = {},
   ): Promise<TeamworkWorkflow | undefined> => {
     if (savingRef.current) return undefined;
+    if (phoneView && (!phoneReady || proposal || !saveGoal || running)) return undefined;
     const snapshot = configRef.current;
-    const candidate = proposal ?? snapshot;
+    // On phones only draftGoal can change. Never serialize projected positions or pending UI edits.
+    const candidate = phoneView && currentWorkflow ? workflowConfig(currentWorkflow) : proposal ?? snapshot;
     const savedGoal = goalRef.current;
     const epoch = workflowEpochRef.current;
     if (!candidate.name.trim()) {
@@ -1318,7 +1378,7 @@ export function TeamworkWorkspace({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [assistantScope, currentWorkflow, target, updateConfig]);
+  }, [assistantScope, currentWorkflow, target, updateConfig, phoneView, phoneReady, running]);
 
   const resetToBlankWorkflow = useCallback(() => {
     resetAssistant();
@@ -1642,7 +1702,7 @@ export function TeamworkWorkspace({
   // Non-passive wheel listener for smooth cursor-anchored Ctrl/Cmd + wheel zoom without console warnings.
   useEffect(() => {
     const el = stageRef.current;
-    if (!el) return;
+    if (!el || phoneView) return;
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
@@ -1664,11 +1724,11 @@ export function TeamworkWorkspace({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [phoneView]);
 
   // Toggle exact Bot/Host cross-host permission directly inside Team work!
   const handleToggleCrossHostPermission = async (check: TeamworkCrossHostPermissionCheck, allowed: boolean) => {
-    if (!check.canToggle || togglingPermKey) return;
+    if (phoneView || !check.canToggle || togglingPermKey) return;
     setTogglingPermKey(check.direction.key);
     setErrorBanner("");
     try {
@@ -1689,7 +1749,14 @@ export function TeamworkWorkspace({
   };
 
   // Run workflow (on-demand OR watch)
+  const needsForeground = phoneView && phoneReady && currentWorkflow &&
+    (running ? workflowIsExecuting : !planParticipantLaunch(currentWorkflow, target, hosts));
+  useEffect(() => {
+    if (phoneView && !phoneReady) setWaitingPanelOpen(false);
+  }, [phoneView, phoneReady]);
+  const [phoneStarting, setPhoneStarting] = useState(false);
   const handleStartRun = async () => {
+    if (phoneView && (!phoneReady || graphDirty || running || runSyncPending)) return;
     if (startingRunRef.current || savingRef.current) return;
     const snapshot = configRef.current;
     const enteredGoal = goalRef.current;
@@ -1712,12 +1779,21 @@ export function TeamworkWorkspace({
     }
     const launch = Symbol();
     startingRunRef.current = launch;
+    if (phoneView) setPhoneStarting(true);
     const epoch = workflowEpochRef.current;
     try {
       const checks = await refreshPermissions();
       if (!checks || workflowEpochRef.current !== epoch || configRef.current !== snapshot || goalRef.current !== enteredGoal) return;
+      if (phoneView && currentWorkflow) {
+        const fresh = await teamworkRuntime.observeSavedDetail(target, currentWorkflow);
+        if (workflowEpochRef.current !== epoch || configRef.current !== snapshot || goalRef.current !== enteredGoal) return;
+        if (!fresh || fresh.workflow.revision !== currentWorkflow.revision || fresh.runs.some(runIsActive) || runIsActive(fresh.workflow.latestRun)) {
+          setErrorBanner(t("工作流已变化，请返回列表重新打开。"));
+          return;
+        }
+      }
       if (checks.some(check => check.status !== "allowed")) {
-        setErrorBanner(t("存在未授权的跨主机连线，请先在上方勾选开启对应 Bot/Host 方向的跨主机通信。"));
+        setErrorBanner(phoneView ? t("请先在电脑上检查跨主机通信授权。") : t("存在未授权的跨主机连线，请先在上方勾选开启对应 Bot/Host 方向的跨主机通信。"));
         return;
       }
       setErrorBanner("");
@@ -1749,12 +1825,15 @@ export function TeamworkWorkspace({
         }
       }
     } finally {
+      if (phoneView && workflowEpochRef.current === epoch) setPhoneStarting(false);
       if (startingRunRef.current === launch) startingRunRef.current = undefined;
     }
   };
 
   const handleStopRun = async (requested?: TeamworkRun) => {
     const run = requested ?? runningRun ?? activeRun;
+    if (phoneView && (!phoneReady || !run || !activeRun || activeRun.id !== run.id ||
+        activeRun.cancellationAttempt !== run.cancellationAttempt || run.workflowId !== currentWorkflowId)) return;
     if (!run || !running && run.status !== "stopped") return;
     const epoch = workflowEpochRef.current;
     const launch = startingRunRef.current;
@@ -1774,7 +1853,7 @@ export function TeamworkWorkspace({
   const [wakingNode, setWakingNode] = useState<string>();
   const wakingRef = useRef(false);
   const wakeCoordinator = async (nodeId: string) => {
-    if (!currentWorkflow || !activeRun || wakingRef.current) return;
+    if ((phoneView && !phoneReady) || !currentWorkflow || !activeRun || wakingRef.current) return;
     const epoch = workflowEpochRef.current;
     wakingRef.current = true;
     setWakingNode(nodeId);
@@ -1795,6 +1874,7 @@ export function TeamworkWorkspace({
   };
 
   const handleRetryNode = async (nodeId: string) => {
+    if (phoneView && (!phoneReady || graphDirty || !activeRun || teamworkContinuation(config, activeRun, nodeId) !== "continue")) return;
     if (!currentWorkflow || activeRun?.status !== "failed" || running || startingRunRef.current || savingRef.current) return;
     const snapshot = configRef.current;
     if (!snapshot.nodes.some(node => node.id === nodeId)) return;
@@ -1821,7 +1901,7 @@ export function TeamworkWorkspace({
           .map(edge => edge.id),
       );
       if (checks.some(check => check.status !== "allowed" && check.direction.edgeIds.some(id => incomingEdgeIds.has(id)))) {
-        setErrorBanner(t("存在未授权的跨主机连线，请先在上方勾选开启对应 Bot/Host 方向的跨主机通信。"));
+        setErrorBanner(phoneView ? t("请先在电脑上检查跨主机通信授权。") : t("存在未授权的跨主机连线，请先在上方勾选开启对应 Bot/Host 方向的跨主机通信。"));
         return;
       }
       // Persist any unsaved workflow edits (e.g. replacing a failed node's Agent) before
@@ -1860,8 +1940,14 @@ export function TeamworkWorkspace({
   const displayNodes = useMemo(() => teamworkDisplayNodes(config.nodes, readyHosts), [config.nodes, readyHosts]);
 
   const waitingNodes = useMemo(
-    () => extractWaitingTeamworkNodes(displayNodes, activeRun, hosts),
-    [displayNodes, activeRun, hosts],
+    () => {
+      if (phoneView && !phoneReady) return [];
+      const items = extractWaitingTeamworkNodes(displayNodes, activeRun, hosts);
+      if (!phoneView) return items;
+      return items.filter(({ host, node }) => host?.host.publicKey === node.hostPublicKey &&
+        host.connection?.identity.hubPublicKey === node.hostPublicKey && !host.blocked);
+    },
+    [displayNodes, activeRun, hosts, phoneView, phoneReady],
   );
   const {
     cardStates: waitingCardStates,
@@ -1909,7 +1995,30 @@ export function TeamworkWorkspace({
     };
   }
 
+  // Rendered card boxes: edges join the port circles drawn on each card,
+  // and a card grows when it shows a role, an output excerpt or an approval.
+  const nodeBoxes = useMemo(() => {
+    if (phoneView) return phoneNodeBoxes(config, nodeSizes, stageSize.width);
+    const map = new Map<string, NodeBox>();
+    for (const node of config.nodes) map.set(node.id, nodeBox(node, nodeSizes.get(node.id)));
+    return map;
+  }, [config.nodes, config.edges, nodeSizes, phoneView, stageSize.width]);
+
+  const phoneMeasured = phoneView && !!currentWorkflow && loadedDetailId === currentWorkflowId &&
+    (typeof ResizeObserver === "undefined" || config.nodes.every(node => nodeSizes.has(node.id)));
+  const phoneBoxes = useMemo(() => new Map(Array.from(phoneMeasured ? nodeBoxes.values() : [], box =>
+    [box.id, { x: box.x, y: box.y, width: box.w, height: box.h }] as const)), [phoneMeasured, nodeBoxes]);
+  const phoneFocusId = activeWaitingNodes[0]?.node.id ??
+    displayNodes.find(node => activeRun?.nodeStates[node.id]?.status === "running")?.id;
+  const phoneResumeId = phoneView && activeRun?.status === "failed" && !phoneFocusId
+    ? displayNodes.find(node => teamworkContinuation(config, activeRun, node.id) === "continue")?.id : undefined;
+  const { stageProps, controls, focus: focusPhoneNode } = usePhoneViewport({
+    enabled: phoneView, stageRef, viewport, setViewport, boxes: phoneBoxes,
+    storageKey: target.key && currentWorkflowId ? JSON.stringify([target.key, currentWorkflowId]) : undefined,
+    focusId: phoneFocusId ?? phoneResumeId,
+  });
   const focusWaitingCanvasNode = useCallback((nodeId: string) => {
+    if (phoneView) return focusPhoneNode(nodeId);
     const allNodes = configRef.current.nodes;
     const node = allNodes.find(item => item.id === nodeId);
     const stageRect = stageRef.current?.getBoundingClientRect();
@@ -1949,7 +2058,7 @@ export function TeamworkWorkspace({
       x: Math.round(stageRect.width / 2 - (node.x + NODE_WIDTH / 2) * zoom),
       y: Math.round(topSafe + usableBandHeight / 2 - (node.y + NODE_HEIGHT / 2) * zoom),
     });
-  }, [viewport.zoom]);
+  }, [viewport.zoom, phoneView, focusPhoneNode]);
 
   const openWaitingNode = useCallback(
     (nodeId?: string) => {
@@ -2012,10 +2121,14 @@ export function TeamworkWorkspace({
       || notice.workflowId !== loadedDetailId) return;
     const run = orderedRunHistory.find(item => item.id === notice.runId);
     if (!run) return;
+    if (phoneView && (activeRun?.id !== run.id || activeRun.cancellationAttempt !== run.cancellationAttempt)) {
+      handledNotice.current = notice.requestId;
+      return;
+    }
     const nodeId = notice.nodeId;
     if (!nodeId || !run.nodeStates[nodeId] || !nodeById.has(nodeId)) {
       handledNotice.current = notice.requestId;
-      inspectPastRun(run);
+      if (!phoneView) inspectPastRun(run);
       return;
     }
     if (activeRun?.id !== run.id) {
@@ -2037,6 +2150,7 @@ export function TeamworkWorkspace({
       const node = nodeById.get(nodeId);
       const stage = stageRef.current;
       if (!stage || !node) return;
+      if (phoneView) return focusPhoneNode(nodeId);
       const rect = stage.getBoundingClientRect();
       setViewport(previous => ({
         zoom: previous.zoom,
@@ -2053,17 +2167,20 @@ export function TeamworkWorkspace({
       }
     });
   }, [notificationFocus, currentWorkflowId, loadedDetailId, orderedRunHistory, activeRun, nodeById,
-    waitingNodeById, inspectPastRun, openWaitingNode]);
+    waitingNodeById, inspectPastRun, openWaitingNode, phoneView, focusPhoneNode]);
 
   const answerWaitingTextQuestion = useCallback<TeamworkTextReplyHandler>(async (item, text) => {
     const run = activeRunRef.current;
     const workflow = currentWorkflowRef.current;
-    if (!run) throw new Error("teamwork_text_reply_not_waiting");
+    if (!run || (phoneView && (!phoneReady || workflow?.id !== run.workflowId ||
+        run.nodeStates[item.node.id]?.pendingApproval?.messageId !== item.pendingApproval.messageId))) {
+      throw new Error("teamwork_text_reply_not_waiting");
+    }
     await teamworkRuntime.answerTextQuestion(target, run.workflowId, run.id, item.node.id, {
       messageId: item.pendingApproval.messageId,
       ...(text === undefined ? {} : { text }),
     }, workflow ? { workflow, run, nodeHostKey: item.node.hostPublicKey } : undefined);
-  }, [target]);
+  }, [target, phoneView, phoneReady]);
 
   const collapseWaitingPanel = useCallback(() => {
     setWaitingTransitionNotice("");
@@ -2191,14 +2308,6 @@ export function TeamworkWorkspace({
   };
   const cycleEdgeLabel = cycle ? `${canvasNodeLabel(cycle.edge.fromNodeId)} → ${canvasNodeLabel(cycle.edge.toNodeId)}` : "";
 
-  // Rendered card boxes: edges join the port circles drawn on each card,
-  // and a card grows when it shows a role, an output excerpt or an approval.
-  const nodeBoxes = useMemo(() => {
-    const map = new Map<string, NodeBox>();
-    for (const node of config.nodes) map.set(node.id, nodeBox(node, nodeSizes.get(node.id)));
-    return map;
-  }, [config.nodes, nodeSizes]);
-
   const liveWakeAvailable = currentWorkflow && activeRun?.status === "running" && isParticipantRun(activeRun)
     && canWakeCoordinator(participantRoute(currentWorkflow, target, hosts), hosts);
   const savedResumeAvailable = isRemoteTeamwork(target)
@@ -2245,12 +2354,13 @@ export function TeamworkWorkspace({
   );
 
   const edgeLabel = useCallback((edge: TeamworkEdge, status: EdgeDisplayStatus) => {
+    if (phoneView && status === "blocked_permission") return t("待授权");
     const from = nodeById.get(edge.fromNodeId), to = nodeById.get(edge.toNodeId);
     const unavailableLabel = status !== "disconnected" ? undefined
       : activeRun?.status === "running" ? t("等待主机恢复")
       : [from, to].some(node => node && unavailableInBrowser(node.hostPublicKey)) ? browserPeerRouteLabel() : undefined;
     return edgePillText(edge, config.edges, status, unavailableLabel);
-  }, [nodeById, unavailableInBrowser, config.edges, activeRun?.status]);
+  }, [nodeById, unavailableInBrowser, config.edges, activeRun?.status, phoneView]);
 
   const edgeLabelWidth = useCallback((edgeId: string) => {
     const edge = config.edges.find(e => e.id === edgeId);
@@ -2308,11 +2418,13 @@ export function TeamworkWorkspace({
       }
       return preview;
     }
-    return computeEdgeLayout(boxes, config.edges, {
-      layoutPreset: config.layoutPreset,
+    // Desktop port pins are editor geometry, not routing instructions for the phone projection.
+    const edges = phoneView ? config.edges.map(edge => ({ ...edge, fromPort: undefined, toPort: undefined })) : config.edges;
+    return computeEdgeLayout(boxes, edges, {
+      layoutPreset: phoneView ? "vertical" : config.layoutPreset,
       labelWidth: edgeLabelWidth,
     });
-  }, [nodeBoxes, config.edges, config.layoutPreset, edgeLabelWidth, dragLayout]);
+  }, [nodeBoxes, config.edges, config.layoutPreset, edgeLabelWidth, dragLayout, phoneView]);
 
   useLayoutEffect(() => {
     const candidates = [hoveredEdgeId, focusedEdgeId, selectedEdgeId].filter((id): id is string => Boolean(id));
@@ -2670,14 +2782,14 @@ export function TeamworkWorkspace({
                       <span>{isSheet ? t("填入") : t("填入目标")}</span>
                     </button>
                   )}
-                  <button
+                  {!phoneView && <button
                     type="button"
                     className="teamwork-past-goal-action"
                     onClick={() => inspectPastRun(r)}
                   >
                     {isSheet && <Eye size={11} aria-hidden="true" />}
                     <span>{isSheet ? t("记录") : t("查看运行")}</span>
-                  </button>
+                  </button>}
                 </div>
               </div>
             );
@@ -2687,9 +2799,32 @@ export function TeamworkWorkspace({
     </div>
   );
 
+  const shellRef = useRef<HTMLDivElement>(null);
+  useBackAction(shellRef, () => {
+    if (!phoneView) return false;
+    if (pendingLeaveAction) setPendingLeaveAction(undefined);
+    else if (pastGoalsOpen) closePastGoals();
+    else if (waitingPanelOpen) collapseWaitingPanel();
+    else guardUnsaved(close);
+  }, 110);
   return (
-    <div className="teamwork-shell" role="region" aria-label="Team work">
+    <div ref={shellRef} className={phoneView ? "teamwork-shell teamwork-phone" : "teamwork-shell"} role="region" aria-label="Team work">
       {/* Top Bar */}
+      {phoneView ? (
+        <header className="teamwork-phone-header">
+          <button type="button" className="teamwork-btn" onClick={() => guardUnsaved(close)} aria-label={t("返回工作流列表")}><ArrowLeft size={19} /></button>
+          <div>
+            <strong>{currentWorkflow?.name || t("工作流")}</strong>
+            {currentWorkflow && <small>{phoneTeamworkSummary(config.nodes)}</small>}
+          </div>
+          {phoneFocusId && !waitingCount && (
+            <button type="button" className="teamwork-btn" aria-label={t("定位执行中节点")} onClick={() => focusPhoneNode(phoneFocusId)}>
+              <CircleDot size={17} />
+            </button>
+          )}
+          <span>{t("流程仅限电脑编辑")}</span>
+        </header>
+      ) : (
       <header className="teamwork-topbar">
         <div className="teamwork-topbar-left">
           <button type="button" className="teamwork-btn" onClick={() => guardUnsaved(close)}>
@@ -2876,6 +3011,7 @@ export function TeamworkWorkspace({
           </button>
         </div>
       </header>
+      )}
 
       {/* Calm Waiting-for-Owner Banner (Inline Question / Confirmation Queue) */}
       {waitingCount > 0 && (
@@ -2920,7 +3056,10 @@ export function TeamworkWorkspace({
               );
             })}
           </div>
-          {liveFocusedWaiting &&
+          {phoneView && phoneFocusId && (
+            <button type="button" className="teamwork-phone-locate" onClick={() => focusPhoneNode(phoneFocusId)}>{t("定位提问")}</button>
+          )}
+          {!phoneView && liveFocusedWaiting &&
             downstreamNodeLabels(liveFocusedWaiting.node.id, displayNodes, config.edges).length > 0 && (
               <span className="teamwork-waiting-bar-downstream-pill">
                 {t("下游已暂停")}
@@ -2930,7 +3069,18 @@ export function TeamworkWorkspace({
       )}
 
       {/* Inline Cross-Host Exact-Direction Permission Bar */}
-      {permissionChecks.length > 0 && (
+      {phoneView && currentWorkflow && (phoneLoadFailed || phoneStale) && (
+        <div className="teamwork-perm-bar" role="alert">
+          {phoneStale ? t("工作流已变化，请返回列表重新打开。") : t("工作流不可用，请返回列表重试。")}
+        </div>
+      )}
+      {phoneView && currentWorkflow && !onlineTeamworkConnection(target) && (
+        <div className="teamwork-perm-bar" role="status">{t("主机离线")}</div>
+      )}
+      {phoneView && missingPermissions.length > 0 && (
+        <div className="teamwork-perm-bar" role="status">{t("请先在电脑上检查跨主机通信授权。")}</div>
+      )}
+      {!phoneView && permissionChecks.length > 0 && (
         <div
           className={`teamwork-perm-bar${missingPermissions.length > 0 ? "" : " is-ready"}`}
           role="region"
@@ -2988,7 +3138,8 @@ export function TeamworkWorkspace({
         </div>
       )}
 
-      {cycle && !pendingLeaveAction && (
+      {phoneView && cycle && <div className="teamwork-perm-bar" role="alert">{t("存在未限制次数的循环，请在电脑上修改流程。")}</div>}
+      {!phoneView && cycle && !pendingLeaveAction && (
         <div className="teamwork-perm-bar teamwork-cycle-notice" role={blockedByCycle ? "alert" : "status"}>
           <span className="teamwork-cycle-message">
             {blockedByCycle && <strong>{t("任务没有启动。")} </strong>}
@@ -3026,7 +3177,7 @@ export function TeamworkWorkspace({
 
       <div className="teamwork-body">
         {/* Left Network-Wide Palette: Drag Existing Conversations OR Bots */}
-        {paletteOpen && <aside className="teamwork-palette" aria-label={t("网络会话与 Bot 列表")}>
+        {!phoneView && paletteOpen && <aside className="teamwork-palette" aria-label={t("网络会话与 Bot 列表")}>
           <div className="teamwork-palette-tabs" role="tablist">
             <button
               type="button"
@@ -3165,8 +3316,8 @@ export function TeamworkWorkspace({
 
         {/* Main Interactive Canvas Stage */}
         <div
-          ref={stageRef}
-          tabIndex={0}
+          ref={phoneView ? undefined : stageRef}
+          tabIndex={phoneView ? -1 : 0}
           role="group"
           aria-label={t("工作流画布")}
           onKeyDown={handleStageKeyDown}
@@ -3174,14 +3325,14 @@ export function TeamworkWorkspace({
             if (!event.currentTarget.contains(event.relatedTarget)) setSpacePressed(false);
           }}
           className={`teamwork-stage-wrap ${panning ? "is-panning" : ""} ${dropActive ? "is-drop-target" : ""} ${waitingPanelOpen ? "is-focus-open" : ""}`}
-          onDragOver={handleStageDragOver}
+          onDragOver={phoneView ? undefined : handleStageDragOver}
           onDragLeave={() => setDropActive(false)}
-          onDrop={handleStageDrop}
-          onPointerDown={handleStagePointerDown}
-          onPointerMove={handleStagePointerMove}
-          onPointerUp={handleStagePointerUp}
+          onDrop={phoneView ? undefined : handleStageDrop}
+          onPointerDown={phoneView ? undefined : handleStagePointerDown}
+          onPointerMove={phoneView ? undefined : handleStagePointerMove}
+          onPointerUp={phoneView ? undefined : handleStagePointerUp}
         >
-          <TeamworkAssistantPanel key={assistantScope + String(assistantCollapsed)} options={editors} selectedKey={assistantKey}
+          {!phoneView && <TeamworkAssistantPanel key={assistantScope + String(assistantCollapsed)} options={editors} selectedKey={assistantKey}
             renderAvatar={(option, size) => {
               const entry = avatarHosts.get(option.hostPublicKey);
               if (!entry?.host.connection) return <BotIcon size={size} />;
@@ -3194,13 +3345,19 @@ export function TeamworkWorkspace({
             }}
             onSelect={selectAssistantEditor} onSubmit={editWithAssistant} messages={assistantMessages} onResetThread={clearAssistantThread}
             defaultCollapsed={assistantCollapsed} disabled={saving || running}
-            busy={assistantBusy} status={assistantStatus} error={assistantError} />
+            busy={assistantBusy} status={assistantStatus} error={assistantError} />}
           {keyboardConnectFrom && (
             <div className="teamwork-keyboard-connect-hint" role="status">
               {t("选择目标节点，按 Enter 完成连线，或按 Esc 取消。")}
             </div>
           )}
-          {config.nodes.length === 0 && (
+          {phoneView && !config.nodes.length && (
+            <div className="teamwork-empty-canvas" role="status">
+              <Workflow size={32} />
+              {phoneLoadFailed ? t("工作流不可用，请返回列表重试。") : currentWorkflow ? t("请在电脑上添加节点。") : t("正在打开 Team work…")}
+            </div>
+          )}
+          {!phoneView && config.nodes.length === 0 && (
             <div className="teamwork-empty-canvas">
               <Workflow size={34} strokeWidth={1.6} />
               <h2>{t("把会话或 Bot 拖到这里，连线组成 Team work")}</h2>
@@ -3210,8 +3367,10 @@ export function TeamworkWorkspace({
             </div>
           )}
 
+          <CanvasPlane phone={phoneView} planeRef={stageRef} handlers={stageProps}>
           <div
             className="teamwork-canvas-world"
+            data-phone-measuring={phoneView && !phoneMeasured ? "" : undefined}
             style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})` }}
           >
             {/* SVG Edges + Flowing Execution Particles + Snap Alignment Guides */}
@@ -3264,7 +3423,7 @@ export function TeamworkWorkspace({
                     data-to={edge.toNodeId}
                     className={`teamwork-edge-group is-${status} ${isSelected ? "is-selected" : ""}`}
                   >
-                    <path
+                    {!phoneView && <path
                       className="teamwork-edge-hit"
                       d={geom.d}
                       onClick={e => {
@@ -3272,7 +3431,7 @@ export function TeamworkWorkspace({
                         setSelectedEdgeId(edge.id);
                         setSelectedNodeId(undefined);
                       }}
-                    />
+                    />}
                     <path
                       id={pathId}
                       className="teamwork-edge-path"
@@ -3325,6 +3484,7 @@ export function TeamworkWorkspace({
                 <button
                   key={`pill-${edge.id}`}
                   type="button"
+                  disabled={phoneView}
                   data-edge-id={edge.id}
                   data-label-mode={geom.labelMode}
                   aria-label={tooltip.accessibleLabel}
@@ -3388,7 +3548,7 @@ export function TeamworkWorkspace({
               const recovery = activeRun && nodeRun?.error === "node_host_disconnected"
                 ? teamworkContinuation(config, activeRun, node.id) : undefined;
               const canWake = liveWakeAvailable && nodeRun?.status === "disconnected" && !nodeRun.pendingApproval;
-              const canContinue = hostOnline && !host?.connection?.isReadOnly && host?.host.publicKey === node.hostPublicKey && !graphDirty
+              const canContinue = (!phoneView || phoneReady) && hostOnline && !host?.connection?.isReadOnly && host?.host.publicKey === node.hostPublicKey && !graphDirty
                 && !unavailableInBrowser(node.hostPublicKey) && (canWake || (!running && savedResumeAvailable && recovery === "continue"));
               const isSelected = selectedNodeId === node.id;
               const isReplacing = !running && replacingNodeId === node.id;
@@ -3404,23 +3564,58 @@ export function TeamworkWorkspace({
                 waitingState && (waitingState.status === "ready" || waitingState.status === "offline")
                   ? waitingState.questionData?.questions.length
                   : undefined;
+              const identity = <>
+                    <span className="teamwork-node-avatar" aria-hidden="true">
+                      {host?.connection ? (
+                        <AvatarProvider
+                          connection={host.connection}
+                          conversations={host.directory?.conversations ?? []}
+                          directory={host.directory?.bots ?? []}
+                        >
+                          {nodeChat ? (
+                            <ConversationAvatar conversation={nodeChat} size={32} />
+                          ) : (
+                            <Avatar kind="bot" id={node.botId} name={node.botName} size={32} />
+                          )}
+                        </AvatarProvider>
+                      ) : (
+                        <BotIcon size={24} />
+                      )}
+                    </span>
+                    <span className="teamwork-node-copy">
+                      <strong title={node.conversationTitle || node.botName}>
+                        {node.conversationTitle || node.botName}
+                      </strong>
+                      <small>
+                        {node.botName} · {node.kind === "conversation" ? t("已有会话") : t("新建对话")}
+                      </small>
+                    </span>
+              </>;
               const isWaitingFocused = waitingPanelOpen && focusedWaitingNodeId === node.id && isWaitingOnOwner;
 
               return (
                 <article
                   key={node.id}
                   data-node-id={node.id}
+                  data-teamwork-phone-node={phoneView ? node.id : undefined}
                   tabIndex={0}
                   role="group"
                   aria-label={node.conversationTitle || node.botName}
                   onFocus={event => {
-                    if (event.target === event.currentTarget && !focusingNotice.current) {
+                    if (!phoneView && event.target === event.currentTarget && !focusingNotice.current) {
                       setSelectedNodeId(node.id);
                       setSelectedEdgeId(undefined);
                     }
                   }}
                   onKeyDown={event => {
                     if (event.target !== event.currentTarget) return;
+                    if (phoneView) {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        focusPhoneNode(node.id);
+                      }
+                      return;
+                    }
                     if (event.key !== "Enter") return;
                     event.preventDefault();
                     if (keyboardConnectFrom && keyboardConnectFrom !== node.id) {
@@ -3432,8 +3627,8 @@ export function TeamworkWorkspace({
                     }
                   }}
                   className={`teamwork-node is-${status} ${isWaitingOnOwner ? "is-waiting-owner" : ""} ${isWaitingFocused ? "is-waiting-focused" : ""} ${isSelected ? "is-selected" : ""} ${draggingNodeId === node.id ? "is-dragging" : animatingLayout ? "is-animating-layout" : ""} ${isConnectTarget ? "is-connect-target" : ""}`}
-                  style={{ left: node.x, top: node.y }}
-                  onPointerDown={e => {
+                  style={phoneView ? { left: nodeBoxes.get(node.id)?.x, top: nodeBoxes.get(node.id)?.y, width: nodeBoxes.get(node.id)?.w } : { left: node.x, top: node.y }}
+                  onPointerDown={phoneView ? undefined : e => {
                     if (e.button !== 0) return;
                     const targetEl = e.target as HTMLElement;
                     if (targetEl.closest(".teamwork-port")) return;
@@ -3488,6 +3683,7 @@ export function TeamworkWorkspace({
                     </span>
                   </div>
 
+                  {phoneView ? <div className="teamwork-node-main">{identity}</div> : (
                   <button
                     type="button"
                     ref={el => {
@@ -3515,31 +3711,7 @@ export function TeamworkWorkspace({
                       setReplacingNodeId(current => (current === node.id ? undefined : node.id));
                     }}
                   >
-                    <span className="teamwork-node-avatar" aria-hidden="true">
-                      {host?.connection ? (
-                        <AvatarProvider
-                          connection={host.connection}
-                          conversations={host.directory?.conversations ?? []}
-                          directory={host.directory?.bots ?? []}
-                        >
-                          {nodeChat ? (
-                            <ConversationAvatar conversation={nodeChat} size={32} />
-                          ) : (
-                            <Avatar kind="bot" id={node.botId} name={node.botName} size={32} />
-                          )}
-                        </AvatarProvider>
-                      ) : (
-                        <BotIcon size={24} />
-                      )}
-                    </span>
-                    <span className="teamwork-node-copy">
-                      <strong title={node.conversationTitle || node.botName}>
-                        {node.conversationTitle || node.botName}
-                      </strong>
-                      <small>
-                        {node.botName} · {node.kind === "conversation" ? t("已有会话") : t("新建对话")}
-                      </small>
-                    </span>
+                    {identity}
                     {!running && (
                       <span className="teamwork-node-replace-cue" aria-hidden="true">
                         <ArrowLeftRight size={11} />
@@ -3547,6 +3719,7 @@ export function TeamworkWorkspace({
                       </span>
                     )}
                   </button>
+                  )}
 
                   {isWaitingOnOwner && nodeRun?.pendingApproval && (
                     <div className="teamwork-approval-callout">
@@ -3579,9 +3752,9 @@ export function TeamworkWorkspace({
                     </div>
                   )}
 
-                  <div className="teamwork-node-actions">
+                  {(!phoneView || canContinue) && <div className="teamwork-node-actions">
                     <div style={{ display: "flex", gap: 4 }}>
-                      {node.conversationId && (
+                      {!phoneView && node.conversationId && (
                         <button
                           type="button"
                           className="teamwork-node-mini-btn"
@@ -3610,7 +3783,7 @@ export function TeamworkWorkspace({
                           {t("继续")}
                         </button>
                       )}
-                      {status === "failed" && activeRun?.status === "failed" && nodeRun?.error !== "node_host_disconnected" && (
+                      {!phoneView && status === "failed" && activeRun?.status === "failed" && nodeRun?.error !== "node_host_disconnected" && (
                         <button
                           type="button"
                           className="teamwork-node-mini-btn"
@@ -3625,7 +3798,7 @@ export function TeamworkWorkspace({
                         </button>
                       )}
                     </div>
-                    <button
+                    {!phoneView && <button
                       type="button"
                       className="teamwork-node-mini-btn"
                       title={t("从画布移除节点（不删除原对话）")}
@@ -3641,9 +3814,10 @@ export function TeamworkWorkspace({
                       }}
                     >
                       <X size={12} />
-                    </button>
-                  </div>
+                    </button>}
+                  </div>}
 
+                  {!phoneView && <>
                   {/* 4-Way Drag-to-Connect Ports */}
                   <div
                     className="teamwork-port teamwork-port-top"
@@ -3688,12 +3862,22 @@ export function TeamworkWorkspace({
                       startConnecting(node.id, "left");
                     }}
                   />
+                  </>}
                 </article>
               );
             })}
           </div>
+          </CanvasPlane>
+          {phoneView && !waitingPanelOpen && config.nodes.length > 0 && (
+            <PhoneZoomControls {...controls} labels={{
+              zoomIn: t("放大画布"), zoomOut: t("缩小画布"), zoomLevel: t("缩放比例"),
+              fitWidth: t("适合宽度"), overview: t("全览"), returnFromOverview: t("返回"),
+              nodePosition: (index, count) => index + " / " + count,
+              nodeCount: count => t("{0} 个节点", count),
+            }} />
+          )}
 
-          {activeTooltipEdge && activeTooltipInView && (() => {
+          {!phoneView && activeTooltipEdge && activeTooltipInView && (() => {
             const { geom, status, tooltip } = activeTooltipEdge;
             const anchorX = viewport.x + geom.labelX * viewport.zoom;
             const anchorY = viewport.y + geom.labelY * viewport.zoom;
@@ -3742,7 +3926,7 @@ export function TeamworkWorkspace({
           })()}
 
           {/* Edge Task Inspector Popover (Click any edge to arrange task & cross-host grant inline!) */}
-          {selectedEdge && (() => {
+          {!phoneView && selectedEdge && (() => {
             const fromNode = nodeById.get(selectedEdge.fromNodeId);
             const toNode = nodeById.get(selectedEdge.toNodeId);
             const permCheck = edgePermissionByEdgeId.get(selectedEdge.id);
@@ -3958,7 +4142,7 @@ export function TeamworkWorkspace({
           })()}
 
           {/* Node Inspector Popover */}
-          {selectedNode && !selectedEdge && (
+          {!phoneView && selectedNode && !selectedEdge && (
             <section className="teamwork-inspector" aria-label={t("节点职责设置")}>
               <header>
                 <h3>{t("节点职责与连接")}</h3>
@@ -4006,7 +4190,7 @@ export function TeamworkWorkspace({
           )}
 
           {/* Interactive MiniMap */}
-          {minimapData && (
+          {!phoneView && minimapData && (
             <div
               className="teamwork-minimap"
               aria-label={t("画布小地图")}
@@ -4086,7 +4270,7 @@ export function TeamworkWorkspace({
           )}
 
           {/* Zoom Controls */}
-          <div className="teamwork-zoom-pill">
+          {!phoneView && <div className="teamwork-zoom-pill">
             <button type="button" aria-label={t("缩小画布")} onClick={() => setViewport(v => ({ ...v, zoom: Math.max(0.4, Number((v.zoom - 0.1).toFixed(2))) }))}>
               <Minus size={12} />
             </button>
@@ -4094,12 +4278,13 @@ export function TeamworkWorkspace({
             <button type="button" aria-label={t("放大画布")} onClick={() => setViewport(v => ({ ...v, zoom: Math.min(1.8, Number((v.zoom + 0.1).toFixed(2))) }))}>
               <Plus size={12} />
             </button>
-          </div>
+          </div>}
 
           {/* Scheme C: Centered Floating Focus Answer Card (Desktop) / Bottom Sheet (Mobile) */}
-          {waitingPanelOpen && (
+          {waitingPanelOpen && (!phoneView || phoneReady) && (
             <div ref={focusCardWrapRef} className="teamwork-focus-anchor">
               <TeamworkInlineFocusCard
+                questionsOnly={phoneView}
                 waitingNodes={waitingNodes}
                 cardStates={waitingCardStates}
                 submissionGuard={waitingSubmissionGuard}
@@ -4212,7 +4397,11 @@ export function TeamworkWorkspace({
               </div>
             )}
 
+            {needsForeground && config.nodes.length > 0 && <small className="teamwork-phone-foreground">
+              {t("此流程由手机调度，执行时请保持应用在前台。")}
+            </small>}
             <div className="teamwork-command-row">
+              {(!phoneView || !running) && <>
               <MessageSquare size={16} style={{ color: "var(--muted)", flexShrink: 0 }} />
               <div className="teamwork-goal-editor" data-goal={goal} style={{ maxHeight: Math.max(36, Math.min(220, stageSize.height * 0.36)) }}>
                 <textarea
@@ -4222,7 +4411,7 @@ export function TeamworkWorkspace({
                   rows={1}
                   maxLength={TEAMWORK_GOAL_MAX}
                   value={goal}
-                  disabled={running}
+                  disabled={running || (phoneView && (!phoneReady || phoneStarting))}
                   onChange={e => {
                     goalRef.current = e.target.value;
                     setGoal(e.target.value);
@@ -4231,18 +4420,19 @@ export function TeamworkWorkspace({
                   onCompositionStart={() => { composingGoal.current = true; }}
                   onCompositionEnd={() => { composingGoal.current = false; }}
                   onKeyDown={e => {
-                    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing ||
+                    if (phoneView || e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing ||
                       e.nativeEvent.keyCode === 229 || composingGoal.current) return;
                     e.preventDefault();
                     if (!e.repeat && !running) void handleStartRun();
                   }}
-                  placeholder={
+                  placeholder={phoneView && config.triggerMode === "manual" ? t("输入本次总体目标") :
                     config.triggerMode === "watch"
                       ? t("输入可选初始任务，或直接启动常驻监听流…")
                       : t("输入本次 Team work 的总任务目标，按连线自动接力执行…")
                   }
                 />
               </div>
+              </>}
               {orderedRunHistory.length > 0 && (
                 <button
                   ref={pastGoalsButtonRef}
@@ -4264,7 +4454,9 @@ export function TeamworkWorkspace({
                 </button>
               )}
               {running ? (
-                <button type="button" className="teamwork-btn is-danger" onClick={() => void handleStopRun()}>
+                <button type="button" className="teamwork-btn is-danger" disabled={phoneView && (!phoneReady || !activeRun || !runningRun ||
+                    activeRun.id !== runningRun.id || activeRun.cancellationAttempt !== runningRun.cancellationAttempt)}
+                  onClick={() => void handleStopRun()}>
                   <Square size={13} />
                   {t("停止")}
                 </button>
@@ -4272,7 +4464,7 @@ export function TeamworkWorkspace({
                 <button
                   type="button"
                   className="teamwork-btn is-primary"
-                  disabled={config.nodes.length === 0}
+                  disabled={config.nodes.length === 0 || (phoneView && (!phoneReady || phoneStarting || runSyncPending || !!cycle || saving))}
                   onClick={() => { void handleStartRun(); }}
                 >
                   {config.triggerMode === "watch" ? <Radio size={14} /> : <Play size={14} />}
@@ -4294,6 +4486,7 @@ export function TeamworkWorkspace({
               </div>
             )}
 
+            {!phoneView && <>
             <div className="teamwork-command-meta">
               <div className="teamwork-command-controls">
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
@@ -4335,11 +4528,12 @@ export function TeamworkWorkspace({
                   ? t("优先参考上游节点结论自动代答并留痕，自动代答不代表你本人确认；Bot 标记为需要你本人确认的卡片会暂停等你回答。")
                   : t("常规选择由 Bot 按推荐自动决定并记录假设，自动代答不代表你本人确认；Bot 标记为需要你本人确认的卡片会暂停等你回答。")}
             </div>
+            </>}
           </div>
         </div>
 
         {/* Right Drawer: Run Output & Auto-Assumptions Audit */}
-        {rightDrawer === "audit" && (
+        {!phoneView && rightDrawer === "audit" && (
           <aside className="teamwork-drawer" aria-label={t("运行状态与自动假设审阅")}>
             <header className="teamwork-drawer-header">
               <h3>
@@ -4467,7 +4661,7 @@ export function TeamworkWorkspace({
         )}
 
         {/* Right Drawer: Legacy Agent Bus Transition Entry */}
-        {rightDrawer === "legacy_bus" && (
+        {!phoneView && rightDrawer === "legacy_bus" && (
           <aside className="teamwork-drawer" style={{ width: 440 }} aria-label={t("旧版 Agent Bus")}>
             <header className="teamwork-drawer-header">
               <h3>
@@ -4519,7 +4713,7 @@ export function TeamworkWorkspace({
           {renderPastGoalsPanel(true)}
         </>
       )}
-      {replacingNode && (
+      {!phoneView && replacingNode && (
         <TeamworkNodeAgentPicker
           id={replacePickerId}
           node={replacingNode}
@@ -4539,7 +4733,7 @@ export function TeamworkWorkspace({
           closeLabel={t("关闭")}
           showHost={false}
         >
-          <p>{t("是否保存当前 Team work 画布的修改？后台正在运行的任务不会因为离开界面而中断。")}</p>
+          <p>{phoneView ? t("是否保存修改后的总体目标？") : t("是否保存当前 Team work 画布的修改？后台正在运行的任务不会因为离开界面而中断。")}</p>
           {errorBanner && <p className="error-text" role="alert">{errorBanner}</p>}
           <footer>
             <button type="button" disabled={saving} onClick={() => setPendingLeaveAction(undefined)}>{t("继续编辑")}</button>
@@ -4558,7 +4752,7 @@ export function TeamworkWorkspace({
             </button>
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || (phoneView && (!phoneReady || running || phoneStarting))}
               className="primary"
               onClick={() => {
                 const run = pendingLeaveAction.run;
