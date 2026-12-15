@@ -848,6 +848,30 @@
     border-radius: 10px;
   }
 
+  /* Fade clipped rows only while there is more to scroll. Keep the last
+     row, the footer controls and the update strip completely unobscured. */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-list-column > :is(.host-directory, .sidebar-list-context) {
+    container: sidebar-scroll / scroll-state;
+  }
+
+  @container sidebar-scroll scroll-state(scrollable: bottom) {
+    .sidebar-list-column > :is(.host-directory, .sidebar-list-context)::after {
+      content: "";
+      display: block;
+      position: sticky;
+      bottom: 0;
+      flex: none;
+      --fade-height: 30px;
+      height: var(--fade-height);
+      margin-top: calc(-1 * var(--fade-height));
+      background: linear-gradient(transparent, var(--modern-list-bg));
+      pointer-events: none;
+    }
+    .sidebar[data-rail-collapsed=true] .sidebar-list-column > :is(.host-directory, .sidebar-list-context)::after {
+      --fade-height: 22px;
+    }
+  }
+
   /* State 2 (C1) whisper-light borderless footer (Avatar + 🟢 hostName ⇅ + ⚙; no host count text) */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer {
     height: 42px;
