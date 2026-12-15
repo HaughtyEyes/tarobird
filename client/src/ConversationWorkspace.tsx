@@ -1228,7 +1228,7 @@ export function ConversationWorkspace({
                     <span>{signal.label}</span>
                   </span>
                 </div>
-                <div className="workspace-env-meta">
+                <div className={`workspace-env-meta${directBot ? " is-direct" : ""}`}>
                   {directBot ? (
                     <>
                       <span className="workspace-env-bot">

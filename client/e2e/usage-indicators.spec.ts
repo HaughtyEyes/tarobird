@@ -634,6 +634,17 @@ test("workspace env card: quota row beside the context row, plain latency, and a
     // The workspace picker's 32px chip rule no longer leaks into the card's status tag.
     const chip = await card.locator(".workspace-env-meta .workspace-chip.is-online").evaluate(node => { const style = getComputedStyle(node); return { height: node.getBoundingClientRect().height, minHeight: style.minHeight }; });
     expect(chip.minHeight).not.toBe("32px"); expect(chip.height).toBeLessThan(24);
+    const rail = page.locator("aside.conversation-workspace-rail");
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await expect(card).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(rail.locator('.workspace-tab[aria-selected="true"]')).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    const disclosure = card.getByRole("button", { name: "额度详情", exact: true });
+    await disclosure.click();
+    await expect(card.locator(".workspace-quota-details")).toBeVisible();
+    await disclosure.click();
+    await expect(card.locator(".workspace-quota-details")).toBeHidden();
     // A Bot whose quota cannot be read has no quota row.
     await selectConversation(page, "读不到");
     await expect(page.locator("aside.conversation-workspace-rail .workspace-env-card")).toBeVisible();
