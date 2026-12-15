@@ -36,7 +36,7 @@ function DraftFile({ file, remove, busy, returnFocus }: { file: File; remove: ()
   </li>;
 }
 
-export function AttachmentDraft({ files, remove, add, busy, returnFocus, maxFileBytes = MAX_FILE_BYTES }: { files: File[]; remove: (index: number) => void; add: () => void; busy: boolean; maxFileBytes?: number; returnFocus?: RefObject<HTMLElement | null> }) {
+export function AttachmentDraft({ files, remove, add, busy, returnFocus, maxFileBytes = MAX_FILE_BYTES }: { files: File[]; remove: (index: number) => void; add?: () => void; busy: boolean; maxFileBytes?: number; returnFocus?: RefObject<HTMLElement | null> }) {
   useLocale();
   const list = useRef<HTMLUListElement>(null);
   const [edges, setEdges] = useState({ before: false, after: false });
@@ -54,7 +54,7 @@ export function AttachmentDraft({ files, remove, add, busy, returnFocus, maxFile
   return <section className={`attachment-draft${oversized ? " has-oversized-files" : ""}`} aria-label={t("待发送的附件")}>
     <header><span className="draft-attachment-summary"><span>{t("{0} 个附件", files.length)}</span><small>{t("单个附件上限 {0}", formatFileLimit(maxFileBytes))}</small></span><div className="draft-attachment-actions">
       {(edges.before || edges.after) && <><button type="button" disabled={!edges.before} aria-label={t("前面的附件")} onClick={() => list.current?.scrollBy({ left: -list.current.clientWidth })}><ChevronLeft size={16}/></button><button type="button" disabled={!edges.after} aria-label={t("后面的附件")} onClick={() => list.current?.scrollBy({ left: list.current.clientWidth })}><ChevronRight size={16}/></button></>}
-      <button type="button" disabled={busy} onClick={add}><Plus size={14}/>{t("添加")}</button>
+      {add && <button type="button" disabled={busy} onClick={add}><Plus size={14}/>{t("添加")}</button>}
     </div></header>
     <ul ref={list} className="attachment-chips" onScroll={measure}>{files.map((file, index) => <DraftFile key={`${file.name}-${index}`} file={file} busy={busy} returnFocus={returnFocus} remove={() => remove(index)}/>)}</ul>
   </section>;

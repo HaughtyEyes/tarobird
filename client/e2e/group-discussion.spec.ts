@@ -795,6 +795,7 @@ test("topic attachment draft survives reload and reaches each participant once w
     await page.getByLabel("讨论课题", { exact: true }).fill("请结合附件讨论发布计划");
     await page.getByLabel("选择课题附件", { exact: true }).setInputFiles({ name: "brief.txt", mimeType: "text/plain", buffer: Buffer.from("release requirements\n") });
     await expect(page.getByRole("region", { name: "待发送的附件", exact: true })).toContainText("brief.txt");
+    await expect(page.locator(".group-discussion-dialog .attachment-draft").getByRole("button", { name: "添加", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "取消", exact: true }).click();
     await page.reload(); await waitForClientOnline(page); await selectConversation(page, "产品讨论组");
     await page.getByRole("button", { name: "发起讨论", exact: true }).click();
