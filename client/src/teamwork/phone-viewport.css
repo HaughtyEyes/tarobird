@@ -26,30 +26,43 @@
   pointer-events: none;
 }
 
+/* A zero-height anchor follows the plane. The goal editor can grow below
+   it without a fixed bottom offset, and only the buttons capture touches. */
 .teamwork-phone-zoom {
   position: relative;
   z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: 0 0 54px;
-  min-width: 0;
-  gap: 4px;
-  padding-inline: 8px;
-  border-block: 1px solid var(--border);
-  background: var(--bg);
+  flex: 0 0 0;
+  min-height: 0;
   color: var(--text);
-  box-sizing: border-box;
-  font-size: 13px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .teamwork-phone-zoom__group {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
   display: flex;
   align-items: center;
-  flex: none;
+  padding-inline: 3px;
+  border-radius: 22px;
+  isolation: isolate;
+}
+
+.teamwork-phone-zoom__group::before,
+.teamwork-phone-zoom__position {
+  position: absolute;
+  background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
+  border-radius: 20px;
+  box-shadow: 0 2px 9px #20170e13, 0 1px 2px #20170e09;
+  pointer-events: none;
+}
+
+.teamwork-phone-zoom__group::before {
+  content: "";
+  z-index: -1;
+  inset: 4px 0;
 }
 
 .teamwork-phone-zoom button {
@@ -85,37 +98,49 @@
 }
 
 .teamwork-phone-zoom .teamwork-phone-zoom__level {
-  min-width: 48px;
+  min-width: 56px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .teamwork-phone-zoom__position {
-  color: var(--grey, var(--text));
-  text-align: center;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  bottom: 16px;
+  left: 12px;
+  padding: 6px 10px;
+  opacity: 0;
+  transition: opacity 120ms 700ms;
 }
 
-.teamwork-phone-zoom .teamwork-phone-zoom__overview {
-  padding-inline: 6px;
-  font-weight: 500;
+.teamwork-phone-plane:active + .teamwork-phone-zoom .teamwork-phone-zoom__position {
+  opacity: 1;
+  transition-delay: 0ms;
 }
 
-.teamwork-phone-zoom__overview svg {
-  flex: none;
+.teamwork-phone-zoom__overview { position: relative; }
+.teamwork-phone-zoom__overview::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 14px;
+  width: 1px;
+  background: var(--border);
+}
+
+.teamwork-phone-zoom__group > button {
+  border-radius: 20px;
 }
 
 .teamwork-phone-zoom__presets {
   position: absolute;
-  left: 8px;
-  bottom: calc(100% + 6px);
+  right: 0;
+  bottom: calc(100% + 2px);
   display: grid;
   width: max-content;
   min-width: 140px;
-  max-width: calc(100% - 16px);
+  max-width: calc(100vw - 24px);
   box-sizing: border-box;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -127,8 +152,17 @@
   padding-inline: 12px;
 }
 
-@media (max-width: 340px) {
-  .teamwork-phone-zoom__overview svg {
-    display: none;
-  }
+.teamwork-phone-zoom__steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+.teamwork-phone-zoom__steps button { color: var(--text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .teamwork-phone-zoom__position { transition: none; }
 }

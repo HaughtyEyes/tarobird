@@ -4,6 +4,7 @@ import {
   phoneGraphBounds,
   phoneOverview,
   phoneOverviewNodeAt,
+  phoneOverviewWithDock,
   phoneScreenView,
   phoneViewportMemoryKey,
   phoneWorldView,
@@ -32,6 +33,15 @@ describe("phone canvas viewport", () => {
     expect(phoneOverviewNodeAt(nodes, overview, { x: overview.x - 4, y: overview.y + 410 * overview.zoom + 3 }))
       .toBe("waiting");
     expect(phoneOverviewNodeAt(nodes, overview, { x: 0, y: size.height / 2 })).toBeUndefined();
+  });
+
+  it("keeps a broad last branch above the floating controls without shrinking narrow long flows", () => {
+    const size = { width: 320, height: 510 };
+    const broad = { x: -160, y: 40, width: 320, height: 540 };
+    const safe = phoneOverviewWithDock(size, broad);
+    expect(safe.y + (broad.y + broad.height) * safe.zoom).toBeLessThan(size.height - 52);
+    const long = phoneGraphBounds(nodes)!;
+    expect(phoneOverviewWithDock(size, long)).toEqual(phoneOverview(size, long));
   });
 
   it("returns to the same graph point after overview, rotation and keyboard resizing", () => {

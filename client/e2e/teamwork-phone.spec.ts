@@ -72,6 +72,7 @@ test("phone runs saved work through both steps", async ({ page }) => {
 
 test("phone resumes only the confirmed unsent step", async ({ page }) => {
   await page.goto(url + "disconnect=unsent");
+  await expect(page.locator(".teamwork-phone-zoom")).toHaveCSS("height", "0px");
   await page.locator(".teamwork-node-continue").tap();
   await expect(page.locator(".teamwork-node.is-completed")).toHaveCount(2);
   await expect(page.locator("body")).toHaveAttribute("data-send", '"conv_build"');
@@ -117,8 +118,20 @@ test("long phone flow pans from a node, pinches, keeps zoom and opens a step fro
   await touch("touchMove", { x: 160, y: y - 44 });
   await touch("touchEnd");
   await expect.poll(async () => (await first.boundingBox())!.y).toBeLessThan(rect.y - 30);
+  const increase = page.getByRole("button", { name: "放大画布" });
+  await expect(increase).toHaveCount(0);
+  const plane = await page.locator(".teamwork-phone-plane").boundingBox();
+  const pill = await level.boundingBox();
+  expect(pill!.x).toBeGreaterThan(plane!.x + plane!.width / 2);
+  expect(pill!.height).toBeGreaterThanOrEqual(44);
+  expect(pill!.y + pill!.height).toBeLessThanOrEqual(plane!.y + plane!.height);
   await level.tap();
+  await increase.tap();
+  await expect(level).toHaveText("110%");
+  await page.getByRole("button", { name: "缩小画布" }).tap();
+  await expect(level).toHaveText("100%");
   await page.getByRole("button", { name: "100%", exact: true }).tap();
+  await expect(increase).toHaveCount(0);
   await touch("touchStart", { x: 110, y: 234 }, { x: 210, y: 234 });
   await touch("touchMove", { x: 80, y: 234 }, { x: 240, y: 234 });
   await touch("touchEnd");

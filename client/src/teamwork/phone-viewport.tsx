@@ -3,7 +3,7 @@ import {
   type Dispatch, type HTMLAttributes, type PointerEvent as ReactPointerEvent,
   type RefObject, type SetStateAction,
 } from "react";
-import { Maximize2, Minus, Plus } from "lucide-react";
+import { Maximize2, Minimize2, Minus, Plus } from "lucide-react";
 import { useBackAction } from "../back-navigation.js";
 import "./phone-viewport.css";
 
@@ -69,6 +69,18 @@ export function phoneOverview(size: Size, bounds: Box): Viewport {
   const zoom = Math.min(fitWidth(size, bounds), Math.max(1, size.height - INSET * 2) / bounds.height);
   const point = boxCenter(bounds);
   return { x: size.width / 2 - point.x * zoom, y: size.height / 2 - point.y * zoom, zoom };
+}
+
+// Keep the corner controls clear of steps in a wide overview. Long, narrow
+// graphs already fit beside them and can use the full canvas height.
+const ZOOM_DOCK_TOP = 52;
+const ZOOM_DOCK_WIDTH = 122;
+export function phoneOverviewWithDock(size: Size, bounds: Box): Viewport {
+  const full = phoneOverview(size, bounds);
+  const right = full.x + (bounds.x + bounds.width) * full.zoom;
+  const bottom = full.y + (bounds.y + bounds.height) * full.zoom;
+  if (right < size.width - ZOOM_DOCK_WIDTH || bottom < size.height - ZOOM_DOCK_TOP || size.height < 100) return full;
+  return phoneOverview({ ...size, height: size.height - ZOOM_DOCK_TOP }, bounds);
 }
 
 function minimumZoom(size: Size, bounds: Box): number {
@@ -290,7 +302,9 @@ export function usePhoneViewport({ enabled, stageRef, viewport, setViewport, box
       const zoom = fitWidth(size, box);
       const first = boxCenter(box);
       if (bounds.height * zoom <= size.height - INSET * 2) {
-        first.y = boxCenter(bounds).y;
+        const margin = (size.height - bounds.height * zoom) / 2;
+        const lift = Math.min(margin - INSET, Math.max(0, ZOOM_DOCK_TOP + 5 - margin));
+        first.y = boxCenter(bounds).y + lift / zoom;
       } else if (!focusId && box.y === bounds.y) {
         first.y = bounds.y + (size.height / 2 - INSET) / zoom;
       }
@@ -300,7 +314,7 @@ export function usePhoneViewport({ enabled, stageRef, viewport, setViewport, box
       if (previous.returnView) previous.returnView = reframePhoneWorldView(previous.returnView, previous.boxes, boxes);
       previous.size = size;
       previous.boxes = boxes;
-      publish(previous.returnView ? phoneOverview(size, bounds) : phoneScreenView(world, size, bounds));
+      publish(previous.returnView ? phoneOverviewWithDock(size, bounds) : phoneScreenView(world, size, bounds));
     }
     const pending = pendingFocus.current;
     if (pending && pending.storageKey === storageKey && boxes.has(pending.nodeId)) {
@@ -357,7 +371,7 @@ export function usePhoneViewport({ enabled, stageRef, viewport, setViewport, box
       publish(phoneScreenView(before, size, bounds));
     } else {
       current.returnView = phoneWorldView(view.current, size);
-      publish(phoneOverview(size, bounds));
+      publish(phoneOverviewWithDock(size, bounds));
       setOverview(true);
     }
   }
@@ -533,6 +547,8 @@ export function PhoneZoomControls({
     zoomTo(value);
   };
 
+  const position = overview || !index ? labels.nodeCount(count) : labels.nodePosition(index, count);
+  const OverviewIcon = overview ? Minimize2 : Maximize2;
   return (
     <div className="teamwork-phone-zoom" ref={barRef} onKeyDown={event => {
       if (menuOpen && event.key === "Escape") {
@@ -541,19 +557,32 @@ export function PhoneZoomControls({
         dismiss();
       }
     }}>
+      <span className="teamwork-phone-zoom__position">{position}</span>
       <div className="teamwork-phone-zoom__group">
-        <button type="button" aria-label={labels.zoomOut} disabled={!ready || zoom <= minZoom + 0.0001}
-          onClick={() => { setMenuOpen(false); zoomTo(Math.max(minZoom, zoom - ZOOM_STEP)); }}>
-          <Minus size={17} aria-hidden="true" />
-        </button>
         <button type="button" ref={levelRef} className="teamwork-phone-zoom__level" aria-label={`${labels.zoomLevel} ${percent(zoom)}`}
           aria-expanded={ready && menuOpen} aria-controls={ready && menuOpen ? menuId : undefined} disabled={!ready}
           onClick={() => setMenuOpen(open => !open)}>
           {percent(zoom)}
         </button>
+        <button type="button" className="teamwork-phone-zoom__overview" aria-pressed={overview} disabled={!ready}
+          aria-label={overview ? labels.returnFromOverview : labels.overview}
+          onClick={() => { setMenuOpen(false); toggleOverview(); }}>
+          <OverviewIcon size={16} aria-hidden="true" />
+        </button>
         {ready && menuOpen && (
           <div ref={menuRef} id={menuId} className="teamwork-phone-zoom__presets"
-            style={{ maxHeight: Math.min(235, Math.max(1, stageHeight - 6)) }}>
+            style={{ maxHeight: Math.min(282, Math.max(1, stageHeight - ZOOM_DOCK_TOP - 8)) }}>
+            <div className="teamwork-phone-zoom__steps">
+              <button type="button" aria-label={labels.zoomOut} disabled={zoom <= minZoom + 0.0001}
+                onClick={() => zoomTo(Math.max(minZoom, zoom - ZOOM_STEP))}>
+                <Minus size={17} aria-hidden="true" />
+              </button>
+              <span>{position}</span>
+              <button type="button" aria-label={labels.zoomIn} disabled={zoom >= MAX_ZOOM - 0.0001}
+                onClick={() => zoomTo(Math.min(MAX_ZOOM, zoom + ZOOM_STEP))}>
+                <Plus size={17} aria-hidden="true" />
+              </button>
+            </div>
             <button type="button" aria-pressed={widthZoom !== undefined && Math.abs(zoom - widthZoom) < 0.001}
               onClick={() => choose("fit")}>{labels.fitWidth}</button>
             {PRESETS.map(preset => (
@@ -562,19 +591,7 @@ export function PhoneZoomControls({
             ))}
           </div>
         )}
-        <button type="button" aria-label={labels.zoomIn} disabled={!ready || zoom >= MAX_ZOOM - 0.0001}
-          onClick={() => { setMenuOpen(false); zoomTo(Math.min(MAX_ZOOM, zoom + ZOOM_STEP)); }}>
-          <Plus size={17} aria-hidden="true" />
-        </button>
       </div>
-      <span className="teamwork-phone-zoom__position">
-        {overview || !index ? labels.nodeCount(count) : labels.nodePosition(index, count)}
-      </span>
-      <button type="button" className="teamwork-phone-zoom__overview" aria-pressed={overview} disabled={!ready}
-        onClick={() => { setMenuOpen(false); toggleOverview(); }}>
-        <Maximize2 size={16} aria-hidden="true" />
-        {overview ? labels.returnFromOverview : labels.overview}
-      </button>
     </div>
   );
 }
