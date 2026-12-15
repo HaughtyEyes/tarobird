@@ -38,6 +38,7 @@ import "./quoted-reply.css";
 import "./motion.css";
 import "./porcelain-details.css";
 import "./desktop-window-chrome.css";
+import "./desktop-shell-modern.css";
 import "./ios-adaptive.css";
 
 // Loading and pairing screens follow the system language until saved preferences load.

@@ -16,6 +16,7 @@ import { nativePlatform } from "./native.js";
 import { DeviceInviteCode } from "./DeviceInviteCode.js";
 import { RuntimeHostContext } from "./RuntimeHost.js";
 import { DEFAULT_MONO_ACCENT, monoAccents, colorPalettes } from "./palettes.js";
+import { desktopLayoutOptions, normalizeDesktopLayout } from "./desktop-layout.js";
 import { ExpressivePreview } from "./ExpressivePreview.js";
 import { FontSizeSlider } from "./FontSizeSlider.js";
 import { normalizeReplyColors, replyColorOptions } from "./reply-colors.js";
@@ -536,6 +537,20 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
           <p id="ticket-conversations-note" className="settings-note muted">{t("在接收主机开启此选项，然后从会话列表打开同名工单，在互动卡片上处理审批或回答问题。")}</p></>}
           <SettingsGroupHeading scope="device">{t("外观")}</SettingsGroupHeading>
           <div className="settings-group">
+            {!phone && <div className="settings-row">
+              <div className="settings-row-text">
+                <label htmlFor="desktop-layout">{t("桌面界面风格")}</label>
+                <small id="desktop-layout-note">{t("可随时切回旧版桌面布局作为过渡，仅影响此设备。")}</small>
+              </div>
+              <select
+                id="desktop-layout"
+                aria-describedby="desktop-layout-note"
+                value={normalizeDesktopLayout(preferences.desktopLayout)}
+                onChange={event => update({ ...preferences, desktopLayout: normalizeDesktopLayout(event.currentTarget.value) })}
+              >
+                {desktopLayoutOptions.map(option => <option key={option.id} value={option.id}>{t(option.label)}</option>)}
+              </select>
+            </div>}
             {preferences.palette === "cli" ? <div className="settings-row"><span>{t("主题")}</span><span>{t("深色")}</span></div> : <div className="settings-row"><label htmlFor="theme">{t("主题")}</label><select id="theme" value={preferences.theme} onChange={(e) => update({ ...preferences, theme: e.target.value as Preferences["theme"] })}><option value="system">{t("跟随系统")}</option><option value="light">{t("浅色")}</option><option value="dark">{t("深色")}</option></select></div>}
             <FontSizeSlider value={preferences.fontSize} onChange={fontSize => update({ ...preferences, fontSize })}/>
             <div className="settings-font-preview" aria-hidden="true"><b>Aa</b><span>{t("当前字号下的示例文字")}</span></div>

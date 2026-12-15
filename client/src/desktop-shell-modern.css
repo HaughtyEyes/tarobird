@@ -1,0 +1,857 @@
+/* =============================================================================
+   TaroBird Modern Desktop Shell (owner-approved E0 + D1-L1 + W1 + C1)
+   Strictly scoped to wide non-mobile viewports and [data-desktop-layout="modern"].
+   Classic layout ([data-desktop-layout="classic"]), mobile phones/iOS/Android,
+   ADHD board, and sub-panes remain untouched.
+   ========================================================================== */
+
+@media (min-width: 761px) {
+  /* ---------- 1. Semantic surface tokens (Light, Dark, System Dark, Accents) ---------- */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] {
+    --modern-motion: 220ms cubic-bezier(0.2, 0.9, 0.25, 1);
+    --modern-board-radius: 14px;
+    --modern-rail-bg: linear-gradient(180deg, #f3f1ed 0%, #f1efea 100%);
+    --modern-rail-solid: #f2f0ec;
+    --modern-rail-border: rgba(24, 22, 18, 0.06);
+    --modern-rail-divider: rgba(24, 22, 18, 0.08);
+    --modern-rail-ink: #171717;
+    --modern-rail-muted: #6e6a64;
+    --modern-rail-hover: rgba(24, 22, 18, 0.048);
+    --modern-rail-active-bg: #ffffff;
+    --modern-rail-active-shadow: 0 1px 3px rgba(24, 22, 18, 0.075), 0 0 0 0.5px rgba(24, 22, 18, 0.06);
+    --modern-shell-bg: #f8f7f5;
+    --modern-board-bg: var(--bg);
+    --modern-board-border: rgba(24, 22, 18, 0.075);
+    --modern-board-divider: #ebebea;
+    --modern-board-shadow: 0 1px 2px rgba(24, 22, 18, 0.03), 0 6px 20px -10px rgba(24, 22, 18, 0.08);
+    --modern-board-shadow-right: 1px 1px 2px rgba(24, 22, 18, 0.025), 4px 6px 18px -10px rgba(24, 22, 18, 0.07);
+    --modern-seam-bg: #ffffff;
+    --modern-seam-border: rgba(24, 22, 18, 0.085);
+    --modern-seam-ink: #a8a49e;
+    --modern-seam-ink-hover: #57534e;
+    --modern-filter-underline: #171717;
+  }
+
+  /* Mono accent harmonization (Light) */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-palette=mono][data-mono-accent=none],
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-palette=mono][data-mono-accent=graphite] {
+    --modern-rail-bg: #f3f3f3;
+    --modern-rail-solid: #f3f3f3;
+    --modern-shell-bg: #f7f7f7;
+    --modern-rail-muted: #666666;
+  }
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-palette=mono][data-mono-accent]:not([data-mono-accent=none],[data-mono-accent=warm-gray],[data-mono-accent=graphite]) {
+    --modern-rail-solid: color-mix(in srgb, var(--mono-mark) 10%, #f4f4f3);
+    --modern-rail-bg: linear-gradient(180deg, color-mix(in srgb, var(--mono-mark) 11%, #f5f5f4) 0%, color-mix(in srgb, var(--mono-mark) 9%, #f2f2f1) 100%);
+    --modern-shell-bg: color-mix(in srgb, var(--mono-mark) 5%, #f8f8f7);
+    --modern-filter-underline: var(--mono-signal, var(--text));
+  }
+
+  /* Porcelain (white-*) and Classic (sage / ocean) palettes (Light) */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern]:is([data-palette^=white-],[data-palette=sage],[data-palette=ocean]) {
+    --modern-rail-solid: var(--canvas);
+    --modern-rail-bg: var(--canvas);
+    --modern-rail-border: color-mix(in srgb, var(--border) 78%, transparent);
+    --modern-rail-divider: var(--border);
+    --modern-rail-ink: var(--text);
+    --modern-rail-muted: var(--muted);
+    --modern-rail-hover: var(--canvas-hover);
+    --modern-rail-active-bg: var(--raised);
+    --modern-rail-active-shadow: var(--elev-1);
+    --modern-shell-bg: color-mix(in srgb, var(--canvas) 72%, var(--bg));
+    --modern-board-border: var(--border);
+    --modern-board-divider: var(--border);
+    --modern-seam-bg: var(--raised);
+    --modern-seam-border: var(--border);
+    --modern-seam-ink: var(--muted);
+    --modern-seam-ink-hover: var(--text);
+    --modern-filter-underline: var(--accent);
+  }
+
+  /* Dark mode (explicit dark): coherent 3-step charcoal elevation (rail/frame -> list -> lifted board) */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-theme=dark] {
+    --modern-rail-solid: #111110;
+    --modern-rail-bg: linear-gradient(180deg, #121211 0%, #10100f 100%);
+    --modern-rail-border: rgba(255, 255, 255, 0.06);
+    --modern-rail-divider: rgba(255, 255, 255, 0.08);
+    --modern-rail-ink: var(--text);
+    --modern-rail-muted: #9c9891;
+    --modern-rail-hover: rgba(255, 255, 255, 0.065);
+    --modern-rail-active-bg: #232220;
+    --modern-rail-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    --modern-shell-bg: #111110;
+    --modern-list-bg: #151514;
+    --modern-board-bg: #191918;
+    --modern-board-border: rgba(255, 255, 255, 0.085);
+    --modern-board-divider: rgba(255, 255, 255, 0.075);
+    --modern-board-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px -10px rgba(0, 0, 0, 0.52);
+    --modern-board-shadow-right: 2px 1px 2px rgba(0, 0, 0, 0.24), 4px 8px 20px -10px rgba(0, 0, 0, 0.44);
+    --modern-seam-bg: #1f1e1c;
+    --modern-seam-border: rgba(255, 255, 255, 0.12);
+    --modern-seam-ink: #8e8a83;
+    --modern-seam-ink-hover: #e5e2dc;
+    --modern-filter-underline: var(--text);
+  }
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-theme=dark]:is([data-palette^=white-],[data-palette=sage],[data-palette=ocean]) {
+    --modern-rail-solid: color-mix(in srgb, var(--canvas) 88%, #000);
+    --modern-rail-bg: color-mix(in srgb, var(--canvas) 88%, #000);
+    --modern-rail-muted: var(--muted);
+    --modern-rail-hover: var(--canvas-hover);
+    --modern-rail-active-bg: var(--raised);
+    --modern-shell-bg: color-mix(in srgb, var(--canvas) 88%, #000);
+    --modern-list-bg: var(--canvas);
+    --modern-board-bg: var(--bg);
+    --modern-board-border: var(--border);
+    --modern-board-divider: var(--border);
+    --modern-seam-bg: var(--raised);
+    --modern-seam-border: var(--border-strong);
+    --modern-seam-ink: var(--muted);
+    --modern-seam-ink-hover: var(--text);
+    --modern-filter-underline: var(--accent);
+  }
+
+  /* Dark mode (system dark) */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-theme=system] {
+      --modern-rail-solid: #111110;
+      --modern-rail-bg: linear-gradient(180deg, #121211 0%, #10100f 100%);
+      --modern-rail-border: rgba(255, 255, 255, 0.06);
+      --modern-rail-divider: rgba(255, 255, 255, 0.08);
+      --modern-rail-ink: var(--text);
+      --modern-rail-muted: #9c9891;
+      --modern-rail-hover: rgba(255, 255, 255, 0.065);
+      --modern-rail-active-bg: #232220;
+      --modern-rail-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+      --modern-shell-bg: #111110;
+      --modern-list-bg: #151514;
+      --modern-board-bg: #191918;
+      --modern-board-border: rgba(255, 255, 255, 0.085);
+      --modern-board-divider: rgba(255, 255, 255, 0.075);
+      --modern-board-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px -10px rgba(0, 0, 0, 0.52);
+      --modern-board-shadow-right: 2px 1px 2px rgba(0, 0, 0, 0.24), 4px 8px 20px -10px rgba(0, 0, 0, 0.44);
+      --modern-seam-bg: #1f1e1c;
+      --modern-seam-border: rgba(255, 255, 255, 0.12);
+      --modern-seam-ink: #8e8a83;
+      --modern-seam-ink-hover: #e5e2dc;
+      --modern-filter-underline: var(--text);
+    }
+    :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-theme=system]:is([data-palette^=white-],[data-palette=sage],[data-palette=ocean]) {
+      --modern-rail-solid: color-mix(in srgb, var(--canvas) 88%, #000);
+      --modern-rail-bg: color-mix(in srgb, var(--canvas) 88%, #000);
+      --modern-rail-muted: var(--muted);
+      --modern-rail-hover: var(--canvas-hover);
+      --modern-rail-active-bg: var(--raised);
+      --modern-shell-bg: color-mix(in srgb, var(--canvas) 88%, #000);
+      --modern-list-bg: var(--canvas);
+      --modern-board-bg: var(--bg);
+      --modern-board-border: var(--border);
+      --modern-board-divider: var(--border);
+      --modern-seam-bg: var(--raised);
+      --modern-seam-border: var(--border-strong);
+      --modern-seam-ink: var(--muted);
+      --modern-seam-ink-hover: var(--text);
+      --modern-filter-underline: var(--accent);
+    }
+  }
+
+  /* Terminal CLI palette keeps crisp flat corners and terminal borders */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-palette=cli] {
+    --modern-board-radius: 2px;
+    --modern-rail-solid: var(--canvas);
+    --modern-rail-bg: var(--canvas);
+    --modern-rail-border: var(--border);
+    --modern-rail-divider: var(--border);
+    --modern-rail-ink: var(--text);
+    --modern-rail-muted: var(--muted);
+    --modern-rail-hover: var(--hover);
+    --modern-rail-active-bg: var(--surface);
+    --modern-rail-active-shadow: inset 0 0 0 1px var(--border-strong);
+    --modern-shell-bg: var(--canvas);
+    --modern-board-bg: var(--bg);
+    --modern-board-border: var(--border);
+    --modern-board-divider: var(--border);
+    --modern-board-shadow: none;
+    --modern-board-shadow-right: none;
+    --modern-seam-bg: var(--bg);
+    --modern-seam-border: var(--border-strong);
+    --modern-seam-ink: var(--muted);
+    --modern-seam-ink-hover: var(--text);
+    --modern-filter-underline: var(--accent);
+  }
+
+  /* ---------- 2. Outer shell canvas & modern two-column sidebar geometry (W1) ---------- */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) {
+    background: var(--modern-shell-bg);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar[hidden] {
+    display: none;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]) {
+    --desktop-rail-width: 72px;
+    --modern-list-pad-left: 10px;
+    --desktop-sidebar-default: calc(248px + var(--desktop-rail-width));
+    display: flex;
+    flex-direction: row;
+    padding: 0;
+    border-right: 0;
+    background: var(--sidebar-plane, var(--bg));
+    width: clamp(
+      calc(200px + var(--desktop-rail-width)),
+      var(--desktop-sidebar-width, var(--desktop-sidebar-default)),
+      min(calc(480px + var(--desktop-rail-width)), calc(100% - 360px))
+    );
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar {
+    /* Clears native macOS traffic lights (x = 18..77) completely inside the rail. */
+    --desktop-rail-width: 88px;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar[data-rail-collapsed="true"] {
+    --desktop-rail-width: 0px;
+    --modern-list-pad-left: 16px;
+    --desktop-sidebar-default: 272px;
+  }
+
+  :root[data-sidebar-resizing=true] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar {
+    transition: none;
+  }
+
+  /* ---------- 3. Leftmost Vertical Navigation Rail (E0) ---------- */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-nav-rail-wrap {
+    position: relative;
+    flex: 0 0 var(--desktop-rail-width);
+    width: var(--desktop-rail-width);
+    min-width: 0;
+    height: 100%;
+    transition: flex-basis var(--modern-motion), width var(--modern-motion);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-nav-rail-wrap.is-collapsed {
+    flex-basis: 0;
+    width: 0;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-nav-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--modern-rail-bg);
+    border-right: 1px solid var(--modern-rail-border);
+    opacity: 1;
+    transition: opacity 150ms ease;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-nav-rail-wrap.is-collapsed > .desktop-nav-rail {
+    opacity: 0;
+    border-right-color: transparent;
+    pointer-events: none;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-nav-rail-drag {
+    flex: 0 0 var(--conversation-bar-height, 48px);
+    height: var(--conversation-bar-height, 48px);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-nav {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    padding: 4px 6px 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 100%;
+    min-width: 0;
+    padding: 7px 2px 6px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--modern-rail-muted);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  }
+
+  :root[lang^="ja"]:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item,
+  :root[lang^="en"]:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item {
+    font-size: 10px;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item > svg {
+    flex: none;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item > span {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item:hover:not(:disabled) {
+    background: var(--modern-rail-hover);
+    color: var(--modern-rail-ink);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item[aria-pressed=true] {
+    background: var(--modern-rail-active-bg);
+    color: var(--modern-rail-ink);
+    font-weight: 600;
+    box-shadow: var(--modern-rail-active-shadow);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item:focus-visible {
+    outline: none;
+  }
+
+  :root:not([data-focus-intent=pointer]):not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item:focus-visible {
+    color: var(--modern-rail-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--focus);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  :root:not([data-focus-intent=pointer]):not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item[aria-pressed=false]:focus-visible {
+    background: var(--modern-rail-hover);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-divider {
+    height: 1px;
+    margin: 7px 10px;
+    background: var(--modern-rail-divider);
+    flex: none;
+  }
+
+  /* Bottom of the rail: User avatar + online dot (Workspace menu) and Settings gear */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-nav-rail > .sidebar-footer.desktop-rail-footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    height: auto;
+    margin: 0;
+    padding: 8px 6px 14px;
+    border-top: 0;
+    background: transparent;
+    flex: none;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-account {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+    color: var(--modern-rail-ink);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-account:hover:not(:disabled),
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-account[aria-expanded=true] {
+    background: var(--modern-rail-hover);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-avatar-box {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-avatar-fallback {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--modern-rail-active-bg);
+    color: var(--modern-rail-muted);
+    box-shadow: var(--modern-rail-active-shadow);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-avatar-box > .status-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 9px;
+    height: 9px;
+    border: 2px solid var(--modern-rail-solid);
+    box-shadow: none;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-settings {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 9px;
+    color: var(--modern-rail-muted);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-settings:hover:not(:disabled) {
+    background: var(--modern-rail-hover);
+    color: var(--modern-rail-ink);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-settings .update-ready-dot {
+    box-shadow: 0 0 0 2px var(--modern-rail-solid);
+  }
+
+  /* Whisper-subtle 10x22px mid-seam collapse handle (State 1 -> State 2) */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-seam-toggle {
+    position: absolute;
+    top: 50%;
+    right: -5px;
+    transform: translateY(-50%);
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 10px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--modern-seam-border);
+    border-radius: 999px;
+    background: var(--modern-seam-bg);
+    color: var(--modern-seam-ink);
+    box-shadow: none;
+    transition: opacity 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-seam-toggle:hover,
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-seam-toggle:focus-visible {
+    background: var(--modern-seam-bg);
+    color: var(--modern-seam-ink-hover);
+    border-color: var(--border-strong);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  }
+
+  /* Symmetric left-edge restore handle in State 2 (C1 -> E0) */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-edge-restore {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    transform: translateY(-50%);
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 10px;
+    height: 24px;
+    padding: 0 1px 0 0;
+    border: 1px solid var(--modern-seam-border);
+    border-left: 0;
+    border-radius: 0 999px 999px 0;
+    background: var(--modern-seam-bg);
+    color: var(--modern-seam-ink);
+    opacity: 0.42;
+    transition: opacity 150ms ease, width 150ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column:hover > .desktop-rail-edge-restore,
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-edge-restore:hover,
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-edge-restore:focus-visible {
+    opacity: 1;
+    width: 13px;
+    background: var(--modern-seam-bg);
+    color: var(--modern-seam-ink-hover);
+    border-color: var(--border-strong);
+    box-shadow: 1px 1px 4px rgba(0, 0, 0, 0.08);
+  }
+
+  /* ---------- 4. Pure-White Conversation List Column ---------- */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    padding: 0 8px 0 var(--modern-list-pad-left);
+    background: var(--modern-list-bg, var(--sidebar-plane, var(--bg)));
+    transition: padding-left var(--modern-motion);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-list-context {
+    min-height: 0;
+    overflow: auto;
+  }
+
+  /* Top 48px header inside list column */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand {
+    height: var(--conversation-bar-height, 48px);
+    flex: 0 0 var(--conversation-bar-height, 48px);
+    padding: 0 2px;
+    gap: 2px;
+  }
+
+  /* State 2 (C1) on macOS overlay reserves traffic-light space at top-left */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .sidebar.is-modern-sidebar[data-rail-collapsed="true"] > .sidebar-list-column > .brand {
+    padding-left: calc(var(--window-controls-width) - var(--modern-list-pad-left));
+  }
+
+  /* Bird mascot beside TaroBird in State 1 */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand .wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-right: 4px;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand .wordmark-icon-sidebar {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    border-radius: 5px;
+    object-fit: contain;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand .wordmark-text {
+    font-size: 15px;
+    font-weight: 680;
+    letter-spacing: -0.02em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* State 2 (C1) clickable borderless view-title dropdown (按对话 ⌄) */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    height: 30px;
+    padding: 0 6px 0 2px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-trigger:hover,
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-trigger[aria-expanded=true] {
+    background: var(--hover);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-trigger > svg {
+    flex: none;
+    color: var(--muted);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-menu {
+    min-width: 172px;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-check {
+    margin-left: auto;
+    color: var(--accent);
+  }
+
+  /* State 2 (C1) right-aligned icon trio: [◧] [TeamWork glyph] [+] */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-c1-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    margin-left: auto;
+    flex: none;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-c1-actions > .icon-button {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border-radius: var(--radius);
+    color: var(--grey);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-c1-actions > .icon-button:hover:not(:disabled) {
+    background: var(--canvas-hover);
+    color: var(--text);
+  }
+
+  /* Word-with-short-underline filter row (全部 / 未读• / 待处理 / 工作中 1) */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-unread-filter {
+    background: transparent;
+    border-radius: 0;
+    margin: 6px 0 4px;
+    padding: 0 2px;
+    gap: 10px;
+    flex-wrap: nowrap;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-chip {
+    position: relative;
+    flex: 0 0 auto;
+    min-height: 28px;
+    padding: 2px 1px 6px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-chip:hover {
+    background: transparent;
+    color: var(--text);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-chip[aria-pressed=true] {
+    background: transparent;
+    box-shadow: none;
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-chip[aria-pressed=true]::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    width: 18px;
+    height: 1.8px;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: var(--modern-filter-underline);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-unread-total {
+    width: 6px;
+    min-width: 6px;
+    height: 6px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+    line-height: 0;
+    background: #d13e42;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-working-total {
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-pending-total {
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    background: transparent;
+    color: var(--orange);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  /* Match measurement ruler to the modern word-underline filter geometry */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-measure {
+    gap: 10px;
+  }
+
+  /* Selected row: clean neutral fill, ZERO stray left vertical bar */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .conversation-row.selected {
+    background: var(--selected-row);
+    box-shadow: none;
+    border-radius: 9px;
+  }
+
+  /* State 2 (C1) whisper-light borderless footer (Avatar + 🟢 hostName ⇅ + ⚙; no host count text) */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer {
+    height: 46px;
+    margin: 4px 0 0;
+    padding: 0 2px 4px;
+    gap: 4px;
+    border-top: 0;
+    background: transparent;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer .workspace-trigger {
+    min-height: 32px;
+    padding: 4px 6px;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer .workspace-trigger:hover:not(:disabled) {
+    background: var(--hover);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer .workspace-trigger-text > small {
+    display: none;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer .workspace-trigger-text > span {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--grey);
+  }
+
+  /* Keep splitter hairline invisible at rest; accent bar appears only on hover/drag */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell > .sidebar.is-modern-sidebar > .sidebar-resize-handle::before {
+    background: transparent;
+  }
+
+  /* ---------- 5. Unified 14px Floating Board (E0) + Single 1px Line (D1-L1) ---------- */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .conversation-main {
+    margin: 8px 8px 8px 6px;
+    border-radius: var(--modern-board-radius);
+    border: 1px solid var(--modern-board-border);
+    background: var(--modern-board-bg);
+    box-shadow: var(--modern-board-shadow);
+    overflow: hidden;
+  }
+
+  /* State 3 (entire left side collapsed via ◧): symmetric 8px inset all around */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).is-sidebar-collapsed > .conversation-main {
+    margin: 8px;
+  }
+
+  /* Zero ├ / ┼ crosshairs: remove horizontal bottom rules under headers */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .conversation-main > .conversation-header {
+    border-bottom-color: transparent;
+    background: transparent;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .conversation-workspace-rail > .workspace-rail-header {
+    border-bottom-color: transparent;
+    background: transparent;
+  }
+
+  /* Seamlessly stitch Chat + visible right pane(s) into ONE unified floating board */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane):has(> :is(.conversation-workspace-rail, .conversation-side-panel, .conversation-details):not([hidden])) > .conversation-main {
+    margin-right: 0;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    border-right: 0;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > :is(.conversation-workspace-rail, .conversation-side-panel, .conversation-details):not([hidden]) {
+    margin: 8px 8px 8px 0;
+    border-radius: 0 var(--modern-board-radius) var(--modern-board-radius) 0;
+    border: 1px solid var(--modern-board-border);
+    border-left: 1px solid var(--modern-board-divider);
+    box-shadow: var(--modern-board-shadow-right);
+    overflow: hidden;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .conversation-workspace-rail:not([hidden]) {
+    background: var(--modern-board-bg);
+  }
+
+  /* If a second right pane follows (e.g., side panel + workspace/details), keep the middle pane flat */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > :is(.conversation-workspace-rail, .conversation-side-panel, .conversation-details):not([hidden]):has(~ :is(.conversation-workspace-rail, .conversation-side-panel, .conversation-details):not([hidden])) {
+    margin-right: 0;
+    border-radius: 0;
+    border-right: 0;
+    box-shadow: none;
+  }
+
+  /* Expanded workbench & usage overview adopt the same floating board frame */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).workbench-expanded > .workbench-wide,
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .usage-overview-shell {
+    margin: 8px 8px 8px 6px;
+    border-radius: var(--modern-board-radius);
+    border: 1px solid var(--modern-board-border);
+    box-shadow: var(--modern-board-shadow);
+    overflow: hidden;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).is-sidebar-collapsed.workbench-expanded > .workbench-wide,
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).is-sidebar-collapsed > .usage-overview-shell {
+    margin: 8px;
+  }
+}
+
+@media (min-width: 1500px) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]) {
+    --desktop-sidebar-default: calc(264px + var(--desktop-rail-width));
+  }
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-collapsed="true"] {
+    --desktop-sidebar-default: 288px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(
+    .sidebar.is-modern-sidebar,
+    .desktop-nav-rail-wrap,
+    .desktop-nav-rail,
+    .sidebar-list-column,
+    .desktop-rail-item,
+    .desktop-rail-seam-toggle,
+    .desktop-rail-edge-restore
+  ) {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item[aria-pressed=true] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-chip[aria-pressed=true]::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-unread-total {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}

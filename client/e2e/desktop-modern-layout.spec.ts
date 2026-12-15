@@ -1,0 +1,193 @@
+import { test, expect, type Page } from "@playwright/test";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { HubServer } from "../../src/hub/server.js";
+import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
+import { preparePairing } from "./fixtures/pairing-invite.js";
+import { openSettings, closeSettings } from "./fixtures/settings.js";
+import { showDisconnectedBots } from "./fixtures/mobile.js";
+
+test.use({ serviceWorkers: "block" });
+
+const workspace = (page: Page) => page.locator(".host-workspace:not([hidden])");
+const sidebar = (page: Page) => workspace(page).locator(".sidebar");
+
+// Electron macOS trafficLightPosition 18,17 occupies x 18..77, y 17..30.
+const macControls = [[19, 18], [25, 24], [48, 24], [71, 24], [77, 30]] as const;
+const hitsUnderMacControls = (page: Page) =>
+  page.evaluate(points =>
+    points.map(([x, y]) =>
+      document.elementFromPoint(x, y)?.closest("button,a,input,select,textarea,[role=button],[role=tab]")?.outerHTML.slice(0, 80) ?? null,
+    ),
+  macControls);
+
+async function setupPairedDesktop(page: Page, hub: HubServer, hostName = "Workstation") {
+  await hub.store.db.run(
+    "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    [HOST_PROFILE_KEY, JSON.stringify({ name: hostName, revision: 1 })],
+  );
+  await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES('alpha','研究助手','fixture',1)");
+  const chat = await hub.store.createConversation("owner", ["alpha"], "界面体验验收", "modern-shell");
+  await hub.store.publishBotMessage("alpha", {
+    conversationId: chat.id,
+    status: "complete",
+    blocks: [{ type: "text", text: "新版桌面壳层已就绪，随时可在设置中切换回经典旧版。" }],
+  });
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await page.goto(hub.url);
+  await page.getByLabel("主机名称", { exact: true }).fill(hostName);
+  await page.getByLabel("Hub 地址", { exact: true }).fill(hub.url);
+  await preparePairing(page, hub);
+  await page.getByRole("button", { name: "配对此设备", exact: true }).click();
+  await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
+  await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
+  await showDisconnectedBots(page);
+  await expect(workspace(page).locator(".connection-pill.online")).toBeAttached();
+  return chat;
+}
+
+test("modern desktop shell supports 3-state collapse, floating board, macOS clearance, JA/EN locales, and classic fallback toggle", async ({ page }) => {
+  test.setTimeout(120_000);
+  const root = await mkdtemp(path.join(os.tmpdir(), "desktop-modern-layout-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  try {
+    await setupPairedDesktop(page, hub);
+
+    // 1. Default modern layout (State 1 / E0): vertical rail + floating board + word-underline filters.
+    await expect(page.locator("html")).toHaveAttribute("data-desktop-layout", "modern");
+    const rail = sidebar(page).locator(".desktop-nav-rail");
+    await expect(rail).toBeVisible();
+    await expect(sidebar(page).locator(".wordmark-icon-sidebar")).toBeVisible();
+    await expect(workspace(page).locator(".conversation-main")).toHaveCSS("border-top-left-radius", "14px");
+    await expect(workspace(page).locator(".conversation-header")).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+    await expect(sidebar(page).locator(".sidebar-unread-filter")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+    // Open Workspace Rail: seamless unified board with a single vertical divider and no horizontal header crosshair.
+    await workspace(page).getByRole("button", { name: "会话工作区", exact: true }).click();
+    const wsRail = workspace(page).locator(".conversation-workspace-rail");
+    await expect(wsRail).toBeVisible();
+    await expect(workspace(page).locator(".conversation-main")).toHaveCSS("border-top-right-radius", "0px");
+    await expect(wsRail).toHaveCSS("border-top-right-radius", "14px");
+    await expect(wsRail.locator(".workspace-rail-header")).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+    await workspace(page).getByRole("button", { name: "会话工作区", exact: true }).click();
+    await expect(wsRail).toHaveCount(0);
+
+    // 2. macOS traffic light clearance across all 3 states + Windows overlay right-edge caption clearance.
+    await page.evaluate(() => {
+      document.documentElement.dataset.desktopEngine = "electron";
+      document.documentElement.dataset.windowChrome = "windows-overlay";
+    });
+    const windowsCovered = () => page.evaluate(() => {
+      const hits: string[] = [];
+      for (let y = 3; y < 48; y += 6) for (let x = innerWidth - 142; x < innerWidth; x += 6) {
+        const button = document.elementFromPoint(x, y)?.closest("button, input, select, a, [role=button]");
+        if (button) hits.push(button.getAttribute("aria-label") || button.className || "button");
+      }
+      return hits;
+    });
+    await expect.poll(windowsCovered).toEqual([]);
+    await workspace(page).getByRole("button", { name: "会话工作区", exact: true }).click();
+    await expect(wsRail).toBeVisible();
+    await expect.poll(windowsCovered).toEqual([]);
+    await workspace(page).getByRole("button", { name: "会话工作区", exact: true }).click();
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.desktopEngine;
+      document.documentElement.dataset.windowChrome = "mac-overlay";
+    });
+    await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(88);
+    expect(await hitsUnderMacControls(page)).toEqual([null, null, null, null, null]);
+
+    // 3. State 1 -> State 2 (C1): collapse leftmost nav rail via mid-seam button.
+    await sidebar(page).getByRole("button", { name: "收起左侧导航栏", exact: true }).click();
+    await expect(sidebar(page)).toHaveAttribute("data-rail-collapsed", "true");
+    await expect(sidebar(page).locator(".desktop-view-title-trigger")).toBeVisible();
+    await expect(sidebar(page).locator(".desktop-c1-teamwork")).toBeVisible();
+    await expect(sidebar(page).locator(".desktop-c1-teamwork .teamwork-entry-label")).toHaveCount(0);
+    await expect(sidebar(page).locator(".sidebar-list-column > .sidebar-footer")).toBeVisible();
+    expect(await hitsUnderMacControls(page)).toEqual([null, null, null, null, null]);
+
+    // Switch views via the borderless C1 title dropdown.
+    await sidebar(page).locator(".desktop-view-title-trigger").click();
+    const viewMenu = sidebar(page).locator(".desktop-view-title-menu");
+    await expect(viewMenu).toBeVisible();
+    await viewMenu.getByRole("button", { name: "按对话", exact: true }).click();
+    await expect(sidebar(page).locator(".desktop-view-title-label")).toHaveText("按对话");
+
+    // 4. State 2 -> State 3 via ◧ (hides ENTIRE left side) and back to State 2 (preserves railCollapsed).
+    await sidebar(page).getByRole("button", { name: "收起侧栏", exact: true }).click();
+    await expect(sidebar(page)).toBeHidden();
+    expect(await hitsUnderMacControls(page)).toEqual([null, null, null, null, null]);
+    await workspace(page).getByRole("button", { name: "展开侧栏", exact: true }).click();
+    await expect(sidebar(page)).toBeVisible();
+    await expect(sidebar(page)).toHaveAttribute("data-rail-collapsed", "true");
+
+    // Reload preserves State 2 (railCollapsed = true).
+    await page.reload();
+    await expect(sidebar(page)).toHaveAttribute("data-rail-collapsed", "true");
+
+    // Restore State 1 via menu bottom item "显示左侧导航栏".
+    await sidebar(page).locator(".desktop-view-title-trigger").click();
+    await sidebar(page).locator(".desktop-view-title-menu").getByRole("button", { name: "显示左侧导航栏", exact: true }).click();
+    await expect(sidebar(page)).not.toHaveAttribute("data-rail-collapsed", "true");
+    await expect(rail).toBeVisible();
+
+    // Collapse again and restore via symmetric left-edge micro-handle.
+    await sidebar(page).getByRole("button", { name: "收起左侧导航栏", exact: true }).click();
+    await expect(sidebar(page)).toHaveAttribute("data-rail-collapsed", "true");
+    await sidebar(page).getByRole("button", { name: "展开左侧导航栏", exact: true }).click();
+    await expect(sidebar(page)).not.toHaveAttribute("data-rail-collapsed", "true");
+
+    // State 1 -> State 3 via ◧ hides BOTH rail and list, and restores State 1 cleanly.
+    await sidebar(page).getByRole("button", { name: "收起侧栏", exact: true }).click();
+    await expect(sidebar(page)).toBeHidden();
+    await expect(rail).toBeHidden();
+    await workspace(page).getByRole("button", { name: "展开侧栏", exact: true }).click();
+    await expect(rail).toBeVisible();
+    await expect(sidebar(page)).not.toHaveAttribute("data-rail-collapsed", "true");
+
+    // 5. Japanese locale keeps "TeamWork" untranslated and avoids horizontal overflow.
+    await openSettings(page);
+    await page.getByLabel("语言", { exact: true }).selectOption("ja");
+    await expect(page.getByLabel("デスクトップ画面スタイル", { exact: true })).toHaveValue("modern");
+    await page.getByRole("button", { name: "設定を閉じる", exact: true }).click();
+    await expect(rail.locator(".desktop-rail-teamwork")).toHaveText("TeamWork");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    // 6. Dark mode renders cleanly without horizontal overflow.
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await expect(rail).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+
+    // 7. Settings transition toggle: switch live to Classic ("classic"), verify persistence across reload, and switch back.
+    await workspace(page).locator('.sidebar-footer [data-settings-entry="settings"]').filter({ visible: true }).click();
+    await page.getByLabel("言語", { exact: true }).selectOption("zh");
+    const layoutSelect = page.getByLabel("桌面界面风格", { exact: true });
+    await expect(layoutSelect).toHaveValue("modern");
+    await layoutSelect.selectOption("classic");
+    await expect(page.locator("html")).toHaveAttribute("data-desktop-layout", "classic");
+    await closeSettings(page);
+
+    await expect(sidebar(page).locator(".desktop-nav-rail")).toHaveCount(0);
+    await expect(sidebar(page).locator(".sidebar-layout-switch")).toBeVisible();
+    await expect(sidebar(page).locator(".brand > .agent-bus-entry .teamwork-entry-label")).toHaveText("TW");
+
+    // Persists across reload.
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-desktop-layout", "classic");
+    await expect(sidebar(page).locator(".desktop-nav-rail")).toHaveCount(0);
+    await expect(sidebar(page).locator(".sidebar-layout-switch")).toBeVisible();
+
+    // Switch back to modern.
+    await openSettings(page);
+    await page.getByLabel("桌面界面风格", { exact: true }).selectOption("modern");
+    await expect(page.locator("html")).toHaveAttribute("data-desktop-layout", "modern");
+    await closeSettings(page);
+    await expect(sidebar(page).locator(".desktop-nav-rail")).toBeVisible();
+  } finally {
+    await page.close();
+    await hub.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

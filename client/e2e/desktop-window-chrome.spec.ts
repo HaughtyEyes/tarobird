@@ -6,8 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { openSettings, closeSettings } from "./fixtures/settings.js";
 
 test.use({ serviceWorkers: "block" });
+
+async function useClassicDesktop(page: Page) {
+  await openSettings(page);
+  await page.getByLabel("桌面界面风格", { exact: true }).selectOption("classic");
+  await closeSettings(page);
+}
 
 async function pair(page: Page, hub: HubServer, name: string) {
   await hub.profile.update({ name, revision: (await hub.profile.read()).revision });
@@ -196,6 +203,7 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(a.url); await pair(page, a, "macmini"); await clickAppAction(page, "连接另一台主机"); await pair(page, b, "MacBook");
+    await useClassicDesktop(page);
     const shell = page.locator(".host-workspace:not([hidden]) .app-shell");
     const brand = shell.locator(":scope>.sidebar>.brand");
     await expect(page.getByLabel("筛选运行主机").filter({ visible: true }).first()).toBeVisible();
@@ -319,6 +327,7 @@ test("the Windows overlay reserves the right edge for native buttons as the visi
   try {
     await fixture.pair(page, hub, "zh");
     await fixture.openConv(page, hub.mainTitle);
+    await useClassicDesktop(page);
     const click = (name: string) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).first().click();
     await page.evaluate(() => {
       document.documentElement.dataset.desktopEngine = "electron";

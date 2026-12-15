@@ -1,4 +1,5 @@
 import { DEFAULT_MONO_ACCENT, DEFAULT_PALETTE, DEFAULT_THEME, isColorPalette, isMonoAccent } from "./palettes.js";
+import { DEFAULT_DESKTOP_LAYOUT, normalizeDesktopLayout } from "./desktop-layout.js";
 import type { Preferences } from "./storage.js";
 import { setAvatarMotion } from "./avatar-motion.js";
 import { normalizeLayoutDensity } from "./layout-density.js";
@@ -7,7 +8,7 @@ import { Capacitor, registerPlugin, SystemBars, SystemBarsStyle } from "@capacit
 import { Keyboard, KeyboardStyle } from "@capacitor/keyboard";
 
 const key = "tarocub-appearance";
-type Appearance = Pick<Preferences, "theme" | "palette" | "monoAccent" | "replyColors" | "showModelIcons" | "layoutDensity" | "animations" | "animatedAvatars">;
+type Appearance = Pick<Preferences, "theme" | "palette" | "monoAccent" | "replyColors" | "showModelIcons" | "layoutDensity" | "desktopLayout" | "animations" | "animatedAvatars">;
 const nativeAppearance = registerPlugin<{
   setCanvas(options: { color: string; darkIcons: boolean }): Promise<void>;
   setReaderCanvas(options: { color?: string; darkIcons?: boolean }): Promise<void>;
@@ -74,6 +75,7 @@ function setAppearance(value: Appearance): void {
   document.documentElement.dataset.replyColors = value.replyColors;
   document.documentElement.dataset.modelIcons = value.showModelIcons === false ? "hidden" : "visible";
   document.documentElement.dataset.density = normalizeLayoutDensity(value.layoutDensity);
+  document.documentElement.dataset.desktopLayout = normalizeDesktopLayout(value.desktopLayout);
   syncThemeColor();
 }
 
@@ -88,6 +90,7 @@ export function restoreAppearance(): void {
   document.documentElement.dataset.monoAccent = DEFAULT_MONO_ACCENT;
   document.documentElement.dataset.replyColors = DEFAULT_REPLY_COLORS;
   document.documentElement.dataset.density = normalizeLayoutDensity(undefined);
+  document.documentElement.dataset.desktopLayout = DEFAULT_DESKTOP_LAYOUT;
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
     if (value && typeof value === "object" && "theme" in value && ["system", "light", "dark"].includes(String(value.theme))) {
@@ -100,6 +103,7 @@ export function restoreAppearance(): void {
         replyColors: normalizeReplyColors("replyColors" in value ? value.replyColors : undefined),
         showModelIcons: !("showModelIcons" in value) || value.showModelIcons !== false,
         layoutDensity: normalizeLayoutDensity("layoutDensity" in value ? value.layoutDensity : undefined),
+        desktopLayout: normalizeDesktopLayout("desktopLayout" in value ? value.desktopLayout : undefined),
       });
     }
   } catch { /* Private browsing or an invalid mirror: retain first-run defaults. */ }
@@ -119,6 +123,7 @@ export function applyAppearance(value: Appearance): void {
       replyColors,
       showModelIcons: value.showModelIcons !== false,
       layoutDensity: normalizeLayoutDensity(value.layoutDensity),
+      desktopLayout: normalizeDesktopLayout(value.desktopLayout),
     }));
   } catch { /* IndexedDB still persists the preference. */ }
 }

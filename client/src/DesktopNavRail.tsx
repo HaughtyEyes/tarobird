@@ -1,0 +1,204 @@
+import { useContext, type RefObject } from "react";
+import { Bot, ChevronLeft, History, LayoutGrid, MessagesSquare, PanelsTopLeft, Settings, User } from "lucide-react";
+import { Avatar } from "./Avatar.js";
+import { useDesktopUpdateState } from "./DesktopUpdates.js";
+import { isDesktop } from "./desktop-bridge.js";
+import { t, useLocale } from "./i18n.js";
+import { SidebarOverviewContext } from "./SidebarLayoutSwitch.js";
+import type { SidebarLayout } from "./storage.js";
+import { TeamworkFlowGlyph } from "./teamwork/TeamworkEntryIcon.js";
+import { WorkspaceMenu, workspaceStatusLabel, type WorkspaceHostEntry, type WorkspaceTool } from "./WorkspaceFooter.js";
+
+type Props = {
+  collapsed: boolean;
+  onCollapse: () => void;
+  layout: SidebarLayout;
+  changeLayout: (value: SidebarLayout) => void;
+  adhd?: { active?: boolean; disabled?: boolean; reason?: string; open: () => void };
+  teamwork?: { disabled?: boolean; open: () => void };
+  hostName: string;
+  status: string;
+  userId?: string;
+  archivedCount: number;
+  menuId: string;
+  menuOpen: boolean;
+  trigger: RefObject<HTMLButtonElement | null>;
+  toggleMenu: () => void;
+  closeMenu: () => void;
+  openTool: (tool: WorkspaceTool) => void;
+  resourcesAvailable?: boolean;
+  usageAvailable?: boolean;
+  hosts?: WorkspaceHostEntry[];
+  selectHost?: (id: string) => void;
+};
+
+/** Leftmost vertical navigation rail for the redesigned desktop shell (State 1 / E0).
+ * Keeps the top 48px clear as a native drag strip for macOS traffic lights and
+ * collapses cleanly into the compact C1 view-title header via its mid-seam toggle. */
+export function DesktopNavRail({
+  collapsed, onCollapse, layout, changeLayout, adhd, teamwork,
+  hostName, status, userId, archivedCount, menuId, menuOpen, trigger,
+  toggleMenu, closeMenu, openTool, resourcesAvailable, usageAvailable, hosts, selectHost,
+}: Props) {
+  useLocale();
+  const overview = useContext(SidebarOverviewContext);
+  const updateState = useDesktopUpdateState();
+  const updateReady = isDesktop() && updateState.phase === "ready";
+  const statusLabel = workspaceStatusLabel(status);
+  const choose = (next: SidebarLayout) => { changeLayout(next); overview?.close(); };
+  const listed = (candidate: SidebarLayout) => !adhd?.active && !overview?.active && layout === candidate;
+  const hasSecondary = !!(overview || adhd || teamwork);
+
+  return (
+    <div className={`desktop-nav-rail-wrap${collapsed ? " is-collapsed" : ""}`}>
+      <nav
+        className="desktop-nav-rail"
+        aria-label={t("导航栏")}
+        aria-hidden={collapsed || undefined}
+        inert={collapsed || undefined}
+      >
+        {/* Top 48px native window drag strip — keeps macOS traffic lights unobstructed. */}
+        <div className="desktop-nav-rail-drag" aria-hidden="true"/>
+
+        <div className="desktop-rail-nav" role="group" aria-label={t("列表排列方式")}>
+          <button
+            type="button"
+            className="desktop-rail-item"
+            disabled={!!adhd?.active && adhd.disabled}
+            title={adhd?.active ? adhd.reason : t("按对话")}
+            aria-pressed={listed("conversations")}
+            onClick={() => choose("conversations")}
+          >
+            <MessagesSquare size={17} strokeWidth={1.85} aria-hidden="true"/>
+            <span>{t("按对话")}</span>
+          </button>
+          <button
+            type="button"
+            className="desktop-rail-item"
+            disabled={!!adhd?.active && adhd.disabled}
+            title={adhd?.active ? adhd.reason : t("按 Bot")}
+            aria-pressed={listed("bots")}
+            onClick={() => choose("bots")}
+          >
+            <Bot size={17} strokeWidth={1.85} aria-hidden="true"/>
+            <span>{t("按 Bot")}</span>
+          </button>
+          <button
+            type="button"
+            className="desktop-rail-item"
+            disabled={!!adhd?.active && adhd.disabled}
+            title={adhd?.active && adhd.disabled ? adhd.reason : t("所有对话按时间排列")}
+            aria-pressed={listed("recent")}
+            onClick={() => choose("recent")}
+          >
+            <History size={17} strokeWidth={1.85} aria-hidden="true"/>
+            <span>{t("最近")}</span>
+          </button>
+
+          {hasSecondary && <div className="desktop-rail-divider" aria-hidden="true"/>}
+
+          {overview && (
+            <button
+              type="button"
+              className="desktop-rail-item"
+              aria-pressed={overview.active}
+              disabled={!!adhd?.active && adhd.disabled}
+              title={adhd?.active && adhd.disabled ? adhd.reason : t("对话全览")}
+              onClick={overview.open}
+            >
+              <LayoutGrid size={17} strokeWidth={1.85} aria-hidden="true"/>
+              <span>{t("全览")}</span>
+            </button>
+          )}
+          {adhd && (
+            <button
+              type="button"
+              className="desktop-rail-item"
+              aria-label={t("打开 ADHD 模式")}
+              aria-pressed={!!adhd.active}
+              disabled={!adhd.active && adhd.disabled}
+              title={adhd.reason ?? "ADHD"}
+              onClick={adhd.open}
+            >
+              <PanelsTopLeft size={17} strokeWidth={1.85} aria-hidden="true"/>
+              <span>ADHD</span>
+            </button>
+          )}
+          {teamwork && (
+            <button
+              type="button"
+              className="desktop-rail-item desktop-rail-teamwork"
+              aria-label={t("打开 Team work")}
+              title="TeamWork"
+              disabled={teamwork.disabled}
+              onClick={teamwork.open}
+            >
+              <TeamworkFlowGlyph size={17}/>
+              <span>TeamWork</span>
+            </button>
+          )}
+        </div>
+
+        <div className="sidebar-footer desktop-rail-footer">
+          <button
+            ref={collapsed ? undefined : trigger}
+            type="button"
+            className="workspace-trigger desktop-rail-account"
+            aria-label={t("工作台：{0}，{1}", hostName, statusLabel)}
+            title={`${t("工作台")} · ${hostName}`}
+            aria-expanded={menuOpen}
+            aria-controls={menuOpen ? menuId : undefined}
+            onClick={toggleMenu}
+          >
+            <span className="desktop-rail-avatar-box">
+              {userId ? <Avatar kind="user" id={userId} name={t("我")} size={30}/> : <span className="desktop-rail-avatar-fallback" aria-hidden="true"><User size={16}/></span>}
+              <i className={`status-dot ${status}`} aria-hidden="true"/>
+            </span>
+            <span className="screen-reader-only">{hostName}</span>
+          </button>
+          {!collapsed && (
+            <WorkspaceMenu
+              hostName={hostName}
+              status={status}
+              archivedCount={archivedCount}
+              menuId={menuId}
+              menuOpen={menuOpen}
+              trigger={trigger}
+              closeMenu={closeMenu}
+              open={openTool}
+              resourcesAvailable={resourcesAvailable}
+              usageAvailable={usageAvailable}
+              hosts={hosts}
+              selectHost={selectHost}
+              placement="up-start"
+            />
+          )}
+          <button
+            type="button"
+            className={`icon-button desktop-rail-settings${updateReady ? " has-update-ready" : ""}`}
+            data-settings-entry="settings"
+            data-update-ready={updateReady ? "true" : undefined}
+            aria-label={t("设置")}
+            title={updateReady ? t("设置（TaroBird {0} 已下载）", updateState.nextVersion ?? "") : t("设置")}
+            onClick={event => { event.currentTarget.focus(); openTool("settings"); }}
+          >
+            <Settings size={18} strokeWidth={1.85}/>
+            {updateReady && <i className="update-ready-dot" aria-hidden="true"/>}
+          </button>
+        </div>
+      </nav>
+
+      {!collapsed && (
+        <button
+          type="button"
+          className="desktop-rail-seam-toggle"
+          aria-label={t("收起左侧导航栏")}
+          title={t("收起左侧导航栏")}
+          onClick={onCollapse}
+        >
+          <ChevronLeft size={10} strokeWidth={2.2} aria-hidden="true"/>
+        </button>
+      )}
+    </div>
+  );
+}
