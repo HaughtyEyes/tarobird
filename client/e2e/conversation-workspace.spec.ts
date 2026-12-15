@@ -293,8 +293,8 @@ for (const locale of ["zh", "en"] as const) for (const phone of [false, true]) {
       await expect(trigger).toHaveAttribute("aria-expanded", "true");
       const container = page.locator("aside.conversation-workspace-rail");
       await expect(container).toBeVisible();
-      // Light rail does NOT trigger desktop side-panel window expansion.
-      await expect(page.locator(".app-shell")).not.toHaveClass(/has-side-panel/);
+      // The workspace shares dock sizing, but opening it first still takes no native window lease.
+      await expect(page.locator(".app-shell")).not.toHaveAttribute("data-side-window", /.+/);
 
       // Overview tab: Waiting for you + Who is helping you + Doing now + Bot-to-Bot (with avatars) + What was made,
       // fitting cleanly in a single desktop viewport (zero vertical overflow!)
@@ -366,7 +366,7 @@ for (const locale of ["zh", "en"] as const) for (const phone of [false, true]) {
 
       // Desktop mutual exclusion: opening Workbench hides Workspace Rail; closing Workbench restores it!
       if (!phone) {
-        const workbenchBtn = page.getByRole("button", { name: L("工作台"), exact: true });
+        const workbenchBtn = page.getByRole("button", { name: L("侧边栏"), exact: true });
         await workbenchBtn.click();
         await expect(page.locator("aside.conversation-workspace-rail")).toHaveCount(0);
         await workbenchBtn.click();

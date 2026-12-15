@@ -1,6 +1,8 @@
 /* Shared right-side surface: both side chat and workbench use one allocation
    and entry animation, after useSideWindowExpansion settles native geometry. */
-.conversation-side-panel{position:relative;display:flex;flex-direction:column;flex:0 0 clamp(var(--side-min),var(--side-panel-width,var(--side-default,400px)),calc(100% - var(--side-sidebar) - var(--side-main-min)));min-width:0;min-height:0;background:var(--bg);border-left:1px solid var(--border);animation:details-enter var(--t-med) var(--ease-out) both}
+.conversation-side-panel,
+.app-shell[data-dock-mode] > .conversation-workspace-rail{flex:0 0 clamp(var(--side-min),var(--side-panel-width,var(--side-default,400px)),calc(100% - var(--side-sidebar) - var(--side-main-min)))}
+.conversation-side-panel{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg);border-left:1px solid var(--border);animation:details-enter var(--t-med) var(--ease-out) both}
 .side-conversation{--side-muted:color-mix(in srgb,var(--muted) 70%,var(--text) 30%)}
 .side-conversation[hidden]{display:none}
 .side-heading{height:64px;flex:0 0 64px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border)}
@@ -50,7 +52,9 @@
 [data-side-resizing=true],[data-side-resizing=true] *{cursor:col-resize!important;user-select:none!important;-webkit-user-select:none!important}
 .side-conversation :is(button,textarea):focus-visible{outline:2px solid var(--focus);outline-offset:3px}.side-conversation textarea:focus-visible{outline:none;box-shadow:none}
 .side-conversation .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-@media(min-width:1500px){.conversation-side-panel{--side-default:440px}}
+@media(min-width:1500px){:is(.conversation-side-panel,.conversation-workspace-rail){--side-default:440px}}
+.app-shell:is([data-dock-mode=workspace],[data-dock-mode=split]) > :is(.conversation-side-panel,.conversation-workspace-rail){--side-default:var(--workspace-rail-width)}
+.app-shell[data-dock-mode=workspace].is-sidebar-collapsed{--side-sidebar:0px}
 @media(max-width:760px){.side-conversation{display:none}}
 @keyframes side-pulse{0%,100%{opacity:.45}50%{opacity:1}}
 
@@ -74,9 +78,9 @@
   .app-shell:is([data-side-window=pending],[data-side-window=expanded],[data-side-window=restoring])>.sidebar{width:clamp(200px,var(--side-window-sidebar-width,var(--desktop-sidebar-width,var(--desktop-sidebar-default))),min(480px,calc(100% - 360px)))}
   .app-shell[data-side-window=restoring]{width:min(100%,var(--side-window-base-width))}
   .app-shell.has-side-panel[data-side-window=expanded]{--side-main-min:min(440px,calc(var(--side-window-base-width) - var(--side-window-sidebar-width)));--side-sidebar:var(--side-window-sidebar-width)}
-  .app-shell.has-side-panel[data-side-window]>.conversation-side-panel{--side-default:var(--side-window-panel-width,400px)}
+  .app-shell.has-side-panel[data-side-window]>:is(.conversation-side-panel,.conversation-workspace-rail){--side-default:var(--side-window-panel-width,400px)}
   .app-shell.has-side-panel[data-side-window=pending]>.conversation-main{flex:0 0 calc(var(--side-window-base-width) - var(--side-window-sidebar-width))}
-  .app-shell.has-side-panel[data-side-window=pending]>.conversation-side-panel{position:absolute;inset-block:0;right:0;z-index:8;width:clamp(320px,var(--side-panel-width,var(--side-window-panel-width,400px)),calc(100% - var(--side-window-sidebar-width,272px) - 24px));visibility:hidden;pointer-events:none;animation:none}
+  .app-shell.has-side-panel[data-side-window=pending]>:is(.conversation-side-panel,.conversation-workspace-rail){position:absolute;inset-block:0;right:0;z-index:8;width:clamp(320px,var(--side-panel-width,var(--side-window-panel-width,400px)),calc(100% - var(--side-window-sidebar-width,272px) - 24px));visibility:hidden;pointer-events:none;animation:none}
 }
 
 /* Eager loading placeholder: Workbench's own CSS may still be downloading. */
@@ -84,5 +88,5 @@
 .workbench-loading[hidden]{display:none}
 @media(min-width:761px){
   .app-shell.has-side-panel[data-side-window-resizing]>.conversation-main{flex:0 0 max(0px,calc(var(--side-window-resize-base-width) - var(--side-window-sidebar-width)))}
-  .app-shell.has-side-panel[data-side-window-resizing]>.conversation-side-panel:not(.workbench-wide){flex:1 1 0}
+  .app-shell.has-side-panel[data-side-window-resizing]>:is(.conversation-side-panel,.conversation-workspace-rail):not(.workbench-wide){flex:1 1 0}
 }

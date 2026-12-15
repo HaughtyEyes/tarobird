@@ -20,9 +20,14 @@ const statuses: Record<string, ScreenStatus> = Object.fromEntries(["a", "b"].map
   desktop:{desktopId:`desktop-${key}`, instanceId:"fixture", loginSession:"fixture", platform:"macos", capture:"granted", accessibility:false, locked:false, displays:[display]},
 }])) as Record<string, ScreenStatus>;
 const params = new URLSearchParams(location.search);
-if (!params.has("web")) Object.assign(window, { tarobotDesktop: { version:1, engine:"electron", platform:"darwin", on:()=>()=>{}, openSocket:async()=>{}, invoke:async(command:string) => {
+const resizable = params.has("resizable");
+if (!params.has("web")) Object.assign(window, { tarobotDesktop: { version:1, engine:"electron", platform:"darwin", on:()=>()=>{}, openSocket:async()=>{}, invoke:async(command:string, args?: { width:number; height:number }) => {
   calls.push(command);
-  if (command === "desktop_window_read") return {x:0,y:0,width:innerWidth,height:innerHeight,outerWidth:innerWidth,outerHeight:innerHeight,scale:1,maximized:true,fullscreen:false,resizable:true,work:{x:0,y:0,width:innerWidth,height:innerHeight}};
+  if (command === "desktop_window_size" && args && resizable) {
+    return (window as unknown as { resizeFixture(w:number, h:number):Promise<void> }).resizeFixture(args.width, args.height);
+  }
+  if (command === "desktop_window_read") return {x:0,y:0,width:innerWidth,height:innerHeight,outerWidth:innerWidth,outerHeight:innerHeight,scale:1,maximized:!resizable,fullscreen:false,resizable:true,work:{x:0,y:0,width:resizable ? 2560 : innerWidth,height:innerHeight}};
+  if (command === "workbench_browser") return {status:"unsupported"};
   if (command === "desktop_host") return {running:false};
   return null;
 } } });
@@ -37,7 +42,7 @@ async function main() {
     const connection = new HubConnection({deviceId:`gui-${key}`,name:`Host ${key}`,publicKey:"fixture",hubPublicKey:key,routes:[]},cache);
     await cache.saveIdentity(connection.identity);
     connection.start = async()=>{}; connection.resume=()=>{};
-    connection.state = {...connection.state,status:"online",screenAvailable:true,user:{id:"owner",name:"Owner",role:"owner"},bots:[{id:"bot",name:"工作助手",online:true,engine:"codex"}]};
+    connection.state = {...connection.state,status:"online",screenAvailable:true,workspaceFilesAvailable:params.has("files"),user:{id:"owner",name:"Owner",role:"owner"},bots:[{id:"bot",name:"工作助手",online:true,engine:"codex"}]};
     if (params.has("two")) {
       // A side conversation that opens and stays waiting for its first reply; no engine is reached.
       connection.state = {...connection.state,sideAvailable:true};
