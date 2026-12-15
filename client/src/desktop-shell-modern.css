@@ -850,7 +850,7 @@
 
   /* Fade clipped rows only while there is more to scroll. Keep the last
      row, the footer controls and the update strip completely unobscured. */
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar[data-rail-collapsed=true] .sidebar-list-column > :is(.host-directory, .sidebar-list-context) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-list-column > :is(.host-directory, .sidebar-list-context) {
     container: sidebar-scroll / scroll-state;
   }
 
@@ -861,10 +861,14 @@
       position: sticky;
       bottom: 0;
       flex: none;
-      height: 22px;
-      margin-top: -22px;
+      --fade-height: 30px;
+      height: var(--fade-height);
+      margin-top: calc(-1 * var(--fade-height));
       background: linear-gradient(transparent, var(--modern-list-bg));
       pointer-events: none;
+    }
+    .sidebar[data-rail-collapsed=true] .sidebar-list-column > :is(.host-directory, .sidebar-list-context)::after {
+      --fade-height: 22px;
     }
   }
 

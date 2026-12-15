@@ -238,7 +238,7 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
   }
 });
 
-test("collapsed desktop sidebar fades only the clipped end of a scrollable list", async ({ page }) => {
+test("expanded and collapsed desktop sidebars fade only the clipped end of a scrollable list", async ({ page }) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "desktop-footer-"));
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
   try {
@@ -249,24 +249,31 @@ test("collapsed desktop sidebar fades only the clipped end of a scrollable list"
     await setupPairedDesktop(page, hub);
     const list = sidebar(page).locator(".sidebar-list-column > .host-directory");
     const fade = () => list.evaluate(el => getComputedStyle(el, "::after").backgroundImage);
-    await expect.poll(() => list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    expect(await fade()).toBe("none");
+    const checkFade = async () => {
+      await expect.poll(fade).toContain("linear-gradient");
+      expect(await list.evaluate(el => getComputedStyle(el, "::after").pointerEvents)).toBe("none");
+      expect(await list.locator(".sidebar-list-context").evaluate(el => getComputedStyle(el, "::after").backgroundImage)).toBe("none");
+      await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await expect.poll(fade).toBe("none");
+      await expect(list.locator(".conversation-row").last()).toBeInViewport({ ratio: 1 });
+      await list.evaluate(el => { el.scrollTop -= 50; });
+      await expect.poll(fade).toContain("linear-gradient");
+    };
+    await sidebar(page).getByRole("button", { name: "按对话", exact: true }).click();
+    await expect(list.locator(".inbox-row-title").first()).toBeVisible();
+    await checkFade();
+    await sidebar(page).getByRole("button", { name: "按 Bot", exact: true }).click();
     await sidebar(page).getByRole("button", { name: "收起左侧导航栏", exact: true }).click();
     const host = sidebar(page).locator(".sidebar-list-column > .sidebar-footer .workspace-trigger");
     await expect(host.locator(".status-dot.online")).toBeVisible();
-    await expect.poll(fade).toContain("linear-gradient");
-    expect(await list.evaluate(el => getComputedStyle(el, "::after").pointerEvents)).toBe("none");
-    expect(await list.locator(".sidebar-list-context").evaluate(el => getComputedStyle(el, "::after").backgroundImage)).toBe("none");
-    await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
-    await expect.poll(fade).toBe("none");
-    await expect(list.locator(".conversation-row").last()).toBeInViewport({ ratio: 1 });
-    await list.evaluate(el => { el.scrollTop -= 50; });
-    await expect.poll(fade).toContain("linear-gradient");
+    await checkFade();
     await host.click();
     await expect(workspace(page).locator(".workspace-menu")).toBeVisible();
     await page.keyboard.press("Escape");
     await sidebar(page).getByRole("button", { name: "展开左侧导航栏", exact: true }).click();
-    await expect.poll(fade).toBe("none");
+    await expect(sidebar(page).locator(".desktop-nav-rail")).toBeVisible();
+    await list.evaluate(el => { el.scrollTop = 0; });
+    await expect.poll(fade).toContain("linear-gradient");
   } finally {
     await page.close();
     await hub.close();
