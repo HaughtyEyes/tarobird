@@ -26,7 +26,9 @@ export function desktopWindowOptions({ title = 'TaroBird', preload, session, pro
     } : {}),
     // No acceptFirstMouse on macOS: the click that activates the window stays
     // with AppKit, so it never reaches the page or a paused remote screen.
-    ...(platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 13, y: 17 } } : {}),
+    // macOS Tahoe 14px buttons with 9px spacing span 60px (x 9..69), centering
+    // symmetrically inside the 78px modern navigation rail (9px left / 9px right).
+    ...(platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 9, y: 17 } } : {}),
     webPreferences: { ...secureWebPreferences(preload, session), devTools: !production, backgroundThrottling: false },
   };
 }

@@ -263,7 +263,7 @@ test("cross-host usage overview matches Scheme C layout across desktop and phone
     // Capture desktop-zh.png (1320x800).
     await desktop.screenshot({ path: info.outputPath("desktop-zh.png"), animations: "disabled" });
 
-    // 5. Verify mac-overlay chrome: visible sidebar means NO 80px topbar left pad; collapsed sidebar reserves 80px; <=760px reserves top inset.
+    // 5. Verify mac-overlay chrome: visible sidebar means NO 78px topbar left pad; collapsed sidebar reserves 78px; <=760px reserves top inset.
     await desktop.evaluate(() => {
       document.documentElement.dataset.windowChrome = "mac-overlay";
     });
@@ -273,7 +273,7 @@ test("cross-host usage overview matches Scheme C layout across desktop and phone
       document.querySelector(".host-workspace:not([hidden]) .app-shell")?.classList.add("is-sidebar-collapsed");
     });
     const wideCollapsed = await overview.locator(".usage-overview-topbar").evaluate((node) => getComputedStyle(node).paddingLeft);
-    expect(wideCollapsed).toBe("80px");
+    expect(wideCollapsed).toBe("78px");
     await desktop.evaluate(() => {
       document.querySelector(".host-workspace:not([hidden]) .app-shell")?.classList.remove("is-sidebar-collapsed");
     });

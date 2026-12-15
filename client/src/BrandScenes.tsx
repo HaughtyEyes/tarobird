@@ -2,6 +2,7 @@ import { useId } from "react";
 import { ShieldCheck } from "lucide-react";
 import { t, useLocale } from "./i18n.js";
 import taroBotMark from "./brand/tarobot.png";
+import taroBirdSidebarMark from "./brand/apple-touch-icon.png";
 
 /** Shared product identity for the pairing, welcome and loading screens. */
 export function BrandMark({ compact = false }: { compact?: boolean }) {
@@ -10,7 +11,7 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
 
 /** Sidebar product name: optional compact mascot beside the wordmark in the modern desktop shell. */
 export function BrandName({ mascot = false }: { mascot?: boolean } = {}) {
-  return <span className="wordmark" data-brand-context="sidebar">{mascot && <img className="wordmark-icon wordmark-icon-colour wordmark-icon-sidebar" src={taroBotMark} width={22} height={22} alt="" aria-hidden="true" draggable={false}/>}<span className="wordmark-text">TaroBird</span></span>;
+  return <span className="wordmark" data-brand-context="sidebar">{mascot && <img className="wordmark-icon wordmark-icon-colour wordmark-icon-sidebar" src={taroBirdSidebarMark} width={22} height={22} alt="" aria-hidden="true" draggable={false}/>}<span className="wordmark-text">TaroBird</span></span>;
 }
 
 /** The real pairing flow, step by step; it makes no claim about Hub reachability. */

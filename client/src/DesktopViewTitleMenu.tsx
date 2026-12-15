@@ -1,5 +1,5 @@
 import { useContext, useId, useRef, useState } from "react";
-import { Bot, Check, ChevronDown, History, LayoutGrid, MessagesSquare, PanelLeftOpen, PanelsTopLeft } from "lucide-react";
+import { Bot, Check, ChevronDown, History, LayoutGrid, MessageSquare, PanelLeftOpen, PanelsTopLeft } from "lucide-react";
 import { DesktopMenu } from "./DesktopMenu.js";
 import { t, useLocale } from "./i18n.js";
 import { SidebarOverviewContext } from "./SidebarLayoutSwitch.js";
@@ -53,7 +53,7 @@ export function DesktopViewTitleMenu({ layout, changeLayout, adhd, onExpandRail 
         className="desktop-view-title-menu"
       >
         <button type="button" aria-pressed={listed("conversations")} disabled={!!adhd?.active && adhd.disabled} onClick={() => choose("conversations")}>
-          <MessagesSquare size={15} aria-hidden="true"/>
+          <MessageSquare size={15} aria-hidden="true"/>
           <span className="desktop-menu-label">{t("按对话")}</span>
           {listed("conversations") && <Check size={14} className="desktop-view-title-check" aria-hidden="true"/>}
         </button>

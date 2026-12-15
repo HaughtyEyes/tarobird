@@ -3133,11 +3133,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
         {railCollapsed && <div className="desktop-c1-actions">
           {collapseSidebarButton}
           {shell?.openAgentBus && <button type="button" className="icon-button desktop-c1-teamwork" aria-label={t("打开 Team work")} title="TeamWork" disabled={paneBusy || shell.adhdBlocked} onClick={shell.openAgentBus}><TeamworkFlowGlyph size={16}/></button>}
-          <button ref={createTrigger} className="icon-button sidebar-create-trigger" aria-label={t("新建")} title={t("新建")} aria-expanded={menu === "create"} aria-controls={menu === "create" ? `${menuId}-create` : undefined} onClick={() => toggleMenu("create")}><Plus size={19}/></button>
+          <button ref={createTrigger} className="icon-button sidebar-create-trigger" aria-label={t("新建")} title={t("新建")} aria-expanded={menu === "create"} aria-controls={menu === "create" ? `${menuId}-create` : undefined} onClick={() => toggleMenu("create")}><Plus size={16} strokeWidth={2}/></button>
         </div>}
         {!railCollapsed && <>
           {shell?.openMobileTeamworkList && <button type="button" className="icon-button mobile-teamwork-entry" aria-label={t("工作流")} title={t("工作流")} onClick={shell.openMobileTeamworkList}><Workflow size={18}/></button>}
-          <button ref={createTrigger} className="icon-button sidebar-create-trigger" aria-label={t("新建")} title={t("新建")} aria-expanded={menu === "create"} aria-controls={menu === "create" ? `${menuId}-create` : undefined} onClick={() => toggleMenu("create")}><Plus size={19}/></button>
+          <button ref={createTrigger} className="icon-button sidebar-create-trigger" aria-label={t("新建")} title={t("新建")} aria-expanded={menu === "create"} aria-controls={menu === "create" ? `${menuId}-create` : undefined} onClick={() => toggleMenu("create")}><Plus size={16} strokeWidth={2}/></button>
           {!compactDesktopTitle && collapseSidebarButton}
         </>}
         {createMenuNode}

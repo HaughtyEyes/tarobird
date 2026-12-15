@@ -221,13 +221,13 @@
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]) {
-    --desktop-rail-open-width: 76px;
+    --desktop-rail-open-width: 78px;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]):not([data-rail-collapsed="true"]) {
-    /* Clears native macOS traffic lights (x = 13..72) inside the 76px rail; 76 + 230 = 306px W1 total. */
-    --desktop-rail-width: 76px;
-    --desktop-sidebar-default: calc(230px + var(--desktop-rail-width));
+    /* Symmetrically frames native macOS traffic lights (x = 9..69, 9px left / 9px right) inside the 78px rail; 78 + 228 = 306px W1 total. */
+    --desktop-rail-width: 78px;
+    --desktop-sidebar-default: calc(228px + var(--desktop-rail-width));
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-collapsed="true"] {
@@ -316,7 +316,7 @@
   }
 
   :root[data-window-chrome=mac-overlay]:not([data-window-fullscreen]):not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item {
-    max-width: 58px;
+    max-width: 60px;
   }
 
   :root[lang^="ja"]:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item,
@@ -649,7 +649,15 @@
     height: 22px;
     flex: none;
     border-radius: 6px;
-    object-fit: contain;
+    object-fit: cover;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand .sidebar-toggle {
+    color: var(--muted);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand .sidebar-toggle:hover:not(:disabled) {
+    color: var(--text);
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand .wordmark-text {
@@ -1004,7 +1012,7 @@
     --desktop-sidebar-default: calc(254px + var(--desktop-rail-width));
   }
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]):not([data-rail-collapsed="true"]) {
-    --desktop-sidebar-default: calc(246px + var(--desktop-rail-width));
+    --desktop-sidebar-default: calc(244px + var(--desktop-rail-width));
   }
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-collapsed="true"] {
     --desktop-sidebar-default: 280px;

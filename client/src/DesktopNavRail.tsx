@@ -1,5 +1,5 @@
 import { useContext, type RefObject } from "react";
-import { Bot, ChevronLeft, History, LayoutGrid, MessagesSquare, PanelsTopLeft, Settings, User } from "lucide-react";
+import { Bot, ChevronLeft, History, LayoutGrid, MessageSquare, PanelsTopLeft, Settings, User } from "lucide-react";
 import { Avatar } from "./Avatar.js";
 import { useDesktopUpdateState } from "./DesktopUpdates.js";
 import { isDesktop } from "./desktop-bridge.js";
@@ -69,7 +69,7 @@ export function DesktopNavRail({
             aria-pressed={listed("conversations")}
             onClick={() => choose("conversations")}
           >
-            <MessagesSquare size={15} strokeWidth={1.85} aria-hidden="true"/>
+            <MessageSquare size={15} strokeWidth={1.85} aria-hidden="true"/>
             <span>{t("按对话")}</span>
           </button>
           <button

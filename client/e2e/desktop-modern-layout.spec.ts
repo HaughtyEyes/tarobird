@@ -13,8 +13,8 @@ test.use({ serviceWorkers: "block" });
 const workspace = (page: Page) => page.locator(".host-workspace:not([hidden])");
 const sidebar = (page: Page) => workspace(page).locator(".sidebar");
 
-// Electron macOS trafficLightPosition 13,17 occupies x 13..72, y 17..30.
-const macControls = [[14, 18], [20, 24], [43, 24], [66, 24], [72, 30]] as const;
+// Electron macOS trafficLightPosition 9,17 occupies x 9..69, y 17..31.
+const macControls = [[10, 18], [16, 24], [39, 24], [62, 24], [69, 30]] as const;
 const hitsUnderMacControls = (page: Page) =>
   page.evaluate(points =>
     points.map(([x, y]) =>
@@ -95,7 +95,7 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       delete document.documentElement.dataset.desktopEngine;
       document.documentElement.dataset.windowChrome = "mac-overlay";
     });
-    await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(76);
+    await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(78);
     await expect.poll(() => sidebar(page).evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(306);
     expect(await hitsUnderMacControls(page)).toEqual([null, null, null, null, null]);
 
