@@ -733,25 +733,27 @@ test("desktop filter counts stay solid badges while the phone inbox keeps its so
       return value;
     }, [background, color]);
     const desktop = sidebar(page).getByRole("group", { name: "筛选会话", exact: true });
-    // Both layouts keep unread numbers visible. Modern uses inline text for the other counts.
-    for (const theme of ["light", "dark"]) {
-      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-      await expect(desktop.locator(".sidebar-working-total")).toBeVisible();
-      const count = desktop.locator(".sidebar-unread-total");
-      await expect(count).toHaveText(/^\d+$/);
-      await expect(count).toHaveCSS("font-size", "10px");
-      expect(await count.evaluate(el => el.clientWidth >= el.scrollWidth && el.clientHeight >= el.scrollHeight)).toBe(true);
-      expect(await paint(count)).toEqual({ background: "rgb(209, 62, 66)", color: "rgb(255, 255, 255)", weight: "700" });
-      expect(await paint(desktop.locator(".sidebar-pending-total"))).toEqual({ background: "rgba(0, 0, 0, 0)", color: (await resolve("transparent", "var(--orange)")).color, weight: "600" });
-      expect(await paint(desktop.locator(".sidebar-working-total"))).toEqual({ background: "rgba(0, 0, 0, 0)", color: (await resolve("transparent", "var(--muted)")).color, weight: "500" });
-    }
-    await page.evaluate(() => { document.documentElement.dataset.desktopLayout = "classic"; });
-    for (const theme of ["light", "dark"]) {
-      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-      await expect(desktop.locator(".sidebar-working-total")).toBeVisible();
-      expect(await paint(desktop.locator(".sidebar-unread-total"))).toEqual({ background: "rgb(209, 62, 66)", color: "rgb(255, 255, 255)", weight: "700" });
-      expect(await paint(desktop.locator(".sidebar-pending-total"))).toEqual({ ...await resolve("var(--orange)", "var(--bg)"), weight: "700" });
-      expect(await paint(desktop.locator(".sidebar-working-total"))).toEqual({ background: "rgb(43, 108, 229)", color: "rgb(255, 255, 255)", weight: "700" });
+    for (const layout of ["modern", "classic"]) {
+      await page.evaluate(value => { document.documentElement.dataset.desktopLayout = value; }, layout);
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+        for (const kind of ["unread", "pending", "working"]) {
+          const count = desktop.locator(`.sidebar-${kind}-total`);
+          await expect(count).toBeVisible();
+          await expect(count).toHaveText(/^\d+$/);
+          await expect(count).toHaveCSS("font-size", "10px");
+          await expect(count).toHaveCSS("height", "15px");
+          if (layout === "modern" && await page.evaluate(() => CSS.supports("text-box", "trim-both cap alphabetic"))) {
+            await expect(count).toHaveCSS("text-box-trim", "trim-both");
+            await expect(count).toHaveCSS("text-box-edge", "cap alphabetic");
+            await expect(count).toHaveCSS("align-content", "center");
+          }
+          expect(await count.evaluate(el => el.clientWidth >= el.scrollWidth && el.clientHeight >= el.scrollHeight)).toBe(true);
+        }
+        expect(await paint(desktop.locator(".sidebar-unread-total"))).toEqual({ background: "rgb(209, 62, 66)", color: "rgb(255, 255, 255)", weight: "700" });
+        expect(await paint(desktop.locator(".sidebar-pending-total"))).toEqual({ ...await resolve("var(--orange)", "var(--bg)"), weight: "700" });
+        expect(await paint(desktop.locator(".sidebar-working-total"))).toEqual({ background: "rgb(43, 108, 229)", color: "rgb(255, 255, 255)", weight: "700" });
+      }
     }
     await page.evaluate(() => { document.documentElement.dataset.desktopLayout = "modern"; });
     await page.setViewportSize({ width: 412, height: 844 });

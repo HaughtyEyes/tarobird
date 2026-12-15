@@ -816,24 +816,15 @@
     background: var(--modern-filter-underline);
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-working-total {
-    min-width: 0;
-    height: auto;
-    padding: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: 11.5px;
-    font-weight: 500;
-  }
-
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-pending-total {
-    min-width: 0;
-    height: auto;
-    padding: 0;
-    background: transparent;
-    color: var(--orange);
-    font-size: 11.5px;
-    font-weight: 600;
+  /* Center the numerals by their ink height, leaving the shared badge
+     dimensions and older browsers' inline-flex fallback intact. */
+  @supports (text-box: trim-both cap alphabetic) and (align-content: center) {
+    :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar :is(.sidebar-unread-total, .sidebar-pending-total, .sidebar-working-total) {
+      display: inline-block;
+      text-box: trim-both cap alphabetic;
+      align-content: center;
+      text-align: center;
+    }
   }
 
   /* Match measurement ruler to the modern word-underline filter geometry */
