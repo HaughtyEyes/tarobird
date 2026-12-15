@@ -123,7 +123,26 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
     await expect(sidebar(page).locator(".desktop-rail-edge-restore")).toHaveCSS("opacity", "1");
     await expect(sidebar(page).locator(".desktop-c1-teamwork")).toBeVisible();
     await expect(sidebar(page).locator(".desktop-c1-teamwork .teamwork-entry-label")).toHaveCount(0);
-    await expect(sidebar(page).locator(".sidebar-list-column > .sidebar-footer")).toBeVisible();
+    const footer = sidebar(page).locator(".sidebar-list-column > .sidebar-footer");
+    const profile = footer.locator('[data-settings-entry="profile"]');
+    const host = footer.locator(".workspace-trigger");
+    const gear = footer.locator('[data-settings-entry="settings"]');
+    await expect(footer.locator(".status-dot")).toHaveCount(1);
+    await expect(profile.locator(".status-dot.online")).toBeVisible();
+    await expect(host).toHaveText("Workstation");
+    await expect(host).toHaveAccessibleName(/Workstation.*已连接/);
+    await expect(host.locator(".lucide-chevron-down")).toBeVisible();
+    await expect(gear).toBeVisible();
+    const avatarBox = (await profile.locator(".profile-avatar").boundingBox())!;
+    const dotBox = (await profile.locator(".status-dot").boundingBox())!;
+    expect(dotBox.x + dotBox.width / 2).toBeGreaterThan(avatarBox.x + avatarBox.width / 2);
+    expect(dotBox.y + dotBox.height / 2).toBeGreaterThan(avatarBox.y + avatarBox.height / 2);
+    expect(dotBox.x).toBeLessThan(avatarBox.x + avatarBox.width);
+    expect(dotBox.y).toBeLessThan(avatarBox.y + avatarBox.height);
+    await host.click();
+    await expect(workspaceMenu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(workspaceMenu).toBeHidden();
     await expect.poll(() => sidebar(page).evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(264);
     expect(await hitsUnderMacControls(page)).toEqual([null, null, null, null, null]);
 
@@ -218,6 +237,8 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
     await expect(sidebar(page).locator(".desktop-nav-rail")).toHaveCount(0);
     await expect(sidebar(page).locator(".sidebar-layout-switch")).toBeVisible();
     await expect(sidebar(page).locator(".brand > .agent-bus-entry .teamwork-entry-label")).toHaveText("TW");
+    await expect(sidebar(page).locator(".sidebar-footer .workspace-trigger .status-dot.online")).toBeVisible();
+    await expect(sidebar(page).locator(".sidebar-footer .workspace-trigger .lucide-chevrons-up-down")).toBeVisible();
 
     // Persists across reload.
     await page.reload();
@@ -231,6 +252,34 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
     await expect(page.locator("html")).toHaveAttribute("data-desktop-layout", "modern");
     await closeSettings(page);
     await expect(sidebar(page).locator(".desktop-nav-rail")).toBeVisible();
+  } finally {
+    await page.close();
+    await hub.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("collapsed footer keeps the host menu and settings reachable with a long name", async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "desktop-footer-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  try {
+    const name = "Studio 总部剪辑工作站第三台备用电脑";
+    await setupPairedDesktop(page, hub, name);
+    await sidebar(page).getByRole("button", { name: "收起左侧导航栏", exact: true }).click();
+    await sidebar(page).getByRole("separator", { name: "调整侧栏宽度" }).press("Home");
+    const footer = sidebar(page).locator(".sidebar-list-column > .sidebar-footer");
+    const host = footer.locator(".workspace-trigger");
+    const label = host.locator(".workspace-trigger-text > span > span");
+    const gear = footer.locator('[data-settings-entry="settings"]');
+    await expect(host).toHaveText(name);
+    await expect.poll(() => label.evaluate(el => el.clientWidth > 0 && el.scrollWidth > el.clientWidth)).toBe(true);
+    expect(await footer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await host.locator("svg").click();
+    await expect(workspace(page).locator(".workspace-menu")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await gear.click();
+    await expect(page.getByLabel("桌面界面风格", { exact: true })).toBeVisible();
+    await closeSettings(page);
   } finally {
     await page.close();
     await hub.close();
