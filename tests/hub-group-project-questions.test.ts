@@ -281,7 +281,7 @@ it("shows the wait and actual delivery in Items, times out once and leaves a lat
   expect(await state()).toMatchObject({ status: "delivered" });
   const future = Date.now() + GROUP_QUESTION_WAIT_MS + 1;
   await Promise.all([hub.groupHandoffs.sweepQuestions(future), hub.groupHandoffs.sweepQuestions(future)]);
-  expect(await state()).toMatchObject({ status: "failed" });
+  expect(await state()).toMatchObject({ status: "delivered" });
   const resume = await take("worker1");
   expect(textOf(resume)).toContain("worker1 timed out waiting for worker2");
   const prompt = await hub.groupHandoffs.deliveryMessage("worker1", resume);
@@ -290,7 +290,7 @@ it("shows the wait and actual delivery in Items, times out once and leaves a lat
   expect(await bind("worker1", resume)).toMatchObject({ groupSession: { taskId: work.task_id } });
   await turn("worker2", waiting, "[ask] @lead Here is the late answer.");
   await hub.groupHandoffs.sweepQuestions(future);
-  expect(await state()).toMatchObject({ status: "failed" });
+  expect(await state()).toMatchObject({ status: "answered" });
   expect(await handoffs()).toHaveLength(3);
   expect(await claim("lead")).toEqual([]);
   await turn("worker1", resume, "I could not verify this value.");
@@ -451,4 +451,122 @@ it("renews an ordinary question on progress and returns one explicit failure aft
   await turn("worker1", await take("worker1"), `[answer ${question.id}] A late result.`);
   expect(await handoffs()).toHaveLength(2);
   expect((await items()).find(item => item.kind === "room" && item.sourceMessageId === input.id)).toMatchObject({ status: "failed" });
+});
+
+const notices = async () => (await hub.store.db.all<{ body: string }>(
+  "SELECT json_extract(blocks_json, '$[0].text') AS body FROM messages WHERE conversation_id=? AND author_type='system' AND blocks_json LIKE '%未派发%' ORDER BY created_at",
+  [room.id])).map(row => row.body);
+
+it("distinguishes question timeout from an active worker and a later answer, with no second wake", async () => {
+  await post("Check the release", "lead");
+  await turn("lead", await take("lead"), "Summary.\n[ask] @worker1 Please review.");
+  const input = await take("worker1");
+  await hub.groupHandoffs.deliveryMessage("worker1", input);
+  const reply = await hub.store.publishBotMessage("worker1", { conversationId: room.id, replyTo: input.id,
+    status: "streaming", blocks: [{ type: "text", text: "Checking" }] });
+  const view = async () => {
+    const { readGroupWorkItems } = await import("../src/hub/group-work-items.js");
+    const result = await readGroupWorkItems(hub.store, "owner", room.id, { questionWait: "1" });
+    return result.sections.flatMap(section => section.items.map(item => ({ ...item, phase: section.phase })))
+      .find(item => item.kind === "room" && item.sourceMessageId === input.id);
+  };
+  const future = Date.now() + GROUP_QUESTION_WAIT_MS + 1;
+  await hub.groupHandoffs.sweepQuestions(future);
+  const legacy = (await items()).find(item => item.kind === "room" && item.sourceMessageId === input.id);
+  expect(legacy).toMatchObject({ status: "running" });
+  expect(legacy).not.toHaveProperty("waitTimedOut");
+  expect(await view()).toMatchObject({ phase: "running", status: "running", waitTimedOut: true });
+  const receipt = await take("lead");
+  expect(textOf(receipt)).toContain("timed out waiting");
+  await hub.store.publishBotMessage("worker1", { id: reply.id, conversationId: room.id, replyTo: input.id,
+    status: "complete", blocks: [{ type: "text", text: "Ready." }] });
+  expect(await view()).toMatchObject({ phase: "closed", status: "answered", waitTimedOut: true });
+  await settle("worker1", input);
+  await hub.groupHandoffs.sweepQuestions(future);
+  expect(await view()).toMatchObject({ phase: "closed", status: "answered", waitTimedOut: true });
+  expect(await handoffs()).toHaveLength(2);
+  expect(await claim("lead")).toEqual([]);
+  expect(await notices()).toEqual([]);
+});
+
+it("reports an unresolved explicit question once, and still delivers a valid sibling", async () => {
+  await post("Check names.", "lead");
+  const input = await take("lead");
+  await turn("lead", input, "[ask] @Missing Please check.\n[ask] @worker1 Please check.");
+  await hub.groupHandoffs.localTurnSettled("lead", input.id, { outcome: "completed" });
+  expect(await notices()).toEqual([expect.stringContaining("未找到")]);
+  expect(await handoffs()).toHaveLength(1);
+  expect(await claim("worker1")).toHaveLength(1);
+  expect(await claim("worker2")).toEqual([]);
+});
+
+it("explains ambiguous and self-addressed questions without choosing a recipient", async () => {
+  await hub.store.db.run("UPDATE bots SET name='Reviewer' WHERE id IN ('worker1','worker2')");
+  await post("Check names.", "lead");
+  await turn("lead", await take("lead"), "【提问】@Reviewer Check.\n[ask] @lead Check.");
+  expect(await notices()).toEqual([expect.stringMatching(/重名.*不能向自己提问/)]);
+  expect(await handoffs()).toEqual([]);
+  for (const bot of ["lead", "worker1", "worker2"]) expect(await claim(bot)).toEqual([]);
+});
+
+it("keeps examples silent and diagnoses an ask published after settlement without dispatching it", async () => {
+  await post("Summarize.", "lead");
+  const input = await take("lead");
+  await turn("lead", input, "> [ask] @Missing quoted\n`[ask] @Missing inline`\n@Unknown\n```\n[ask] @Missing code\n```");
+  expect(await notices()).toEqual([]);
+  const message = await hub.store.publishBotMessage("lead", { conversationId: room.id, replyTo: input.id,
+    blocks: [{ type: "text", text: "Later.\n[ask] @worker1 Please review." }], status: "complete" });
+  await hub.store.publishBotMessage("lead", { conversationId: room.id, replyTo: input.id,
+    id: message.id, version: message.version + 1, blocks: message.blocks, status: "complete" });
+  expect(await notices()).toEqual([expect.stringContaining("回合已结束")]);
+  expect(await handoffs()).toEqual([]);
+  expect(await claim("worker1")).toEqual([]);
+});
+
+it("diagnoses a scoped background ask without promoting its text to a room request", async () => {
+  await post("Check.", "lead");
+  const input = await take("lead");
+  const run = { version: 1, id: "background", revision: 1, phase: "done", startedAt: 1, updatedAt: 2,
+    endedAt: 2, count: 0, completed: 0, failed: 0, truncated: false };
+  await hub.store.publishBotMessage("lead", { conversationId: room.id, replyTo: input.id, status: "complete",
+    blocks: [{ type: "card", elements: [{ type: "markdown", name: "run_final_answer", text: "[ask] @worker1 Review." }],
+      extra: { scopedRun: run } }] });
+  await settle("lead", input);
+  expect(await notices()).toEqual([expect.stringContaining("后台")]);
+  expect(await handoffs()).toEqual([]);
+  expect(await claim("worker1")).toEqual([]);
+});
+
+it("does not flag an already routed question when the completed message is refreshed", async () => {
+  await post("Verify.", "lead");
+  const input = await take("lead");
+  const message = await hub.store.publishBotMessage("lead", { conversationId: room.id, replyTo: input.id,
+    blocks: [{ type: "text", text: "[ask] @worker1 Review it." }], status: "complete" });
+  await settle("lead", input);
+  await hub.store.publishBotMessage("lead", { conversationId: room.id, replyTo: input.id, id: message.id,
+    version: message.version + 1, blocks: message.blocks, status: "complete" });
+  expect(await handoffs()).toHaveLength(1);
+  expect(await notices()).toEqual([]);
+});
+
+it("does not flag questions quoted as part of a task brief", async () => {
+  await post("Verify.", "lead");
+  await turn("lead", await take("lead"), "[task] @worker1 Explain [ask] @worker2 in the docs.");
+  expect(await handoffs()).toHaveLength(1);
+  expect(await notices()).toEqual([]);
+});
+
+it("does not infer a late answer from an acknowledgement alone or a scoped card", async () => {
+  await post("Review.", "lead");
+  await turn("lead", await take("lead"), "[ask] @worker1 Check.");
+  const input = await take("worker1");
+  await hub.groupHandoffs.sweepQuestions(Date.now() + GROUP_QUESTION_WAIT_MS + 1);
+  await hub.store.publishBotMessage("worker1", { conversationId: room.id, replyTo: input.id, status: "complete",
+    blocks: [{ type: "card", elements: [{ type: "markdown", name: "run_final_answer", text: "Background only." }],
+      extra: { scopedRun: { version: 1, id: "sub", revision: 1, phase: "done", startedAt: 1, updatedAt: 2,
+        endedAt: 2, count: 0, completed: 0, failed: 0, truncated: false } } }] });
+  await hub.store.acknowledgeDelivery("worker1", input.id, { outcome: "completed" });
+  await hub.groupHandoffs.localTurnSettled("worker1", input.id, { outcome: "completed" });
+  expect((await items()).find(item => item.kind === "room" && item.sourceMessageId === input.id))
+    .toMatchObject({ status: "incomplete" });
 });

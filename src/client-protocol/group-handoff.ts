@@ -105,6 +105,14 @@ function recipientAt(prose: string, index: number, named: ReturnType<typeof name
   return { key: keys.size === 1 ? key : undefined, length };
 }
 
+/** Diagnostic only. Collect direct ask recipients from the same scan as
+ * routing. In particular, a task's brief and quoted examples are not asks. */
+export function explicitGroupQuestions(reply: string, members: readonly GroupHandoffMember[] = []) {
+  const result: ReturnType<typeof recipientAt>[] = [];
+  if (/(?:\[(?:ask|question|提问)\]|【提问】)[ \t]*[@＠]/iu.test(reply)) scanGroupReply(reply, members, "", result);
+  return result;
+}
+
 /** Only the address directly after each explicit marker is a task question.
  * Names elsewhere in a review, including the question itself, are prose. */
 export function groupProjectQuestions(reply: string, members: readonly GroupHandoffMember[], speakerKey: string) {
@@ -135,6 +143,11 @@ export const GROUP_TASK_QUESTION_RULES = "You are replying in a shared group. Ea
  * strongest ordinary mention. Each explicit project task addresses only its
  * first recipient; the remainder of the line is that worker’s brief. */
 export function groupReplyMentions(reply: string, members: readonly GroupHandoffMember[], speakerKey: string): GroupReplyMention[] {
+  return scanGroupReply(reply, members, speakerKey);
+}
+
+function scanGroupReply(reply: string, members: readonly GroupHandoffMember[], speakerKey: string,
+  questions?: ReturnType<typeof recipientAt>[]): GroupReplyMention[] {
   if (!/[@＠]/u.test(reply)) return [];
   const prose = blankUnaddressedProse(reply);
   const named = namedRecipients(members);
@@ -165,6 +178,11 @@ export function groupReplyMentions(reply: string, members: readonly GroupHandoff
           continue;
         }
         mode = /^(ask|question|提问)$/iu.test(label) ? "question" : "told";
+        if (questions && mode === "question") {
+          const next = index + marker[0].length;
+          const recipient = /^[ \t]*[@＠](?=\S)/u.exec(prose.slice(next));
+          if (recipient) questions.push(recipientAt(prose, next + recipient[0].length - 1, named));
+        }
         index += marker[0].length - 1;
       }
       continue;

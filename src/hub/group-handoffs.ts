@@ -4,7 +4,7 @@ import type { BotSource, DeliveryTurnOutcome } from "../client-protocol/bot-mess
 import { makeGroupMemberKey } from "../client-protocol/group-members.js";
 import {
   GROUP_HANDOFF_MAX_PER_PAIR, GROUP_HANDOFF_MAX_PER_REQUEST, GROUP_ROOM_TURN_RULES, GROUP_PROJECT_TASK_RULES, GROUP_PROJECT_MAX_TASKS_PER_REQUEST, GROUP_PROJECT_MAX_REVISIONS,
-  groupHandoffExcerpt, groupHandoffResult, groupReplyMentions, groupRevisionRequest, groupProjectQuestions, isGroupProgressReply, GROUP_TASK_QUESTION_RULES,
+  explicitGroupQuestions, groupHandoffExcerpt, groupHandoffResult, groupReplyMentions, groupRevisionRequest, groupProjectQuestions, isGroupProgressReply, GROUP_TASK_QUESTION_RULES,
 } from "../client-protocol/group-handoff.js";
 import { mayDeliverRoomHandoff, roomHandoffParticipants, roomTranscriptText } from "./group-room-context.js";
 import { HubError, newId, type HubStore, type TransactionGuard } from "./store.js";
@@ -442,7 +442,18 @@ export class HubGroupHandoffs {
    * settlement finds the marker and wakes no one. */
   private async settleInTransaction(conversationId: string, inputId: string, speakerKey: string, reply: string): Promise<Settled | undefined> {
     if (await this.marked(inputId, speakerKey)) return undefined;
-    const done = async (outcome: string, targets: string[] = []) => { await this.mark(inputId, speakerKey, targets, outcome); return undefined; };
+    const done = async (outcome: string, targets: string[] = []): Promise<Settled | undefined> => {
+      await this.mark(inputId, speakerKey, targets, outcome);
+      const reason = outcome === "progress" ? "进度消息不派发提问 · Progress updates cannot send questions."
+        : outcome === "question_closed" ? "原提问已结束 · The original question has closed."
+        : outcome === "discussion_active" ? "讨论由主持人安排发言 · The moderator controls this discussion."
+        : outcome === "speaker_inactive" ? "提问者已不在本轮成员中 · The asker is no longer a participant."
+        : outcome === "stopped" ? "该轮已停止 · This turn was stopped."
+        : undefined;
+      if (!reason || !explicitGroupQuestions(reply).length ||
+          !await this.store.db.get("SELECT 1 FROM group_room_posts WHERE message_id=?", [inputId])) return;
+      return { events: [await this.questionNotice(conversationId, reason)], local: [], questions: [] };
+    };
     const now = Date.now();
     const deferred = /^\s*\[(?:answer|答复) (gho_[a-z0-9]+)\]\s+([\s\S]+)$/iu.exec(reply);
     let line = await this.store.db.get<HandoffRow>("SELECT * FROM group_handoffs WHERE line_message_id=? AND to_key=?", [inputId, speakerKey]);
@@ -485,7 +496,7 @@ export class HubGroupHandoffs {
       ? await this.store.db.get<QuestionWait>("SELECT task_step_id,outcome FROM group_question_waits WHERE handoff_id=?", [line.id])
       : undefined;
     if (wait && line) {
-      if (wait.outcome) return done("question_closed");
+      if (wait.outcome) return done(progress ? "progress" : "question_closed");
       if (progress) {
         await this.store.db.run("UPDATE group_question_waits SET expires_at=? WHERE handoff_id=?", [now + GROUP_QUESTION_WAIT_MS, line.id]);
       } else if (wait.task_step_id || !reply) {
@@ -608,17 +619,46 @@ export class HubGroupHandoffs {
       allowed.push(wake);
     }
     await release();
+    // The project path above already reports missed recipients. In ordinary
+    // replies explain skipped explicit questions without changing recipients.
+    let questionCapped = false;
+    if (!step) {
+      const reasons = new Set<string>();
+      for (const { key, length } of explicitGroupQuestions(reply, members)) {
+        if (!key) reasons.add(length ? "成员重名 · Multiple members share this name."
+          : "未找到可接收提问的成员 · No eligible member matched.");
+        else if (key === speakerKey) reasons.add("不能向自己提问 · A member cannot ask itself.");
+        else if (held.has(key)) reasons.add("该成员已停止参与本轮 · The recipient was stopped for this turn.");
+        else if (!allowed.some(wake => wake.to.key === key && wake.kind === "question" && !wake.requestId)) {
+          if (wakes.some(wake => wake.to.key === key && wake.kind === "question" && !wake.requestId)) {
+            questionCapped = true;
+            continue;
+          }
+          reasons.add("该成员已有任务，未重复派发 · This member already has a task.");
+        }
+      }
+      if (reasons.size) settled.events.push(await this.questionNotice(conversationId, [...reasons].join(" ")));
+    }
     if (capped && step) await this.store.db.run("UPDATE group_handoffs SET status='stopped' WHERE id=?", [line!.id]);
     const pausedKey = step ? `group-project-revisions-paused:${step.id}` : `group-handoff-paused:${rootId}`;
-    if (capped && !await this.store.db.get("SELECT 1 FROM meta WHERE key=?", [pausedKey])) {
-      await this.store.db.run("INSERT INTO meta(key,value) VALUES(?,?)", [pausedKey, String(now)]);
+    if (capped && (questionCapped || !await this.store.db.get("SELECT 1 FROM meta WHERE key=?", [pausedKey]))) {
+      await this.store.db.run("INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)", [pausedKey, String(now)]);
       const notice = await this.store.insertGroupHandoffLineInTransaction({ conversationId, clientMsgId: newId("ghp"), roomPost: false, mentions: [], recipientKeys: [],
-        text: step ? `这项任务已到返工上限，请人工决定是否继续。 · This task reached its revision limit and needs a decision.`
+        text: questionCapped ? "提问未派发，已达自动交接上限。 · Question not sent. The automatic hand-off limit was reached."
+          : step ? `这项任务已到返工上限，请人工决定是否继续。 · This task reached its revision limit and needs a decision.`
           : `这条请求的 Bot 自动交接已达上限并暂停；需要继续请直接 @ 对应 Bot。 · Automatic hand-offs for this request paused at the limit; @ a Bot to continue.` });
       settled.events.push(notice.event);
     }
     await this.mark(inputId, speakerKey, allowed.map(wake => wake.to.key), capped ? "capped" : allowed.length ? "handed_off" : resume && !wakes.length ? "review_completed" : "none");
     return settled;
+  }
+
+  private async questionNotice(conversationId: string, reason: string): Promise<HubEvent> {
+    const notice = await this.store.insertGroupHandoffLineInTransaction({
+      conversationId, clientMsgId: newId("ghp"), roomPost: false, mentions: [], recipientKeys: [],
+      text: `有提问未派发 · Question not sent · ${reason}`,
+    });
+    return notice.event;
   }
 
   private async enqueue(route: Route, wake: Wake, settled: Settled, speaker: Pick<Member, "key" | "name"> = route.speaker): Promise<string> {

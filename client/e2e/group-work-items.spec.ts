@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { HubPromptQueue } from "../../src/hub/prompt-queue.js";
 import { HubServer } from "../../src/hub/server.js";
 import { messageAction } from "./fixtures/message-actions.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
@@ -77,6 +78,67 @@ for (const phone of [false, true]) {
       }
     });
 
+    test("shows a question timeout separately from worker activity and the late answer", async ({ page }) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), "group-question-timeout-"));
+      const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+      try {
+        await hub.profile.update({ name: "创作主机", revision: (await hub.profile.read()).revision });
+        await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES('lead','统筹','fixture',1),('writer','文案','fixture',1),('tester','测试','fixture',1)");
+        const group = await hub.store.createConversation("owner", ["lead", "writer", "tester"], "发布项目", "project", { type: "group" });
+        const queue = new HubPromptQueue(hub.store);
+        const take = async (bot: string) => {
+          const items = await queue.claim(bot, false, false, () => true, true, true, true, undefined, true);
+          expect(items).toHaveLength(1);
+          return items[0]!;
+        };
+        await hub.store.sendMessage("owner", {
+          conversationId: group.id, clientMsgId: "review", text: "请复核", attachments: [], mentions: ["lead"],
+        });
+        const lead = await take("lead");
+        await hub.store.publishBotMessage("lead", {
+          conversationId: group.id, replyTo: lead.id, status: "complete",
+          blocks: [{ type: "text", text: "[ask] @不存在 检查。\n[ask] @文案 请复核。" }],
+        });
+        await hub.store.acknowledgeDelivery("lead", lead.id);
+        await hub.groupHandoffs.localTurnSettled("lead", lead.id, { outcome: "completed" });
+        const input = await take("writer");
+        await hub.groupHandoffs.deliveryMessage("writer", input);
+        const reply = await hub.store.publishBotMessage("writer", {
+          conversationId: group.id, replyTo: input.id, status: "streaming", blocks: [{ type: "text", text: "复核中" }],
+        });
+        await hub.groupHandoffs.sweepQuestions(Date.now() + 16 * 60_000);
+
+        await page.goto(hub.url);
+        await page.getByLabel("主机名称", { exact: true }).fill("创作主机");
+        await preparePairing(page, hub);
+        await page.getByRole("button", { name: "配对此设备", exact: true }).click();
+        await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
+        await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
+        await waitForClientOnline(page);
+        await selectConversation(page, group.title);
+        await expect(page.getByText(/有提问未派发.*未找到/).first()).toBeVisible();
+        await page.getByRole("button", { name: "打开全群事项", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "群组活动", exact: true });
+        const work = dialog.getByRole("region", { name: "全群事项", exact: true });
+        const item = work.locator(".group-work-row").filter({ hasText: "等待回复已超时" });
+        await expect(item).toContainText("仍在执行");
+        await expect(item).toBeVisible();
+        expect(await item.evaluate(row => row.scrollWidth <= row.clientWidth)).toBe(true);
+        await hub.store.publishBotMessage("writer", {
+          id: reply.id, conversationId: group.id, replyTo: input.id, status: "complete", blocks: [{ type: "text", text: "已复核" }],
+        });
+        await hub.store.acknowledgeDelivery("writer", input.id);
+        await hub.groupHandoffs.localTurnSettled("writer", input.id, { outcome: "completed" });
+        await expect(item).toContainText("迟到回复", { timeout: 12_000 });
+        await expect(item).toHaveCount(1);
+        expect(await hub.groupHandoffs.list("owner", group.id)).toHaveLength(2);
+      } finally {
+        await page.close();
+        await hub.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+
     test("sends to the selected lead and follows two project items through independent review and rework", async ({ page }) => {
       const root = await mkdtemp(path.join(os.tmpdir(), "group-project-items-"));
       const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
@@ -135,7 +197,8 @@ for (const phone of [false, true]) {
         await expect(bRow).toBeVisible();
         await reply("lead", reviewA.line_message_id, "[progress] 暂挂文案验收。");
         const parked = work.getByRole("button", { name: /起草发布说明.*已报告进度/ });
-        await expect(parked).toBeVisible();
+        // The next poll starts five seconds after the previous read finishes.
+        await expect(parked).toBeVisible({ timeout: 12_000 });
         await reply("lead", (await latest(b!.id)).line_message_id, "[revise] 增加错误密码的测试。");
         await expect(work.getByRole("button", { name: /检查登录.*待返工/ })).toBeVisible({ timeout: 12_000 });
         await reply("tester", (await latest(b!.id)).line_message_id, "错误密码会按预期显示提醒。");

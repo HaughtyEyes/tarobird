@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, ClipboardList } from "lucide-react";
-import { GROUP_PROJECT_ITEMS_CAPABILITY, GROUP_REVIEW_RESUME_CAPABILITY, GROUP_WORK_ITEMS_ATTENTION_CAPABILITY, GROUP_WORK_ITEMS_CAPABILITY, GROUP_WORK_ITEMS_NEEDS_YOU_CAPABILITY } from "../../src/client-protocol/group-members.js";
+import { GROUP_PROJECT_ITEMS_CAPABILITY, GROUP_REVIEW_RESUME_CAPABILITY, GROUP_WORK_ITEMS_QUESTION_WAIT_CAPABILITY, GROUP_WORK_ITEMS_ATTENTION_CAPABILITY, GROUP_WORK_ITEMS_CAPABILITY, GROUP_WORK_ITEMS_NEEDS_YOU_CAPABILITY } from "../../src/client-protocol/group-members.js";
 import { GROUP_WORK_ITEM_PAGE_SIZE, groupWorkItemsSchema, type GroupWorkItem, type GroupWorkItemPhase, type GroupWorkItems as WorkItems } from "../../src/client-protocol/group-work-items.js";
 import { dispatchTicketSchema, type DispatchTicket } from "../../src/client-protocol/dispatch.js";
 import type { Conversation } from "../../src/client-protocol/index.js";
@@ -17,6 +17,11 @@ const FIRST_PAGE = { running: 0, planned: 0, closed: 0 };
 function itemStatus(item: GroupWorkItem): string {
   if (item.kind === "attention") return item.status === "approval" ? t("等待审批") : t("待你回答");
   if (item.kind === "room") {
+    if (item.waitTimedOut) {
+      if (item.status === "running") return t("仍在执行");
+      if (item.status === "answered") return t("迟到回复");
+      if (item.status === "delivered") return t("已送达，结果待确认");
+    }
     switch (item.status) {
       case "queued": return t("排队");
       case "paused": return t("已暂停");
@@ -83,6 +88,7 @@ export function GroupWorkItems({ connection, group, conversations, openSource, o
     ...(projectsSupported ? { projectTasks: "1" } : {}),
     ...(needsYou ? { needsYou } : {}),
     ...(attention ? { attention } : {}),
+    ...(connection.state.hostCapabilities?.includes(GROUP_WORK_ITEMS_QUESTION_WAIT_CAPABILITY) ? { questionWait: "1" } : {}),
   }).toString();
   const reader = JSON.stringify([user?.id, user?.role]);
   const readScope = JSON.stringify([reader, params]);
@@ -209,7 +215,9 @@ export function GroupWorkItems({ connection, group, conversations, openSource, o
               : item.title;
             const details = item.kind === "project"
               ? [t("{0} 分派 · {1} 执行", projectMemberLabel(item.lead), projectMemberLabel(item.worker)), item.conversationTitle]
-              : [item.memberName, item.hostName, item.conversationTitle, item.kind === "room" && item.handoffFrom ? item.handoffKind === "question" ? t("由 {0} 提问", item.handoffFrom) : item.handoffKind === "answer" ? t("由 {0} 回答", item.handoffFrom) : t("由 {0} 交接", item.handoffFrom) : ""].filter(Boolean);
+              : [item.memberName, item.hostName, item.conversationTitle,
+                item.kind === "room" && item.waitTimedOut ? t("等待回复已超时") : "",
+                item.kind === "room" && item.handoffFrom ? item.handoffKind === "question" ? t("由 {0} 提问", item.handoffFrom) : item.handoffKind === "answer" ? t("由 {0} 回答", item.handoffFrom) : t("由 {0} 交接", item.handoffFrom) : ""].filter(Boolean);
             const opensSource = item.kind === "room" || item.kind === "attention";
             return <li key={opensSource ? `${item.kind}:${item.sourceMessageId}:${item.memberKey}` : `${item.kind}:${item.id}`} data-status={item.status} data-kind={item.kind}>
               <button className="group-work-row" type="button" aria-expanded={opensSource ? undefined : expanded}

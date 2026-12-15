@@ -1,5 +1,9 @@
+import { createHash } from "node:crypto";
+import { explicitGroupQuestions } from "../client-protocol/group-handoff.js";
+import { anyRun, RUN_FINAL_ANSWER_ELEMENT } from "../client-protocol/run.js";
+import type { HubStore } from "./store.js";
 import { parseStoredDeliveryTurnOutcome } from "../client-protocol/bot-messages.js";
-import type { Block } from "../client-protocol/index.js";
+import type { Block, HubEvent, Message } from "../client-protocol/index.js";
 import type { HubDatabase } from "./database.js";
 import type { HubGroupHandoffs } from "./group-handoffs.js";
 import { roomTranscriptText } from "./group-room-context.js";
@@ -36,4 +40,33 @@ export async function recoverGroupSettlements(db: HubDatabase, handoffs: HubGrou
     // An archived room or removed member may no longer create a turn marker.
     await db.serial(() => db.run("DELETE FROM group_handoff_pending WHERE input_id=? AND speaker_key=?", [row.input_id, row.speaker_key]));
   }
+}
+
+/** Caller holds the publication transaction. A scoped result is never a
+ * room input. A foreground result arriving after settlement cannot re-open
+ * the turn either. Report these cases without creating a new delivery. */
+export async function lateQuestionNotice(store: HubStore, message: Message, previous?: Message): Promise<HubEvent | undefined> {
+  if (message.status !== "complete" || !message.replyTo || message.authorType !== "bot") return;
+  const background = message.blocks.some(block => block.type === "card" && block.extra?.scopedRun !== undefined
+    && anyRun(block)?.phase === "done" && block.elements.some(element => element.type === "markdown"
+      && element.name === RUN_FINAL_ANSWER_ELEMENT && explicitGroupQuestions(element.text ?? "").length));
+  if (!background) {
+    if (!explicitGroupQuestions(roomTranscriptText(message.blocks)).length) return;
+    // Journal and metadata refreshes may re-publish the already routed card.
+    if (previous?.status === "complete" && explicitGroupQuestions(roomTranscriptText(previous.blocks)).length) return;
+  }
+  const row = await store.db.get<{ settled: number }>(`
+    SELECT t.input_message_id IS NOT NULL AS settled FROM group_room_posts p
+    JOIN messages m ON m.id=p.message_id AND m.conversation_id=? AND m.status!='deleted'
+    JOIN deliveries d ON d.message_id=p.message_id AND d.bot_id=?
+    LEFT JOIN group_handoff_turns t ON t.input_message_id=p.message_id AND t.speaker_key='local:'||d.bot_id
+    WHERE p.message_id=?`, [message.conversationId, message.authorId, message.replyTo]);
+  if (!row || (!background && !row.settled)) return;
+  const clientMsgId = "gh_notice_" + createHash("sha256").update(message.id).digest("hex");
+  if (await store.db.get("SELECT 1 FROM messages WHERE author_id='system' AND client_msg_id=?", [clientMsgId])) return;
+  const text = background ? "提问未派发，后台回复不会触发提问。 · Question not sent. Background replies cannot ask members."
+    : "提问未派发，原回合已结束。 · Question not sent. The original turn has ended.";
+  return (await store.insertGroupHandoffLineInTransaction({
+    conversationId: message.conversationId, clientMsgId, roomPost: false, mentions: [], recipientKeys: [], text,
+  })).event;
 }

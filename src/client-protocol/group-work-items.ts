@@ -14,6 +14,7 @@ export const groupWorkItemsQuerySchema = z.object({
   projectTasks: z.literal("1").optional(),
   needsYou: z.literal("1").optional(),
   attention: z.literal("1").optional(),
+  questionWait: z.literal("1").optional(),
   running: page,
   planned: page,
   closed: page,
@@ -46,6 +47,7 @@ export const groupWorkItemSchema = z.discriminatedUnion("kind", [
   }).strict(),
   z.object({
     ...common, kind: z.literal("room"), sourceMessageId: idSchema,
+    waitTimedOut: z.literal(true).optional(),
     handoffFrom: z.string().max(256).optional(), handoffKind: z.enum(["asked", "question", "answer"]).optional(), status: groupRoomWorkStatusSchema,
   }).strict(),
   z.object({

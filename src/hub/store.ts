@@ -3,7 +3,7 @@ import { mayDeliverRoomHandoff, pendingProjectReviewResume, quotedProjectReview 
 import { requireTeamworkWorkOpen, teamworkInputBinding } from "./teamwork-stop.js";
 import type { TeamworkWorkBinding } from "../client-protocol/teamwork-stop.js";
 import { antigravityFamily } from "../client-protocol/antigravity-presets.js";
-import { retainGroupSettlement } from "./group-handoff-recovery.js";
+import { lateQuestionNotice, retainGroupSettlement } from "./group-handoff-recovery.js";
 import { cleanAntigravityGoalResult, isAntigravityGoalClear } from "./antigravity-goal-result.js";
 import { groupRecipientKeysSchema } from "../client-protocol/group-recipients.js";
 import { hostT } from "../locales/index.js";
@@ -2224,10 +2224,11 @@ export class HubStore {
     const result = await this.db.transaction(() => this.publishBotMessageInTransaction(botId, input, validatePublication));
     for (const event of result.settledEvents ?? []) this.emit(event);
     if (result.event) this.emit(result.event);
+    if (result.notice) this.emit(result.notice);
     return result.message;
   }
   /** Caller holds db.transaction and passes the returned event to emitCommitted after commit. */
-  async publishBotMessageInTransaction(botId: string, input: BotPublishInput, validatePublication?: (blocks: Block[], previous: Block[]) => void): Promise<{ message: Message; event?: HubEvent; settledEvents?: HubEvent[] }> {
+  async publishBotMessageInTransaction(botId: string, input: BotPublishInput, validatePublication?: (blocks: Block[], previous: Block[]) => void): Promise<{ message: Message; event?: HubEvent; settledEvents?: HubEvent[]; notice?: HubEvent }> {
     await this.requireBot(botId, input.conversationId);
     const row = input.id ? await this.db.get<MessageRow>("SELECT * FROM messages WHERE id=?", [input.id]) : undefined;
     if (row && (row.author_id !== botId || row.author_type !== "bot" || row.conversation_id !== input.conversationId)) throw new HubError("message_forbidden", 403);
@@ -2351,6 +2352,7 @@ export class HubStore {
     return {
       message,
       event: await this.append(input.conversationId, old ? "message.updated" : "message.created", message),
+      notice: await lateQuestionNotice(this, message, old),
       ...(settledEvents?.length ? { settledEvents } : {}),
     };
   }

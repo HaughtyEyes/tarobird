@@ -7,7 +7,7 @@ import { CHUNK_BYTES, conversationSchema, idSchema } from "../client-protocol/in
 import { attachmentMime } from "../client-protocol/attachment-mime.js";
 import { groupSettingsSchema } from "../client-protocol/groups.js";
 import { GROUP_HANDOFFS_CAPABILITY } from "../client-protocol/group-handoff.js";
-import { CROSS_HOST_GROUPS_CAPABILITY, GROUP_PROJECT_ITEMS_CAPABILITY, GROUP_REMOTE_WAIT_STOP_CAPABILITY, GROUP_WORK_ITEMS_ATTENTION_CAPABILITY, GROUP_WORK_ITEMS_CAPABILITY, GROUP_WORK_ITEMS_NEEDS_YOU_CAPABILITY, groupMembersStateSchema, type GroupHistoryVisibility } from "../client-protocol/group-members.js";
+import { CROSS_HOST_GROUPS_CAPABILITY, GROUP_PROJECT_ITEMS_CAPABILITY, GROUP_REMOTE_WAIT_STOP_CAPABILITY, GROUP_WORK_ITEMS_QUESTION_WAIT_CAPABILITY, GROUP_WORK_ITEMS_ATTENTION_CAPABILITY, GROUP_WORK_ITEMS_CAPABILITY, GROUP_WORK_ITEMS_NEEDS_YOU_CAPABILITY, groupMembersStateSchema, type GroupHistoryVisibility } from "../client-protocol/group-members.js";
 import { groupRecipientKeySchema, remoteGroupRecipientKeySchema } from "../client-protocol/group-recipients.js";
 import { groupWorkItemsSchema } from "../client-protocol/group-work-items.js";
 import {
@@ -63,6 +63,7 @@ export async function runGroupsCommand(client: Client, command: string | undefin
     if (capabilities.includes(GROUP_PROJECT_ITEMS_CAPABILITY)) query.set("projectTasks", "1");
     // Same view as the App: a Bot's pending approval or question replaces its
     // delivery row and counts as running. Older Hosts keep their own view.
+    if (capabilities.includes(GROUP_WORK_ITEMS_QUESTION_WAIT_CAPABILITY)) query.set("questionWait", "1");
     if (capabilities.includes(GROUP_WORK_ITEMS_ATTENTION_CAPABILITY)) query.set("attention", "1");
     return groupWorkItemsSchema.parse(await client.request(`/api/groups/${groupId}/work-items?${query}`));
   }

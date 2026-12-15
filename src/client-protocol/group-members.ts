@@ -10,6 +10,7 @@ export const GROUP_REVIEW_RESUME_CAPABILITY = "groups.review-resume.v1" as const
 export const GROUP_PROJECT_ITEMS_CAPABILITY = "groups.project-items.v1" as const;
 export const GROUP_WORK_ITEMS_CAPABILITY = "groups.work-items.v1" as const;
 export const GROUP_WORK_ITEMS_NEEDS_YOU_CAPABILITY = "groups.work-items.needs-you.v1" as const;
+export const GROUP_WORK_ITEMS_QUESTION_WAIT_CAPABILITY = "groups.work-items.question-wait.v1" as const;
 export const GROUP_WORK_ITEMS_ATTENTION_CAPABILITY = "groups.work-items.attention.v1" as const;
 export const GROUP_ROOM_ACTIVITY_CAPABILITY = "groups.room-activity.v1" as const;
 export const GROUP_REMOTE_WAIT_STOP_CAPABILITY = "groups.remote-wait-stop.v1" as const;

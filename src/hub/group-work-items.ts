@@ -1,3 +1,4 @@
+import { RUN_FINAL_ANSWER_ELEMENT } from "../client-protocol/run.js";
 import { GROUP_WORK_ITEM_PAGE_SIZE, GROUP_WORK_ITEM_PHASES, groupWorkItemsQuerySchema, groupWorkItemsSchema, type GroupWorkItemPhase, type GroupWorkItems } from "../client-protocol/group-work-items.js";
 import { pendingGroupCardFilter } from "./group-attention.js";
 import { HubError, type HubStore, type TransactionGuard } from "./store.js";
@@ -44,8 +45,10 @@ const groupWorkSql = (includeAttention: boolean) => `
     UNION ALL
     SELECT line.id,line.conversation_id,line.conversation_title,h.created_at,
            json_array(h.to_key),SUBSTR(COALESCE(json_extract(line.blocks_json,'$[0].text'),''),1,200),
-           h.from_name,h.to_name,h.status,h.kind
+           h.from_name,h.to_name,
+           CASE WHEN w.outcome='timeout' THEN 'wait_timeout' ELSE h.status END,h.kind
     FROM group_handoffs h
+    LEFT JOIN group_question_waits w ON w.handoff_id=h.id
     LEFT JOIN group_project_task_steps step ON step.handoff_id=h.id
     JOIN visible_messages line ON line.id=h.line_message_id AND line.conversation_id=h.conversation_id
     JOIN visible_messages root ON root.id=h.root_message_id AND root.conversation_id=h.conversation_id
@@ -69,9 +72,16 @@ const groupWorkSql = (includeAttention: boolean) => `
            NULL AS host_name, CASE
       WHEN i.handoff_status='failed' THEN 'failed'
       WHEN i.handoff_status='answered' THEN 'answered'
+      -- A timed-out wait closes the asker's return path. A claimed delivery
+      -- still belongs to the worker and can stream or finish independently.
+      WHEN i.handoff_status='wait_timeout' AND (h.outcome='progress'
+        OR (d.status='cancelled' AND d.dispatched=0)) THEN 'failed'
       WHEN i.handoff_status='stopped' OR d.status='cancelled' OR json_extract(d.outcome_json,'$.outcome')='cancelled' THEN 'stopped'
       WHEN d.status='failed'
         OR json_extract(d.outcome_json,'$.outcome') IN ('failed','runtime_limit','inactivity_timeout') THEN 'failed'
+      WHEN i.handoff_status='wait_timeout' AND reply.status='complete' THEN 'answered'
+      WHEN i.handoff_status='wait_timeout' AND d.status='accepted' THEN
+        CASE WHEN reply.status='error' THEN 'failed' ELSE 'incomplete' END
       WHEN i.handoff_status='progress' OR h.outcome='progress' THEN 'progress'
       WHEN json_extract(d.outcome_json,'$.outcome')='completed' THEN 'answered'
       WHEN json_extract(d.outcome_json,'$.outcome')='incomplete' THEN 'incomplete'
@@ -89,6 +99,17 @@ const groupWorkSql = (includeAttention: boolean) => `
     LEFT JOIN messages reply ON reply.id=(SELECT m.id FROM messages m
       WHERE m.conversation_id=i.conversation_id AND m.reply_to=i.id AND m.author_type='bot'
         AND m.author_id=d.bot_id AND m.bot_source_json IS NULL AND m.status!='deleted'
+        -- Only a visible foreground answer can end a timed-out wait as answered.
+        AND (i.handoff_status IS NOT 'wait_timeout' OR (NOT EXISTS (
+          SELECT 1 FROM message_deletions hide CROSS JOIN access a WHERE hide.message_id=m.id AND hide.user_id=a.user_id)
+          AND EXISTS (SELECT 1 FROM json_each(m.blocks_json) block
+            WHERE json_extract(block.value,'$.extra.scopedRun') IS NULL AND (
+              m.status IN ('streaming','error') OR
+              (json_extract(block.value,'$.type')='text' AND TRIM(json_extract(block.value,'$.text'))!='') OR
+              (COALESCE(json_extract(block.value,'$.extra.nativeRun.phase'),'done')='done' AND EXISTS (
+                SELECT 1 FROM json_each(block.value,'$.elements') el
+                WHERE json_extract(el.value,'$.type')='markdown' AND json_extract(el.value,'$.name')='${RUN_FINAL_ANSWER_ELEMENT}'
+                  AND TRIM(json_extract(el.value,'$.text'))!=''))))))
       ORDER BY m.created_at DESC,m.id DESC LIMIT 1)
     WHERE EXISTS (SELECT 1 FROM json_each(i.recipients) j WHERE j.value='local:'||d.bot_id)
   ),
@@ -96,6 +117,7 @@ const groupWorkSql = (includeAttention: boolean) => `
     SELECT i.*,q.member_key,COALESCE(i.handoff_name,q.bot_name_snapshot) AS member_name,
            q.host_name, CASE
       WHEN i.handoff_status='stopped' OR q.stopped_unanswered=1 THEN 'stopped_waiting'
+      WHEN i.handoff_status='wait_timeout' AND h.outcome='progress' THEN 'failed'
       WHEN i.handoff_status='failed' THEN 'failed'
       WHEN i.handoff_status='answered' THEN 'answered'
       WHEN i.handoff_status='progress' OR h.outcome='progress' THEN 'progress'
@@ -112,9 +134,9 @@ const groupWorkSql = (includeAttention: boolean) => `
     WHERE q.group_id=a.group_id AND EXISTS (SELECT 1 FROM json_each(i.recipients) j WHERE j.value=q.member_key)
   ),
   room_work AS (
-    SELECT id,conversation_id,conversation_title,member_key,member_name,host_name,title,status,handoff_from,handoff_kind,updated_at FROM local_room_work
+    SELECT id,conversation_id,conversation_title,member_key,member_name,host_name,title,status,handoff_from,handoff_kind,handoff_status,updated_at FROM local_room_work
     UNION ALL
-    SELECT id,conversation_id,conversation_title,member_key,member_name,host_name,title,status,handoff_from,handoff_kind,updated_at FROM remote_room_work WHERE numbered=1
+    SELECT id,conversation_id,conversation_title,member_key,member_name,host_name,title,status,handoff_from,handoff_kind,handoff_status,updated_at FROM remote_room_work WHERE numbered=1
   ),
   project_work AS (
     SELECT work.*, task.id AS task_id, stage.stage,
@@ -174,7 +196,7 @@ const groupWorkSql = (includeAttention: boolean) => `
   ),
   work AS (
     SELECT 'room' AS kind,id,conversation_id,conversation_title,member_key,member_name,host_name,title,status,handoff_from,handoff_kind,
-           NULL AS bot_id,0 AS paused,NULL AS waiting_for,updated_at,
+           NULL AS bot_id,0 AS paused,CASE WHEN handoff_status='wait_timeout' THEN 'timeout' END AS waiting_for,updated_at,
            CASE WHEN status IN ('answered','failed','delivery_failed','stopped','stopped_waiting','incomplete') THEN 'closed'
                 WHEN status IN ('running','progress') THEN 'running' ELSE 'planned' END AS phase,
            NULL AS project
@@ -284,7 +306,9 @@ export async function readGroupWorkItems(store: HubStore, userId: string, groupI
           id: row.id, dispatcherBotId: row.bot_id, paused: !!row.paused, ...(row.waiting_for ? { waitingFor: row.waiting_for } : {}),
         } : row.kind === "project" ? {
           id: row.id, ...JSON.parse(row.project!, (_key, value) => value === null ? undefined : value),
-        } : { sourceMessageId: row.id, ...(row.handoff_from ? { handoffFrom: row.handoff_from, handoffKind: row.handoff_kind } : {}) }),
+        } : { sourceMessageId: row.id,
+          ...(input.questionWait && row.kind === "room" && row.waiting_for === "timeout" ? { waitTimedOut: true } : {}),
+          ...(row.handoff_from ? { handoffFrom: row.handoff_from, handoffKind: row.handoff_kind } : {}) }),
       }]) };
     });
     return groupWorkItemsSchema.parse({

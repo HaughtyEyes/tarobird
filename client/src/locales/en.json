@@ -1,4 +1,7 @@
 {
+  "仍在执行": "Still running",
+  "已送达，结果待确认": "Delivered, result unknown",
+  "等待回复已超时": "Reply wait timed out",
   "继续执行": "Continue execution",
   "可继续": "Ready to resume",
   "结果待确认": "Check result",
