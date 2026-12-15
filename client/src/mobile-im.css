@@ -1340,6 +1340,7 @@
     transform: none;
   }
 
+  .mobile-home .mh-workflow-badge,
   .mobile-home .mh-tab-badge {
     position: absolute;
     top: -2px;
@@ -1357,6 +1358,31 @@
     text-align: center;
     font-variant-numeric: tabular-nums;
   }
+
+  .mobile-home .mh-workflow-badge {
+    padding: 0 4px;
+    font-size: 11px;
+    font-weight: 650;
+    pointer-events: none;
+  }
+  .mobile-home .mh-workflow-badge[data-state="pending"] { background: #e47c0a; }
+  .mobile-home .mh-workflow-badge[data-state="running"] {
+    top: 1px;
+    left: calc(50% + 8px);
+    min-width: 8px;
+    height: 8px;
+    padding: 0;
+    background: #367fe5;
+  }
+  .mobile-home .mh-workflow-badge[data-state="completed"] {
+    display: grid;
+    place-items: center;
+    min-width: 15px;
+    height: 15px;
+    padding: 0;
+    background: #27865a;
+  }
+  .mobile-home .mh-workflow-badge svg { width: 11px; height: 11px; color: #fff; }
 
   .mobile-home .mh-tab-label {
     max-width: 100%;

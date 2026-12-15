@@ -66,7 +66,7 @@ import { BotMessages, messageHostId } from "./bot-messages.js";
 import { STEER_CALL_TIMEOUT_MS, STEER_RECONCILE_TIMEOUT_MS, STEER_STATUS_TIMEOUT_MS, botMessageSteeringProofTarget } from "./bot-message-steering.js";
 import { BOT_MESSAGE_STEER_CAPABILITY, botMessageSteeringCommandSchema } from "../client-protocol/bot-message-delivery.js";
 import { HubAgentBuses } from "./agent-bus.js";
-import { HubTeamworkWorkflows, teamworkDetailForReader, teamworkWorkflowForReader } from "./teamwork.js";
+import { HubTeamworkWorkflows, teamworkDetailForReader, teamworkWorkflowForReader, teamworkWorkflowSummary } from "./teamwork.js";
 import { TEAMWORK_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY } from "../client-protocol/teamwork.js";
 import { TEAMWORK_BACKGROUND_CAPABILITY } from "../client-protocol/teamwork-turn.js";
 import { HubTeamworkRunner } from "./teamwork-runner.js";
@@ -5268,7 +5268,11 @@ export class HubServer {
         if (req.method === "GET") {
           const textReply = url.searchParams.get("textReply") === "1";
           const items = await this.teamworks.list(userId, validateInQueue);
-          await reply(200, { items: items.map(item => teamworkWorkflowForReader(item, textReply)) });
+          const summary = url.searchParams.get("summary") === "1";
+          await reply(200, { items: items.map(item => {
+            const readable = teamworkWorkflowForReader(item, textReply);
+            return summary ? teamworkWorkflowSummary(readable) : readable;
+          }) });
           return;
         }
         const workflow = await this.teamworks.create(userId, await this.jsonBody(req), validateInQueue);

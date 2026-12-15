@@ -79,6 +79,27 @@ export function teamworkWorkflowForReader(workflow: TeamworkWorkflow, textReply:
   return { ...workflow, latestRun: legacyTextPause(workflow.latestRun) };
 }
 
+/** List-only projection for the phone tab. Never persist this or return it for a detail read. */
+export function teamworkWorkflowSummary(workflow: TeamworkWorkflow): TeamworkWorkflow {
+  const run = workflow.latestRun;
+  return {
+    ...workflow, description: "", draftGoal: undefined, edges: [],
+    nodes: workflow.nodes.map(node => ({ ...node, role: "", conversationTitle: "" })),
+    latestRun: run && {
+      ...run, goal: "", resolvedQuestions: [], error: undefined, cancellation: undefined,
+      nodeStates: Object.fromEntries(Object.entries(run.nodeStates).map(([id, state]) => [
+        id, {
+          status: state.status, startedAt: state.startedAt, finishedAt: state.finishedAt, roundsCompleted: state.roundsCompleted,
+          pendingApproval: state.pendingApproval && { messageId: state.pendingApproval.messageId, kind: state.pendingApproval.kind },
+        },
+      ])),
+      edgeStates: Object.fromEntries(Object.entries(run.edgeStates).map(([id, edge]) => [
+        id, { status: edge.status, transfers: edge.transfers },
+      ])),
+    },
+  };
+}
+
 export function teamworkDetailForReader(detail: TeamworkDetail, textReply: boolean): TeamworkDetail {
   if (textReply) return detail;
   return { workflow: teamworkWorkflowForReader(detail.workflow, false), runs: detail.runs.map(legacyTextPause) };

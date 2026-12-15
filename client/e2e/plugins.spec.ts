@@ -40,7 +40,7 @@ test.describe("Plugin System E2E Regressions (#101)", () => {
 
       // Open Marketplace and verify no fabricated community.focus-timer exists, and third-party category stays clean
       await openWorkspacePage(page, "插件市场");
-      const modal = page.locator("dialog.plugins-modal-dialog[open]");
+      const modal = page.locator(".settings-content > section:not([hidden]):has(> .plugins-view)");
       await expect(modal).toBeVisible();
       await expect(modal.locator('[data-plugin-id="community.focus-timer"]')).toHaveCount(0);
 
@@ -93,7 +93,7 @@ test.describe("Plugin System E2E Regressions (#101)", () => {
       await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
       await expect(page.getByRole("heading", { name: "插件验收对话", level: 1 })).toBeVisible();
       await openWorkspacePage(page, "插件市场");
-      const modal = page.locator("dialog.plugins-modal-dialog[open]");
+      const modal = page.locator(".settings-content > section:not([hidden]):has(> .plugins-view)");
       await modal.getByRole("tab", { name: "开发者" }).click();
       await modal.getByRole("checkbox", { name: "启用开发者模式" }).check();
       await expect(modal.getByRole("button", { name: "从本地文件夹加载插件" })).toBeDisabled();
@@ -130,7 +130,7 @@ test.describe("Plugin System E2E Regressions (#101)", () => {
 
       // Install Quick Scratchpad from the marketplace (footer 工作台 menu)
       await openWorkspacePage(page, "插件市场");
-      const modal = page.locator("dialog.plugins-modal-dialog[open]");
+      const modal = page.locator(".settings-content > section:not([hidden]):has(> .plugins-view)");
       await expect(modal).toBeVisible();
       const scratchCard = modal.locator('[data-plugin-id="tarobird.quick-scratchpad"]').first();
       await scratchCard.getByRole("button", { name: "安装" }).click();
@@ -510,7 +510,7 @@ test.describe("Plugin System E2E Regressions (#101)", () => {
 
       // Install Infinite Canvas on demand from Hub artifacts and open it in Workbench
       await openWorkspacePage(page, "插件市场");
-      const modal = page.locator("dialog.plugins-modal-dialog[open]");
+      const modal = page.locator(".settings-content > section:not([hidden]):has(> .plugins-view)");
       await expect(modal).toBeVisible();
       const canvasCard = modal.locator('[data-plugin-id="tarobird.infinite-canvas"]').first();
       await canvasCard.getByRole("button", { name: "下载并安装" }).click();
@@ -610,7 +610,7 @@ test.describe("Plugin System E2E Regressions (#101)", () => {
       } else {
         await openWorkspacePage(page, "插件市场");
       }
-      const marketplace = page.locator("dialog.plugins-modal-dialog[open]");
+      const marketplace = page.locator(".settings-content > section:not([hidden]):has(> .plugins-view) , dialog.plugins-modal-dialog[open]");
       const card = marketplace.locator('[data-plugin-id="tarobird.infinite-canvas"]').first();
       if (!shotDirectory) await card.getByRole("button", { name: "下载并安装" }).click();
       const consent = marketplace.locator(".plugin-consent-box");
@@ -899,7 +899,7 @@ test("Issue #101 acceptance: Official vs Third-party sections, card size/capabil
 
     // 1. Desktop Chinese: separate Official & Third-party sections, size & capabilities on cards
     await openWorkspacePage(page, "插件市场");
-    const modal = page.locator("dialog.plugins-modal-dialog[open]");
+    const modal = page.locator(".settings-content > section:not([hidden]):has(> .plugins-view)");
     await expect(modal).toBeVisible();
     const officialSection = modal.locator('section[data-plugin-section="official"]');
     const thirdPartySection = modal.locator('section[data-plugin-section="third-party"]');
@@ -966,7 +966,7 @@ test("Issue #101 acceptance: Official vs Third-party sections, card size/capabil
     await canvasCard.getByRole("button", { name: "下载并安装", exact: true }).click();
     await consent.getByRole("button", { name: "确认并安装", exact: true }).click();
     await expect(canvasCard.getByRole("button", { name: "打开", exact: true })).toBeVisible();
-    await modal.getByRole("button", { name: "关闭插件页", exact: true }).click();
+    await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await page.getByRole("button", { name: "侧边栏", exact: true }).click();
     const wbCanvas = page.locator('.workbench-start [data-workbench-plugin="tarobird.infinite-canvas"]');
     await expect(wbCanvas).toBeVisible();
@@ -975,7 +975,7 @@ test("Issue #101 acceptance: Official vs Third-party sections, card size/capabil
     await modal.locator('section[data-plugin-section="official"] [data-plugin-id="tarobird.infinite-canvas"] .plugin-card-open-link').click();
     await modal.locator(".plugin-detail-actions").getByRole("button", { name: "停用", exact: true }).click();
     await expect(modal.locator(".plugin-detail-actions").getByRole("button", { name: "启用", exact: true })).toBeVisible();
-    await modal.getByRole("button", { name: "关闭插件页", exact: true }).click();
+    await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(wbCanvas).toHaveCount(0);
 
     await openWorkspacePage(page, "插件市场");
@@ -985,7 +985,7 @@ test("Issue #101 acceptance: Official vs Third-party sections, card size/capabil
     await modal.locator(".plugin-detail-actions").getByRole("button", { name: "卸载", exact: true }).click();
     await modal.getByRole("button", { name: "卸载并删除数据", exact: true }).click();
     await expect(modal.locator(".plugin-detail-actions").getByRole("button", { name: "下载并安装", exact: true })).toBeVisible();
-    await modal.getByRole("button", { name: "关闭插件页", exact: true }).click();
+    await page.getByRole("button", { name: "关闭设置", exact: true }).click();
 
     // 5. Desktop English: verify Official vs Third-party sections & capabilities in English
     await openSettings(page, "general");
@@ -1003,7 +1003,7 @@ test("Issue #101 acceptance: Official vs Third-party sections, card size/capabil
       await expect(modal.locator('section[data-plugin-section="official"] [data-plugin-id="tarobird.infinite-canvas"]')).toBeVisible();
     }
     await searchBox.fill("");
-    await modal.getByRole("button", { name: "Close plugins", exact: true }).click();
+    await page.getByRole("button", { name: "Close settings", exact: true }).click();
 
     // 6. Phone 390x844 (zh & en): desktop-only Infinite Canvas hidden; Official & Third-party sections clean
     await phonePage.goto(hub.url);

@@ -14,6 +14,7 @@ import {
   teamworkCrossHostDirections,
   teamworkEntryNodes,
   teamworkWorkflowConfigSchema,
+  teamworkWorkflowSchema,
   type TeamworkNode,
   type TeamworkWorkflowConfig,
 } from "../src/client-protocol/teamwork.js";
@@ -33,8 +34,35 @@ import {
 } from "../src/client-protocol/teamwork-reply.js";
 import { HubAttachments } from "../src/hub/attachments.js";
 import { HubStore } from "../src/hub/store.js";
-import { HubTeamworkWorkflows } from "../src/hub/teamwork.js";
+import { HubTeamworkWorkflows, teamworkWorkflowForReader, teamworkWorkflowSummary } from "../src/hub/teamwork.js";
 import { HubTeamworkRunner } from "../src/hub/teamwork-runner.js";
+
+it("keeps phone status identities without sending run contents or truncating the source workflow", () => {
+  const workflow = teamworkWorkflowSchema.parse({
+    id: "wf", revision: "rev", createdAt: 1, updatedAt: 2, name: "Review", nodes: sampleNodes(), edges: [],
+    draftGoal: "Draft text",
+    latestRun: {
+      id: "run", workflowId: "wf", goal: "Original goal", startedAt: 1, triggerMode: "manual",
+      status: "running", questionPolicy: "pause_branch", resolvedQuestions: [],
+      nodeStates: { node_a: {
+        status: "blocked", fullOutput: "x".repeat(48_000), outputExcerpt: "Private output",
+        pendingApproval: { kind: "text_reply", messageId: "q1", detail: "Question text" },
+      } },
+      edgeStates: { e: { status: "disconnected", preview: "Private preview" } },
+    },
+  });
+  const summary = teamworkWorkflowSchema.parse(JSON.parse(JSON.stringify(teamworkWorkflowSummary(workflow))));
+  expect(summary.draftGoal).toBeUndefined();
+  expect(summary.nodes[0]?.role).toBe("");
+  expect(summary.latestRun?.nodeStates.node_a).toEqual({
+    status: "blocked", roundsCompleted: 0, pendingApproval: { messageId: "q1", kind: "text_reply" },
+  });
+  expect(summary.latestRun?.edgeStates.e).toEqual({ status: "disconnected", transfers: 0 });
+  expect(teamworkWorkflowSummary(teamworkWorkflowForReader(workflow, false)).latestRun?.nodeStates.node_a?.pendingApproval)
+    .toEqual({ messageId: "q1" });
+  expect(workflow.latestRun?.nodeStates.node_a?.fullOutput).toHaveLength(48_000);
+  expect(workflow.draftGoal).toBe("Draft text");
+});
 
 const tempDirs: string[] = [];
 afterEach(() => {
