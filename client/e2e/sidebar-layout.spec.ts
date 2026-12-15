@@ -275,6 +275,29 @@ async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await expect(workspace(page).locator('.connection-pill.online')).toBeAttached();
 }
 
+test('desktop Bot and direct chat avatars show work without a presence dot', async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'sidebar-avatar-presence-'));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve('dist') });
+  try {
+    await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES('helper','研究助手','fixture',1)");
+    const direct = await hub.store.createConversation('owner', ['helper'], '研究计划', 'direct');
+    const group = await hub.store.createConversation('owner', ['helper'], '项目群', 'group', { type: 'group' });
+    await pair(page, hub, '示例主机');
+    const bot = sidebar(page).locator('.bot-identity > .avatar');
+    const chat = sidebar(page).locator(`[data-conversation-id="${direct.id}"] > .avatar`);
+    await expect(bot).toBeVisible();
+    await expect(bot.locator('i.online')).toBeHidden();
+    await expect(sidebar(page).locator(`[data-conversation-id="${group.id}"] .avatar > i.online`)).toBeVisible();
+    await hub.store.publishBotMessage('helper', { conversationId: direct.id, status: 'streaming', blocks: [{ type: 'text', text: '整理中' }] });
+    await expect(bot.locator('.agent-typing')).toBeVisible();
+    for (const view of ['按对话', '最近']) {
+      await mode(page, view).click();
+      await expect(chat.locator('.agent-typing')).toBeVisible();
+      await expect(chat.locator('i.online')).toBeHidden();
+    }
+  } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test('source icons follow each authenticated Host even with identical names', async ({ page }) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'sidebar-source-'));
   const a = await HubServer.start({ stateDir: path.join(root, 'a'), clientDir: path.resolve('dist') });

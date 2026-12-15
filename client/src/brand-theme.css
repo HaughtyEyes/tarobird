@@ -319,12 +319,15 @@ kbd{font:500 11px/1 var(--font-sans);color:var(--muted)}
 .status-dot.online{background:var(--green);box-shadow:0 0 0 3px var(--green-soft)}
 
 /* ---------- Avatars: custom pictures first, then lit identity defaults ---------- */
-/* Row wrappers hug the avatar; the presence dot belongs to Bot and group rows,
-   and is drawn only while online (absence reads as offline, as in any IM). */
+/* Row wrappers hug the avatar; desktop Bot and direct chat rows leave the
+   corner for task signals. Groups keep their combined availability dot. */
 .avatar,.avatar.group,.conversation-row .avatar{width:auto;height:auto;border-radius:0;background:transparent;color:inherit}
 .avatar.topic{background:transparent!important}
 .avatar i{right:-2px;bottom:-2px;width:10px;height:10px;border:2px solid var(--canvas)}
 .avatar i:not(.online){display:none}
+@media(min-width:761px){
+  :root:not([data-platform=ios],[data-platform=android]) .sidebar :is(.bot-identity>.avatar,.conversation-row>.avatar.direct)>i.online{display:none}
+}
 .conversation-row:hover .avatar i,.bot-identity:hover .avatar i{border-color:var(--canvas-hover)}
 .conversation-row.selected .avatar i{border-color:var(--raised)}
 /* People stay round; Bot animal portraits use soft tiles, including custom pictures. */
