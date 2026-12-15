@@ -8,7 +8,7 @@ import { deviceProof, hashSecret } from "../src/hub/auth.js";
 import { HubServer } from "../src/hub/server.js";
 import { HubStore } from "../src/hub/store.js";
 import { HubPromptQueue } from "../src/hub/prompt-queue.js";
-import { PROMPT_QUEUE_CAPABILITY, PROMPT_QUEUE_PULL_CAPABILITY, PROMPT_QUEUE_ENGINES, promptQueueSnapshotSchema, type PromptQueueAction, type PromptQueueMutation, type PromptQueueSnapshot } from "../src/client-protocol/prompt-queue.js";
+import { QUEUE_STEER_CAPABILITY, PROMPT_QUEUE_CAPABILITY, PROMPT_QUEUE_PULL_CAPABILITY, PROMPT_QUEUE_ENGINES, promptQueueSnapshotSchema, type PromptQueueAction, type PromptQueueMutation, type PromptQueueSnapshot } from "../src/client-protocol/prompt-queue.js";
 import { nodeFrameReader } from "../src/client-protocol/fragments-node.js";
 import { GatewayChannel } from "../src/gateway/channel.js";
 import { GatewayTransport } from "../src/gateway/transport.js";
@@ -73,6 +73,117 @@ describe("durable host prompt queue", () => {
   async function ack(peer: Peer, messageId: string, fail = false) { peer.send({ type: "instance.request", id: `ack_${randomBytes(8).toString("hex")}`, method: fail ? "delivery.fail" : "ack", params: { messageId, ...(fail ? { reason: "failed" } : {}) } }); await peer.next("instance.result"); }
   async function waitItems(count: number) { return until(async () => { const snapshot = await read(); return snapshot.items.length === count ? snapshot : undefined; }); }
   async function waitSent(peer: Peer, count: number) { return until(() => peer.messages.length >= count ? peer.messages : undefined); }
+
+  const dshCaps = [PROMPT_QUEUE_CAPABILITY, PROMPT_QUEUE_PULL_CAPABILITY, QUEUE_STEER_CAPABILITY];
+  it("promotes one DeepSeek queue record in place and fences pull, replay and duplicate clicks", async () => {
+    const peer = await worker(dshCaps, "deepseek");
+    const a = await send("first"), b = await send("supplement second");
+    const snapshot = await read();
+    expect(snapshot.items.map(item => item.canSteer)).toEqual([true, true]);
+    const op = mutation(snapshot, { type: "steer", messageId: b.id, targetId: "active" });
+    const request = post(op);
+    const call = await peer.next("instance.call");
+    expect(call).toMatchObject({ method: "steer", params: { userId: "owner", conversationId: chatId, queueAttemptId: op.requestId, requestId: b.clientMsgId, targetId: "active", text: "supplement second" } });
+    const q = new HubPromptQueue(hub.store);
+    expect(await q.take("bot", chatId, () => true)).toBeUndefined();
+    expect(await q.claim("bot", true, true)).toEqual([]);
+    expect(await (await post(op)).json()).toMatchObject({ steerOutcome: "unknown" });
+    expect((await post({ ...op, requestId: "second_click" })).status).toBe(409);
+    await expect(hub.store.beginSteering("owner", { botId: "bot", conversationId: chatId, requestId: b.clientMsgId!, targetId: "active", text: "supplement second" })).rejects.toThrow("idempotency_conflict");
+    peer.send({ type: "instance.result", id: call.id, result: { outcome: "accepted", sourceMessageId: "source" } });
+    const result = promptQueueSnapshotSchema.parse(await (await request).json());
+    expect(result.steerOutcome).toBe("accepted");
+    expect(result.items.map(item => item.message.id)).toEqual([a.id]);
+    expect(await (await post(op)).json()).toMatchObject({ steerOutcome: "accepted" });
+    const original = await hub.store.sendMessage("owner", { conversationId: chatId, clientMsgId: b.clientMsgId!, text: "supplement second", attachments: [] });
+    expect(original).toMatchObject({ duplicate: true, message: { id: b.id, blocks: [{ type: "text" }, { type: "steering", outcome: "accepted", sourceMessageId: "source" }] } });
+    expect((await q.take("bot", chatId, () => true))?.id).toBe(a.id);
+    expect(peer.frames.filter(frame => frame.method === "steer")).toHaveLength(0);
+  });
+  it("restores the precise position on refusal, wakes the queue and allows a fresh target", async () => {
+    const peer = await worker(dshCaps, "deepseek");
+    const a = await send("first"), b = await send("second"), c = await send("third");
+    const op = mutation(await read(), { type: "steer", messageId: b.id, targetId: "ended" });
+    peer.frames = peer.frames.filter(frame => frame.type !== "instance.queue");
+    const request = post(op), call = await peer.next("instance.call");
+    peer.send({ type: "instance.result", id: call.id, result: { outcome: "rejected", reason: "stale" } });
+    const res = promptQueueSnapshotSchema.parse(await (await request).json());
+    expect(res.steerOutcome).toBe("rejected");
+    expect((await peer.next("instance.queue")).conversationId).toBe(chatId);
+    expect(res.items.map(item => item.message.id)).toEqual([a.id, b.id, c.id]);
+    expect(res.items[1]?.message.blocks).toEqual(b.blocks);
+    expect(await (await post(op)).json()).toMatchObject({ steerOutcome: "rejected" });
+    expect((await post({ ...op, requestId: "conflict" })).status).toBe(409);
+    const fresh = post(mutation(res, { ...op.action, type: "steer", targetId: "next" })), next = await peer.next("instance.call");
+    expect(next.params.queueAttemptId).not.toBe(call.params.queueAttemptId);
+    peer.send({ type: "instance.result", id: next.id, result: { outcome: "accepted" } });
+    expect(await (await fresh).json()).toMatchObject({ steerOutcome: "accepted" });
+  });
+  it("does not replay an uncertain promotion after disconnect or receipt retry", async () => {
+    const peer = await worker(dshCaps, "deepseek");
+    const b = await send("once only"), op = mutation(await read(), { type: "steer", messageId: b.id, targetId: "active" });
+    const request = post(op);
+    await peer.next("instance.call");
+    peer.ws.terminate();
+    expect(await (await request).json()).toMatchObject({ steerOutcome: "unknown", items: [] });
+    const replacement = await worker(dshCaps, "deepseek");
+    expect(await (await post(op)).json()).toMatchObject({ steerOutcome: "unknown", items: [] });
+    expect(await new HubPromptQueue(hub.store).claim("bot", true, true)).toEqual([]);
+    expect(replacement.frames.filter(frame => frame.method === "steer")).toHaveLength(0);
+  });
+  it("never promotes a claimed, paused, quoted or command-barrier message", async () => {
+    await worker(dshCaps, "deepseek");
+    const first = await send("first");
+    const old = mutation(await read(), { type: "steer", messageId: first.id, targetId: "active" });
+    expect((await new HubPromptQueue(hub.store).take("bot", chatId, () => true))?.id).toBe(first.id);
+    expect(await (await post(old)).json()).toMatchObject({ error: "queue_already_dispatched" });
+    const paused = await send("paused");
+    await change({ type: "pause", messageId: paused.id });
+    await send("quoted", { replyTo: first.id });
+    await send("/new"); await send("after a barrier");
+    expect((await read()).items.some(item => item.canSteer)).toBe(false);
+    expect((await post(mutation(await read(), { type: "steer", messageId: paused.id, targetId: "active" }))).status).toBe(409);
+  });
+  it("recovers a crashed promotion as uncertain without blocking the remaining queue", async () => {
+    const q = new HubPromptQueue(hub.store, undefined, async () => { throw new Error("worker gone"); });
+    await hub.store.db.run("UPDATE bots SET engine='deepseek' WHERE id='bot'");
+    await q.registerWorker("bot", true);
+    const a = await send("once only"), b = await send("follow-up");
+    const request = mutation(await q.read("owner", "bot", chatId), { type: "steer", messageId: a.id, targetId: "active" });
+    vi.spyOn(hub.store, "finishSteering").mockRejectedValueOnce(new Error("simulate interrupted settlement"));
+    await expect(q.mutate("owner", chatId, request)).rejects.toThrow("simulate interrupted settlement");
+    await hub.store.recoverSteering();
+    const retry = await q.mutate("owner", chatId, request);
+    expect(retry.steerOutcome).toBe("unknown");
+    expect(retry.items.map(item => item.message.id)).toEqual([b.id]);
+    const history = await hub.store.snapshot("owner", chatId);
+    expect(history.messages.find(message => message.id === a.id)?.blocks).toContainEqual(expect.objectContaining({ type: "steering", fromQueue: true, outcome: "unknown" }));
+    expect((await q.take("bot", chatId, () => true))?.id).toBe(b.id);
+  });
+  it("keeps attachments, workflow inputs and open panels out of plain-text steering", async () => {
+    await worker(dshCaps, "deepseek");
+    await hub.store.db.run("INSERT INTO attachments VALUES('attachment',?,'owner',?,3,'application/pdf','file.pdf','attachment.blob',1,?)", [chatId, "a".repeat(64), Date.now()]);
+    await send("attachment", { attachments: ["attachment"] });
+    const task = await send("workflow task");
+    await hub.store.db.run("UPDATE messages SET teamwork_background=1 WHERE id=?", [task.id]);
+    const target = { deviceId: "device", windowId: "main" };
+    await hub.store.sendMessage("owner", { conversationId: chatId, clientMsgId: "open_panel", text: "whiteboard", attachments: [],
+      workbench: { target: { ...target, tabId: "board" }, kind: "whiteboard" } });
+    await hub.store.sendMessage("owner", { conversationId: chatId, clientMsgId: "opener_only", text: "plain", attachments: [],
+      workbench: { target, openTarget: target } });
+    const snapshot = await read();
+    expect(snapshot.items.map(item => !!item.canSteer)).toEqual([false, false, false, true]);
+    for (const item of snapshot.items.slice(0, 3)) {
+      expect((await post(mutation(snapshot, { type: "steer", messageId: item.message.id, targetId: "active" }))).status).toBe(409);
+    }
+  });
+  it("hides promotion for older DeepSeek workers", async () => {
+    await worker([PROMPT_QUEUE_CAPABILITY, PROMPT_QUEUE_PULL_CAPABILITY], "deepseek");
+    const first = await send("first");
+    const snapshot = await read();
+    expect(snapshot.items[0]?.canSteer).toBeUndefined();
+    expect((await post(mutation(snapshot, { type: "steer", messageId: first.id, targetId: "active" }))).status).toBe(409);
+  });
 
   it("keeps personal deletion separate from cancellation without exposing hidden queue text", async () => {
     const peer = await worker(); const active = await send("Running"); await waitSent(peer, 1);

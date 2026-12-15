@@ -114,8 +114,8 @@ export function useSteeringCapability(connection: HubConnection, conversationId:
   return status === "online" && active && supported?.scope === scope ? { supported: supported.value, sendBehavior: supported.sendBehavior, nativeInput: supported.nativeInput, targetId: supported.targetId, idle: supported.idle } : { supported: false };
 }
 
-export function PromptQueue({ connection, conversationId, botId, phone, active, available, online, cacheRevision, messageCount, locate }: {
-  connection: HubConnection; conversationId: string; botId: string; phone: boolean; active: boolean; available: boolean; online: boolean; cacheRevision: number;
+export function PromptQueue({ steerTargetId, connection, conversationId, botId, phone, active, available, online, cacheRevision, messageCount, locate }: {
+  steerTargetId?: string; connection: HubConnection; conversationId: string; botId: string; phone: boolean; active: boolean; available: boolean; online: boolean; cacheRevision: number;
   /** How many messages the conversation shows: it changes when one arrives or leaves, which is when the queue changes. */
   messageCount: number;
   locate: (conversationId: string, messageId: string) => void;
@@ -213,6 +213,11 @@ export function PromptQueue({ connection, conversationId, botId, phone, active, 
       if (lifetime.signal.aborted) return;
       applySnapshot(next); setError(""); setPending(undefined); setCancellation(undefined);
       if (operation.action.type === "edit") { setEdit(undefined); setNotice({ text: t("待执行消息已更新") }); }
+      else if (operation.action.type === "steer") {
+        if (next.steerOutcome === "accepted") setNotice({ text: t("当前任务已接收补充，不再排队。") });
+        else if (next.steerOutcome === "rejected") setNotice({ text: t("当前任务未接收，将按原顺序执行。") });
+        else setError(t("无法确认补充是否送达，未自动重发。请先核对原对话。"));
+      }
       else if (operation.action.type === "cancel") setNotice({ text: t("已取消这条待执行消息，当前任务不受影响。") });
       else if (operation.action.type === "pause") setNotice({ text: t("已暂停这条消息，后面的消息会继续执行。") });
       else if (operation.action.type === "resume") setNotice({ text: t("已恢复排队，将按顺序执行。") });
@@ -309,6 +314,9 @@ export function PromptQueue({ connection, conversationId, botId, phone, active, 
             <div className="prompt-queue-actions">
               {pauseState(item.message.id) && <button type="button" className="prompt-queue-toggle" aria-label={item.paused ? t("开始第 {0} 条消息", index + 1) : t("暂停第 {0} 条消息", index + 1)} disabled={!canAct} onClick={() => void togglePause(item.message.id)}>{item.paused ? <Play size={15}/> : <Pause size={15}/>}<span>{item.paused ? t("开始") : t("暂停")}</span></button>}
               {item.canMove && snapshot?.capabilities.reorder && <><button type="button" className="prompt-queue-step" aria-label={t("上移第 {0} 条消息", index + 1)} disabled={!up} onClick={() => up && move(item.message.id, up.beforeId)}><ArrowUp size={16}/><span>{t("上移")}</span></button><button type="button" className="prompt-queue-step" aria-label={t("下移第 {0} 条消息", index + 1)} disabled={!down} onClick={() => down && move(item.message.id, down.beforeId)}><ArrowDown size={16}/><span>{t("下移")}</span></button></>}
+              {item.canSteer && steerTargetId && <button type="button" className="prompt-queue-steer"
+                aria-label={t("将第 {0} 条消息补充到当前任务", index + 1)} disabled={!canAct || !!edit || !!cancellation}
+                onClick={() => void mutate({ type: "steer", messageId: item.message.id, targetId: steerTargetId })}>{t("补充到当前任务")}</button>}
               {item.canEdit && snapshot?.capabilities.edit && <button type="button" aria-label={t("编辑第 {0} 条消息", index + 1)} disabled={!canAct || !!edit} onClick={() => { setEdit({ id: item.message.id, text: textOnly(item.message), revision: snapshot!.revision }); setCancellation(undefined); setError(""); }}><Pencil size={15}/><span>{t("编辑")}</span></button>}
               {item.canCancel && snapshot?.capabilities.cancel && <button type="button" aria-label={t("取消第 {0} 条待执行消息", index + 1)} disabled={!canAct || !!edit} onClick={() => setCancellation({ id: item.message.id, revision: snapshot!.revision })}><Trash2 size={15}/><span>{t("取消排队")}</span></button>}
             </div>
