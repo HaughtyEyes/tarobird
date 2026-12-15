@@ -283,6 +283,27 @@
     height: var(--conversation-bar-height, 48px);
   }
 
+  /* Windows has no traffic lights. Keep the mark in the existing drag
+     strip and use the same horizontal center as the view buttons. */
+  :root[data-window-chrome=windows-overlay][data-desktop-layout=modern]:not([data-palette=cli]) {
+    & .desktop-nav-rail-drag {
+      display: grid;
+      place-items: center;
+      width: var(--desktop-rail-open-width);
+    }
+    & .desktop-nav-rail-drag::before {
+      content: "";
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: url("./brand/apple-touch-icon.png") center / cover no-repeat;
+      pointer-events: none;
+    }
+    & .sidebar-list-column > .brand .wordmark-icon-sidebar {
+      display: none;
+    }
+  }
+
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-nav {
     display: flex;
     flex-direction: column;
