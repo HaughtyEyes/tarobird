@@ -25,7 +25,7 @@ export function classifyCoreTurnTermination(error: unknown, signal: AbortSignal 
   if (idleMatch) {
     return { kind: "idle_timeout", minutes: Math.max(0, Math.round(Number.parseFloat(idleMatch[1] ?? "0")) || 0) };
   }
-  const runtimeLimitMatch = !/waiting for office_(?:render|convert|recalculate);/i.test(text)
+  const runtimeLimitMatch = !/waiting for (?:office|document)_(?:render|convert|recalculate);/i.test(text)
     ? text.match(/\b(?:turn|swarm) timed out after\s+(\d+(?:\.\d+)?)\s*minute/)
     : null;
   if (runtimeLimitMatch) {

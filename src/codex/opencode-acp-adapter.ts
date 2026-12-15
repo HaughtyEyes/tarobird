@@ -485,6 +485,11 @@ function readAcpErrorMessage(error: unknown): string {
   return String(error);
 }
 
+function asAcpError(error: unknown): Error {
+  if (error instanceof Error && !(error instanceof RequestError)) return error;
+  return new Error(readAcpErrorMessage(error), { cause: error });
+}
+
 function isMissingSessionError(error: unknown): boolean {
   const msg = readAcpErrorMessage(error);
   if (error instanceof RequestError && error.code === -32002) {
@@ -1223,7 +1228,14 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     while (true) {
       const inflight = this.pendingWorkers.get(sessionKey);
       if (inflight) {
-        const awaited = await inflight;
+        let awaited: Worker;
+        try {
+          awaited = await inflight;
+        } catch (error) {
+          if (error instanceof EngineTurnCancelledError && !input.abortSignal?.aborted
+            && this.pendingWorkers.get(sessionKey) !== inflight) continue;
+          throw error;
+        }
         if (!awaited.removed && !awaited.closing && !awaited.exited) {
           if (awaited.launchKey === launchKey) return awaited;
           if (awaited.turn || awaited.reserved) {
@@ -1494,7 +1506,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       return worker;
     } catch (error) {
       worker.rejectStart = undefined;
-      const base = error instanceof Error ? error : new Error(readAcpErrorMessage(error));
+      const base = asAcpError(error);
       const normalized = base instanceof EngineTurnCancelledError ? base : this.withStderr(worker, base);
       await this.closeWorker(worker, normalized);
       input.onPreInputStartupFailure?.(normalized);
@@ -1820,7 +1832,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
           );
         };
         if (input.abortSignal.aborted) {
-          onAbort();
+          this.settleTurn(turn, new EngineTurnCancelledError(STOPPED_BY_USER));
           return;
         }
         input.abortSignal.addEventListener("abort", onAbort, { once: true });
@@ -1898,7 +1910,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
             this.settleTurn(turn, withFailedTurnUsage(reason, usage));
             return;
           }
-          const base = error instanceof Error ? error : new Error(readAcpErrorMessage(error));
+          const base = asAcpError(error);
           const wrapped = turn.toolSeen || turn.text.trim()
             ? new EngineIncompleteResponseError(base.message, "interrupted")
             : this.withStderr(worker, base);
@@ -2076,7 +2088,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         if (input.throwOnError) throw new EngineSteeringRejectedError("unsupported");
         return false;
       }
-      if (input.throwOnError) throw error instanceof Error ? error : new Error(readAcpErrorMessage(error));
+      if (input.throwOnError) throw asAcpError(error);
       return false;
     }
   }
@@ -2721,6 +2733,8 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     if (!worker.sessionId || worker.removed || worker.closing) return;
     if (kind !== "agent_message_chunk" && kind !== "agent_thought_chunk" && kind !== "tool_call" && kind !== "tool_call_update" && kind !== "usage_update") return;
     if (kind === "usage_update" && !worker.wake) return;
+    if ((kind === "tool_call" || kind === "tool_call_update") && typeof update.toolCallId === "string"
+      && worker.finishedTools.has(update.toolCallId)) return;
     const wake = worker.wake ??= {
       text: "",
       openTools: new Set(),
@@ -3696,8 +3710,10 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       }
     })();
     this.sideDisposers.add(dispose);
-
+    const abortStartup = () => rejectFailure(new EngineTurnCancelledError(STOPPED_BY_USER));
+    input.abortSignal?.addEventListener("abort", abortStartup, { once: true });
     try {
+      input.abortSignal?.throwIfAborted();
       const initialized = await withTimeout(
         Promise.race([
           connection.agent.request(acpMethods.agent.initialize, {
@@ -3736,11 +3752,11 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         const modelOpt = findConfigOption(options, "model", "model");
         if (modelOpt && modelOpt.currentValue !== runtimeConfig.model) {
           const res = await withTimeout(
-            connection.agent.request(acpMethods.agent.session.setConfigOption, {
+            Promise.race([connection.agent.request(acpMethods.agent.session.setConfigOption, {
               sessionId: forkId,
               configId: modelOpt.id,
               value: runtimeConfig.model,
-            }),
+            }), failurePromise]),
             this.initializeTimeoutMs,
             "OpenCode side model config timed out",
           );
@@ -3754,11 +3770,11 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         const targetEffort = toOpenCodeEffort(runtimeConfig.effort);
         if (effortOpt && effortOpt.currentValue !== targetEffort && (!effortOpt.options.length || effortOpt.options.some((opt) => opt.value === targetEffort))) {
           const res = await withTimeout(
-            connection.agent.request(acpMethods.agent.session.setConfigOption, {
+            Promise.race([connection.agent.request(acpMethods.agent.session.setConfigOption, {
               sessionId: forkId,
               configId: effortOpt.id,
               value: targetEffort,
-            }),
+            }), failurePromise]),
             this.initializeTimeoutMs,
             "OpenCode side effort config timed out",
           );
@@ -3772,11 +3788,11 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         if (modeOpt && modeOpt.options.some((opt) => opt.value === "plan")) {
           if (modeOpt.currentValue !== "plan") {
             await withTimeout(
-              connection.agent.request(acpMethods.agent.session.setConfigOption, {
+              Promise.race([connection.agent.request(acpMethods.agent.session.setConfigOption, {
                 sessionId: forkId,
                 configId: modeOpt.id,
                 value: "plan",
-              }),
+              }), failurePromise]),
               this.initializeTimeoutMs,
               "OpenCode side plan mode timed out",
             );
@@ -3789,6 +3805,8 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       await dispose().catch(() => undefined);
       if (isMissingSessionError(error)) throw new Error("no_main_session");
       throw error;
+    } finally {
+      input.abortSignal?.removeEventListener("abort", abortStartup);
     }
 
     const sideSessionId = forkId!;
@@ -3880,7 +3898,9 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     const proc = worker && !worker.removed
       ? {
           exited: observeEngineProcessExit(worker.child),
-          stop: () => this.closeWorker(worker, new Error("Session restarted"), { graceMs: 1_000 }),
+          stop: () => worker.exited ? undefined : worker.removed
+            ? this.killProcessTreeFn(worker.child.pid, { graceMs: 1_000 })
+            : this.closeWorker(worker, new Error("Session restarted"), { graceMs: 1_000 }),
         }
       : undefined;
     return this.restarts.close(sessionId, proc, options?.beforeStop);

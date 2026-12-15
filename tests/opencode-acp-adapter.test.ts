@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
+import { PassThrough } from "node:stream";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { engineTaskSnapshotSchema } from "../src/client-protocol/engine-tasks.js";
@@ -18,6 +19,7 @@ import { classifyCoreTurnTermination } from "../src/core/message-handler.js";
 import {
   buildOpenCodeConfigContent,
   OpenCodeAcpAdapter,
+  type OpenCodeAcpAdapterOptions,
   type OpenCodeAcpChildProcess,
 } from "../src/codex/opencode-acp-adapter.js";
 import type { GatewayChannel } from "../src/gateway/channel.js";
@@ -1207,6 +1209,116 @@ async function createMockOpenCodeCli(dir: string): Promise<string> {
   return scriptPath;
 }
 
+type TestAcpRequest = { id?: number; method: string; params?: Record<string, unknown> };
+
+class TestOpenCodeChild extends EventEmitter {
+  readonly stdin = new PassThrough();
+  readonly stdout = new PassThrough();
+  readonly stderr = new PassThrough();
+  readonly requests: TestAcpRequest[] = [];
+  exitCode: number | null = null;
+
+  constructor(
+    readonly pid: number,
+    private readonly onRequest: (child: TestOpenCodeChild, request: TestAcpRequest) => boolean,
+  ) {
+    super();
+    let input = "";
+    this.stdin.setEncoding("utf8").on("data", (chunk: string) => {
+      input += chunk;
+      const lines = input.split("\n");
+      input = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const request = JSON.parse(line) as TestAcpRequest;
+        this.requests.push(request);
+        if (this.onRequest(this, request)) continue;
+        switch (request.method) {
+          case "initialize":
+            this.reply(request, {
+              protocolVersion: 1,
+              agentCapabilities: { sessionCapabilities: { close: {}, resume: {}, fork: {}, delete: {} } },
+              _meta: { steering: { supported: true } },
+            });
+            break;
+          case "session/new":
+            this.reply(request, { sessionId: "ses_wire_main" });
+            break;
+          case "session/fork":
+            this.reply(request, { sessionId: "ses_wire_side" });
+            break;
+          case "session/prompt":
+            this.update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Wire reply." } });
+            this.reply(request, { stopReason: "end_turn" });
+            break;
+          default:
+            this.reply(request, {});
+        }
+      }
+    });
+  }
+
+  private send(message: object): void {
+    queueMicrotask(() => {
+      if (this.exitCode === null) this.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+    });
+  }
+
+  reply(request: TestAcpRequest, result: object): void {
+    if (request.id !== undefined) this.send({ id: request.id, result });
+  }
+
+  error(request: TestAcpRequest, error: object): void {
+    this.send({ id: request.id, error });
+  }
+
+  update(update: object): void {
+    this.send({ method: "session/update", params: { sessionId: "ses_wire_main", update } });
+  }
+
+  exit(code = 0, { keepStreamsOpen = false } = {}): void {
+    if (this.exitCode !== null) return;
+    this.exitCode = code;
+    this.emit("exit", code, null);
+    if (!keepStreamsOpen) this.closeStreams();
+  }
+
+  closeStreams(): void {
+    if (this.stdout.writableEnded) return;
+    this.stdout.end();
+    this.stderr.end();
+    this.emit("close", this.exitCode, null);
+  }
+}
+
+async function wireOpenCode(
+  onRequest: (child: TestOpenCodeChild, request: TestAcpRequest) => boolean = () => false,
+  options: Partial<OpenCodeAcpAdapterOptions> = {},
+) {
+  const dir = await makeTempDir("oc-wire-regression-");
+  const children: TestOpenCodeChild[] = [];
+  const killed: Array<number | undefined> = [];
+  const adapter = new OpenCodeAcpAdapter("fake-opencode", {
+    workspacePath: dir,
+    mcpServers: [],
+    idleSweepIntervalMs: 0,
+    closeTimeoutMs: 100,
+    initializeTimeoutMs: 600,
+    cancelGraceMs: 75,
+    spawnFn: () => {
+      const child = new TestOpenCodeChild(900 + children.length, onRequest);
+      children.push(child);
+      return child;
+    },
+    killProcessTreeFn: pid => {
+      killed.push(pid);
+      children.find(child => child.pid === pid)?.exit();
+    },
+    ...options,
+  });
+  return { adapter, children, killed };
+}
+
 afterEach(async () => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()!;
@@ -1343,6 +1455,163 @@ describe("buildOpenCodeConfigContent", () => {
 });
 
 describe("OpenCodeAcpAdapter", () => {
+  it("ignores a late retired tool call without suppressing the next native wake", async () => {
+    const { adapter, children } = await wireOpenCode((child, request) => {
+      if (request.method !== "session/prompt") return false;
+      child.update({ sessionUpdate: "tool_call", toolCallId: "retired", title: "Read", status: "in_progress" });
+      child.update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "First reply." } });
+      child.reply(request, { stopReason: "end_turn" });
+      return true;
+    }, { wakeQuietMs: 20 });
+    const events: EngineStreamEvent[] = [];
+    try {
+      await expect(adapter.sendUserMessage("tarobot-wire", { text: "first", onEngineEvent: e => { events.push(e); } }))
+        .resolves.toMatchObject({ text: "First reply." });
+      const child = children[0]!;
+      child.update({ sessionUpdate: "tool_call", toolCallId: "retired", title: "Late read", status: "in_progress" });
+      child.update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Real wake." } });
+      await expect.poll(() => events.filter(e => e.type === "task_notification"), { timeout: 500 })
+        .toMatchObject([{ text: "Real wake." }]);
+      expect(adapter.hasPendingNativeWork()).toBe(false);
+    } finally {
+      await adapter.destroy();
+    }
+  });
+
+  it("signals the captured process again when restart exit has not been confirmed", async () => {
+    const killed: Array<number | undefined> = [];
+    const { adapter, children } = await wireOpenCode(undefined, {
+      killProcessTreeFn: pid => {
+        killed.push(pid);
+        if (killed.length === 2) children[0]!.exit();
+      },
+    });
+    try {
+      const { sessionId } = await adapter.sendUserMessage("tarobot-wire", { text: "seed" });
+      vi.useFakeTimers();
+      const first = adapter.restartSession(sessionId!);
+      await vi.advanceTimersByTimeAsync(8_000);
+      await expect(first).resolves.toEqual({ outcome: "exit_unconfirmed" });
+      expect(killed).toEqual([children[0]!.pid]);
+      const retry = adapter.restartSession(sessionId!);
+      await vi.advanceTimersByTimeAsync(8_000);
+      await expect(retry).resolves.toEqual({ outcome: "closed" });
+      expect(killed).toEqual([children[0]!.pid, children[0]!.pid]);
+      expect(children).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+      children[0]?.exit();
+      await adapter.destroy();
+    }
+  });
+
+  it("isolates the next message from a cancelled cold startup", async () => {
+    const { adapter, children } = await wireOpenCode((child, request) => child.pid === 900 && request.method === "initialize");
+    try {
+      const stop = new AbortController();
+      const first = adapter.sendUserMessage("tarobot-wire", { text: "cancelled", abortSignal: stop.signal });
+      void first.catch(() => undefined);
+      await expect.poll(() => children[0]?.requests[0]?.method).toBe("initialize");
+      const next = adapter.sendUserMessage("tarobot-wire", {
+        text: "next",
+        onTurnConfigCaptured: () => stop.abort(),
+      });
+      void next.catch(() => undefined);
+      await expect(first).rejects.toBeInstanceOf(EngineTurnCancelledError);
+      await expect(next).resolves.toMatchObject({ text: "Wire reply." });
+      expect(children).toHaveLength(2);
+      expect(children[0]!.requests.map(r => r.method)).toEqual(["initialize"]);
+      expect(children[1]!.requests.filter(r => r.method === "session/prompt")).toHaveLength(1);
+    } finally {
+      await adapter.destroy();
+    }
+  });
+
+  it.each(["initialize", "session/prompt", "_session/steering"])("preserves ACP error details from %s", async method => {
+    const { adapter, children } = await wireOpenCode((child, request) => {
+      if (request.method === method) {
+        child.error(request, { code: -32603, message: "Internal error", data: { details: "OpenCode rate limit exceeded" } });
+        return true;
+      }
+      return method === "_session/steering" && request.method === "session/prompt";
+    });
+    const result = adapter.sendUserMessage("tarobot-wire", { text: "test error" });
+    void result.catch(() => undefined);
+    try {
+      if (method === "_session/steering") {
+        await expect.poll(() => children[0]?.requests.some(r => r.method === "session/prompt")).toBe(true);
+        await expect(adapter.steerActiveTurn("ses_wire_main", { text: "steer", throwOnError: true }))
+          .rejects.toThrow("OpenCode rate limit exceeded");
+      } else {
+        await expect(result).rejects.toThrow("OpenCode rate limit exceeded");
+      }
+    } finally {
+      await adapter.destroy();
+    }
+  });
+
+  it("cancels at input commit without sending a prompt or stopping the idle process", async () => {
+    const { adapter, children, killed } = await wireOpenCode();
+    try {
+      await adapter.sendUserMessage("tarobot-wire", { text: "seed" });
+      const child = children[0]!;
+      const before = child.requests.length;
+      const stop = new AbortController();
+      await expect(adapter.sendUserMessage("ses_wire_main", {
+        text: "cancelled",
+        abortSignal: stop.signal,
+        assertBeforeInputCommit: () => stop.abort(),
+      })).rejects.toBeInstanceOf(EngineTurnCancelledError);
+      expect(child.requests.slice(before)).toEqual([]);
+      expect(killed).toEqual([]);
+      await expect(adapter.sendUserMessage("ses_wire_main", { text: "next" }))
+        .resolves.toMatchObject({ text: "Wire reply." });
+      expect(children).toHaveLength(1);
+    } finally {
+      await adapter.destroy();
+    }
+  });
+
+  it.each(["abort during initialize", "exit during plan config"])("settles side-session startup on %s", async scenario => {
+    const aborting = scenario === "abort during initialize";
+    const blockedMethod = aborting ? "initialize" : "session/set_config_option";
+    const { adapter, children, killed } = await wireOpenCode((child, request) => {
+      if (request.method === blockedMethod) return true;
+      if (request.method !== "session/fork") return false;
+      child.reply(request, {
+        sessionId: "ses_wire_side",
+        configOptions: [{
+          type: "select",
+          id: "mode",
+          name: "Mode",
+          category: "mode",
+          currentValue: "build",
+          options: [{ value: "build", name: "Build" }, { value: "plan", name: "Plan" }],
+        }],
+      });
+      return true;
+    });
+    try {
+      const stop = new AbortController();
+      const side = adapter.openSideSession({ sourceSessionId: "ses_wire_main", abortSignal: stop.signal });
+      let result: unknown;
+      void side.then(value => { result = value; }, error => { result = error; });
+      await expect.poll(() => children[0]?.requests.some(r => r.method === blockedMethod)).toBe(true);
+      if (aborting) stop.abort();
+      // A descendant holding the pipe can delay EOF beyond the process exit.
+      else children[0]!.exit(1, { keepStreamsOpen: true });
+      await expect.poll(() => result, { timeout: 200 }).toMatchObject({
+        message: aborting ? "Task was stopped by user" : "OpenCode side process exited",
+      });
+      expect(killed).toEqual([children[0]!.pid]);
+      expect(children[0]!.requests.some(r => r.method === "session/prompt")).toBe(false);
+    } finally {
+      children[0]?.exit();
+      children[0]?.closeStreams();
+      await adapter.destroy();
+    }
+  });
+
   it("streams thinking, tools, unified diffs, plan, usage/cost, attachments, MCP and advertised commands", async () => {
     const dir = await makeTempDir("oc-adapter-1-");
     const cli = await createMockOpenCodeCli(dir);

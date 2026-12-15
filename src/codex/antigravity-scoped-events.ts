@@ -639,7 +639,7 @@ export class AntigravityScopedMonitor {
         }
       }
 
-      if (wfStatus !== "running" || now - wf.lastChangeAt > MAX_MONITOR_IDLE_MS) {
+      if (wfStatus !== "running") {
         wf.closed = true;
         this.retireWorkflow(wf.taskKey, wfStatus);
       }
@@ -725,6 +725,16 @@ export class AntigravityScopedMonitor {
         this.emitScoped(child, { type: "scope_status", status: "unknown" });
         this.retireChild(child.conversationId);
       }
+    }
+
+    // Agents can keep streaming without rewriting the parent task log. Check
+    // for idle workflows only after this poll has processed those transcripts.
+    for (const wf of this.workflows.values()) {
+      if (wf.closed || now - wf.lastChangeAt <= MAX_MONITOR_IDLE_MS) continue;
+      if ([...this.children.values()].some(child => !child.closed && child.workflowTaskKey === wf.taskKey
+        && now - child.lastChangeAt <= MAX_MONITOR_IDLE_MS)) continue;
+      wf.closed = true;
+      this.retireWorkflow(wf.taskKey, wf.status);
     }
   }
 

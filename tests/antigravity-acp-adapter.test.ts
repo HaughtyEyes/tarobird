@@ -94,6 +94,7 @@ class FakeAgyServer {
   readonly pendingPrompts = new Map<number | string, JsonRpcMessage>();
   answerClose = true;
   answerInitialize = true;
+  answerResume = true;
   promptCapabilities: { image?: boolean; audio?: boolean; embeddedContext?: boolean } = { image: true, audio: false, embeddedContext: true };
   supportsFork = false;
   historyWorkspace = "/tmp/agy-workspace";
@@ -218,6 +219,7 @@ class FakeAgyServer {
     }
     if (message.method === "session/new") { this.respond(message, this.sessionResult()); return; }
     if (message.method === "session/resume") {
+      if (!this.answerResume) return;
       this.sessionId = String(message.params?.sessionId);
       this.respond(message, { ...this.sessionResult(), sessionId: undefined });
       return;
@@ -388,6 +390,35 @@ describe("Antigravity native conversation history", () => {
     expect(helpers.filter(server => server.requests("session/load").some(request => request.params?.sessionId === SESSION_B))).toHaveLength(1);
     expect(helpers.flatMap(server => [...server.prompts, ...server.requests("session/set_mode"), ...server.requests("session/set_config_option")])).toHaveLength(0);
     expect(harness.spawnCalls.slice(1).every(call => !call.args.includes("--dangerously-skip-permissions"))).toBe(true);
+  });
+
+  it("blocks idle drain and history fork while a completed launch still has an active scope", async () => {
+    const harness = createHarness(server => { server.supportsFork = true; });
+    const brainDir = await mkdtemp(path.join(os.tmpdir(), "agy-scope-guard-"));
+    tempRoots.push(brainDir);
+    const adapter = track(await adapterFor(harness, undefined, { brainDir }));
+    const reply = adapter.sendUserMessage(SESSION_A, { text: "delegate", files: [], onEngineEvent: () => undefined });
+    await waitFor(() => harness.children[0]?.server.prompts.length === 1);
+    const server = harness.children[0]!.server;
+    server.sendUpdate({ sessionUpdate: "tool_call", name: "invoke_subagent", toolCallId: "launch", title: "Delegate", status: "in_progress" });
+    server.sendUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "launch",
+      status: "completed",
+      rawOutput: { conversationId: "synthetic-scope-child" },
+    });
+    server.text("Delegated.");
+    server.respondPrompt();
+    await expect(settleWithin(reply)).resolves.toMatchObject({ text: "Delegated." });
+    const worker = adapter["workers"].get(SESSION_A)!;
+    expect(worker.tools.size).toBe(0);
+    expect(worker.scopedMonitor?.hasActiveScopes()).toBe(true);
+    expect.soft(adapter.hasPendingNativeWork()).toBe(true);
+    await expect(adapter.forkHistory(SESSION_A)).resolves.toEqual({ outcome: "rejected", reason: "background_work" });
+    expect(harness.children).toHaveLength(1);
+
+    await worker.scopedMonitor!.close();
+    expect(adapter.hasPendingNativeWork()).toBe(false);
   });
 
   it("leaves old ACP and an unsupported anchor disabled without opening a source", async () => {
@@ -1601,6 +1632,31 @@ describe("AntigravityAcpAdapter cleanup", () => {
     await waitFor(() => harness.log.includes("kill:900"));
   });
 
+  it("starts the next message independently while a cancelled cold resume is closing", async () => {
+    const harness = createHarness((server, index) => {
+      if (index === 0) {
+        server.answerResume = false;
+        server.answerClose = false;
+      }
+    });
+    const adapter = track(await adapterFor(harness, undefined, { closeTimeoutMs: 150 }));
+    const stop = new AbortController();
+    const first = adapter.sendUserMessage(SESSION_A, { text: "cancelled", files: [], abortSignal: stop.signal });
+    await waitFor(() => harness.children[0]?.server.requests("session/resume").length === 1);
+    stop.abort();
+    await expect(first).rejects.toThrow("Task was stopped by user");
+    expect(harness.log).not.toContain("kill:900");
+
+    const next = adapter.sendUserMessage(SESSION_A, { text: "next", files: [] });
+    const result = settleWithin(next);
+    void result.catch(() => undefined);
+    await Promise.race([result, waitFor(() => harness.children[1]?.server.prompts.length === 1)]);
+    harness.children[1]!.server.text("Next reply.");
+    harness.children[1]!.server.respondPrompt();
+    await expect(result).resolves.toMatchObject({ text: "Next reply." });
+    expect(harness.children[0]!.server.prompts).toHaveLength(0);
+  });
+
   it("destroy does not wait for an agy acp that never finishes starting", async () => {
     const harness = createHarness((server) => { server.answerInitialize = false; });
     const adapter = await adapterFor(harness);
@@ -1773,6 +1829,19 @@ describe("AntigravityAcpAdapter idle wake-up", () => {
     server.sendUpdate({ sessionUpdate: "tool_call", toolCallId: "call_bg", name: "run_command", kind: "execute", title: "sleep 10 && echo BG_OK", status: "in_progress", rawInput: { CommandLine: "sleep 10 && echo BG_OK", WaitMsBeforeAsync: 500 } });
   };
   const notifications = (events: EngineStreamEvent[]) => events.filter((event) => event.type === "task_notification");
+
+  it.each([
+    { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } },
+    { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "  " } },
+    { sessionUpdate: "tool_call_update", toolCallId: "orphan-without-status" },
+  ])("settles an idle wake after $sessionUpdate without emitting a reply", async (update) => {
+    const { adapter, events, server } = await finishedTurn();
+    expect(adapter.hasPendingNativeWork()).toBe(false);
+    server.sendUpdate(update);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await expect.poll(() => adapter.hasPendingNativeWork(), { timeout: 500 }).toBe(false);
+    expect(notifications(events)).toEqual([]);
+  });
 
   it("delivers output pushed to an idle session after a background command as a follow-up of the turn that started it", async () => {
     const { events, server } = await finishedTurn(backgroundCommand);
