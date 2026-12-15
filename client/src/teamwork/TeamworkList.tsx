@@ -95,6 +95,7 @@ export function useTeamworkSidebarLists(sources: readonly TeamworkListSource[], 
 }
 
 function StatusIndicator({ kind, label }: { kind: TeamworkSidebarStatusKind; label: string }) {
+  if (kind === "idle") return null;
   const Icon = kind === "pending" ? CircleHelp
     : kind === "failed" ? CircleAlert
       : kind === "disconnected" ? Link2Off
@@ -103,7 +104,7 @@ function StatusIndicator({ kind, label }: { kind: TeamworkSidebarStatusKind; lab
     <span className="teamwork-sidebar-indicator" data-state={kind} role="img" aria-label={label} title={label}>
       {Icon
         ? <Icon size={13} aria-hidden="true" />
-        : <span className={kind === "running" ? "agent-bus-state-dot is-running" : "teamwork-sidebar-idle-dot"} aria-hidden="true" />}
+        : <span className="agent-bus-state-dot is-running" aria-hidden="true" />}
     </span>
   );
 }

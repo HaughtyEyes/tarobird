@@ -263,6 +263,8 @@ it("shows a host prefix and typed actionable rows, and keeps the pending count w
     expect(label("approval")?.getAttribute("aria-description")).toBe("Room approval · 待你确认");
     expect(label("reply")?.getAttribute("aria-description")).toBe("Room reply · 等你回复");
     expect(label("idle")?.textContent).toContain("1 个节点 · 按次运行");
+    expect(label("idle")?.querySelector(".teamwork-sidebar-indicator")).toBeNull();
+    expect(label("question")?.querySelector('.teamwork-sidebar-indicator[data-state="pending"]')).not.toBeNull();
     expect(label("question")?.querySelector(".teamwork-sidebar-detail")?.textContent).toContain("Origin·Room question·等你回答");
     expect(cacheRead.mock.calls.map(([conversationId]) => conversationId).sort()).toEqual(["conv-approval", "conv-question"]);
     await act(async () => { (label("reply") as HTMLButtonElement).click(); });
@@ -282,7 +284,7 @@ it("shows a host prefix and typed actionable rows, and keeps the pending count w
     expect(toggle.querySelector(".teamwork-sidebar-pending-count")).toBeNull();
     expect(toggle.querySelector(".teamwork-sidebar-aggregate")).toBeNull();
 
-    // The check beside + is the count of unread completions, even when collapsed.
+    // The heading tracks unread completions even when collapsed.
     vi.useFakeTimers();
     const completed = rows.slice(0, 2).map(item => ({
       ...item, latestRun: run({ workflowId: item.id, status: "completed", finishedAt: Date.now() - 86_399_000 }),
