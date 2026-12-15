@@ -63,26 +63,23 @@ export function MobileTeamworkList({ sources, open, visible = true }: MobileTeam
   }, [retry, sources, visible]);
 
   let loading = false;
-  let failed = false;
+  let hasResult = false;
   const rows = sources.flatMap(source => {
     const { target } = source;
     const connection = target.remote && onlineTeamworkConnection(target);
-    if (!connection || connection.isClosed || connection.isAuthRejected) {
-      failed = true;
-      return [];
-    }
+    if (!connection || connection.isClosed || connection.isAuthRejected) return [];
     const snapshot = snapshots[target.key];
     if (!snapshot || snapshot.connection !== connection || snapshot.epoch !== connection.sessionEpoch) {
       loading = true;
       return [];
     }
-    if (!snapshot.items) {
-      failed = true;
-      return [];
-    }
+    if (!snapshot.items) return [];
+    // An empty list is a successful read. Other hosts can recover on the next refresh.
+    hasResult = true;
     return snapshot.items.map(workflow => ({ source, workflow, status: teamworkSidebarStatus(workflow.nodes, workflow.latestRun) }));
   }).sort((a, b) => priority[a.status.kind] - priority[b.status.kind] || b.workflow.updatedAt - a.workflow.updatedAt);
 
+  const unavailable = sources.length > 0 && !loading && !hasResult;
   return <section className="mobile-teamwork-list" aria-label={t("工作流")} aria-busy={loading}>
     {rows.length > 0 && <ul className="mobile-teamwork-rows">
       {rows.map(({ source, workflow, status }) => <li key={JSON.stringify([source.target.key, workflow.id])}>
@@ -97,12 +94,12 @@ export function MobileTeamworkList({ sources, open, visible = true }: MobileTeam
         </button>
       </li>)}
     </ul>}
-    {loading && <p className="mobile-teamwork-message" role="status">{t("正在读取工作流…")}</p>}
-    {failed && <div className="mobile-teamwork-message" role="status">
-      <p>{t(rows.length ? "部分主机的工作流暂时无法读取" : "工作流暂时无法读取")}</p>
+    {!rows.length && loading && <p className="mobile-teamwork-message" role="status">{t("正在读取工作流…")}</p>}
+    {unavailable && <div className="mobile-teamwork-message" role="status">
+      <p>{t("工作流暂时无法读取")}</p>
       <button type="button" className="mobile-teamwork-retry" onClick={() => setRetry(n => n + 1)}>{t("重试")}</button>
     </div>}
-    {!rows.length && !loading && !failed && <p className="mobile-teamwork-message" role="status">{t("暂无已保存的工作流")}</p>}
+    {!rows.length && !loading && !unavailable && <p className="mobile-teamwork-message" role="status">{t("暂无已保存的工作流")}</p>}
   </section>;
 }
 

@@ -8885,7 +8885,6 @@
   "执行主机未连接，请在主机恢复后重试。": "The execution host is offline. Try again after it reconnects.",
   "尚未确认任务是否启动。请查看运行记录后重试。": "The start has not been confirmed. Check the run history before trying again.",
   "正在读取工作流…": "Loading workflows…",
-  "部分主机的工作流暂时无法读取": "Workflows from some hosts are unavailable",
   "工作流暂时无法读取": "Workflows are unavailable",
   "暂无已保存的工作流": "No saved workflows",
   "此操作需要在电脑上确认。": "Confirm this action on a computer.",
