@@ -201,3 +201,27 @@ it("keeps Web and Desktop catalogs separate and refuses an uninitialized Desktop
   expect(new Set(starts.map(event => event.home)).size).toBe(3);
   expect(await readFile(path.join(fallbackDesktop, "profiles/desktop/cordis.patch.yml"), "utf8")).toBe("desktop");
 });
+
+it("upgrades a joined background timeout once for concurrent settings readers", async () => {
+  const f = await rereadFixture();
+  await f.setMode("delay-1200");
+  const passive = f.read(false, { deadlineMs: 800 });
+  await expect.poll(async () => (await f.starts()).length).toBe(1);
+  const settings = { deadlineMs: 5000, refreshDeadlineMs: 5000, interactive: true };
+  const [short, model, effort] = await Promise.all([passive, f.read(false, settings), f.read(true, settings)]);
+  expect(short.failureReason).toBe("timeout");
+  expect(model.status).toBe("ready");
+  expect(effort).toEqual(model);
+  expect(await f.starts()).toHaveLength(2);
+}, 15_000);
+
+it("preserves a separate query budget for two Bots sharing the same private mirror", async () => {
+  const f = await rereadFixture();
+  await f.setMode("delay-1800");
+  const other = path.join(f.workspace, "second");
+  await mkdir(other);
+  const timing = { interactive: true, deadlineMs: 3200, catalogHome: path.join(f.workspace, "mirror") };
+  const answers = await Promise.all([f.read(false, timing), discoverDeepSeekModels(f.env, other, false, timing)]);
+  expect(answers.map(answer => answer.status)).toEqual(["ready", "ready"]);
+  expect(await f.starts()).toHaveLength(2);
+}, 15_000);

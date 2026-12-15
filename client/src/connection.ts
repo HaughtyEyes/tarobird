@@ -83,7 +83,7 @@ import { isEdgeTlsRoute, isRelayRoute, orderedRoutes, localRoutesSchema, deploym
 import { HOST_CLOUDFLARE_CAPABILITY, HOST_CLOUDFLARE_PATH, HOST_CLOUDFLARE_QUICK_PATH, cloudflareQuickActionProofText, cloudflareQuickActionSchema, cloudflareUpdateProofText, cloudflareUpdateSchema, cloudflareViewSchema, type CloudflareQuickAction, type CloudflareUpdate, type CloudflareView } from "../../src/client-protocol/cloudflare.js";
 import { avatarSchema, avatarKey, profileUserSchema, type ProfileAvatar, type ProfileCache, type AvatarTarget } from "../../src/client-protocol/avatars.js";
 import { BOT_CATALOG_FAILURE_REASON_QUERY, type CreateBotInput } from "../../src/client-protocol/bots.js";
-import { DEEPSEEK_CATALOG_CLIENT_TIMEOUT_MS } from "../../src/client-protocol/deepseek-catalog-timing.js";
+import { DEEPSEEK_CATALOG_CLIENT_TIMEOUT_MS, DEEPSEEK_CATALOG_INTERACTIVE_QUERY } from "../../src/client-protocol/deepseek-catalog-timing.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { FrameReader } from "../../src/client-protocol/fragments.js";
@@ -282,13 +282,17 @@ export class HubConnection {
   }
   /** Request fresh local views without reconnecting or sending application data. */
   refreshCache(): void { this.invalidateCachedMessages(); this.update({}, true); }
+  private conversationSettingsQuery(botId: string, catalog?: { view: string; revision: string }) {
+    return !catalog && this.state.bots.some(bot => bot.id === botId && bot.engine === "deepseek")
+      ? `?${DEEPSEEK_CATALOG_INTERACTIVE_QUERY}=1` : conversationCatalogQuery(catalog);
+  }
   async setConversationModel(
     conversationId: string,
     botId: string,
     model: string,
     options?: { scope?: ConversationSettingScope; signal?: AbortSignal; catalog?: { view: string; revision: string } },
   ): Promise<Conversation> {
-    const query = conversationCatalogQuery(options?.catalog);
+    const query = this.conversationSettingsQuery(botId, options?.catalog);
     const raw = await this.http<{ conversation: unknown }>(`/api/conversations/${encodeURIComponent(conversationId)}/model${query}`, {
       method: "PUT",
       body: JSON.stringify({ botId, model, ...(options?.scope ? { scope: options.scope } : {}) }),
@@ -306,7 +310,7 @@ export class HubConnection {
     signalOrOptions?: AbortSignal | { scope?: ConversationSettingScope; signal?: AbortSignal; catalog?: { view: string; revision: string } },
   ): Promise<Conversation> {
     const opts = signalOrOptions instanceof AbortSignal ? { signal: signalOrOptions } : (signalOrOptions ?? {});
-    const query = conversationCatalogQuery(opts.catalog);
+    const query = this.conversationSettingsQuery(botId, opts.catalog);
     const raw = await this.http<{ conversation: unknown }>(`/api/conversations/${encodeURIComponent(conversationId)}/effort${query}`, {
       method: "PUT",
       body: JSON.stringify({ botId, effort, ...(opts.scope ? { scope: opts.scope } : {}) }),

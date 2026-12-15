@@ -3,6 +3,7 @@ import { conversationSettingScopeSchema, effortValueSchema } from "./effort.js";
 
 export const CONVERSATION_MODEL_CAPABILITY = "conversations.model.v1";
 
+export const DEEPSEEK_SETTINGS_CAPABILITY = "bot.deepseek-settings.v1";
 export const MODEL_REFRESH_CAPABILITY = "bot.model-refresh.v1";
 
 export const CODEX_PICKER_CATALOG_CAPABILITY = "codex.picker-catalog.v2";

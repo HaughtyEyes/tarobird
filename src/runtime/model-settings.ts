@@ -9,6 +9,7 @@ import { readModelCatalog, modelEffortChoices } from "./model-catalog.js";
 import { decodePiModel } from "../codex/pi-models.js";
 import { isValidOpenCodeModelId } from "./opencode-model-discovery.js";
 import type { CodexPickerCatalogRead } from "./codex-picker-catalog.js";
+import type { PreparedDeepSeekCatalog } from "./deepseek-settings-catalog.js";
 import { findDeepSeekModel } from "../codex/deepseek-models.js";
 
 async function readConfig(file: string): Promise<ConfigFile> {
@@ -34,6 +35,7 @@ export async function modelSettings(
   cancelOrRefresh?: boolean | CodexPickerCatalogRead | SettingsCancellation,
   refresh = false,
   writeCancellation?: SettingsCancellation,
+  prepared?: PreparedDeepSeekCatalog | null,
 ) {
   const verifiedCatalog = typeof cancelOrRefresh === "object" && "current" in cancelOrRefresh ? cancelOrRefresh : undefined;
   const cancel = writeCancellation ?? (typeof cancelOrRefresh === "object" && !("current" in cancelOrRefresh) ? cancelOrRefresh : undefined);
@@ -65,8 +67,9 @@ export async function modelSettings(
           : choice),
         status: "ready" as const,
       }
-      : await readModelCatalog(engine, process.env, workspace, fresh, {
+      : prepared?.catalog ?? await readModelCatalog(engine, process.env, workspace, fresh, {
         deepseekConfigSource: initial?.deepseekConfigSource,
+        interactiveDeepSeek: engine === "deepseek" && prepared !== null,
         reread: engine === "antigravity" && refresh,
       });
     const choices = catalog.choices;
@@ -75,6 +78,7 @@ export async function modelSettings(
       assertNotCancelled();
       const config = await readConfig(file);
       if (engine === "deepseek" && (config.deepseekConfigSource ?? "web") !== (initial?.deepseekConfigSource ?? "web")) throw new Error("model_conflict");
+      if (prepared && !await prepared.current(workspace, config.deepseekConfigSource)) throw new Error("model_conflict");
       const before = snapshot(config, engine, activeCount(), choices, verifiedCatalog?.revision);
       if (verifiedCatalog && !await verifiedCatalog.current()) throw new Error("model_conflict");
       if ((engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && (config.workspacePath ?? config.resume?.workspacePath ?? path.join(stateDir, "workspace")) !== workspace) throw new Error("model_conflict");
@@ -119,6 +123,7 @@ export async function modelSettings(
           await handle.close();
         }
         assertNotCancelled();
+        if (prepared && !await prepared.current(workspace, config.deepseekConfigSource)) throw new Error("model_conflict");
         if (verifiedCatalog && !await verifiedCatalog.current()) throw new Error("model_conflict");
         assertNotCancelled();
         const endCommit = cancel?.onCommitStart?.();

@@ -184,7 +184,9 @@ export class LocalHostClient {
     const [pathname, query] = route.split("?", 2);
     const deepseekCatalog = (method === "GET" && pathname === "/api/bots/catalog") ||
       (method === "POST" && pathname === "/api/bots" && body !== null && typeof body === "object" && "engine" in body && body.engine === "deepseek");
-    const interactiveCatalog = deepseekCatalog && new URLSearchParams(query).get(DEEPSEEK_CATALOG_INTERACTIVE_QUERY) === "1";
+    const settings = pathname?.match(/^\/api\/bots\/([A-Za-z0-9_-]+)\/(?:model|effort)$/);
+    const interactiveCatalog = (deepseekCatalog && new URLSearchParams(query).get(DEEPSEEK_CATALOG_INTERACTIVE_QUERY) === "1")
+      || (settings && this.bots.some(bot => bot.id === settings[1] && bot.engine === "deepseek"));
     const timeoutMs = route === "/api/bot-messages/local" ? BOT_LOCAL_REQUEST_TIMEOUT_MS : interactiveCatalog ? DEEPSEEK_CATALOG_CLIENT_TIMEOUT_MS : TIMEOUT_MS;
     return this.exchange<T>(route, method, payload === undefined ? undefined : Buffer.from(payload), "application/json", timeoutMs);
   }
