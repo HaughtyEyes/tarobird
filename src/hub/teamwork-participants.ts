@@ -4,7 +4,7 @@ import { CHUNK_BYTES, idSchema, textSchema } from "../client-protocol/index.js";
 import { type BotPassport, signedBotPassportSchema } from "../client-protocol/bot-messages.js";
 import { groupDiscussionPeerFileResponseSchema, groupDiscussionPeerFilesSchema } from "../client-protocol/group-discussion-peer.js";
 import { networkCanonical } from "../client-protocol/private-network.js";
-import { TEAMWORK_HANDOFF_ATTACHMENT_LIMIT, TEAMWORK_HANDOFF_PATH } from "../client-protocol/teamwork-handoff.js";
+import { TEAMWORK_HANDOFF_ATTACHMENT_LIMIT, TEAMWORK_HANDOFF_PATH, teamworkTransferBatches } from "../client-protocol/teamwork-handoff.js";
 import {
   teamworkCoordinator, teamworkParticipantId, teamworkParticipantLookup, teamworkParticipantRequest,
   type TeamworkParticipantRequest,
@@ -477,8 +477,7 @@ export class HubTeamworkParticipants {
     const workflow: TeamworkWorkflow = { ...config, id: plan.workflowId, revision: plan.revision, createdAt: 0, updatedAt: 0 };
     const conversationId = receipt.conversationId ?? await this.runner.ensureLocalConversation(userId, workflow, node, signal, false);
     const clientMsgId = messageKey(runId, node.id, step.round);
-    await save({ conversationId, conversationTitle: receipt.conversationTitle ?? node.conversationTitle,
-      lastInputClientMsgId: receipt.lastInputClientMsgId ?? clientMsgId });
+    await save({ conversationId, conversationTitle: receipt.conversationTitle ?? node.conversationTitle });
     const teamworkTurn = config.questionPolicy === "auto_resolve"
       ? { runId, nodeId: node.id, goal: plan.goal.slice(0, 1000), policy: "auto_resolve" as const } : undefined;
     // Recover the commit/receipt gap after a Host restart. No re-upload or
@@ -524,23 +523,29 @@ export class HubTeamworkParticipants {
             return true;
           });
           if (transferred.size > TEAMWORK_HANDOFF_ATTACHMENT_LIMIT) throw new HubError("teamwork_attachment_limit_exceeded", 400);
-          if (source === this.key) {
-            for (const file of files) attachments.add(await this.bots.attachments.copyToConversation(file.id, conversationId, userId));
-          } else {
-            const blocks = await receiveDiscussionFiles(this.bots.attachments, userId, conversationId, files,
-              validate, async (fileId, index) => {
-                const raw = await this.call(plan, source, { action: "file", ...ref, fileId, index }, signal);
-                return Buffer.from(groupDiscussionPeerFileResponseSchema.parse(raw).bytes, "base64");
-              });
-            for (const block of blocks) if ("attachmentId" in block) attachments.add(block.attachmentId);
-            proofs.push((files.length ? await load() : result).passport!);
+          for (const batch of teamworkTransferBatches(files)) {
+            await this.db.serial(validate);
+            if (source === this.key) {
+              for (const file of batch) attachments.add(await this.bots.attachments.copyToConversation(file.id, conversationId, userId));
+            } else {
+              const blocks = await receiveDiscussionFiles(this.bots.attachments, userId, conversationId, batch,
+                validate, async (fileId, index) => {
+                  const raw = await this.call(plan, source, { action: "file", ...ref, fileId, index }, signal);
+                  return Buffer.from(groupDiscussionPeerFileResponseSchema.parse(raw).bytes, "base64");
+                });
+              for (const block of blocks) if ("attachmentId" in block) attachments.add(block.attachmentId);
+            }
           }
+          if (source !== this.key) proofs.push((files.length ? await load() : result).passport!);
           inputs.push({ fromNode, edge, output: result.output, round: incoming.round, feedback: feedbackIds.has(edge.id) });
         }
         const text = textSchema.parse(composeTeamworkNodePrompt({
           workflowName: config.name, runId, goal: plan.goal, node, questionPolicy: config.questionPolicy,
           nodes: config.nodes, edges: config.edges, upstreamInputs: inputs,
         }));
+        // Reserving an ID before copying files made a failed transfer look
+        // like a live turn. Persist it only at the actual dispatch boundary.
+        if (!receipt.lastInputClientMsgId) await save({ lastInputClientMsgId: clientMsgId });
         const sent = await this.store.sendMessage(userId, {
           conversationId, clientMsgId, text, mentions: [node.botId], attachments: [...attachments],
           teamworkTurn, teamworkWork: work(plan), ...(!teamworkTurn ? { teamworkBackground: true as const } : {}),

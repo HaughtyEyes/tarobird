@@ -35,7 +35,8 @@ import { anySignal, timeoutSignal } from "../abort-signals.js";
 import type { HubConnection } from "../connection.js";
 import { networkCanonical } from "../../../src/client-protocol/private-network.js";
 import type { SignedBotPassport } from "../../../src/client-protocol/bot-messages.js";
-import { TEAMWORK_HANDOFF_ATTACHMENT_LIMIT, type TeamworkHandoffIntent } from "../../../src/client-protocol/teamwork-handoff.js";
+import { teamworkParticipantId } from "../../../src/client-protocol/teamwork-participant.js";
+import { TEAMWORK_HANDOFF_ATTACHMENT_LIMIT, teamworkTransferBatches, type TeamworkHandoffIntent } from "../../../src/client-protocol/teamwork-handoff.js";
 import { TEAMWORK_BACKGROUND_CAPABILITY } from "../../../src/client-protocol/teamwork-turn.js";
 import { t } from "../i18n.js";
 import { uploadFile } from "../files.js";
@@ -210,6 +211,10 @@ function extractMessageArtifacts(messages: readonly Message[], hostPublicKey: st
   return out;
 }
 
+function uniqueArtifacts(artifacts: readonly TeamworkArtifactRef[]) {
+  return new Map(artifacts.map(art => [JSON.stringify([art.hostPublicKey, art.id]), art]));
+}
+
 /** Recover an exact completed turn's files, including on devices without its local history. */
 async function readRetryArtifacts(
   connection: HubConnection,
@@ -218,6 +223,7 @@ async function readRetryArtifacts(
   hostPublicKey: string,
   replyId: string,
   signal: AbortSignal,
+  participant?: { inputId?: string; verifyReplies: boolean },
 ): Promise<TeamworkArtifactRef[]> {
   const belongsToBot = (message: Message) => message.conversationId === conversationId &&
     message.authorType === "bot" && message.authorId === botId && message.status === "complete" && !isQuestionFormMessage(message);
@@ -226,7 +232,9 @@ async function readRetryArtifacts(
     const boundTo = teamworkConfirmationSources(message.blocks);
     return sources.every(id => boundTo.includes(id));
   };
-  const cached = await connection.cache.messages(conversationId).catch(() => []);
+  // A partial cache can contain the parent and final text but omit a sibling
+  // file message. For a participant retry, page back to the original input.
+  const cached = participant ? [] : await connection.cache.messages(conversationId).catch(() => []);
   const cachedReply = cached.find(message => message.id === replyId && belongsToBot(message));
   const cachedFiles = cachedReply ? teamworkConfirmedFiles(cachedReply.blocks) : [];
   if (cachedReply && cachedFiles.every(id => cached.some(m => m.id === id && belongsToBot(m) && m.replyTo === cachedReply.replyTo)) &&
@@ -241,6 +249,19 @@ async function readRetryArtifacts(
   const requestSignal = anySignal([signal, timeoutSignal(20_000)]);
   const filesByInput = new Map<string, { message: Message; files: TeamworkArtifactRef[] }[]>();
   const inputs = new Set<string>();
+  const cardParents = new Map<string, string>();
+  const replyIds = new Map<string, Set<string>>();
+  const reachesInput = (parent: string) => {
+    // A queued continuation replies to the answered card, sometimes through
+    // several confirmations. Trace that Bot's cards back to this exact input.
+    const seen = new Set<string>();
+    while (cardParents.has(parent)) {
+      if (seen.has(parent)) return false;
+      seen.add(parent);
+      parent = cardParents.get(parent)!;
+    }
+    return inputs.has(parent) && (!participant?.inputId || participant.inputId === parent);
+  };
   const cursors = new Set<string>();
   let anchor: { replyTo?: string; files: TeamworkArtifactRef[]; fileIds: string[]; sources: string[] } | undefined;
   let before: string | undefined;
@@ -255,6 +276,16 @@ async function readRetryArtifacts(
       for (const message of page.messages) {
         if (message.conversationId !== conversationId) continue;
         if (message.authorType === "user") inputs.add(message.id);
+        if (participant && message.authorType === "bot" && message.authorId === botId && message.replyTo) {
+          if (message.status === "complete" && message.blocks.some(b => b.type === "card" && isTeamworkConfirmationCard(b))) {
+            cardParents.set(message.id, message.replyTo);
+          }
+          if (participant.verifyReplies) {
+            const ids = replyIds.get(message.replyTo) ?? new Set<string>();
+            ids.add(message.id);
+            replyIds.set(message.replyTo, ids);
+          }
+        }
         if (!belongsToBot(message)) continue;
         const files = extractMessageArtifacts([message], hostPublicKey);
         if (message.id === replyId) anchor = {
@@ -267,8 +298,17 @@ async function readRetryArtifacts(
           filesByInput.set(message.replyTo, batches);
         }
       }
-      if (anchor && !anchor.replyTo) return anchor.files;
-      if (anchor?.replyTo && (inputs.has(anchor.replyTo) || !page.nextBefore)) {
+      if (anchor && !anchor.replyTo && !participant) return anchor.files;
+      if (anchor?.replyTo && (reachesInput(anchor.replyTo) || (!participant && !page.nextBefore))) {
+        if (participant?.verifyReplies) {
+          // Personal history omits deleted messages. A missing earlier batch
+          // can still leave more than 16 files in the remaining replies.
+          const params = new URLSearchParams({ conversationId, botId, replyId, parentId: anchor.replyTo,
+            count: String(replyIds.get(anchor.replyTo)?.size ?? 0) });
+          const proof = await connection.http<{ complete?: unknown }>(
+            `/api/teamworks/reply-status?${params}`, { signal: requestSignal });
+          if (proof.complete !== true) break;
+        }
         // Host history is newest-first. Restore the reply order seen on a live turn.
         const { sources, fileIds } = anchor;
         const batches = filesByInput.get(anchor.replyTo) ?? [];
@@ -432,6 +472,34 @@ function inputSentElsewhere(clientMsgId: string | undefined, node: TeamworkNode)
   if (!sent) return false;
   if (sent[2] !== inputTargetDigest(node.hostPublicKey, node.botId)) return true;
   return !!node.conversationId && sent[3] !== inputTargetDigest(node.conversationId);
+}
+
+const LEGACY_PARTICIPANT_FILE_LIMIT = 16;
+
+// Older participants persisted a deterministic input reservation before
+// checking the file count. Never infer non-delivery from an empty cache,
+// an inactive Bot, or an arbitrary error string.
+async function rejectedBeforeDispatch(run: TeamworkRun, node: TeamworkNode, connection: HubConnection | undefined, signal: AbortSignal) {
+  const prior = run.nodeStates[node.id];
+  const clientMsgId = prior?.lastInputClientMsgId;
+  if (!connection || !node.conversationId || !clientMsgId || prior?.status !== "failed" ||
+    prior.error !== "teamwork_attachment_limit_exceeded" || prior.lastInputMessageId || prior.pendingApproval ||
+    !teamworkParticipantId.safeParse(run.id).success) return false;
+  const request = queueRequest([signal], 6_000);
+  try {
+    const key = JSON.stringify([run.id, node.id, prior.roundsCompleted + 1]);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+    if (clientMsgId !== "twmsg_" + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("")) return false;
+    const params = new URLSearchParams({ conversationId: node.conversationId, botId: node.botId, clientMsgId, receiptOnly: "1" });
+    const result = await request.wait(connection.http<{ received?: unknown }>(
+      `/api/teamworks/input-status?${params}`, { signal: request.signal }));
+    return result.received === false;
+  } catch {
+    signal.throwIfAborted();
+    return false;
+  } finally {
+    request.dispose();
+  }
 }
 
 export interface TeamworkOrchestratorCallbacks {
@@ -697,44 +765,47 @@ export class TeamworkOrchestrator {
     if (artifacts.length === 0) return [];
     const connection = targetHost.connection;
     if (!connection) throw new Error("teamwork_target_offline");
-    const files = new Map(artifacts.map(art => [JSON.stringify([art.hostPublicKey, art.id]), art]));
+    const files = uniqueArtifacts(artifacts);
     if (files.size > limit) throw new Error(t("此交接最多可发送 {0} 个附件（当前有 {1} 个）。", limit, files.size));
 
     const resolved: string[] = [];
-    for (const art of files.values()) {
-      signal.throwIfAborted();
-      if (art.hostPublicKey === targetHost.host.publicKey && art.conversationId === targetConversationId) {
-        resolved.push(art.id);
-        continue;
-      }
-      const label = art.name.slice(0, 200);
-      const sourceHost = callbacks.getHosts().find(h => h.host.publicKey === art.hostPublicKey);
-      if (!sourceHost?.connection || sourceHost.blocked || sourceHost.connection.state.status !== "online") {
-        throw new Error(t("来源主机离线，无法复制附件：{0}", label));
-      }
-      const downloaded = await sourceHost.connection.file(art.id, { signal }).catch(cause => {
+    for (const batch of teamworkTransferBatches([...files.values()])) {
+      await beforeUpload();
+      for (const art of batch) {
         signal.throwIfAborted();
-        throw new Error(t("附件下载失败") + ": " + label, { cause });
-      });
-      try {
-        const blob = downloaded.blob;
-        // Same-conversation references above need no upload. New uploads use
-        // the shared file API, which cannot create a zero-byte attachment.
-        if (blob.size === 0) throw new Error(t("上传接口不支持复制空文件：{0}", label));
-        const mime = blob.type || art.mime || "application/octet-stream";
-        const name = art.mime.startsWith("image/") ? imageExportFilename(art.name, mime) : art.name;
-        const file = new File([blob], name, { type: mime });
-        await beforeUpload();
-        const uploadedId = await uploadFile(connection, targetConversationId, file, () => {}, { signal }).catch(cause => {
+        if (art.hostPublicKey === targetHost.host.publicKey && art.conversationId === targetConversationId) {
+          resolved.push(art.id);
+          continue;
+        }
+        const label = art.name.slice(0, 200);
+        const sourceHost = callbacks.getHosts().find(h => h.host.publicKey === art.hostPublicKey);
+        if (!sourceHost?.connection || sourceHost.blocked || sourceHost.connection.state.status !== "online") {
+          throw new Error(t("来源主机离线，无法复制附件：{0}", label));
+        }
+        const downloaded = await sourceHost.connection.file(art.id, { signal }).catch(cause => {
           signal.throwIfAborted();
-          throw new Error(t("附件上传失败：{0}", label), { cause });
+          throw new Error(t("附件下载失败") + ": " + label, { cause });
         });
-        resolved.push(uploadedId);
-      } finally {
         try {
-          await downloaded.dispose();
-        } catch {
-          console.warn("teamwork_attachment_cleanup_failed");
+          const blob = downloaded.blob;
+          // Same-conversation references above need no upload. New uploads use
+          // the shared file API, which cannot create a zero-byte attachment.
+          if (blob.size === 0) throw new Error(t("上传接口不支持复制空文件：{0}", label));
+          const mime = blob.type || art.mime || "application/octet-stream";
+          const name = art.mime.startsWith("image/") ? imageExportFilename(art.name, mime) : art.name;
+          const file = new File([blob], name, { type: mime });
+          await beforeUpload();
+          const uploadedId = await uploadFile(connection, targetConversationId, file, () => {}, { signal }).catch(cause => {
+            signal.throwIfAborted();
+            throw new Error(t("附件上传失败：{0}", label), { cause });
+          });
+          resolved.push(uploadedId);
+        } finally {
+          try {
+            await downloaded.dispose();
+          } catch {
+            console.warn("teamwork_attachment_cleanup_failed");
+          }
         }
       }
     }
@@ -1832,7 +1903,7 @@ export class TeamworkOrchestrator {
       });
 
     const retryArtifacts = new Map<string, TeamworkArtifactRef[]>();
-    const collectArtifactsFor = async (fromNode: TeamworkNode): Promise<TeamworkArtifactRef[]> => {
+    const collectArtifactsFor = async (fromNode: TeamworkNode, verifyReplies: boolean): Promise<TeamworkArtifactRef[]> => {
       const retried = retryArtifacts.get(fromNode.id);
       if (retried) return retried;
       const msgId = input.run.nodeStates[fromNode.id]?.lastMessageId;
@@ -1840,7 +1911,9 @@ export class TeamworkOrchestrator {
       const host = this.findHost(input.callbacks.getHosts(), fromNode);
       const connection = host?.connection;
       if (!connection || !fromNode.conversationId) throw new Error("teamwork_retry_source_reply_unavailable");
-      return readRetryArtifacts(connection, fromNode.conversationId, fromNode.botId, fromNode.hostPublicKey, msgId, retryController.signal);
+      return readRetryArtifacts(connection, fromNode.conversationId, fromNode.botId, fromNode.hostPublicKey, msgId,
+        retryController.signal, teamworkParticipantId.safeParse(input.run.id).success
+          ? { inputId: input.run.nodeStates[fromNode.id]?.lastInputMessageId, verifyReplies } : undefined);
     };
 
     const visitedInRetry = new Set<string>();
@@ -1868,6 +1941,7 @@ export class TeamworkOrchestrator {
         !inputSentElsewhere(previous.lastInputClientMsgId, targetNode) &&
         (previous.lastInputClientMsgId || previous.lastInputMessageId || previous.error === "node_reply_timeout" ||
           (input.run.snapshotSequence === undefined && previous.startedAt !== undefined));
+      let reservedOnly = false;
       if (priorTurnMayStillRun) {
         const host = this.findHost(input.callbacks.getHosts(), targetNode);
         const conn = host?.connection;
@@ -1907,7 +1981,10 @@ export class TeamworkOrchestrator {
             lookup.dispose();
           }
         }
-        if (active || !terminal || backgroundUnconfirmed) {
+        if (!previousInput && host?.host.publicKey === targetNode.hostPublicKey && !host.blocked && conn?.state.status === "online") {
+          reservedOnly = await rejectedBeforeDispatch(input.run, targetNode, conn, retryController.signal);
+        }
+        if (!reservedOnly && (active || !terminal || backgroundUnconfirmed)) {
           if (targetNodeId === input.nodeId) throw new Error("teamwork_previous_turn_unconfirmed");
           return;
         }
@@ -1926,7 +2003,7 @@ export class TeamworkOrchestrator {
         })
         .filter((x): x is NonNullable<typeof x> => !!x);
 
-      const upstreamArtifacts = await Promise.all(upstreamInputs.map(u => collectArtifactsFor(u.fromNode)))
+      const upstreamArtifacts = await Promise.all(upstreamInputs.map(u => collectArtifactsFor(u.fromNode, reservedOnly)))
         .then(inputs => inputs.flat(), cause => {
           if (started && !retryController.signal.aborted) {
             // This join never sent a turn. Give it its own retry entry without
@@ -1942,6 +2019,11 @@ export class TeamworkOrchestrator {
         });
 
       retryController.signal.throwIfAborted();
+      // This exact rejection proves there were more than 16 distinct files.
+      // Refuse a truncated or unavailable history before claiming the retry.
+      if (reservedOnly && uniqueArtifacts(upstreamArtifacts).size <= LEGACY_PARTICIPANT_FILE_LIMIT) {
+        throw new Error("teamwork_retry_source_reply_unavailable");
+      }
       if (targetNodeId === input.nodeId) {
         const approved = await input.admit?.(input.run, input.nodeId);
         retryController.signal.throwIfAborted();

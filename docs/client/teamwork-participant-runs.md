@@ -12,6 +12,12 @@ Wait until the App shows that the run has started. You can then close the App. T
 
 Watch mode, upstream-assisted questions, retries of failed nodes and launches with older participants still use the App execution path. Keep the App running for these cases.
 
+## Passing files between steps
+
+The receiving host stages files in batches of 16 and sends one input after all required files arrive. A handoff can include up to 64 distinct attachments, the normal message limit. The older signed Bot messaging route still accepts up to 50 files. Update both participating hosts and the App before retrying a handoff rejected by an older host.
+
+On a computer, retry the failed step with both hosts connected. Keep the upstream conversation and its file messages available. For an older rejection before delivery, the App checks the original input reservation with the receiving host and checks the visible reply count with the source host. A missing receipt lookup or a deleted or hidden reply blocks recovery. Completed steps stay completed.
+
 ## Monitoring and controlling work from a phone
 
 Open **Workflow** in the bottom navigation. On wide mobile screens, use the workflow button in the sidebar. Each entry names the storage host separately from the number of participating hosts and Bots. The mobile list and launch checks require a live connection to the storage host.

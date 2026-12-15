@@ -184,9 +184,21 @@ it("distinguishes the exact App Teamwork input's execution, queue, cancellation 
     const read = (clientMsgId: string, conversationId = chat.id, token = ownerLogin.token, botId = "alpha") =>
       fetch(`${hub.url}/api/teamworks/input-status?${new URLSearchParams({ clientMsgId, conversationId, botId })}`,
         { headers: { Authorization: `Bearer ${token}` } });
+    const receipt = (clientMsgId: string, token = ownerLogin.token) =>
+      fetch(`${hub.url}/api/teamworks/input-status?${new URLSearchParams({ clientMsgId, conversationId: chat.id, botId: "alpha", receiptOnly: "1" })}`,
+        { headers: { Authorization: `Bearer ${token}` } });
+    const replies = (token: string) =>
+      fetch(`${hub.url}/api/teamworks/reply-status?${new URLSearchParams({
+        conversationId: chat.id, botId: "alpha", parentId: "absent_parent", replyId: "absent_reply", count: "1",
+      })}`, { headers: { Authorization: `Bearer ${token}` } });
+    expect((await replies(memberLogin.token)).status).toBe(403);
+    expect(await (await replies(ownerLogin.token)).json()).toEqual({ complete: false });
+    expect(await (await receipt("render_first")).json()).toEqual({ received: false });
+    expect((await receipt("render_first", memberLogin.token)).status).toBe(403);
     expect((await dispatch("render_first")).status).toBe(200);
     await until(async () => engine.mock.calls.length === 1);
     expect((await dispatch("render_queued")).status).toBe(200);
+    expect(await (await receipt("render_first")).json()).toEqual({ received: true });
     expect(await (await read("render_first")).json()).toEqual({ state: "running" });
     expect(await (await read("render_queued")).json()).toEqual({ state: "queued" });
     expect(await (await read("render_first", otherChat.id)).json()).toEqual({ state: "inactive" });
@@ -291,7 +303,7 @@ it.each([
   "ordinary native single", "ordinary native gallery", "ordinary native mixed", "ordinary native cancelled", "ordinary native stopped", "ordinary native failed task", "ordinary native missing", "ordinary native chain",
   "App workflow native file", "App workflow missing native file", "Host workflow native file", "Host workflow missing native file",
   "App workflow native batch", "Host workflow native batch", "Host workflow native batch missing", "Host workflow native batch failed sibling", "Host workflow native batch aborted review", "Host workflow native batch stopped workflow",
-  "App workflow native batch over signed limit", "Host workflow native batch over handoff limit",
+  "App workflow native batch in two transfers", "Host workflow native batch in two transfers",
 ] as const)("routes the Claude background result to its owner (%s)", async scenario => {
   const author = await hub.store.createConversation("owner", ["alpha"], "Author", "author_fixture");
   const reader = await hub.store.createConversation("owner", ["alpha"], "Reader", "reader_fixture");
@@ -301,8 +313,7 @@ it.each([
   });
   const ordinaryArtifacts = scenario.startsWith("ordinary native");
   const teamworkBatch = scenario.includes("native batch");
-  const overHandoffLimit = scenario.endsWith("over handoff limit");
-  const largeBatch = overHandoffLimit || scenario.endsWith("over signed limit");
+  const largeBatch = scenario.endsWith("in two transfers");
   const nativeFile = ordinaryArtifacts || teamworkBatch || scenario.includes("native file");
   const started = vi.fn();
   const nativeResponses: Array<{ response: { request_id: string; response: { mcp_response: {
@@ -719,24 +730,17 @@ it.each([
           }
           expect(outcome.nodeStates.author?.status).toBe("completed");
           const readerMessages = (await hub.store.snapshot("owner", reader.id)).messages.filter(message => message.authorType === "user");
-          if (overHandoffLimit) {
-            expect(outcome.status).toBe("failed");
-            expect(outcome.nodeStates.reader).toMatchObject({ status: "failed", error: "teamwork_attachment_limit_exceeded" });
-            expect(readerMessages).toHaveLength(0);
-            expect(readInputs).toEqual([]);
-          } else {
-            expect(outcome.nodeStates.reader, JSON.stringify(outcome.nodeStates.reader)).toMatchObject({ status: "completed" });
-            expect(outcome.status).toBe("completed");
-            expect(readInputs).toHaveLength(1);
-            expect(readInputs[0]).not.toContain(interim);
-            expect(readerMessages).toHaveLength(1);
-            const receivedFiles = await Promise.all([...messageAttachmentIds(readerMessages[0]!.blocks)].map(async id => {
-              const attachment = await hub.attachments.download({ userId: "owner" }, id);
-              return readFile(attachment.path, "utf8");
-            }));
-            expect(receivedFiles).toEqual(artifacts.map(artifact => artifact.caption));
-            expect(consumedFiles.sort()).toEqual([...receivedFiles].sort());
-          }
+          expect(outcome.nodeStates.reader, JSON.stringify(outcome.nodeStates.reader)).toMatchObject({ status: "completed" });
+          expect(outcome.status).toBe("completed");
+          expect(readInputs).toHaveLength(1);
+          expect(readInputs[0]).not.toContain(interim);
+          expect(readerMessages).toHaveLength(1);
+          const receivedFiles = await Promise.all([...messageAttachmentIds(readerMessages[0]!.blocks)].map(async id => {
+            const attachment = await hub.attachments.download({ userId: "owner" }, id);
+            return readFile(attachment.path, "utf8");
+          }));
+          expect(receivedFiles).toEqual(artifacts.map(artifact => artifact.caption));
+          expect(consumedFiles.sort()).toEqual([...receivedFiles].sort());
         }
         if (scenario.endsWith("missing") || scenario.endsWith("cancelled") || scenario.endsWith("stopped")) {
           await until(async () => (await replies()).some(message => JSON.stringify(message.blocks).includes("Review finished")));

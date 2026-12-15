@@ -5231,11 +5231,44 @@ export class HubServer {
         await reply(200, { messageId: message.id });
         return;
       }
+      if (req.method === "GET" && route === "/api/teamworks/reply-status") {
+        await requireOwner();
+        const { conversationId, botId, replyId, parentId, count } = z.object({
+          conversationId: idSchema, botId: idSchema, replyId: idSchema, parentId: idSchema,
+          count: z.coerce.number().int().positive(),
+        }).strict().parse(Object.fromEntries(url.searchParams));
+        await serial(async () => {
+          await this.store.requireMember(userId, conversationId);
+          // Check the original sibling set, including tombstones. Never
+          // return hidden message IDs or their contents to the caller.
+          const proof = await this.store.db.get(`
+            SELECT 1 FROM messages m
+            LEFT JOIN message_deletions d ON d.message_id=m.id AND d.user_id=?
+            WHERE m.conversation_id=? AND m.author_type='bot' AND m.author_id=? AND m.reply_to=?
+            GROUP BY m.reply_to HAVING COUNT(*)=? AND MAX(m.id=?)=1
+              AND SUM(m.status='deleted' OR d.message_id IS NOT NULL)=0`,
+          [userId, conversationId, botId, parentId, count, replyId]);
+          this.json(res, 200, { complete: !!proof });
+        });
+        return;
+      }
       if (req.method === "GET" && route === "/api/teamworks/input-status") {
         await requireOwner();
-        const { conversationId, botId, clientMsgId } = z.object({
-          conversationId: idSchema, botId: idSchema, clientMsgId: idSchema,
+        const { conversationId, botId, clientMsgId, receiptOnly } = z.object({
+          conversationId: idSchema, botId: idSchema, clientMsgId: idSchema, receiptOnly: z.literal("1").optional(),
         }).strict().parse(Object.fromEntries(url.searchParams));
+        // An inactive turn can still have executed. Only an explicit absence
+        // of the owner's input (including deleted messages) can clear a reservation.
+        if (receiptOnly) {
+          await serial(async () => {
+            await this.store.requireMember(userId, conversationId);
+            const received = await this.store.db.get(
+              "SELECT 1 FROM messages WHERE conversation_id=? AND author_type='user' AND author_id=? AND client_msg_id=?",
+              [conversationId, userId, clientMsgId]);
+            this.json(res, 200, { received: !!received });
+          });
+          return;
+        }
         const input = await serial(async () => {
           await this.store.requireMember(userId, conversationId);
           return this.store.db.get<{ id: string }>(`

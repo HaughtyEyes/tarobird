@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { TeamworkOrchestrator, type TeamworkOrchestratorCallbacks } from "../client/src/teamwork/orchestrator.js";
+import { bootstrapTrusted, deviceFields, loginFor, testDevice } from "./helpers/pairing-invite.js";
 import { networkManifestSchema } from "../src/client-protocol/private-network.js";
 import { teamworkWorkflowConfigSchema } from "../src/client-protocol/teamwork.js";
 import { hashSecret } from "../src/hub/auth.js";
@@ -58,19 +60,23 @@ async function setup() {
   const latest = async () => (await a.teamworkParticipants.detail("owner", lookup, guard)).detail?.runs[0];
   const inputs = async (index: number) => (index === 1 ? b : a).store.db.all<{id: string; blocks_json: string}>(
     "SELECT id,blocks_json FROM messages WHERE conversation_id=? AND author_type='user'", [chats[index]!.id]);
-  const reply = async (index: number, text: string, file?: string) => {
+  const reply = async (index: number, text: string, file?: string | number) => {
     const hub = index === 1 ? b : a;
     const conversationId = chats[index]!.id;
     await expect.poll(async () => (await inputs(index)).length, { timeout: 12_000 }).toBe(1);
     const input = (await inputs(index))[0]!;
     const blocks: import("../src/client-protocol/index.js").Block[] = [{ type: "text", text }];
-    if (file) {
-      const bytes = Buffer.from(file);
-      const { id } = await hub.attachments.create("owner", { conversationId, size: bytes.length, name: "note.txt",
+    for (let i = 0; i < (typeof file === "number" ? file : file ? 1 : 0); i++) {
+      const bytes = Buffer.from(typeof file === "string" ? file : "part-" + i);
+      const name = typeof file === "string" ? "note.txt" : "part-" + i + ".txt";
+      const { id } = await hub.attachments.create("owner", { conversationId, size: bytes.length, name,
         mime: "text/plain", sha256: createHash("sha256").update(bytes).digest("hex") });
       await hub.attachments.putChunk("owner", id, 0, bytes);
       await hub.attachments.complete("owner", id);
-      blocks.push({ type: "file", attachmentId: id, name: "note.txt", size: bytes.length, mime: "text/plain" });
+      blocks.push({ type: "file", attachmentId: id, name, size: bytes.length, mime: "text/plain" });
+      if (i === 7 && typeof file === "number") {
+        await hub.store.publishBotMessage("bot", { conversationId, replyTo: input.id, blocks: blocks.splice(1) });
+      }
     }
     await hub.store.publishBotMessage("bot", { conversationId, replyTo: input.id, blocks });
     await hub.store.acknowledgeDelivery("bot", input.id);
@@ -294,3 +300,111 @@ it("answers the coordinator and peer with the public workflow id while the origi
   await reply(2, "Done");
   await expect.poll(async () => (await latest())?.status, { timeout: 8000 }).toBe("completed");
 }, 30_000);
+
+it.each([false, true])("stages a split 23-file return before a single downstream input (reject second batch: %s)", async reject => {
+  const { a, b, act, latest, inputs, reply } = await setup();
+  await act(b, "prepare");
+  await act(a, "start");
+  await reply(0, "Prepare the parts");
+  const complete = a.attachments.complete.bind(a.attachments);
+  let staged = 0;
+  vi.spyOn(a.attachments, "complete").mockImplementation(async (...args) => {
+    if (++staged === 17 && reject) throw new HubError("fixture_part_failed", 409);
+    return complete(...args);
+  });
+  await reply(1, "Both deliveries belong to this turn", 23);
+  await expect.poll(async () => (await inputs(2)).length || (await latest())?.nodeStates.node_2?.error,
+    { timeout: 15_000 }).toBe(reject ? "fixture_part_failed" : 1);
+  if (reject) {
+    expect(await inputs(2)).toHaveLength(0);
+    expect((await latest())?.nodeStates.node_2?.lastInputClientMsgId).toBeUndefined();
+  } else {
+    const third = await reply(2, "All received");
+    const files = JSON.parse(third.blocks_json).filter((block: { type: string }) => block.type === "file");
+    expect(files.map((block: { name: string }) => block.name).sort()).toEqual(
+      Array.from({ length: 23 }, (_, i) => "part-" + i + ".txt").sort());
+    await expect.poll(async () => (await latest())?.status, { timeout: 8_000 }).toBe("completed");
+    expect(await inputs(2)).toHaveLength(1);
+  }
+  expect(await inputs(0)).toHaveLength(1);
+  expect(await inputs(1)).toHaveLength(1);
+}, 35_000);
+
+it.each([false, true])("retries a legacy 23-file failure through the signed App routes without rerunning either producer (hidden batch: %s)", async hidden => {
+  const { a, b, act, latest, inputs, reply, request } = await setup();
+  // Recreate the rejected input without starting its Bot. Preserve the exact
+  // historical reservation and use real source messages and attachments.
+  const copy = vi.spyOn(a.attachments, "complete").mockRejectedValueOnce(new HubError("teamwork_attachment_limit_exceeded", 400));
+  await act(b, "prepare");
+  await act(a, "start");
+  await reply(0, "Start");
+  await reply(1, "Return the two batches", hidden ? 26 : 23);
+  await expect.poll(async () => (await latest())?.status, { timeout: 12_000 }).toBe("failed");
+  copy.mockRestore();
+  const run = (await latest())!;
+  const failed = run.nodeStates.node_2!;
+  expect(failed.error).toBe("teamwork_attachment_limit_exceeded");
+  failed.lastInputClientMsgId = "twmsg_" + hashSecret(JSON.stringify([run.id, "node_2", 1]));
+  expect(await inputs(2)).toHaveLength(0);
+  const routes: string[] = [];
+  const paired = await Promise.all([a, b].map(async (hub, i) => {
+    const device = testDevice("retry_owner_" + i);
+    await bootstrapTrusted(hub.auth, deviceFields(device));
+    const { token } = await loginFor(hub.auth, device);
+    const fetchAsOwner = async (route: string, init?: RequestInit) => {
+      routes.push(route.split("?")[0]!);
+      const response = await fetch(hub.url + route, { ...init, headers: { Authorization: "Bearer " + token } });
+      if (!response.ok) throw new Error(await response.text());
+      return response;
+    };
+    return {
+      host: { id: "host" + i, publicKey: hub.auth.publicKey },
+      connection: {
+        state: { status: "online", bots: [{ id: "bot", engine: "codex" }], user: { id: "owner", role: "owner" } },
+        http: async (route: string, init?: RequestInit) => {
+          const response = await fetchAsOwner(route, init);
+          return response.status === 204 ? undefined : response.json();
+        },
+        beginFileTransfer: () => () => undefined,
+        file: async (id: string) => ({ blob: await (await fetchAsOwner("/api/attachments/" + id)).blob(), dispose: () => {} }),
+        cache: { messages: async (id: string) => (await hub.store.snapshot("owner", id)).messages },
+        subscribe: () => () => undefined,
+      },
+    };
+  })) as unknown as ReturnType<TeamworkOrchestratorCallbacks["getHosts"]>;
+  const orchestrator = new TeamworkOrchestrator();
+  const callbacks = { getHosts: () => paired, onRunUpdate: () => {}, onNodeConversationBound: () => {} };
+  try {
+    if (hidden) {
+      // Hiding 8 files leaves 18. The old limit alone cannot prove completeness.
+      const source = run.nodeStates.node_1!;
+      const batch = await b.store.db.get<{ id: string }>(
+        "SELECT id FROM messages WHERE reply_to=? AND author_type='bot' AND id!=?", [source.lastInputMessageId!, source.lastMessageId!]);
+      await b.store.deleteMessages("owner", request.config.nodes[1]!.conversationId!, { messageIds: [batch!.id] });
+      const admit = vi.fn(async () => undefined);
+      await expect(orchestrator.retryNode({ workflow: request.config, run, nodeId: "node_2", callbacks, admit }))
+        .rejects.toThrow("teamwork_retry_source_reply_unavailable");
+      expect(routes).toContain("/api/teamworks/reply-status");
+      expect(admit).not.toHaveBeenCalled();
+      expect(await inputs(2)).toHaveLength(0);
+      return;
+    }
+    await Promise.all([
+      orchestrator.retryNode({ workflow: request.config, run, nodeId: "node_2", callbacks }),
+      reply(2, "All received"),
+    ]);
+    expect(run.status).toBe("completed");
+    expect(routes.filter(r => r === "/api/teamworks/handoff")).toHaveLength(1);
+    expect(routes.filter(r => r === "/api/teamworks/attest")).toHaveLength(1);
+    const blocks: import("../src/client-protocol/index.js").Block[] = JSON.parse((await inputs(2))[0]!.blocks_json);
+    const parts = blocks.filter(block => block.type === "file");
+    expect(parts).toHaveLength(23);
+    for (const [i, part] of parts.entries()) {
+      const file = await a.attachments.download({ botId: "bot" }, part.attachmentId);
+      expect(await readFile(file.path, "utf8")).toBe("part-" + i);
+    }
+    for (const i of [0, 1, 2]) expect(await inputs(i)).toHaveLength(1);
+  } finally {
+    orchestrator.stop();
+  }
+}, 35_000);

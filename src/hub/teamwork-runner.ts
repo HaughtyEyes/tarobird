@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { CHUNK_BYTES, blocksText, idSchema, uploadSchema, type Block, type Conversation, type Message } from "../client-protocol/index.js";
+import { TEAMWORK_HANDOFF_ATTACHMENT_LIMIT, teamworkTransferBatches } from "../client-protocol/teamwork-handoff.js";
 import { BOT_MESSAGE_ATTACHMENT_LIMIT } from "../client-protocol/bot-message-delivery.js";
 import { parseStoredDeliveryTurnOutcome, type BotMessageTarget } from "../client-protocol/bot-messages.js";
 import { messageAttachmentIds } from "../client-protocol/forwarding.js";
@@ -44,7 +45,6 @@ import type { HubTeamworkWorkflows } from "./teamwork.js";
 const HUB_POLL_MS = 1000;
 const TURN_OUTCOME_GRACE_MS = 3000;
 const REMOTE_POLL_MAX_MS = 30_000;
-const LOCAL_HANDOFF_ATTACHMENT_LIMIT = 16;
 const remoteConversationList = z.object({ conversations: z.array(z.object({ id: idSchema })) });
 
 function temporaryPeerReadFailure(error: unknown): boolean {
@@ -284,19 +284,20 @@ export class HubTeamworkRunner {
     signal: AbortSignal,
   ): Promise<NodeTurnOutcome> {
     signal.throwIfAborted();
-    if (attachmentIds.length + remoteFiles.length > LOCAL_HANDOFF_ATTACHMENT_LIMIT) {
+    if (attachmentIds.length + remoteFiles.length > TEAMWORK_HANDOFF_ATTACHMENT_LIMIT) {
       throw new Error("teamwork_attachment_limit_exceeded");
     }
     const conversationId = await this.ensureLocalConversation(userId, workflow, node, signal);
     const attachments: string[] = [];
-    for (const id of attachmentIds) {
-      signal.throwIfAborted();
-      attachments.push(this.hooks.copyAttachment
-        ? await this.hooks.copyAttachment(id, conversationId, userId)
-        : id);
-    }
-    for (const file of remoteFiles) {
-      attachments.push(await this.importRemoteReplyFile(userId, conversationId, file, signal));
+    for (const batch of teamworkTransferBatches([...attachmentIds, ...remoteFiles])) {
+      for (const file of batch) {
+        signal.throwIfAborted();
+        if (typeof file === "string") {
+          attachments.push(this.hooks.copyAttachment ? await this.hooks.copyAttachment(file, conversationId, userId) : file);
+        } else {
+          attachments.push(await this.importRemoteReplyFile(userId, conversationId, file, signal));
+        }
+      }
     }
     const clientMsgId = newId("twmsg");
     await onInputUpdated({ lastInputClientMsgId: clientMsgId });
