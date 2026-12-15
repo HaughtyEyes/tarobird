@@ -68,7 +68,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
     const clearResizeHold = () => { delete shell.dataset.sideWindowResizing; shell.style.removeProperty("--side-window-resize-base-width"); };
     let modeRestricted = false, resizing = false, readingMode = false, resizeVersion = 0;
     let modePort: Promise<SideWindowPort> | undefined;
-    const panels = () => Array.from(shell.querySelectorAll<HTMLElement>(":scope > .conversation-side-panel"));
+    const panels = () => Array.from(shell.querySelectorAll<HTMLElement>(":scope > :is(.conversation-side-panel, .conversation-workspace-rail)"));
     const side = () => panels().find(node => !node.hidden && getComputedStyle(node).display !== "none" && getComputedStyle(node).position !== "absolute");
     const readBase = () => {
       const width = side()?.getBoundingClientRect().width;
@@ -210,8 +210,8 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
       closing.current = expansion.release(owner.current);
     };
   }, [native, visible, root]);
-  // A conversation or panel switch reuses the expanded native window, while
-  // the next panel starts from the shared width chosen at the divider.
+  // Another conversation starts from the shared divider preference. Surface
+  // changes within a desktop conversation keep the current window allocation.
   useLayoutEffect(() => { resetLiveAllocation.current?.(); }, [scope]);
   return native && (visible || layout === "restoring") ? layout : undefined;
 }

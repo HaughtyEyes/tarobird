@@ -59,12 +59,13 @@
   color: #fff;
 }
 
+.app-shell { --workspace-rail-width: clamp(296px, 25.5vw, 340px); }
 .conversation-workspace-rail {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 0 0 clamp(296px, 25.5vw, 340px);
-  width: clamp(296px, 25.5vw, 340px);
+  flex: 0 0 var(--workspace-rail-width);
+  width: var(--workspace-rail-width);
   min-width: 0;
   min-height: 0;
   padding-top: var(--app-safe-top);
@@ -76,10 +77,7 @@
 }
 
 @media (max-width: 960px) {
-  .conversation-workspace-rail {
-    flex: 0 0 284px;
-    width: 284px;
-  }
+  .app-shell { --workspace-rail-width: 284px; }
 }
 
 @media (max-width: 760px) {

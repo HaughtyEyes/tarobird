@@ -1,12 +1,93 @@
 import { test, expect, type Page } from "@playwright/test";
 import type { ViteDevServer } from "vite";
 import { createServer } from "./fixtures/vite.js";
-import { closeSidePanel, openSideConversation } from "./fixtures/side-panel.js";
+import { closeSidePanel, openFilesTab, openSideConversation, sidePanelToggle } from "./fixtures/side-panel.js";
 let server: ViteDevServer;
 test.beforeAll(async()=>{server=await createServer({server:{host:"127.0.0.1",port:0}});await server.listen();});
 test.afterAll(async()=>{await server?.close();});
 const entry=(page:Page)=>page.locator(".conversation-header").getByRole("button",{name:"查看屏幕",exact:true});
 const panel=(page:Page)=>page.getByRole("complementary",{name:"远程屏幕",exact:true});
+
+const chatRect = (page: Page) => page.locator(".conversation-main").evaluate(el => {
+  const { left, right } = el.getBoundingClientRect();
+  return [left, right];
+});
+const workspaceButton = (page: Page) => page.getByRole("button", { name: "会话工作区", exact: true });
+
+for (const width of [1360, 900]) test(`workspace, side tabs and screen share the chat boundary at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 840 });
+  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files");
+  const rail = page.locator(".conversation-workspace-rail");
+  await workspaceButton(page).click();
+  await expect(rail).toBeVisible();
+  const initial = await chatRect(page);
+  await sidePanelToggle(page).click();
+  await expect(page.locator(".side-panel-start:visible")).toBeVisible({ timeout: 12_000 });
+  await expect.poll(() => chatRect(page)).toEqual(initial);
+  await openFilesTab(page);
+  const files = page.locator(".workspace-files-panel:visible");
+  await expect(files).toBeVisible();
+  expect(await chatRect(page)).toEqual(initial);
+  await files.getByRole("separator").first().press("Shift+ArrowLeft");
+  const dragged = await chatRect(page);
+  expect(dragged[1]).toBeLessThan(initial[1]!);
+  await entry(page).click();
+  await expect(panel(page)).toBeVisible();
+  expect(await chatRect(page)).toEqual(dragged);
+  await workspaceButton(page).click();
+  await expect(rail).toBeVisible();
+  expect(await chatRect(page)).toEqual(dragged);
+  await workspaceButton(page).click();
+  await expect(panel(page)).toBeVisible();
+  expect(await chatRect(page)).toEqual(dragged);
+  if (width === 900) {
+    await expect(page.locator(".app-shell > .sidebar")).toBeHidden();
+    await page.getByRole("button", { name: "展开侧栏", exact: true }).click();
+    await expect(page.locator(".app-shell > .sidebar")).toBeVisible();
+    await expect(panel(page)).toBeVisible();
+  }
+});
+
+test("a live desktop resize survives switching from Home to Files, screen and workspace", async ({ page }) => {
+  const sizes: number[] = [];
+  await page.exposeFunction("resizeFixture", async (width: number, height: number) => {
+    sizes.push(width);
+    await page.setViewportSize({ width, height });
+  });
+  await page.setViewportSize({ width: 1240, height: 840 });
+  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files&resizable");
+  await expect(entry(page)).toBeVisible();
+  const original = await chatRect(page);
+  await sidePanelToggle(page).click();
+  await expect(page.locator(".side-panel-start:visible")).toBeVisible({ timeout: 12_000 });
+  const shell = page.locator(".app-shell");
+  await expect(shell).toHaveAttribute("data-side-window", "expanded");
+  await page.setViewportSize({ width: 1760, height: 840 });
+  await expect.poll(() => shell.evaluate(el => (el as HTMLElement).style.getPropertyValue("--side-panel-width"))).toBe("520px");
+  expect(await chatRect(page)).toEqual(original);
+  await openFilesTab(page);
+  await expect(page.locator(".workspace-files-panel:visible")).toBeVisible();
+  expect(await chatRect(page)).toEqual(original);
+  await entry(page).click();
+  const viewer = panel(page);
+  await expect(viewer).toBeVisible();
+  expect(await chatRect(page)).toEqual(original);
+  await viewer.getByRole("button", { name: "展开屏幕", exact: true }).click();
+  await expect(viewer).toHaveClass(/screen-wide/);
+  await viewer.getByRole("button", { name: "返回并排", exact: true }).click();
+  await expect.poll(() => chatRect(page)).toEqual(original);
+  await workspaceButton(page).click();
+  await expect(page.locator(".conversation-workspace-rail")).toBeVisible();
+  expect(await chatRect(page)).toEqual(original);
+  await workspaceButton(page).click();
+  await expect(viewer).toBeVisible();
+  expect(await chatRect(page)).toEqual(original);
+  expect(sizes).toEqual([1640]);
+  await viewer.getByRole("button", { name: "断开并关闭屏幕", exact: true }).first().click();
+  await expect.poll(() => sizes).toEqual([1640, 1240]);
+  await expect(shell).not.toHaveAttribute("data-side-window", /.+/);
+  expect(await chatRect(page)).toEqual(original);
+});
 
 test("toolbar opens the current Host without capture; close/reopen and Host switching preserve scope and draft",async({page},info)=>{
  await page.goto(server.resolvedUrls!.local[0]+"e2e/fixtures/screen-entry.html");

@@ -1849,10 +1849,17 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   };
   const recording = voice.busy;
   const backRoot = useRef<HTMLDivElement>(null);
+  // Keep one right column until its last surface closes. Workspace opens
+  // in-place; a side tab or viewer may already own an expanded desktop window.
+  const rightPanelVisible = sideVisible || screenVisible || pluginSideVisible || terminalVisible || (workbenchVisible || filesVisible) && !phone;
+  const desktopDock = desktopDevice && !phone && !pane && (workspaceVisible || rightPanelVisible);
+  const [dockPolicy, setDockPolicy] = useState<"workspace" | "split" | "auto">();
+  const dockMode = desktopDock ? dockPolicy ?? (workspaceVisible ? "workspace" : "auto") : undefined;
+  useLayoutEffect(() => { setDockPolicy(dockMode); }, [dockMode]);
   // ADHD expands only its owning card, never the shared native window.
   const sideWindowLayout = useSideWindowExpansion(backRoot,
-    !pane && (sideVisible || screenVisible || terminalVisible || (pluginSideVisible || workbenchVisible || filesVisible) && !phone),
-    JSON.stringify([rightModeScope, rightMode, rightMode === "plugin" && activePluginPanel?.contributionId]));
+    !pane && (desktopDock ? dockMode === "auto" : rightPanelVisible),
+    desktopDock ? rightModeScope : JSON.stringify([rightModeScope, rightMode, rightMode === "plugin" && activePluginPanel?.contributionId]));
   // Native expansion can finish before IndexedDB or the lazy Workbench chunk.
   // Reserve the same column in both stages; late loading after Close stays hidden.
   const workbenchLoading = workbenchVisible ? <aside className={`workbench-loading ${!phone && !pane ? "conversation-side-panel" : ""}`} hidden={!phone && sideWindowLayout === "pending"} aria-label={t("工作台")}>
@@ -2955,7 +2962,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const compactDesktopTitle = groupedActions && desktopDevice && !coarseTouch;
   const detailsVisible = Boolean(details && current && chatVisible && !searching);
   const detailsHideSidebar = groupedActions && narrowDesktop && detailsVisible;
-  const workspaceHidesSidebar = narrowDesktop && workspaceVisible;
+  const workspaceHidesSidebar = narrowDesktop && (desktopDock ? dockMode === "workspace" : workspaceVisible);
   // With three columns on a short Android window, wrapped chat controls crowd out the composer.
   const shortAndroidLayout = narrowDesktop && shortViewport && nativePlatform() === "android";
   const dockedPanelHidesSidebar = shortAndroidLayout && (workbenchVisible && !workbenchExpanded || filesVisible);
@@ -3026,6 +3033,9 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   }, [reportUpdateFooterVisibility, updateFooterVisible, workspaceHostId]);
   const handleWideSidebarToggle = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (workspaceHidesSidebar) {
+      // An explicit directory toggle cancels the narrow workspace's automatic
+      // collapse without requesting a native resize or dismissing the viewer.
+      if (dockMode === "workspace") setDockPolicy("split");
       const covered = workspaceCovers.current.get(rightModeScope);
       closeWorkspace();
       // Expanding the directory must not reveal a second panel that hides it again.
@@ -3097,7 +3107,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     openWorkMessage={(conversationId, messageId) => setFocusTarget({ conversationId, messageId })}
     openWorkQueue={(id, botId) => { setTicketQueueRequest({ conversationId: id, botId, id: Date.now() }); selectChat(id); }}/>
     : null;
-  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} data-side-window={sideWindowLayout} data-widget-owner={widgetOwner} className={`app-shell ${sideVisible || screenVisible || pluginSideVisible || terminalVisible || (workbenchVisible || filesVisible) && !phone ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
+  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} data-side-window={sideWindowLayout} data-dock-mode={dockMode} data-widget-owner={widgetOwner} className={`app-shell ${desktopDock || rightPanelVisible ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
     <DesktopNavRail
       collapsed={railCollapsed}
       onCollapse={() => setRailCollapsed(true)}
