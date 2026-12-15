@@ -14,7 +14,7 @@ Watch mode, upstream-assisted questions, retries of failed nodes and launches wi
 
 ## Monitoring and controlling work from a phone
 
-Open **Workflows** in the bottom navigation. On wide mobile screens, use the workflow button in the sidebar. Each entry names the storage host separately from the number of participating hosts and Bots. The mobile list and launch checks require a live connection to the storage host.
+Open **Workflow** in the bottom navigation. On wide mobile screens, use the workflow button in the sidebar. Each entry names the storage host separately from the number of participating hosts and Bots. The mobile list and launch checks require a live connection to the storage host.
 
 Drag with one finger and pinch to zoom. Tap the zoom percentage for presets or fit to width. Open the overview to jump to a step, or return to the previous view. The phone arranges the graph vertically without changing its saved positions.
 

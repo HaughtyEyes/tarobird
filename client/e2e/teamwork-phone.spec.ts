@@ -59,19 +59,30 @@ test("phone never substitutes the first saved workflow for a missing selection",
   await expect(page.locator(".teamwork-command-row .is-primary:enabled")).toHaveCount(0);
 });
 
-test("phone runs saved work and resumes only a confirmed unsent step", async ({ page }) => {
+// Each URL seeds a different Host history for the same workflow ID. Use fresh
+// contexts so an unacknowledged terminal write cannot leak into another fixture.
+test("phone runs saved work through both steps", async ({ page }) => {
   await page.goto(url + "liveRun=1");
   await page.locator(".teamwork-goal-input").fill("核对方案");
   await page.getByRole("button", { name: "开始执行" }).tap();
   await expect(page.locator("body")).toHaveAttribute("data-send", /conv_arch/);
   await expect(page.locator(".teamwork-node.is-completed")).toHaveCount(2, { timeout: 16000 });
+  await expect(page.locator("body")).toHaveAttribute("data-send", '"conv_arch""conv_build"');
+});
+
+test("phone resumes only the confirmed unsent step", async ({ page }) => {
   await page.goto(url + "disconnect=unsent");
   await page.locator(".teamwork-node-continue").tap();
   await expect(page.locator(".teamwork-node.is-completed")).toHaveCount(2);
   await expect(page.locator("body")).toHaveAttribute("data-send", '"conv_build"');
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("phone does not replay a delivery with an uncertain outcome", async ({ page }) => {
   await page.goto(url + "disconnect=sent");
   await expect(page.locator(".teamwork-node.is-disconnected")).toBeVisible();
   await expect(page.locator(".teamwork-node-continue")).toHaveCount(0);
+  await expect(page.locator("body")).not.toHaveAttribute("data-send");
 });
 
 test("phone answers a branch question and can stop without editing a running workflow", async ({ page }) => {
