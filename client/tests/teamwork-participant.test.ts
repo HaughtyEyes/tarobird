@@ -237,3 +237,25 @@ it("mirrors a terminal snapshot after reconnect while the canvas is closed", asy
     vi.useRealTimers();
   }
 });
+
+it("observes a coordinator on a phone without mirroring its bindings, snapshots or stop signals", async () => {
+  const { source, coordinator, runtime, target, publish } = rig(true);
+  const run = snapshot();
+  const copy = { ...workflow, revision: "rev_hidden", nodes: [
+    { ...workflow.nodes[0]!, conversationId: "new_binding" }, workflow.nodes[1]!,
+  ] };
+  source.http.mockResolvedValue({ workflow, runs: [] });
+  coordinator.http.mockResolvedValue({ detail: { workflow: copy, runs: [run] } });
+  const observed = await runtime.observe(target, workflow);
+  expect(observed?.runs).toEqual([run]);
+  expect(observed?.workflow.nodes[0]?.conversationId).toBeUndefined();
+  const stopped = snapshot({ status: "stopped", finishedAt: 20 });
+  source.http.mockResolvedValue({ workflow, runs: [stopped] });
+  expect((await runtime.observe(target, workflow))?.runs).toEqual([stopped]);
+  expect(source.http).toHaveBeenCalledTimes(2);
+  expect(coordinator.http).toHaveBeenCalledTimes(2);
+  for (const [, init] of [...source.http.mock.calls, ...coordinator.http.mock.calls]) {
+    expect(init?.method ?? "GET").toBe("GET");
+  }
+  expect(publish).not.toHaveBeenCalled();
+});

@@ -116,6 +116,10 @@ class TeamworkRuntimeManager {
     return this.participants.read(target, workflow);
   }
 
+  observeSavedDetail(target: TeamworkStorageTarget, workflow: TeamworkWorkflow) {
+    return this.participants.observe(target, workflow);
+  }
+
   watchParticipantRuns(): () => void {
     return this.participants.watch();
   }

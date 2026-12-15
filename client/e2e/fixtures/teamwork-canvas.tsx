@@ -878,6 +878,17 @@ if (boundTitles) {
 } else if (query.get("idle") === "1" && seededWorkflows[0]) {
   seededWorkflows[0].latestRun = undefined;
 }
+if (query.has("longPhone")) {
+  const workflow = seededWorkflows[0]!;
+  workflow.nodes = Array.from({ length: 16 }, (_, index) => ({
+    ...workflow.nodes[index % 2]!, id: "step_" + index, conversationTitle: "制作步骤 " + (index + 1),
+    conversationId: "conv_step_" + index, x: index * 300, y: 160,
+  }));
+  workflow.edges = workflow.nodes.slice(1).map((node, index) => ({
+    id: "link_" + index, fromNodeId: workflow.nodes[index]!.id, toNodeId: node.id, relation: "handoff",
+    taskPrompt: "传递处理结果", mergePolicy: "all", payloadMode: "full_reply", curveStyle: "auto",
+  }));
+}
 let workflowStore = [...seededWorkflows];
 let fixtureRevSeq = 1;
 let holdWinGrant: Promise<void> | undefined;
@@ -2028,6 +2039,7 @@ function AppFixture() {
       <CrashOnEvent />
       {query.get("importFailure") === "1" && <Suspense fallback={null}><FailedImport /></Suspense>}
       <TeamworkWorkspace
+        phoneView={query.has("phoneView")}
         key={mount}
         notificationFocus={query.has("focusNotice") ? {
           workflowId: "tw_live_flow", runId: "twr_failed_1", nodeId: "node_win_build", requestId: 1,
@@ -2036,6 +2048,7 @@ function AppFixture() {
         hosts={canvasHosts}
         activeHostId="host_mac"
         initialWorkflowId={
+          query.has("missingWorkflow") ? "tw_missing" :
           blankDraft ? selection.id :
           inlineQuestions
             ? "tw_inline_q"
