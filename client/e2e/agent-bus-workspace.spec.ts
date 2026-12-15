@@ -209,6 +209,12 @@ test("the desktop Team work entry saves to the paired Hub and reopens from the s
     await canvas.getByRole("button", { name: "返回聊天" }).click();
     const savedEntry = page.getByRole("button", { name: `打开 Team work：${workflowName}`, exact: true });
     await expect(savedEntry).toBeVisible();
+    const heading = page.locator(".teamwork-list header");
+    await expect(heading.getByRole("button")).toHaveCount(1);
+    await heading.getByRole("button", { name: "收起 Team work 列表" }).click();
+    await expect(savedEntry).toBeHidden();
+    await heading.getByRole("button", { name: "展开 Team work 列表" }).click();
+    await expect(savedEntry).toBeVisible();
     await page.reload();
     await savedEntry.click();
     await expect(canvas.getByRole("textbox", { name: "工作流名称" })).toHaveValue(workflowName);

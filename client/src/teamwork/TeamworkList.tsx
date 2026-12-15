@@ -394,11 +394,6 @@ function TeamworkListContent({
               </span>
             )}
           </button>
-          {create && (
-            <button className="icon-button" aria-label={t("新建 Team work")} onClick={create}>
-              <Plus size={15} />
-            </button>
-          )}
         </header>
       )}
       <div id={contentId} hidden={collapsed}>
