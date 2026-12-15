@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { addGlobalListener } from "./global-event-hub.js";
 import { t, useLocale } from "./i18n.js";
 import "./sidebar-resize.css";
@@ -6,9 +6,12 @@ import "./sidebar-resize.css";
 const property = "--desktop-sidebar-width";
 const minimum = 200;
 
+/** Enables slightly smaller list avatars (32px inbox / 34px Bot tree) inside the modern W1 desktop sidebar only. */
+export const CompactSidebarAvatarContext = createContext(false);
+
 /** Width belongs to this window, not a host or persisted preference. The root
  * custom property shares it across mounted hosts and resets on a fresh launch. */
-export function Sidebar({ shown, active, collapsed = false, className = "", railCollapsed, railAnimating, onRailAnimCancel, children }: { shown: boolean; active: boolean; collapsed?: boolean; className?: string; railCollapsed?: boolean; railAnimating?: "collapsing" | "expanding" | null; onRailAnimCancel?: () => void; children: ReactNode }) {
+export function Sidebar({ shown, active, collapsed = false, className = "", railCollapsed, railAnimating, onRailAnimCancel, compactAvatars = false, children }: { shown: boolean; active: boolean; collapsed?: boolean; className?: string; railCollapsed?: boolean; railAnimating?: "collapsing" | "expanding" | null; onRailAnimCancel?: () => void; compactAvatars?: boolean; children: ReactNode }) {
   useLocale();
   const id = useId(), sidebar = useRef<HTMLElement>(null), handle = useRef<HTMLDivElement>(null);
   const savedScrollTops = useRef<Map<string, number>>(new Map());
@@ -131,7 +134,7 @@ export function Sidebar({ shown, active, collapsed = false, className = "", rail
     wasCollapsed.current = true;
   }, [collapsed]);
   return <aside ref={sidebar} id={id} className={`sidebar ${shown ? "shown" : ""}${className ? ` ${className}` : ""}`} data-rail-collapsed={railCollapsed ? "true" : undefined} data-rail-animating={railAnimating ?? undefined} hidden={collapsed}>
-    {children}
+    <CompactSidebarAvatarContext.Provider value={compactAvatars}>{children}</CompactSidebarAvatarContext.Provider>
     <div ref={handle} className="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-controls={id}
       aria-label={t("调整侧栏宽度")} title={t("拖动调整侧栏宽度，双击恢复默认")}
       aria-valuemin={size.min} aria-valuemax={size.max} aria-valuenow={size.width} tabIndex={active ? 0 : -1}
