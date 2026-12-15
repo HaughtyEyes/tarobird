@@ -100,6 +100,70 @@ describe("durable host prompt queue", () => {
     expect((await q.take("bot", chatId, () => true))?.id).toBe(a.id);
     expect(peer.frames.filter(frame => frame.method === "steer")).toHaveLength(0);
   });
+  it.each([undefined, "run_input"])("folds a queue steer under its card, with run source %s", async sourceMessageId => {
+    const peer = await worker(dshCaps, "deepseek");
+    const a = await send("add to card");
+    const op = mutation(await read(), { type: "steer", messageId: a.id, targetId: "active" });
+    const request = post(op);
+    const call = await peer.next("instance.call");
+    peer.send({ type: "instance.result", id: call.id, result: { outcome: "accepted", sourceMessageId, replyToMessageId: "card" } });
+    expect((await (await request).json()).steerOutcome).toBe("accepted");
+    const history = await hub.store.snapshot("owner", chatId);
+    expect(history.messages.find(m => m.id === a.id)?.blocks).toContainEqual(
+      expect.objectContaining({ type: "steering", outcome: "accepted", sourceMessageId: "card" }));
+  });
+
+  it.each(["accepted", "rejected", "unknown"] as const)("retries only the lost %s settlement without another prompt", async outcome => {
+    const promote = vi.fn(async () => ({ outcome }));
+    const q = new HubPromptQueue(hub.store, undefined, promote);
+    await hub.store.db.run("UPDATE bots SET engine='deepseek' WHERE id='bot'");
+    await q.registerWorker("bot", true);
+    const a = await send("once"), b = await send("later");
+    const op = mutation(await q.read("owner", "bot", chatId), { type: "steer", messageId: a.id, targetId: "active" });
+    vi.spyOn(hub.store, "finishSteering").mockRejectedValueOnce(new Error("temporary write failure"));
+    expect((await q.mutate("owner", chatId, op)).steerOutcome).toBe(outcome);
+    expect((await q.mutate("owner", chatId, op)).steerOutcome).toBe(outcome);
+    expect(promote).toHaveBeenCalledTimes(1);
+    expect((await new HubPromptQueue(hub.store).take("bot", chatId, () => true))?.id)
+      .toBe(outcome === "rejected" ? a.id : b.id);
+  });
+
+  it("repairs a failed settlement from another queue instance after storage recovers", async () => {
+    const promote = vi.fn(async () => ({ outcome: "accepted" as const }));
+    const q = new HubPromptQueue(hub.store, undefined, promote);
+    await hub.store.db.run("UPDATE bots SET engine='deepseek' WHERE id='bot'");
+    await q.registerWorker("bot", true);
+    const a = await send("once"), b = await send("later");
+    const op = mutation(await q.read("owner", "bot", chatId), { type: "steer", messageId: a.id, targetId: "active" });
+    const fail = vi.spyOn(hub.store, "finishSteering").mockRejectedValue(new Error("disk full"));
+    await expect(q.mutate("owner", chatId, op)).rejects.toThrow("disk full");
+    fail.mockRestore();
+    const recovered = new HubPromptQueue(hub.store);
+    const [snapshot, replay] = await Promise.all([recovered.read("owner", "bot", chatId), q.mutate("owner", chatId, op)]);
+    expect(replay.steerOutcome).toBe("accepted");
+    expect(snapshot.items.map(item => item.message.id)).toEqual([b.id]);
+    expect((await recovered.take("bot", chatId, () => true))?.id).toBe(b.id);
+    expect(promote).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not restore twice when an event fails after a committed refusal", async () => {
+    const promote = vi.fn(async () => ({ outcome: "rejected" as const }));
+    const q = new HubPromptQueue(hub.store, undefined, promote);
+    await hub.store.db.run("UPDATE bots SET engine='deepseek' WHERE id='bot'");
+    await q.registerWorker("bot", true);
+    const a = await send("once");
+    const op = mutation(await q.read("owner", "bot", chatId), { type: "steer", messageId: a.id, targetId: "active" });
+    const settle = hub.store.finishSteering.bind(hub.store);
+    vi.spyOn(hub.store, "finishSteering").mockImplementationOnce(async (...args) => {
+      await settle(...args);
+      throw new Error("lost acknowledgement");
+    });
+    const snapshot = await q.mutate("owner", chatId, op);
+    expect(snapshot.steerOutcome).toBe("rejected");
+    expect(snapshot.items.map(item => item.message.id)).toEqual([a.id]);
+    expect(promote).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a claimed supplement busy until the Gateway responds", async () => {
     const peer = await worker(dshCaps, "deepseek");
     const a = await send("only");
@@ -163,8 +227,9 @@ describe("durable host prompt queue", () => {
     await q.registerWorker("bot", true);
     const a = await send("once only"), b = await send("follow-up");
     const request = mutation(await q.read("owner", "bot", chatId), { type: "steer", messageId: a.id, targetId: "active" });
-    vi.spyOn(hub.store, "finishSteering").mockRejectedValueOnce(new Error("simulate interrupted settlement"));
+    const interrupted = vi.spyOn(hub.store, "finishSteering").mockRejectedValue(new Error("simulate interrupted settlement"));
     await expect(q.mutate("owner", chatId, request)).rejects.toThrow("simulate interrupted settlement");
+    interrupted.mockRestore();
     await hub.store.recoverSteering();
     const retry = await q.mutate("owner", chatId, request);
     expect(retry.steerOutcome).toBe("unknown");

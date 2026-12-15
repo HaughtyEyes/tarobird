@@ -302,6 +302,9 @@ export function usePhoneViewport({ enabled, stageRef, viewport, setViewport, box
       const zoom = fitWidth(size, box);
       const first = boxCenter(box);
       if (bounds.height * zoom <= size.height - INSET * 2) {
+        // Keep text at the normal scale. Center both columns when they
+        // already fit, without shrinking a wide or long graph.
+        if (bounds.width * zoom <= size.width) first.x = boxCenter(bounds).x;
         const margin = (size.height - bounds.height * zoom) / 2;
         const lift = Math.min(margin - INSET, Math.max(0, ZOOM_DOCK_TOP + 5 - margin));
         first.y = boxCenter(bounds).y + lift / zoom;

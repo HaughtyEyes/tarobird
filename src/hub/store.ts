@@ -1660,8 +1660,20 @@ export class HubStore {
       const row = await this.db.get<MessageRow>("SELECT * FROM messages WHERE id=?", [id]);
       if (!row) throw new HubError("message_not_found", 404);
       const old = this.decodeMessage(row), control = old.blocks.find((block) => block.type === "steering");
+      // A write can commit before its event listener throws. Replaying that
+      // receipt must not alter a later promotion of the same message.
+      if (queue && result.outcome === "rejected" && (!control || control.outcome === "pending")) {
+        const settled = await this.db.get("SELECT 1 FROM prompt_queue_mutations WHERE user_id=? AND request_id=? AND payload_hash=?",
+          [old.authorId, queue.requestId, `steer:${queue.payload}:rejected`]);
+        if (settled) return { message: old };
+      }
       if (!control) throw new HubError("not_steering");
-      const receipt = steerResultSchema.parse(result);
+      // Both direct and queued steers fold under the reply card, which can
+      // differ from the run input used by the Gateway to bind a workbench.
+      const { sourceMessageId, replyToMessageId, ...outcome } = steerResultSchema.parse(result);
+      const card = replyToMessageId ?? sourceMessageId;
+      const receipt: SteerResult = outcome.outcome === "accepted" && card && card !== id
+        ? { ...outcome, sourceMessageId: card } : outcome;
       // A promotion and its original queue entry are one record. Only a
       // definitive refusal may unblock normal delivery. Recovery has no
       // positive receipt, so it must leave the input visible but never retry.

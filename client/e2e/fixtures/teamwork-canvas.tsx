@@ -1083,7 +1083,7 @@ function makeConnection(kind: "mac" | "win" | "srv", online: boolean): HubConnec
     });
     if (kind === "mac") {
       window.addEventListener("teamwork-inline-terminate-run", event => {
-        const detail = (event as CustomEvent<{ status: "stopped" | "failed"; nodeId?: string }>).detail;
+        const detail = (event as CustomEvent<{ status: "stopped" | "failed"; branchOnly?: boolean; nodeId?: string }>).detail;
         workflowStore = workflowStore.map(wf => {
           if (wf.id !== "tw_inline_q" || !wf.latestRun) return wf;
           const prevRun = wf.latestRun;
@@ -1093,8 +1093,7 @@ function makeConnection(kind: "mac" | "win" | "srv", online: boolean): HubConnec
               ...wf,
               latestRun: {
                 ...prevRun,
-                status: detail.status,
-                finishedAt: Date.now(),
+                ...(detail.branchOnly ? {} : { status: detail.status, finishedAt: Date.now() }),
                 nodeStates: {
                   ...prevRun.nodeStates,
                   [detail.nodeId]: {

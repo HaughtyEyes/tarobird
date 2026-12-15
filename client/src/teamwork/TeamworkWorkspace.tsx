@@ -1751,9 +1751,6 @@ export function TeamworkWorkspace({
   // Run workflow (on-demand OR watch)
   const needsForeground = phoneView && phoneReady && currentWorkflow &&
     (running ? workflowIsExecuting : !planParticipantLaunch(currentWorkflow, target, hosts));
-  useEffect(() => {
-    if (phoneView && !phoneReady) setWaitingPanelOpen(false);
-  }, [phoneView, phoneReady]);
   const [phoneStarting, setPhoneStarting] = useState(false);
   const handleStartRun = async () => {
     if (phoneView && (!phoneReady || graphDirty || running || runSyncPending)) return;
@@ -1983,12 +1980,13 @@ export function TeamworkWorkspace({
   const liveFocusTermination = activeRun
     ? classifyTeamworkFocusTermination(
         activeRun,
-        liveFocusedWaiting?.node.id ?? focusedWaitingNodeId ?? lastOpenFocusRef.current?.item.node.id,
+        focusedWaitingNodeId ?? lastOpenFocusRef.current?.item.node.id ?? liveFocusedWaiting?.node.id,
       )
     : undefined;
 
   // Synchronously capture the latest open waiting item & card state so a sudden stop/fail never loses it.
-  if (waitingPanelOpen && activeRun && liveFocusedWaiting && !liveFocusTermination) {
+  if (waitingPanelOpen && activeRun && liveFocusedWaiting && !liveFocusTermination &&
+      (!focusedWaitingNodeId || liveFocusedWaiting.node.id === focusedWaitingNodeId)) {
     lastOpenFocusRef.current = {
       runId: activeRun.id,
       item: liveFocusedWaiting,
@@ -2203,6 +2201,16 @@ export function TeamworkWorkspace({
 
   const previousFocusedWaitingRef = useRef<{ nodeId: string; key: string } | undefined>(undefined);
   useEffect(() => {
+    // Offline is not an empty list of questions. Keep the exact card and
+    // draft until this workflow has authoritative run state again.
+    if (phoneView && !phoneReady) {
+      if (waitingPanelOpen) {
+        const key = lastOpenFocusRef.current?.item.key;
+        if (key && hasNonEmptyDraftValues(waitingDrafts[key])) setWaitingCollapsedByUser(true);
+        setWaitingPanelOpen(false);
+      }
+      return;
+    }
     // Clear any frozen terminated state once a brand-new run takes over.
     if (activeRun && frozenFocusSession && activeRun.id !== frozenFocusSession.runId) {
       setFrozenFocusSession(undefined);
@@ -2220,7 +2228,7 @@ export function TeamworkWorkspace({
 
     const snap = lastOpenFocusRef.current;
     const keepCollapsed = waitingCollapsedByUser && snap && hasNonEmptyDraftValues(waitingDrafts[snap.item.key]);
-    if (termination && activeRun && snap?.runId === activeRun.id && (waitingPanelOpen || keepCollapsed)) {
+    if (termination && activeRun && snap?.runId === activeRun.id && snap.item.node.id === trackedNodeId && (waitingPanelOpen || keepCollapsed)) {
       if (frozenFocusSession?.runId !== activeRun.id || frozenFocusSession.termination !== termination) {
         setFrozenFocusSession({
           runId: activeRun.id,
@@ -2295,6 +2303,8 @@ export function TeamworkWorkspace({
     focusWaitingCanvasNode,
     focusedWaitingNodeId,
     frozenFocusSession,
+    phoneView,
+    phoneReady,
     waitingCardStates,
     waitingCollapsedByUser,
     waitingDrafts,
@@ -3736,6 +3746,7 @@ export function TeamworkWorkspace({
                       </span>
                       <button
                         type="button"
+                        inert={phoneView && controls.overview}
                         onClick={e => {
                           e.stopPropagation();
                           openWaitingNode(node.id);
@@ -3773,6 +3784,7 @@ export function TeamworkWorkspace({
                         <button
                           type="button"
                           className="teamwork-node-mini-btn teamwork-node-continue"
+                          inert={phoneView && controls.overview}
                           title={t("继续执行")}
                           disabled={saving || !!wakingNode}
                           onClick={e => {
@@ -4316,7 +4328,7 @@ export function TeamworkWorkspace({
           )}
 
           {/* Compact 1-Line Collapsed Resume Bar when user clicked "先收起" */}
-          {!waitingPanelOpen && waitingCollapsedByUser && collapsedItem && (
+          {(!phoneView || phoneReady) && !waitingPanelOpen && waitingCollapsedByUser && collapsedItem && (
             <div
               className="teamwork-focus-collapsed-bar"
               role="region"

@@ -99,6 +99,7 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) =>
       probeGroups.add(group);
     }
     let stopping = false;
+    let escalated = false;
     let exited = false;
     let drainTimer: ReturnType<typeof setTimeout> | undefined;
     let aborted = false;
@@ -133,7 +134,12 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) =>
         // A script that started its own session can keep inherited pipes open.
         child.stdout?.destroy();
         child.stderr?.destroy();
-        if (aborted) finish(new DiscoveryAbortedError());
+        // Sending SIGKILL does not mean Node has reaped the leader yet.
+        escalated = true;
+        if (aborted && exited) finish(new DiscoveryAbortedError());
+        // A stalled filesystem can delay even SIGKILL. Bound shutdown as
+        // well as the normal drain, without cancelling group escalation.
+        else if (aborted && !settled) drainTimer = setTimeout(() => finish(new DiscoveryAbortedError()), 500);
       }, 250);
     };
     function onAbort() {
@@ -186,8 +192,11 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) =>
       }
     };
     if (group) child.once("exit", (code, signal) => {
-      if (stopping || settled) return;
       exited = true;
+      if (stopping || settled) {
+        if (aborted && escalated) finish(new DiscoveryAbortedError());
+        return;
+      }
       forgetProbe(group);
       if (timeoutTimer) clearTimeout(timeoutTimer);
       // A successful rc may legitimately start a background helper holding

@@ -25,13 +25,13 @@ const RECLAIM_WAIT_MS = 3000;
 const unavailable = (): DeepSeekModelCatalog => ({ status: "unavailable", models: [] });
 const timedOut = (): DeepSeekModelCatalog => ({ status: "unavailable", models: [], failureReason: "timeout" });
 type Entry = {
-  queryBudget: number; promise: Promise<DeepSeekModelCatalog>; answered: boolean; status?: DeepSeekModelCatalog["status"]; expires: number;
+  queryBudget: number; promise: Promise<DeepSeekModelCatalog>; answered: boolean; status?: DeepSeekModelCatalog["status"]; expires: number; verified?: { fingerprint: string; expires: number };
   reclaimed: boolean; whenReclaimed: Promise<void>;
 };
 const cache = new Map<string, Entry>();
 export type DeepSeekDiscoveryTiming = {
   source?: DeepSeekConfigSource;
-  /** Bind a prepared settings read to this exact CLI, profile and cache generation. */
+  /** Bind a prepared settings read to this exact CLI, profile and catalog contents. */
   onRead?: (current: () => Promise<boolean>) => void;
   /** A short in-flight probe may be retried once, without escalating background reads. */
   interactive?: boolean;
@@ -96,7 +96,13 @@ export async function discoverDeepSeekModels(env: NodeJS.ProcessEnv = process.en
     };
     const { key, home, source, executable, catalogHome } = await context();
     const select = (entry: Entry) => {
-      timing.onRead?.(async () => (await context()).key === key && cache.get(key) === entry && entry.expires > Date.now());
+      timing.onRead?.(async () => {
+        if ((await context()).key !== key) return false;
+        const latest = cache.get(key)?.verified;
+        // A concurrent refresh may replace the cache entry without changing
+        // any model or capability. Never wait for a probe inside a write.
+        return !!entry.verified && latest?.fingerprint === entry.verified.fingerprint && latest.expires > Date.now();
+      });
       return entry.promise;
     };
     const current = cache.get(key);
@@ -113,7 +119,10 @@ export async function discoverDeepSeekModels(env: NodeJS.ProcessEnv = process.en
     // A passive read may reuse a recent answer. An explicit refresh never does, and a failure is never
     // reused: the next read (typically the user's "reload") is a real, new read.
     const failed = current?.status === "unavailable";
-    if (current && !fresh && !timing.reread && !failed && current.expires > Date.now()) return select(current);
+    // Do not hand out a nearly expired entry for a two-step settings
+    // operation. Renew outside the Bot lock rather than extending its TTL.
+    const headroom = timing.onRead ? 1_000 : 0;
+    if (current && !fresh && !timing.reread && !failed && current.expires > Date.now() + headroom) return select(current);
     if (!current && cache.size >= 16) {
       const reclaimed = [...cache].find(([, entry]) => entry.answered && entry.reclaimed);
       if (reclaimed) cache.delete(reclaimed[0]); else return unavailable();
@@ -124,7 +133,7 @@ export async function discoverDeepSeekModels(env: NodeJS.ProcessEnv = process.en
     const separate = timing.preparationDeadlineMs !== undefined || (catalogHome && timing.interactive);
     const deadline = Date.now() + (timing.preparationDeadlineMs ?? queryBudget);
     let reclaim!: () => void;
-    const entry: Entry = { queryBudget, promise: Promise.resolve(unavailable()), answered: false, expires: 0, reclaimed: false,
+    const entry: Entry = { queryBudget, promise: Promise.resolve(unavailable()), answered: false, expires: 0, reclaimed: false, verified: current?.verified,
       whenReclaimed: new Promise<void>(resolve => { reclaim = () => { entry.reclaimed = true; resolve(); }; }) };
     entry.promise = (async () => {
       // Never overlap a replaced read's child or private home. If it does not finish exiting within the
@@ -135,6 +144,9 @@ export async function discoverDeepSeekModels(env: NodeJS.ProcessEnv = process.en
       return await readCatalog(executable, home, source, env, cwd, deadline, reclaim, catalogHome, separate ? queryBudget : undefined);
     })().catch(() => { reclaim(); return unavailable(); }).then(result => {
       entry.answered = true; entry.status = result.status; entry.expires = Date.now() + (result.status === "ready" ? 30_000 : 1000);
+      entry.verified = result.status === "ready"
+        ? { fingerprint: createHash("sha256").update(JSON.stringify(result)).digest("hex"), expires: entry.expires }
+        : undefined;
       return result;
     });
     cache.set(key, entry);

@@ -8,6 +8,10 @@ import { deletedMessage } from "../client-protocol/message-deletion.js";
 import { HubError, type HubStore, type TransactionGuard } from "./store.js";
 
 type Promote = (message: Message, targetId: string, attemptId: string) => Promise<SteerResult>;
+// Queue objects are short lived. Keep only uncommitted receipts, scoped to
+// the live store. A restart uses the ordinary uncertain-input recovery.
+type Settlement = { botId: string; conversationId: string; receipt: SteerResult; attempt: { requestId: string; payload: string }; writing?: Promise<void> };
+const failedSettlements = new WeakMap<HubStore, Map<string, Settlement>>();
 type Delivery = { status: string; message_id: string; bot_id: string; conversation_id: string; queue_position: number; dispatched: number; queue_paused: number; targets: number; peer_task: number; peer_discussion: number };
 // Match the worker's slash-token grammar, not Unix paths such as /tmp/log.
 // Unknown slash tokens stay barriers too: an engine may add its own commands.
@@ -92,11 +96,34 @@ export class HubPromptQueue {
     const meta = await readWorkbenchTurnMetadata(db, message.id);
     return !meta.workbenchContextOmitted && (!meta.workbench || workbenchOpenerOnly(meta.workbench) && Object.keys(meta.workbench).length === 2);
   }
-  read(userId: string, botId: string, conversationId: string, validate?: TransactionGuard): Promise<PromptQueueSnapshot> {
+  private async repairSettlements(botId: string, conversationId?: string) {
+    const failed = failedSettlements.get(this.store);
+    if (!failed?.size) return;
+    for (const [id, item] of [...failed]) {
+      if (item.botId !== botId || (conversationId && conversationId !== item.conversationId) || failed.get(id) !== item) continue;
+      // The receipt and its exact attempt hash commit atomically. Never call
+      // promote again or release a live/uncertain input as a normal prompt.
+      const clear = () => { if (failed.get(id) === item) failed.delete(id); };
+      item.writing ??= this.store.finishSteering(id, item.receipt, item.attempt).then(clear, error => {
+        if (error instanceof HubError) clear();
+        else item.writing = undefined;
+        throw error;
+      });
+      try { await item.writing; }
+      catch (error) {
+        // A bot-wide poll must still serve other conversations. This one
+        // stays fenced by its dispatched row while the write is failing.
+        if (conversationId) throw error;
+      }
+    }
+  }
+  async read(userId: string, botId: string, conversationId: string, validate?: TransactionGuard): Promise<PromptQueueSnapshot> {
+    await this.repairSettlements(botId, conversationId);
     return this.store.db.serial(async () => { await validate?.(); return this.snapshotInTransaction(userId, botId, conversationId); });
   }
   async mutate(userId: string, conversationId: string, raw: PromptQueueMutation, validate?: TransactionGuard): Promise<PromptQueueSnapshot> {
     const input = promptQueueMutationSchema.parse(raw), { botId, action } = input;
+    await this.repairSettlements(botId, conversationId);
     const payload = createHash("sha256").update(JSON.stringify({ conversationId, ...input })).digest("hex");
     const result = await this.store.db.transaction(async () => {
       await validate?.();
@@ -190,7 +217,15 @@ export class HubPromptQueue {
     let receipt: SteerResult;
     try { receipt = steerResultSchema.parse(await this.promote!(message, targetId, input.requestId)); }
     catch { receipt = { outcome: "unknown", reason: "uncertain" }; }
-    await this.store.finishSteering(message.id, receipt, { requestId: input.requestId, payload });
+    const attempt = { requestId: input.requestId, payload };
+    try { await this.store.finishSteering(message.id, receipt, attempt); }
+    catch (error) {
+      if (error instanceof HubError) throw error;
+      const failed = failedSettlements.get(this.store) ?? new Map<string, Settlement>();
+      failedSettlements.set(this.store, failed);
+      failed.set(message.id, { botId, conversationId, receipt, attempt });
+      await this.repairSettlements(botId, conversationId);
+    }
     return { ...await this.read(userId, botId, conversationId, validate), steerOutcome: receipt.outcome };
   }
   private async settleInaccessibleInTransaction(botId: string, messageId?: string): Promise<number> {
@@ -221,6 +256,7 @@ export class HubPromptQueue {
    * they are only withheld. Either way they are never dispatched as chat. */
   async claim(botId: string, queueCapable: boolean, replay: boolean | ReadonlySet<string>, active: () => boolean = () => true, botMessages = true, agentBus: boolean | ((messageIds: string[]) => Promise<HubEvent[]>) = true,
     groupDiscussion: boolean | ((messageIds: string[]) => Promise<HubEvent[]>) = true, pull?: { ready: Set<string> }, projectTasks = false, peerDiscussions = false, rejectMixedDiscussions?: (messageIds: string[]) => Promise<HubEvent[]>): Promise<Message[]> {
+    await this.repairSettlements(botId);
     // Reconnect uses receipt recovery for all fenced inputs. On a live socket
     // only the exact deferrals (or unsent claims) get another handoff.
     const replays = (row: Delivery) => row.status === "pending" && row.dispatched && (replay === true || (replay !== false && replay.has(row.message_id)));
@@ -338,6 +374,7 @@ export class HubPromptQueue {
    * slot. Choosing the head and fencing it share the edit/reorder transaction.
    * A lost response stays fenced and is recovered by ordinary delivery replay. */
   async take(botId: string, conversationId: string, active: () => boolean, botMessages = true, projectTasks = false): Promise<Message | undefined> {
+    await this.repairSettlements(botId, conversationId);
     const result = await this.store.db.transaction(async () => {
       if (!active() || await this.store.historyFencedInTransaction(conversationId)) return;
       await this.store.requireBot(botId, conversationId);
