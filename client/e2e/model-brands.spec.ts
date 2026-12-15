@@ -1,5 +1,5 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -10,6 +10,10 @@ import { GatewayTransport } from "../../src/gateway/transport.js";
 import { GatewayChannel } from "../../src/gateway/channel.js";
 import { mobileHome, openMobileHome, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
+
+const phoneRow = (phone: Page, id: string) =>
+  mobileHome(phone).locator(".mh-row-top").filter({ has: phone.locator(`[data-bot-name="${id}"]`) });
+const phoneMark = (phone: Page, id: string) => phoneRow(phone, id).locator(".mh-row-clock .mh-row-model .bot-brand-icon");
 
 test("model logos follow real Gateway configuration updates on desktop and phone, then survive offline reload", async ({ browser }, info) => {
   test.setTimeout(120_000);
@@ -26,7 +30,10 @@ test("model logos follow real Gateway configuration updates on desktop and phone
     await mkdir(configDir); await saveModel("gemini-3.7-pro");
     for (const [id, name, engine, model] of cases) {
       await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine,model) VALUES(?,?,?,?,?)", [id!, name!, hashSecret(secret), engine!, model!]);
-      await hub.store.createConversation("owner", [id!], `${name} 的日常对话`, `chat_${id}`);
+      const chat = await hub.store.createConversation("owner", [id!], `${name} 的日常对话`, `chat_${id}`);
+      if (id === "gpt" || id === "claude") {
+        await hub.store.sendMessage("owner", { conversationId: chat.id, clientMsgId: `sample-${id}`, text: "请核对方案", attachments: [] });
+      }
     }
     await hub.store.createConversation("owner", ["gpt", "claude"], "一起讨论", "group", { type: "group" });
     channel.on("message", async message => { if (message.content.startsWith("/model ")) { await saveModel(message.content.slice(7)); await channel.send(message.chatId, { text: "模型设置已更新" }); } });
@@ -40,9 +47,12 @@ test("model logos follow real Gateway configuration updates on desktop and phone
     }
     for (const [id, , , , brand] of cases) for (const page of [desktop, phone]) {
       const name = page.locator(`[data-bot-name="${id}"]`).filter({ visible: true }).first();
-      if (brand) await expect(name).toHaveAttribute("data-model-brand", brand); else await expect(name.locator(".bot-brand-icon")).toHaveCount(0);
+      const icon = page === phone ? phoneMark(phone, id!) : name.locator(".bot-brand-icon");
+      if (page === phone) await expect(name.locator(".bot-brand-icon")).toHaveCount(0);
+      if (brand) await expect(name).toHaveAttribute("data-model-brand", brand); else await expect(icon).toHaveCount(0);
       if (brand) {
-        const label = (await name.locator('.bot-name-label').boundingBox())!, mark = (await name.locator('.bot-brand-icon').boundingBox())!;
+        await expect(icon).toBeVisible();
+        const label = (await name.locator('.bot-name-label').boundingBox())!, mark = (await icon.boundingBox())!;
         expect(mark.x - label.x - label.width).toBeGreaterThanOrEqual(5);
       }
     }
@@ -92,6 +102,8 @@ test("model logos follow real Gateway configuration updates on desktop and phone
         const name = page === phone ? mobileHome(phone).locator('[data-bot-name="agy"]').first() : desktop.locator('.header-bot-name [data-bot-name="agy"]');
         if (brand) await expect(name).toHaveAttribute("data-model-brand", brand); else await expect(name.locator(".bot-brand-icon")).toHaveCount(0);
       }
+      if (brand) await expect(phoneRow(phone, "agy").locator(".mh-row-model")).toHaveAttribute("data-model-brand", brand);
+      else await expect(phoneMark(phone, "agy")).toHaveCount(0);
       const sidebarName = desktop.locator('.bot-tree[data-bot-id="agy"] [data-bot-name="agy"]');
       if (brand) await expect(sidebarName).toHaveAttribute('data-model-brand', brand); else await expect(sidebarName.locator('.bot-brand-icon')).toHaveCount(0);
     }
@@ -112,6 +124,7 @@ test("model logos follow real Gateway configuration updates on desktop and phone
     await expect(phone.locator('.header-bot-name')).toHaveCount(0);
     await openMobileHome(phone);
     await expect(mobileHome(phone).locator('[data-bot-name="agy"]').first()).toHaveCSS('gap', '0px');
+    await expect(phoneRow(phone, "gpt").locator(".mh-row-model")).toBeHidden();
     await expect(desktop.locator('.header-bot-name .bot-brand-icon')).toBeVisible();
     await phone.reload(); await waitForClientOnline(phone);
     await expect(phone.locator('.bot-brand-icon:visible')).toHaveCount(0);
@@ -138,10 +151,16 @@ test("model logos follow real Gateway configuration updates on desktop and phone
       const mark = mobileHome(phone).locator('.bot-brand-icon').first();
       await expect(mark).toBeVisible(); expect((await mark.boundingBox())!.width).toBe(12);
       const longName = mobileHome(phone).locator('[data-bot-name="gpt"]');
-      expect((await longName.locator('.bot-brand-icon').boundingBox())!.width).toBe(12);
+      expect((await phoneMark(phone, "gpt").boundingBox())!.width).toBe(12);
       expect(await longName.locator('.bot-name-label').evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
-      const labelBox = (await longName.locator('.bot-name-label').boundingBox())!, markBox = (await longName.locator('.bot-brand-icon').boundingBox())!;
+      const labelBox = (await longName.locator('.bot-name-label').boundingBox())!, markBox = (await phoneMark(phone, "gpt").boundingBox())!;
       expect(markBox.x - labelBox.x - labelBox.width).toBeGreaterThanOrEqual(5);
+      const clock = phoneRow(phone, "gpt").locator(".mh-row-time");
+      await expect(clock).toHaveText(/^\d{2}:\d{2}$/);
+      const timeBox = (await clock.boundingBox())!;
+      expect(timeBox.x - markBox.x - markBox.width).toBeCloseTo(6, 0);
+      expect(Math.abs(timeBox.y + timeBox.height / 2 - markBox.y - markBox.height / 2)).toBeLessThan(1);
+      expect((await phoneMark(phone, "claude").boundingBox())!.x).toBeCloseTo(markBox.x, 0);
       await expect(longName.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await phone.screenshot({ path: info.outputPath(`brands-${palette}-${theme}-320.png`), animations: "disabled" });
     }
@@ -188,13 +207,14 @@ test("Pi and OMP Bots always show their harness badge across sidebar, Bot list, 
     for (const [id, nameText, , , brand, title] of cases) {
       for (const page of [desktop, phone]) {
         const botEl = page.locator(`[data-bot-name="${id}"]`).filter({ visible: true }).first();
+        const icon = page === phone ? phoneMark(phone, id!) : botEl.locator(".bot-brand-icon");
         if (brand) {
           await expect(botEl).toHaveAttribute("data-model-brand", brand);
           await expect(botEl).toHaveAttribute("title", title);
           await expect(botEl).toHaveAttribute("aria-label", `${nameText}，${title}`);
-          await expect(botEl.locator(".bot-brand-icon")).toBeVisible();
+          await expect(icon).toBeVisible();
         } else {
-          await expect(botEl.locator(".bot-brand-icon")).toHaveCount(0);
+          await expect(icon).toHaveCount(0);
           await expect(botEl).not.toHaveAttribute("data-model-brand");
         }
       }
