@@ -88,7 +88,17 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
   // prepared or torn down; the Host is stopped only after every other step
   // that can still cancel this quit has agreed.
   let hostDecision, deciding, hostStopped = false, stoppingHost, sessionEnding = false, closingWindow = false;
-  let approvedWindow;
+  let approvedWindow, guardedContents;
+  // Between the last draft check and native close, the Host may already be
+  // stopping. Do not admit a new keystroke or mouse edit during that gap.
+  const preventLateInput = event => event.preventDefault();
+  const releaseInput = () => {
+    if (guardedContents && !guardedContents.isDestroyed?.()) {
+      guardedContents.off('before-input-event', preventLateInput);
+      guardedContents.off('before-mouse-event', preventLateInput);
+    }
+    guardedContents = undefined;
+  };
   const confirmDiscard = window => {
     const loc = resolveElectronLocale({ app });
     const result = dialog.showMessageBoxSync(window, { type: 'question', title: 'TaroBird',
@@ -109,20 +119,23 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
   const allowHostStop = async () => {
     const current = window;
     if (!current || current.isDestroyed() || !current.webContents.executeJavaScript) return true;
+    guardedContents = current.webContents;
+    guardedContents.on('before-input-event', preventLateInput);
+    guardedContents.on('before-mouse-event', preventLateInput);
     let timeout;
     try {
       const clean = await Promise.race([
         current.webContents.executeJavaScript('window.dispatchEvent(new Event("beforeunload", { cancelable: true }))'),
         new Promise(resolve => { timeout = setTimeout(() => resolve(false), 5000); }),
       ]);
-      if (current !== window || current.isDestroyed()) return false;
+      if (current !== window || current.isDestroyed() || updating()) return false;
       if (clean === true) return true;
       if (!confirmDiscard(current)) return false;
       approvedWindow = current;
       return true;
     } finally { clearTimeout(timeout); }
   };
-  const cancelQuit = () => { approvedWindow = undefined; quitting = false; restarting = false; prepared = false; hostDecision = undefined; hostStopped = false; closingWindow = false; quitCancelled(); };
+  const cancelQuit = () => { releaseInput(); approvedWindow = undefined; quitting = false; restarting = false; prepared = false; hostDecision = undefined; hostStopped = false; closingWindow = false; quitCancelled(); };
   const STOP_SHORTCUT = 'Control+Alt+Command+Escape';
   let currentShowShortcut = 'CommandOrControl+Shift+T';
   const trayAllowed = platform !== 'linux' || !/^(1|true|yes|on)$/i.test(String(env?.TAROBIRD_NO_TRAY ?? '').trim());
@@ -259,7 +272,10 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
   app.on('activate', () => { if (app.isReady()) void show(); });
   app.on('before-quit', event => {
     if (updating()) {
-      event.preventDefault(); quitting = false; restarting = false; hostDecision = undefined; closingWindow = false; void show();
+      event.preventDefault();
+      if (guardedContents) cancelQuit();
+      else { quitting = false; restarting = false; hostDecision = undefined; closingWindow = false; }
+      void show();
       void dialog.showMessageBox(window, { type: 'info', title: 'TaroBird', message: pickElectronCopy(resolveElectronLocale({ app }), {
         zh: '正在更新 TaroBird。请等待完成；下载或等待任务时，可以在“应用更新”中取消。',
         en: 'An update is in progress. Wait for it to finish, or cancel it in App updates while downloading or waiting for tasks.',
@@ -311,6 +327,7 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
     if (platform === 'linux' && !canCloseToTray()) app.quit();
   });
   app.on('will-quit', () => {
+    releaseInput();
     if (restarting) {
       if (platform === 'linux' && validLinuxAppImagePath(env?.APPIMAGE)) {
         app.relaunch({ execPath: env.APPIMAGE, args: [] });
