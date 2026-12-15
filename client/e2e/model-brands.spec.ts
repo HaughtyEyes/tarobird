@@ -160,7 +160,10 @@ test("model logos follow real Gateway configuration updates on desktop and phone
       const timeBox = (await clock.boundingBox())!;
       expect(timeBox.x - markBox.x - markBox.width).toBeCloseTo(6, 0);
       expect(Math.abs(timeBox.y + timeBox.height / 2 - markBox.y - markBox.height / 2)).toBeLessThan(1);
-      expect((await phoneMark(phone, "claude").boundingBox())!.x).toBeCloseTo(markBox.x, 0);
+      await expect(phoneRow(phone, "kimi").locator(".mh-row-time")).toBeEmpty();
+      for (const id of ["claude", "kimi"]) {
+        expect((await phoneMark(phone, id).boundingBox())!.x).toBeCloseTo(markBox.x, 0);
+      }
       await expect(longName.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await phone.screenshot({ path: info.outputPath(`brands-${palette}-${theme}-320.png`), animations: "disabled" });
     }

@@ -944,14 +944,13 @@
     white-space: nowrap;
   }
 
-  /* Align short day labels with clock times. Longer dates keep their natural width. */
-  :root:not([data-model-icons=hidden]) .mobile-home .mh-row-model + .mh-row-time:not(:empty) {
+  /* Keep the icon column stable for empty conversations and short day labels. Longer dates can expand. */
+  :root:not([data-model-icons=hidden]) .mobile-home .mh-row-model + .mh-row-time {
     min-inline-size: min(5.5ch, 3.1em);
     text-align: end;
   }
 
-  :root[data-model-icons=hidden] .mobile-home .mh-row-model,
-  .mobile-home .mh-row-time:empty {
+  :root[data-model-icons=hidden] .mobile-home .mh-row-model {
     display: none;
   }
 
