@@ -82,6 +82,23 @@ describe("startup desktop layout mirror", () => {
     }
   });
 
+  it.each([
+    ["Android", "Linux armv8l", 5, "classic"],
+    ["iPhone", "iPhone", 5, "classic"],
+    ["Macintosh", "MacIntel", 5, "classic"], // iPad using a desktop user agent
+    ["Macintosh", "MacIntel", 0, "modern"],
+    ["Windows NT", "Win32", 10, "modern"], // touch laptop
+  ] as const)("protects the existing layout on %s / %s with %i touch points", (userAgent, platform, maxTouchPoints, expected) => {
+    vi.stubGlobal("navigator", { userAgent, platform, maxTouchPoints });
+    restoreAppearance();
+    expect(dataset.desktopLayout).toBe(expected);
+    applyAppearance({ ...defaultPreferences, desktopLayout: "modern" });
+    expect(dataset.desktopLayout).toBe(expected);
+    delete dataset.desktopLayout;
+    restoreAppearance();
+    expect(dataset.desktopLayout).toBe(expected);
+  });
+
   it("falls back cleanly for absent, legacy, invalid, or blocked startup data", () => {
     for (const saved of [null, '{"theme":"dark"}', '{"theme":"light","desktopLayout":"retired"}', "invalid JSON"]) {
       if (saved !== null) mirror.set(mirrorKey, saved);

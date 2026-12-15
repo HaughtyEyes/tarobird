@@ -53,7 +53,7 @@ import { TeamworkEntryBadge, TeamworkFlowGlyph } from "./teamwork/TeamworkEntryI
 import { DesktopNavRail } from "./DesktopNavRail.js";
 import { DesktopViewTitleMenu } from "./DesktopViewTitleMenu.js";
 import { DesktopUpdateSidebarStatus } from "./DesktopUpdates.js";
-import { normalizeDesktopLayout } from "./desktop-layout.js";
+import { isDesktopDevice, normalizeDesktopLayout } from "./desktop-layout.js";
 import { WorkspaceFilesPanel, type FilesNavigation, WORKSPACE_FILE_DRAG_MIME, formatWorkspaceFileMention } from "./WorkspaceFilesPanel.js";
 import { recordedRunChanges } from "./DiffViewerTrigger.js";
 import { RunChangesEntryContext } from "./run-changes-entry.js";
@@ -657,9 +657,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     ? pluginStore.installed[activePluginPanel.pluginId] : undefined;
   const mobilePluginRecord = mobilePluginPanel ? pluginStore.installed[mobilePluginPanel.pluginId] : undefined;
   const pluginSideVisible = !usageOverviewOpen && pluginRuntimeAvailable && !pane && !phone && rightMode === "plugin" && !!activePluginRecord?.enabled && visible && !details && searchResults === undefined;
-  const desktopDevice = !["ios", "android"].includes(nativePlatform())
-    && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent)
-    && !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const desktopDevice = isDesktopDevice(nativePlatform());
   const [terminalAccess, setTerminalAccess] = useState<{ connection: HubConnection; allowed: boolean }>(() => ({ connection, allowed: false }));
   useEffect(() => {
     if (!desktopDevice || phone || !!pane || state.status !== "online" || !state.hostTerminalAvailable) {
@@ -2463,8 +2461,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       followLatest.current = false; setShowLatest(true); setFocusTarget({ conversationId, messageId });
     }).catch(error => setError(error instanceof Error ? error.message : String(error)));
   }, [cache]);
-  const desktopInputDevice = !["ios", "android"].includes(nativePlatform()) && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const railEnabled = !phone && !pane && desktopInputDevice && !coarseTouch;
+  const railEnabled = !phone && !pane && desktopDevice && !coarseTouch;
   const railItems = useMemo(() => !railEnabled ? [] : buildMessageRailItems(displayedMessages, {
     attachmentFallback: t("附件消息"),
     cardFallback: t("卡片消息"),
@@ -2964,7 +2961,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const dockedPanelHidesSidebar = shortAndroidLayout && (workbenchVisible && !workbenchExpanded || filesVisible);
   const panelHidesSidebar = workspaceHidesSidebar || dockedPanelHidesSidebar;
   const sidebarEffectivelyCollapsed = wideSidebarCollapsed || detailsHideSidebar || panelHidesSidebar;
-  const modernDesktop = !pane && !phone && normalizeDesktopLayout(preferences.desktopLayout) === "modern";
+  const modernDesktop = desktopDevice && !pane && !phone && normalizeDesktopLayout(preferences.desktopLayout) === "modern";
   const railCollapsed = modernDesktop && preferences.desktopRailCollapsed === true;
   const [railAnim, setRailAnim] = useState<"collapsing" | "expanding" | null>(null);
   const railAnimTimer = useRef<number | undefined>(undefined);

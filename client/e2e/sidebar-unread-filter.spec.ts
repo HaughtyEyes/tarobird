@@ -733,11 +733,15 @@ test("desktop filter counts stay solid badges while the phone inbox keeps its so
       return value;
     }, [background, color]);
     const desktop = sidebar(page).getByRole("group", { name: "筛选会话", exact: true });
-    // Modern desktop layout renders quiet inline dot/text indicators; Classic retains solid pill badges.
+    // Both layouts keep unread numbers visible. Modern uses inline text for the other counts.
     for (const theme of ["light", "dark"]) {
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       await expect(desktop.locator(".sidebar-working-total")).toBeVisible();
-      expect(await paint(desktop.locator(".sidebar-unread-total"))).toMatchObject({ background: "rgb(209, 62, 66)" });
+      const count = desktop.locator(".sidebar-unread-total");
+      await expect(count).toHaveText(/^\d+$/);
+      await expect(count).toHaveCSS("font-size", "10px");
+      expect(await count.evaluate(el => el.clientWidth >= el.scrollWidth && el.clientHeight >= el.scrollHeight)).toBe(true);
+      expect(await paint(count)).toEqual({ background: "rgb(209, 62, 66)", color: "rgb(255, 255, 255)", weight: "700" });
       expect(await paint(desktop.locator(".sidebar-pending-total"))).toEqual({ background: "rgba(0, 0, 0, 0)", color: (await resolve("transparent", "var(--orange)")).color, weight: "600" });
       expect(await paint(desktop.locator(".sidebar-working-total"))).toEqual({ background: "rgba(0, 0, 0, 0)", color: (await resolve("transparent", "var(--muted)")).color, weight: "500" });
     }

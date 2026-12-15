@@ -58,6 +58,20 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
     await expect(page.locator("html")).toHaveAttribute("data-desktop-layout", "modern");
     const rail = sidebar(page).locator(".desktop-nav-rail");
     await expect(rail).toBeVisible();
+    const workbench = rail.locator(".desktop-rail-account");
+    await expect(workbench.locator(".desktop-rail-workbench-label")).toHaveText("工作台");
+    await workbench.click();
+    const workspaceMenu = workspace(page).locator(".workspace-menu");
+    await expect(workspaceMenu).toBeVisible();
+    // A visible DOM box can still be cropped to the rail's width.
+    await expect.poll(() => workspaceMenu.locator("button").evaluateAll(items =>
+      items.length > 0 && items.every(item => {
+        const rect = item.getBoundingClientRect();
+        return item.contains(document.elementFromPoint(rect.right - 12, rect.y + rect.height / 2));
+      }),
+    )).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".workspace-menu")).toBeHidden();
     await expect(sidebar(page).locator(".wordmark-icon-sidebar")).toBeVisible();
     await expect(workspace(page).locator(".conversation-main")).toHaveCSS("border-top-left-radius", "14px");
     await expect(workspace(page).locator(".conversation-header")).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
@@ -96,7 +110,7 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       document.documentElement.dataset.windowChrome = "mac-overlay";
     });
     await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(78);
-    await expect.poll(() => sidebar(page).evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(306);
+    await expect.poll(() => sidebar(page).evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(330);
     expect(await hitsUnderMacControls(page)).toEqual([null, null, null, null, null]);
 
     // 3. State 1 -> State 2 (C1): collapse leftmost nav rail via mid-seam button.
@@ -150,6 +164,32 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
     await expect(rail).toBeVisible();
     await expect(sidebar(page)).not.toHaveAttribute("data-rail-collapsed", "true");
 
+    // Both handles respond beyond the visible chevron, within the empty gutters.
+    const hitHandle = async (selector: string) => {
+      const handle = sidebar(page).locator(selector);
+      const box = (await handle.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 - 17);
+    };
+    const splitter = sidebar(page).getByRole("separator", { name: "调整侧栏宽度" });
+    const expectWidth = (width: number) => expect(sidebar(page)).toHaveCSS("width", `${width}px`);
+    await expectWidth(330);
+    await splitter.press("Shift+ArrowRight");
+    await expectWidth(362);
+    await hitHandle(".desktop-rail-seam-toggle");
+    await expectWidth(264);
+    await splitter.press("ArrowRight");
+    await expectWidth(272);
+    await hitHandle(".desktop-rail-edge-restore");
+    await expectWidth(362);
+    await hitHandle(".desktop-rail-seam-toggle");
+    await expectWidth(272);
+    await splitter.dblclick();
+    await expectWidth(264);
+    await hitHandle(".desktop-rail-edge-restore");
+    await expectWidth(362);
+    await splitter.press("Enter");
+    await expectWidth(330);
+
     // 5. Japanese locale keeps "TeamWork" untranslated and avoids horizontal overflow.
     await openSettings(page);
     await page.getByLabel("语言", { exact: true }).selectOption("ja");
@@ -189,6 +229,51 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
     await expect(page.locator("html")).toHaveAttribute("data-desktop-layout", "modern");
     await closeSettings(page);
     await expect(sidebar(page).locator(".desktop-nav-rail")).toBeVisible();
+  } finally {
+    await page.close();
+    await hub.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+for (const platform of ["ios", "android"]) test(`wide ${platform} keeps the mobile device's original sidebar and workflow entry after rotation`, async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "wide-mobile-shell-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  try {
+    for (let index = 0; index < 14; index++) {
+      await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES(?,?,?,1)", [`qa${index}`, `助手${index}`, "fixture"]);
+      await hub.store.createConversation("owner", [`qa${index}`], `讨论${index}`, `talk${index}`);
+    }
+    await setupPairedDesktop(page, hub);
+    // A mobile device must ignore even an explicitly saved, collapsed desktop rail.
+    await sidebar(page).getByRole("button", { name: "收起左侧导航栏" }).click();
+    await expect(sidebar(page)).toHaveAttribute("data-rail-collapsed", "true");
+    await page.addInitScript(platform => {
+      const runtime = window as unknown as { CapacitorCustomPlatform: { name: string }; Capacitor: object };
+      runtime.CapacitorCustomPlatform = { name: platform };
+      // Keep the browser transport and storage. Only the platform hint is native.
+      runtime.Capacitor = {};
+      Object.defineProperty(runtime.Capacitor, "isNativePlatform", { get: () => () => false, set: () => {} });
+    }, platform);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-platform", platform);
+    await expect(workspace(page).locator(".mobile-home")).toBeAttached();
+    await page.setViewportSize({ width: 1024, height: 591 });
+    await expect(sidebar(page)).toBeVisible();
+    await expect(sidebar(page).locator(".desktop-nav-rail, .desktop-view-title-trigger")).toHaveCount(0);
+    await expect(sidebar(page).locator(".sidebar-layout-switch")).toBeVisible();
+    await expect(sidebar(page).locator(".mobile-teamwork-entry")).toBeVisible();
+    const last = sidebar(page).locator(".conversation-row").last();
+    await expect(last).not.toBeInViewport();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    await openSettings(page);
+    await expect(page.locator("#theme")).toBeVisible();
+    await expect(page.locator("#desktop-layout")).toHaveCount(0);
+    await closeSettings(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(workspace(page).locator(".mobile-home")).toBeAttached();
   } finally {
     await page.close();
     await hub.close();

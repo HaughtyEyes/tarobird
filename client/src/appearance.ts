@@ -1,5 +1,5 @@
 import { DEFAULT_MONO_ACCENT, DEFAULT_PALETTE, DEFAULT_THEME, isColorPalette, isMonoAccent } from "./palettes.js";
-import { DEFAULT_DESKTOP_LAYOUT, normalizeDesktopLayout } from "./desktop-layout.js";
+import { isDesktopDevice, normalizeDesktopLayout } from "./desktop-layout.js";
 import type { Preferences } from "./storage.js";
 import { setAvatarMotion } from "./avatar-motion.js";
 import { normalizeLayoutDensity } from "./layout-density.js";
@@ -64,6 +64,12 @@ export function syncThemeColor(): void {
   }
 }
 
+function setDesktopLayout(value?: Appearance["desktopLayout"]): void {
+  // Keep the CSS gate in sync with the rendered shell, even before the cache opens.
+  document.documentElement.dataset.desktopLayout = isDesktopDevice(Capacitor.getPlatform())
+    ? normalizeDesktopLayout(value) : "classic";
+}
+
 function setAppearance(value: Appearance): void {
   setAvatarMotion(value.animatedAvatars !== false);
   // CLI is a dark-only skin. Retain the saved preference for other palettes,
@@ -75,7 +81,7 @@ function setAppearance(value: Appearance): void {
   document.documentElement.dataset.replyColors = value.replyColors;
   document.documentElement.dataset.modelIcons = value.showModelIcons === false ? "hidden" : "visible";
   document.documentElement.dataset.density = normalizeLayoutDensity(value.layoutDensity);
-  document.documentElement.dataset.desktopLayout = normalizeDesktopLayout(value.desktopLayout);
+  setDesktopLayout(value.desktopLayout);
   syncThemeColor();
 }
 
@@ -90,7 +96,7 @@ export function restoreAppearance(): void {
   document.documentElement.dataset.monoAccent = DEFAULT_MONO_ACCENT;
   document.documentElement.dataset.replyColors = DEFAULT_REPLY_COLORS;
   document.documentElement.dataset.density = normalizeLayoutDensity(undefined);
-  document.documentElement.dataset.desktopLayout = DEFAULT_DESKTOP_LAYOUT;
+  setDesktopLayout();
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
     if (value && typeof value === "object" && "theme" in value && ["system", "light", "dark"].includes(String(value.theme))) {

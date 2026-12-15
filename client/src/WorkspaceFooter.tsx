@@ -16,6 +16,7 @@ export type WorkspaceMenuProps = {
   resourcesAvailable?: boolean;
   usageAvailable?: boolean;
   hosts?: WorkspaceHostEntry[]; selectHost?: (id: string) => void;
+  portalTarget?: Element | null;
   placement?: "up-start" | "up-end" | "down-start" | "down-end";
 };
 
@@ -26,13 +27,13 @@ export function workspaceStatusLabel(value: string): string {
 /** Shared workspace / host-switch popover used by both the classic/C1 footer and the modern vertical nav rail. */
 export function WorkspaceMenu({
   hostName, status, archivedCount, menuId, menuOpen, trigger, closeMenu, open,
-  resourcesAvailable, usageAvailable, hosts, selectHost, placement = "up-start",
+  resourcesAvailable, usageAvailable, hosts, selectHost, portalTarget, placement = "up-start",
 }: WorkspaceMenuProps) {
   useLocale();
   const statusLabel = workspaceStatusLabel(status);
   const switching = !!selectHost && !!hosts && hosts.length > 1;
   return (
-    <DesktopMenu id={menuId} label={t("工作台")} open={menuOpen} close={closeMenu} trigger={trigger} placement={placement} className="workspace-menu">
+    <DesktopMenu id={menuId} portalTarget={portalTarget} label={t("工作台")} open={menuOpen} close={closeMenu} trigger={trigger} placement={placement} className="workspace-menu">
       {switching ? <>
         <p className="desktop-menu-heading"><span>{t("切换主机")}</span></p>
         {hosts!.map(host => <button key={host.id} className={`workspace-host-option${host.current ? " is-current" : ""}`} aria-current={host.current || undefined} onClick={() => selectHost!(host.id)}>

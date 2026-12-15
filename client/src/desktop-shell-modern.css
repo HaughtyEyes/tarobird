@@ -189,9 +189,17 @@
     --modern-filter-underline: var(--accent);
   }
 
-  /* ---------- 2. Outer shell canvas & modern two-column sidebar geometry (W1 = 306px) ---------- */
+  /* ---------- 2. Outer shell canvas & modern two-column sidebar geometry ---------- */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) {
+    --desktop-sidebar-default: 330px;
     background: var(--modern-shell-bg);
+  }
+
+  /* Resolve width on the shell so side panels and the splitter use the same
+     value. Neither mode overwrites the other mode's window-local override. */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane):has(> .sidebar.is-modern-sidebar[data-rail-collapsed="true"]) {
+    --desktop-sidebar-default: 264px;
+    --desktop-sidebar-width: var(--desktop-compact-sidebar-width, var(--desktop-sidebar-default));
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar[hidden] {
@@ -202,7 +210,6 @@
     --desktop-rail-open-width: 68px;
     --desktop-rail-width: 68px;
     --modern-list-pad-left: 9px;
-    --desktop-sidebar-default: calc(238px + var(--desktop-rail-width));
     display: flex;
     flex-direction: row;
     padding: 0;
@@ -225,15 +232,13 @@
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]):not([data-rail-collapsed="true"]) {
-    /* Symmetrically frames native macOS traffic lights (x = 9..69, 9px left / 9px right) inside the 78px rail; 78 + 228 = 306px W1 total. */
+    /* Symmetrically frames native macOS traffic lights (x = 9..69, 9px left / 9px right) inside the 78px rail. */
     --desktop-rail-width: 78px;
-    --desktop-sidebar-default: calc(228px + var(--desktop-rail-width));
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-collapsed="true"] {
     --desktop-rail-width: 0px;
     --modern-list-pad-left: 16px;
-    --desktop-sidebar-default: 264px;
   }
 
   /* ---------- 3. Leftmost Vertical Navigation Rail (E0) ---------- */
@@ -393,11 +398,14 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
-    padding: 0;
+    flex: none;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    height: auto;
+    padding: 4px 0;
     border: 0;
-    border-radius: 50%;
+    border-radius: 10px;
     background: transparent;
     box-shadow: none;
     color: var(--modern-rail-ink);
@@ -406,6 +414,15 @@
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-account:hover:not(:disabled),
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-account[aria-expanded=true] {
     background: var(--modern-rail-hover);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-workbench-label {
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: var(--modern-rail-muted);
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-avatar-box {
@@ -530,6 +547,23 @@
     box-shadow: 1px 2px 8px -2px rgba(0, 0, 0, 0.14);
   }
 
+  /* Keep the painted handle slim. Extend hit testing into the gutter without
+     covering the list's first action or changing the hover geometry. */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.desktop-rail-seam-toggle, .desktop-rail-edge-restore)::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 16px;
+    height: 44px;
+    transform: translateY(-50%);
+    left: 0;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-seam-toggle::before {
+    left: 50%;
+    transform: translate(-45%, -50%);
+  }
+
   /* ---------- 4. Pure-White Conversation List Column ---------- */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column {
     position: relative;
@@ -543,7 +577,7 @@
     transition: padding-left var(--modern-motion);
   }
 
-  /* Keep Bot name & model icon visible at compact W1 width (230-238px -> 214-222px container), still yielding below 204px (Home min width). */
+  /* Keep Bot name & model icon visible when the list is manually narrowed, still yielding below 204px (Home min width). */
   @container (min-width: 204px) and (max-width: 220px) {
     :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .conversation-inbox .inbox-row-bot {
       display: flex;
@@ -801,17 +835,6 @@
     background: var(--modern-filter-underline);
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-unread-total {
-    width: 5.5px;
-    min-width: 5.5px;
-    height: 5.5px;
-    padding: 0;
-    border-radius: 50%;
-    font-size: 0;
-    line-height: 0;
-    background: #d13e42;
-  }
-
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-working-total {
     min-width: 0;
     height: auto;
@@ -1008,13 +1031,10 @@
 }
 
 @media (min-width: 1500px) {
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]):not([data-rail-collapsed="true"]) {
-    --desktop-sidebar-default: calc(254px + var(--desktop-rail-width));
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) {
+    --desktop-sidebar-default: 346px;
   }
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]):not([data-rail-collapsed="true"]) {
-    --desktop-sidebar-default: calc(244px + var(--desktop-rail-width));
-  }
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-collapsed="true"] {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane):has(> .sidebar.is-modern-sidebar[data-rail-collapsed="true"]) {
     --desktop-sidebar-default: 280px;
   }
 }
@@ -1053,10 +1073,6 @@
   }
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-chip[aria-pressed=true]::after {
     background: Highlight;
-    forced-color-adjust: none;
-  }
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-unread-total {
-    background: CanvasText;
     forced-color-adjust: none;
   }
 }

@@ -1,6 +1,7 @@
 import { useContext, type RefObject } from "react";
 import { Bot, ChevronLeft, History, LayoutGrid, MessageSquare, PanelsTopLeft, Settings, User } from "lucide-react";
 import { Avatar } from "./Avatar.js";
+import { DesktopMenuPortalContext } from "./DesktopMenu.js";
 import { useDesktopUpdateState } from "./DesktopUpdates.js";
 import { isDesktop } from "./desktop-bridge.js";
 import { t, useLocale } from "./i18n.js";
@@ -155,23 +156,29 @@ export function DesktopNavRail({
               <i className={`status-dot ${status}`} aria-hidden="true"/>
             </span>
             <span className="screen-reader-only">{hostName}</span>
+            <span className="desktop-rail-workbench-label" aria-hidden="true">{t("工作台")}</span>
           </button>
-          {!collapsed && (
-            <WorkspaceMenu
-              hostName={hostName}
-              status={status}
-              archivedCount={archivedCount}
-              menuId={menuId}
-              menuOpen={menuOpen}
-              trigger={trigger}
-              closeMenu={closeMenu}
-              open={openTool}
-              resourcesAvailable={resourcesAvailable}
-              usageAvailable={usageAvailable}
-              hosts={hosts}
-              selectHost={selectHost}
-              placement="up-start"
-            />
+          {/* The rail clips its animated contents. Anchor the menu outside the clip,
+              but keep it inside the host so a host switch still hides it. */}
+          {!collapsed && menuOpen && (
+            <DesktopMenuPortalContext.Provider value>
+              <WorkspaceMenu
+                hostName={hostName}
+                status={status}
+                archivedCount={archivedCount}
+                menuId={menuId}
+                menuOpen={menuOpen}
+                trigger={trigger}
+                closeMenu={closeMenu}
+                open={openTool}
+                resourcesAvailable={resourcesAvailable}
+                usageAvailable={usageAvailable}
+                hosts={hosts}
+                selectHost={selectHost}
+                placement="up-start"
+                portalTarget={trigger.current?.closest(".host-workspace")}
+              />
+            </DesktopMenuPortalContext.Provider>
           )}
           <button
             type="button"

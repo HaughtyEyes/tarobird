@@ -3,7 +3,6 @@ import { addGlobalListener } from "./global-event-hub.js";
 import { t, useLocale } from "./i18n.js";
 import "./sidebar-resize.css";
 
-const property = "--desktop-sidebar-width";
 const minimum = 200;
 
 /** Enables slightly smaller list avatars (32px inbox / 34px Bot tree) inside the modern W1 desktop sidebar only. */
@@ -16,7 +15,9 @@ export function Sidebar({ shown, active, collapsed = false, className = "", rail
   const id = useId(), sidebar = useRef<HTMLElement>(null), handle = useRef<HTMLDivElement>(null);
   const savedScrollTops = useRef<Map<string, number>>(new Map());
   const wasCollapsed = useRef(collapsed);
-  const previousRailCollapsed = useRef(railCollapsed);
+  // Remember each rail state independently across hosts, including when a
+  // hidden host re-renders or a narrow window temporarily unmounts its sidebar.
+  const property = railCollapsed ? "--desktop-compact-sidebar-width" : "--desktop-sidebar-width";
   const drag = useRef<{ id: number; x: number; width: number; pendingWidth?: number; frame?: number } | undefined>(undefined);
   const [size, setSize] = useState({ width: 272, min: minimum, max: 480 });
   const railWidth = useCallback(() => {
@@ -41,7 +42,7 @@ export function Sidebar({ shown, active, collapsed = false, className = "", rail
     const shell = sidebar.current?.parentElement;
     if (shell?.dataset.sideWindow === "expanded" || shell?.dataset.sideWindow === "pending") shell.style.setProperty("--side-window-sidebar-width", value);
     return clamped;
-  }, [limits]);
+  }, [limits, property]);
   const measureNow = useCallback(() => {
     const node = sidebar.current;
     if (!node) return;
@@ -97,16 +98,6 @@ export function Sidebar({ shown, active, collapsed = false, className = "", rail
     const stopResize = addGlobalListener(window, "resize", () => stop(true));
     return () => { cancelAnimationFrame(measureFrame); observer.disconnect(); layout.disconnect(); stopBlur(); stopResize(); stop(true); };
   }, [active, measureNow, stop]);
-  useLayoutEffect(() => {
-    if (previousRailCollapsed.current === railCollapsed) return;
-    previousRailCollapsed.current = railCollapsed;
-    // Clear any manual drag override when toggling the nav rail so the column
-    // smoothly settles to its natural expanded/compact width without jumping.
-    if (document.documentElement.style.getPropertyValue(property)) {
-      document.documentElement.style.removeProperty(property);
-    }
-    measureNow();
-  }, [railCollapsed, measureNow]);
   useLayoutEffect(() => {
     const root = sidebar.current;
     if (!root) return;

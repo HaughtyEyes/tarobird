@@ -16,7 +16,7 @@ import { nativePlatform } from "./native.js";
 import { DeviceInviteCode } from "./DeviceInviteCode.js";
 import { RuntimeHostContext } from "./RuntimeHost.js";
 import { DEFAULT_MONO_ACCENT, monoAccents, colorPalettes } from "./palettes.js";
-import { desktopLayoutOptions, normalizeDesktopLayout } from "./desktop-layout.js";
+import { desktopLayoutOptions, isDesktopDevice, normalizeDesktopLayout } from "./desktop-layout.js";
 import { ExpressivePreview } from "./ExpressivePreview.js";
 import { FontSizeSlider } from "./FontSizeSlider.js";
 import { normalizeReplyColors, replyColorOptions } from "./reply-colors.js";
@@ -537,7 +537,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
           <p id="ticket-conversations-note" className="settings-note muted">{t("在接收主机开启此选项，然后从会话列表打开同名工单，在互动卡片上处理审批或回答问题。")}</p></>}
           <SettingsGroupHeading scope="device">{t("外观")}</SettingsGroupHeading>
           <div className="settings-group">
-            {!phone && <div className="settings-row">
+            {!phone && isDesktopDevice(nativePlatform()) && <div className="settings-row">
               <div className="settings-row-text">
                 <label htmlFor="desktop-layout">{t("桌面界面风格")}</label>
                 <small id="desktop-layout-note">{t("可随时切回旧版桌面布局作为过渡，仅影响此设备。")}</small>
