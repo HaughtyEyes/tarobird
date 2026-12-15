@@ -136,11 +136,15 @@ installed-App acceptance remains separate from source and fixture validation.
 
 ## Installed CLI updates
 
-In a desktop conversation workspace, the Host owner can open the update icon
-to the left of CPU and memory. The icon stays in place when the count drops
-to zero. The list shows installed and available versions on the selected Host.
-Opening the list, refreshing it and running `tarobird engines updates --json`
-with or without `--refresh` only check for updates.
+When CLI updates are available on the selected Host, the Host owner sees a
+download icon and count to the left of CPU and memory in the desktop workspace.
+Open it to compare installed and available versions or check again. If the last
+update clears while the panel is open, the panel stays open to show the result.
+Closing it hides the icon until another update is available.
+
+Automatic checks continue while the icon is hidden. You can also check manually
+with `tarobird engines updates --json --refresh`. This command only checks for
+updates.
 
 Choose **Update** beside a CLI to update that installation on the selected
 Host. The Host supports recognized global npm installs, selected native
