@@ -1128,7 +1128,9 @@ export class HubStore {
       if (oldWork?.scopeId !== work?.scopeId || oldWork?.sourceKey !== work?.sourceKey) throw new HubError("idempotency_conflict", 409);
       const origin = old.bot_source_json ? JSON.parse(old.bot_source_json) as Message["botSource"] : undefined;
       if (!!origin !== !!input.botSource || origin && input.botSource && (origin.hostId !== input.botSource.hostId || origin.botId !== input.botSource.botId || origin.requestId !== input.botSource.requestId)) throw new HubError("idempotency_conflict", 409);
-      if (old.conversation_id !== input.conversationId || old.forwarded_json || this.decodeMessage(old).blocks.some((b) => b.type === "steering")) throw new HubError("idempotency_conflict", 409);
+      // Queue promotion preserves the original send identity. Ordinary send
+      // retries may read that record but must never admit another delivery.
+      if (old.conversation_id !== input.conversationId || old.forwarded_json || this.decodeMessage(old).blocks.some((b) => b.type === "steering" && !b.fromQueue)) throw new HubError("idempotency_conflict", 409);
       return { message: this.decodeMessage(old), duplicate: true, ...(receipt?.omitted ? { workbenchContextOmitted: receipt.omitted } : {}) };
     }
     await this.requireHistoryUnfencedInTransaction(input.conversationId);
@@ -1401,7 +1403,9 @@ export class HubStore {
         if (message.historyContext) throw new HubError("history_message_excluded", 409);
         // A Bot's steer record is owner-authored on this Host but is not the
         // owner's input: its own receipt (and reconciliation) is the only path.
-        if (message.botSource) throw new HubError("idempotency_conflict", 409);
+        // A promoted queue item has its own receipt. A concurrent ordinary
+        // /steer retry must not be able to inject it under a different key.
+        if (message.botSource || control?.fromQueue) throw new HubError("idempotency_conflict", 409);
         if (message.conversationId !== input.conversationId || !control || control.botId !== input.botId || control.targetId !== input.targetId || (input.mode !== undefined && control.mode !== input.mode) || blocksText(message.blocks) !== input.text) throw new HubError("idempotency_conflict", 409);
         const receipt = old.workbench_receipt_json ? JSON.parse(old.workbench_receipt_json) as SteeringInputReceipt : undefined;
         if (receipt?.digest !== (context ? workbenchContextDigest(JSON.stringify(context)) : undefined)) throw new HubError("idempotency_conflict", 409);
@@ -1647,13 +1651,31 @@ export class HubStore {
     await this.requireBot(control.botId, conversationId);
     return { botId: control.botId, inputId: message.clientMsgId, targetId: control.targetId };
   }
-  async finishSteering(id: string, result: SteerResult): Promise<Message> {
+  async finishSteering(id: string, result: SteerResult, queue?: { requestId: string; payload: string }): Promise<Message> {
     const update = await this.db.transaction(async () => {
       const row = await this.db.get<MessageRow>("SELECT * FROM messages WHERE id=?", [id]);
       if (!row) throw new HubError("message_not_found", 404);
       const old = this.decodeMessage(row), control = old.blocks.find((block) => block.type === "steering");
       if (!control) throw new HubError("not_steering");
       const receipt = steerResultSchema.parse(result);
+      // A promotion and its original queue entry are one record. Only a
+      // definitive refusal may unblock normal delivery. Recovery has no
+      // positive receipt, so it must leave the input visible but never retry.
+      const restore = !!queue && receipt.outcome === "rejected";
+      if (control.fromQueue && control.outcome === "pending") {
+        const changed = await this.db.run("UPDATE deliveries SET status=?,dispatched=0 WHERE message_id=? AND bot_id=? AND status='steering'",
+          [restore ? "pending" : "cancelled", id, control.botId]);
+        if (queue) {
+          if (!changed.changes) throw new HubError("queue_changed", 409);
+          const saved = await this.db.run("UPDATE prompt_queue_mutations SET payload_hash=? WHERE user_id=? AND request_id=? AND payload_hash=?",
+            [`steer:${queue.payload}:${receipt.outcome}`, old.authorId, queue.requestId, `steer:${queue.payload}:unknown`]);
+          if (!saved.changes) throw new HubError("idempotency_conflict", 409);
+          const message: Message = { ...old, version: old.version + 1, blocks: restore ? old.blocks.filter(b => b.type !== "steering")
+            : old.blocks.map(b => b.type === "steering" ? { ...b, ...receipt } : b) };
+          const event = await this.updateQueuedMessageInTransaction(message);
+          return { message, event, queueEvent: await this.queueEventInTransaction(message.conversationId, control.botId) };
+        }
+      }
       // Native input progress can mark an input accepted before the steer call
       // returns. That record still learns which turn took it; nothing else changes.
       if (control.outcome === "accepted" && receipt.outcome === "accepted" && receipt.sourceMessageId && !control.sourceMessageId) {
@@ -1670,6 +1692,7 @@ export class HubStore {
       return { message, event: await this.append(message.conversationId, "message.updated", message) };
     });
     if (update.event) this.emit(update.event);
+    if ("queueEvent" in update && update.queueEvent) this.emit(update.queueEvent);
     return update.message;
   }
   /** Human sends and forwards share discussion addressing. A no-reply share

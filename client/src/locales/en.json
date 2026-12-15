@@ -8902,5 +8902,10 @@
   "{0} 个 Bot · {1} 台主机": "Bots {0} · Hosts {1}",
   "暂时无法读取提问，请重试。": "Couldn’t load the question. Try again.",
   "此流程由手机调度，执行时请保持应用在前台。": "Keep the app open while your phone coordinates this run.",
-  "保存于 {0}": "Saved on {0}"
+  "保存于 {0}": "Saved on {0}",
+  "补充到当前任务": "Add to current task",
+  "将第 {0} 条消息补充到当前任务": "Add message {0} to the current task",
+  "当前任务已接收补充，不再排队。": "The current task accepted this message. It is no longer queued.",
+  "当前任务未接收，将按原顺序执行。": "The current task did not accept this message. The original queue order is preserved.",
+  "无法确认补充是否送达，未自动重发。请先核对原对话。": "Delivery could not be confirmed. Check the conversation before resending. No retry was made."
 }
