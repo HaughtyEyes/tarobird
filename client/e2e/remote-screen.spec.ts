@@ -991,3 +991,16 @@ test("returning focus resumes control on the same lease without forwarding the a
   await expect(stopBtn).toHaveCount(0);
   expect(await buttonsSince(inputsBeforeStop)).toEqual([]);
 });
+
+for (const firstUp of ["left", "right"] as const) test("overlapping mouse buttons release both remote buttons, first release " + firstUp, async ({ page }) => {
+  await page.getByRole("button", { name: "开始控制", exact: true }).click();
+  await expect(page.getByRole("button", { name: "停止控制", exact: true })).toBeVisible();
+  await page.locator("canvas").hover({ position: { x: 50, y: 50 } });
+  await page.mouse.down({ button: "left" });
+  await page.mouse.down({ button: "right" });
+  await page.mouse.up({ button: firstUp });
+  await page.mouse.up({ button: firstUp === "left" ? "right" : "left" });
+  await expect.poll(() => page.evaluate(() => (window as any).screenFixture.commands
+    .filter((c: any) => c.type === "input" && c.event.kind === "button")
+    .map((c: any) => [c.event.button, c.event.down]))).toEqual([[0, true], [2, true], [firstUp === "left" ? 0 : 2, false], [firstUp === "left" ? 2 : 0, false]]);
+});

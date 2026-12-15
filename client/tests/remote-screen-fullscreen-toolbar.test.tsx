@@ -9,6 +9,7 @@ import { setLocale } from "../src/i18n.js";
 const testState = vi.hoisted(() => ({
   platform: "web" as "web" | "ios",
   landscape: false,
+  nativeKey: undefined as undefined | ((event: { code: string; down: boolean; repeat: boolean; modifiers: number }) => void),
   viewerHandles: [] as Array<{
     state: ViewerState;
     emit: (patch: Partial<ViewerState>) => void;
@@ -73,7 +74,10 @@ vi.mock("../src/remote-screen-viewer.js", () => ({
     // Viewer API added by the fullscreen system shortcuts PR (#760).
     setFullscreenShortcuts = vi.fn();
 
-    constructor(_join: unknown, _canvas: HTMLCanvasElement, onState: (value: ViewerState) => void) {
+    syncAudioStatus = vi.fn();
+    constructor(_join: unknown, _canvas: HTMLCanvasElement, onState: (value: ViewerState) => void,
+      options?: { onNativeShortcutKey?: typeof testState.nativeKey }) {
+      testState.nativeKey = options?.onNativeShortcutKey;
       this.onState = onState;
       testState.viewerHandles.push({
         state: this.state,
@@ -332,8 +336,7 @@ describe("RemoteScreenPanel desktop fullscreen floating island toolbar (Part C)"
     vi.unstubAllGlobals();
   });
 
-  async function mountConnectedFullscreen() {
-    const conn = makeConnection();
+  async function mountConnectedFullscreen(conn = makeConnection()) {
     await act(async () => {
       root.render(createElement(RemoteScreenPanel, {
         connection: conn,
@@ -376,6 +379,32 @@ describe("RemoteScreenPanel desktop fullscreen floating island toolbar (Part C)"
       vi.advanceTimersByTime(FULLSCREEN_CHROME_AUTOHIDE_MS + 50);
     });
   }
+
+  it("keeps the native capture toolbar shortcut local including repeat and release", async () => {
+    const { chrome } = await mountConnectedFullscreen();
+    const handle = testState.viewerHandles.at(-1)!;
+    await act(async () => { handle.control(); });
+    await collapseByInitialTimeout();
+    expect(chrome.classList.contains("screen-chrome-hidden")).toBe(true);
+    await act(async () => {
+      testState.nativeKey!({ code: "KeyT", down: true, repeat: false, modifiers: 7 });
+      testState.nativeKey!({ code: "KeyT", down: true, repeat: true, modifiers: 7 });
+      testState.nativeKey!({ code: "KeyT", down: false, repeat: false, modifiers: 0 });
+    });
+    expect(chrome.classList.contains("screen-chrome-hidden")).toBe(false);
+    expect(handle.input).not.toHaveBeenCalled();
+  });
+
+  it("refreshes audio status once when opening tools with sound off, without idle polling", async () => {
+    const conn = makeConnection();
+    Object.assign(conn.state, { screenAudioAvailable: true });
+    const read = vi.spyOn(conn, "screenStatus");
+    await mountConnectedFullscreen(conn);
+    read.mockClear();
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="屏幕更多操作"]')!.click(); });
+    await act(async () => { vi.advanceTimersByTime(10_000); });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
 
   it("matches Ctrl+Alt+Shift+T shortcut including macOS Option-modified key output", () => {
     expect(isFullscreenToolbarShortcut({ code: "KeyT", key: "ˇ", ctrlKey: true, altKey: true, shiftKey: true, metaKey: false })).toBe(true);

@@ -123,6 +123,8 @@ export class ScreenSurfaceHost {
   }
   pause() {
     if (this.#attempted && !this.#offered) this.#closed = true;
+    // An unanswered offer belongs only to the token being retired.
+    if (!this.#active) this.#offered = false;
     clearTimeout(this.#blocked);
     this.#blocked = undefined;
     clearTimeout(this.#timer);

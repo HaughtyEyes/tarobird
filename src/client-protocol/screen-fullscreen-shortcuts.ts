@@ -407,11 +407,16 @@ export class ScreenFullscreenShortcutMapper {
       if (down) {
         if (this.physicalDown.has(code)) return;
         this.physicalDown.add(code);
-        this.winPending = { physicalMod: code, consumed: false, remoteMod: null };
+        this.winPending ??= { physicalMod: code, consumed: !!this.switcher, remoteMod: null };
         return;
       }
       this.physicalDown.delete(code);
-      if (this.winPending?.physicalMod === code) {
+      if (this.winPending) {
+        const other = code === "MetaLeft" ? "MetaRight" : "MetaLeft";
+        if (this.physicalDown.has(other)) {
+          this.winPending.physicalMod = other;
+          return;
+        }
         const pending = this.winPending;
         this.winPending = null;
         if (!pending.consumed) {
@@ -455,8 +460,9 @@ export class ScreenFullscreenShortcutMapper {
       return;
     }
 
-    // 4. Keys pressed while Win is held
-    if (this.winPending) {
+    // A switcher that predates the Win chord still owns its Alt release.
+    const releasingSwitcher = !down && isAlt(code) && this.switcher;
+    if (this.winPending && !releasingSwitcher) {
       if (down) {
         this.physicalDown.add(code);
         // Win+Space -> ⌃Space (input source switch; hold Control across repeated Space taps)

@@ -1032,7 +1032,7 @@ it("preserves control lease during UDP->TCP handover grace when in-flight renew 
 });
 
 it("preserves pendingControl when an unactivated UDP attempt closes concurrently with a TCP control request", async () => {
-  for (const rtcHandover of [false, true]) {
+  for (const [rtcHandover, currentStamp] of [[false, false], [true, false], [true, true]] as const) {
     const relay = {
       endpoint: () => ({ address: "127.0.0.1", port: 4444 }),
       lease: async () => ({ address: "127.0.0.1", port: 4444, viewer: { username: "v", credential: "c" }, sender: { username: "s", credential: "c" }, close() {}, isAlive: () => true }),
@@ -1082,19 +1082,24 @@ it("preserves pendingControl when an unactivated UDP attempt closes concurrently
 
       // Viewer requests TCP control (bumps gen 1 -> 2, sets pendingControl) while the unactivated gen-1 RTC attempt closes concurrently.
       hubWithRelay.viewerCommand(j.session.id, { type: "control", sessionId: j.session.id, generation: j.session.generation, frameSequence: 1 });
+      if (currentStamp) {
+        hubWithRelay.rtcFrame(serviceEpoch, { type: "rtc-frame", sessionId: j.session.id, nonce: prep.nonce,
+          streamGeneration: 2, frameSequence: SCREEN_RTC_SEQUENCE_START + 1, rtpTimestamp: 18000, captureMs: clock });
+      }
       if (rtcHandover) {
         await hubWithRelay.rtcRequest(remote.session, { type: "close", sessionId: j.session.id, generation: j.session.generation, nonce: prep.nonce });
       } else {
         await expect(hubWithRelay.rtcRequest(remote.session, { type: "close", sessionId: j.session.id, generation: j.session.generation, nonce: prep.nonce })).rejects.toThrow("screen_rtc_attempt_changed");
       }
 
-      // Confirm gen-2 TCP frame -> pendingControl MUST still be intact and issue a lease (not wiped by a second resetStream)!
-      expect(hubWithRelay.stream(serviceEpoch, j.session.id, j.session.generation, stream(2))).toBe(true);
-      expect(hubWithRelay.frame(serviceEpoch, j.session.id, j.session.generation, header(2, 2), new Uint8Array([1]))).toBe(true);
+      // A stamp from the current generation must restart the decoder without dropping the request.
+      const generation = currentStamp ? 3 : 2;
+      expect(hubWithRelay.stream(serviceEpoch, j.session.id, j.session.generation, stream(generation))).toBe(true);
+      expect(hubWithRelay.frame(serviceEpoch, j.session.id, j.session.generation, header(2, generation), new Uint8Array([1]))).toBe(true);
       hubWithRelay.viewerCommand(j.session.id, { type: "ack", sessionId: j.session.id, generation: j.session.generation, frameSequence: 2 });
-      hubWithRelay.serviceFrameConfirmed(serviceEpoch, j.session.id, 2, clock, 2);
+      hubWithRelay.serviceFrameConfirmed(serviceEpoch, j.session.id, 2, clock, generation);
       const leaseMsg = sink.messages.findLast(m => m.type === "lease");
-      expect(leaseMsg?.streamGeneration).toBe(2);
+      expect(leaseMsg?.streamGeneration).toBe(generation);
     } finally {
       hubWithRelay.dispose();
     }

@@ -19,6 +19,22 @@ describe("ScreenFullscreenShortcutMapper — Windows → Mac (Priority 1)", () =
     });
   }
 
+  it("releases the switcher if Alt is released before an overlapping Win key", () => {
+    const m = winToMac();
+    for (const [code, down] of [["AltLeft", true], ["Tab", true], ["Tab", false], ["MetaLeft", true],
+      ["AltLeft", false], ["MetaLeft", false]] as const) m.handleKey({ code, down });
+    expect(m.heldKeys).toEqual([]);
+  });
+
+  it.each(["command", "physical"] as const)("keeps one Win chord until both keys are up in %s mode", mode => {
+    const m = winToMac(mode);
+    for (const [code, down] of [["MetaLeft", true], ["Space", true], ["Space", false], ["MetaRight", true],
+      ["MetaLeft", false]] as const) m.handleKey({ code, down });
+    expect(m.heldKeys).toEqual(["ControlLeft"]);
+    expect(fmt(m.handleKey({ code: "MetaRight", down: false }).events)).toEqual(["-ControlLeft"]);
+    expect(m.heldKeys).toEqual([]);
+  });
+
   it("maps Alt+Tab (holding Alt + multiple Tab taps + Shift+Tab) to ⌘Tab with MetaLeft held until Alt releases", () => {
     const m = winToMac();
     expect(fmt(m.handleKey({ code: "AltLeft", down: true, native: true }).events)).toEqual(["+AltLeft"]);
