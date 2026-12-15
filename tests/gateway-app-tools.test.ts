@@ -236,6 +236,23 @@ describe("native App artifact delivery", () => {
     expect(cleaned.match(new RegExp("report.txt", "g"))).toHaveLength(1);
     expect(cleaned).toContain("other caption"); expect(cleaned).toContain("other.txt");
   });
+  it("suppresses reply markers with encoded spaces for delivered and deferred native artifacts", async () => {
+    const actual = path.join(stateDir, "workspace", "draft paper.txt");
+    const encoded = path.join(stateDir, "workspace", "draft%20paper.txt");
+    await writeFile(actual, "delivered");
+    const h = fixture();
+    await h.call({ path: actual, kind: "file" });
+    const receipt = h.onDelivered.mock.calls[0]![0];
+    const marker = `[send-file:${encoded}]`;
+    expect(await stripAlreadyDeliveredAppArtifacts(marker, [receipt])).toBe("");
+    expect(await stripAlreadyDeliveredAppArtifacts(marker, [], new Set([actual]))).toBe("");
+    expect(await stripAlreadyDeliveredAppArtifacts(marker, [], new Set([encoded]))).toBe("");
+    await writeFile(actual, "new version");
+    expect(await stripAlreadyDeliveredAppArtifacts(marker, [receipt])).toBe(marker);
+    await writeFile(encoded, "literal");
+    expect(await stripAlreadyDeliveredAppArtifacts(marker, [], new Set([actual]))).toBe(marker);
+  });
+
   it("keeps a final artifact whose bytes changed after native delivery at the same path", async () => {
     const h = fixture(); await h.call();
     const sent = h.onDelivered.mock.calls[0]![0];

@@ -19,6 +19,7 @@ import {
   CORE_FILE_UPLOAD_MAX_BYTES,
   normalizeCoreSendTool,
   preflightCoreDeliveryPath,
+  resolveReplyArtifactPath,
   preflightCoreInlineFile,
   resolveCoreDeliveryRoots,
   type CoreFileRejectReason,
@@ -198,7 +199,8 @@ export async function preflightCoreResponseDeliveryDirectives(
   const acceptedArtifacts: CoreSendArtifact[] = [];
   const acceptedArtifactIdentities = new Set<string>();
   for (const artifact of artifacts) {
-    const checked = await preflightCoreDeliveryPath(artifact.path, roots);
+    const filePath = await resolveReplyArtifactPath(artifact.path);
+    const checked = await preflightCoreDeliveryPath(filePath, roots);
     if (!checked.ok) {
       issues.push({
         path: artifact.path,
@@ -218,7 +220,7 @@ export async function preflightCoreResponseDeliveryDirectives(
       continue;
     }
     acceptedArtifactIdentities.add(checked.fileIdentity);
-    acceptedArtifacts.push(artifact);
+    acceptedArtifacts.push({ ...artifact, path: filePath });
   }
   return {
     sawDirective: sawDeliveryDirective,

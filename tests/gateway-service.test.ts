@@ -23,6 +23,17 @@ import { SessionManager } from "../src/runtime/session-manager.js";
 import type { CodexAdapter } from "../src/codex/adapter.js";
 import type { CoreChannelLike } from "../src/core/types.js";
 
+// The isolated Gateway only needs a stable owner for its own lock files.
+// On Windows, avoid reading the physical machine ID via PowerShell. Keep
+// the subprocess guard active and delegate other PID checks to the real reader.
+vi.mock("../src/state/process-epoch.js", async importOriginal => {
+  const epoch = await importOriginal<typeof import("../src/state/process-epoch.js")>();
+  if (process.platform !== "win32") return epoch;
+  return { ...epoch, readProcessEpoch: async (pid: number) => pid === process.pid
+    ? { machineId: "win32:00000000-0000-0000-0000-000000000001", processBirth: "win32:1" }
+    : epoch.readProcessEpoch(pid) };
+});
+
 const sessionLockFault = vi.hoisted(() => ({ directory: undefined as string | undefined, writes: [] as string[] }));
 vi.mock("node:fs/promises", async importOriginal => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
@@ -408,6 +419,52 @@ describe("Gateway shared-runtime contracts", () => {
     expect(files).toHaveLength(1);
     expect(await gateway.downloadResource(files[0]!.attachmentId)).toEqual(bytes);
   });
+  it("delivers a mixed 15-image reply with two encoded spaces exactly once", async () => {
+    const output = path.join(stateDir, "workspace", "preview images");
+    await mkdir(output, { recursive: true });
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4r8AAAAASUVORK5CYII=", "base64");
+    const images = await Promise.all(Array.from({ length: 15 }, async (_, i) => {
+      const file = path.join(output, "sample-" + i + ".png");
+      const bytes = Buffer.concat([png, Buffer.from([i])]);
+      await writeFile(file, bytes);
+      const sent = i === 10 || i === 11 ? file.replace("preview images", "preview%20images") : file;
+      return { tag: `[send-image:${sent}]`, bytes };
+    }));
+    const engine = vi.fn(async () => ({ text: images.map(image => image.tag).join("\n") }));
+    const gateway = await attach({ handleAuthorizedMessage: engine });
+    const c = await hub.store.createConversation("owner", ["alpha"], "Preview images", "preview-images");
+    await hub.store.sendMessage("owner", { conversationId: c.id, clientMsgId: "preview", text: "Show the previews", attachments: [] });
+    await until(async () => engine.mock.calls.length > 0 && (await hub.store.pendingForBot("alpha")).length === 0);
+    expect(engine).toHaveBeenCalledTimes(1);
+    const messages = (await hub.store.snapshot("owner", c.id)).messages;
+    const ids = messages.flatMap(m => m.blocks.flatMap(b => b.type === "card"
+      ? b.elements.filter(e => e.type === "image").map(e => e.attachmentId!)
+      : b.type === "image" ? [b.attachmentId] : []));
+    expect(ids).toHaveLength(15);
+    for (const [i, id] of ids.entries()) expect(await gateway.downloadResource(id)).toEqual(images[i]!.bytes);
+    expect(messages.some(m => blocksText(m.blocks).includes("File not sent"))).toBe(false);
+  }, 30_000);
+
+  it("deduplicates encoded spaces across tag formats and keeps literal percent files distinct", async () => {
+    const workspace = path.join(stateDir, "workspace");
+    await mkdir(workspace);
+    const names = ["only spaces.txt", "both names.txt", "both%20names.txt"];
+    for (const name of names) await writeFile(path.join(workspace, name), name);
+    const batch = { name: "send.batch", payload: { files: ["only%20spaces.txt", "both%20names.txt"]
+      .map(name => path.join(workspace, name)) } };
+    const text = ["```tool-call", JSON.stringify(batch), "```", ...names.map(name => `[send-file:${path.join(workspace, name)}]`)].join("\n");
+    const engine = vi.fn(async () => ({ text }));
+    const gateway = await attach({ handleAuthorizedMessage: engine });
+    const c = await hub.store.createConversation("owner", ["alpha"], "File names", "file-names");
+    await hub.store.sendMessage("owner", { conversationId: c.id, clientMsgId: "files", text: "Send files", attachments: [] });
+    await until(async () => engine.mock.calls.length > 0 && (await hub.store.pendingForBot("alpha")).length === 0);
+    const messages = (await hub.store.snapshot("owner", c.id)).messages;
+    const files = messages.flatMap(m => m.blocks.filter(b => b.type === "file"));
+    expect(files.map(file => file.name)).toEqual([names[0], names[2], names[1]]);
+    for (const file of files) expect((await gateway.downloadResource(file.attachmentId)).toString()).toBe(file.name);
+    expect(messages.some(m => blocksText(m.blocks).includes("File not sent"))).toBe(false);
+  }, 30_000);
+
   it("publishes a native ten-image gallery and captioned PDF atomically, with exact bytes and no legacy duplicates", async () => {
     const workspace = path.join(stateDir, "workspace"); await mkdir(workspace);
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4r8AAAAASUVORK5CYII=", "base64");

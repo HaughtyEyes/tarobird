@@ -483,7 +483,7 @@ describe("Agent Bus runs through the real Gateway and local Bus", () => {
     const files = replies.flatMap(message => message.blocks.filter(block => block.type === "file"));
     expect(files).toHaveLength(1);
     expect(files[0]).toMatchObject({ name: "valuation.txt", size: 28 });
-    expect(await transcript(bus.coordinator.conversationId)).toContain("File was not sent: the file does not exist");
+    expect(await transcript(bus.coordinator.conversationId)).toContain("No file was found at the specified path (valuation.txt.missing). Check the path and try again.");
   });
 
   it("chain: keeps a fully delivered artifact successful", async () => {

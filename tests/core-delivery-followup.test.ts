@@ -8,6 +8,7 @@ import {
   isCoreDeliveryFollowupRequest,
   coreDeliveryFollowupInstruction,
   shouldRepairCoreDeliveryFollowup,
+  preflightCoreResponseDeliveryDirectives,
 } from "../src/core/delivery-followup.js";
 
 describe("Core delivery follow-up guard", () => {
@@ -362,5 +363,56 @@ describe("Core delivery follow-up guard", () => {
       "审查交付模块",
       "问题在于它之前已经发送过一次。",
     )).toBe(false);
+  });
+});
+
+describe("encoded spaces in reply paths", () => {
+  function fixture() {
+    const root = mkdtempSync(path.join(os.tmpdir(), "reply-space-"));
+    const workspace = path.join(root, "workspace");
+    mkdirSync(workspace);
+    return { root, workspace, check: (text: string) => preflightCoreResponseDeliveryDirectives(text, workspace) };
+  }
+
+  it("resolves escaped spaces in structured send.batch and deduplicates a plain file tag", async () => {
+    const { root, workspace, check } = fixture();
+    try {
+      const real = path.join(workspace, "preview + draft.txt");
+      writeFileSync(real, "test");
+      const batch = { name: "send.batch", payload: { files: [real.replace("preview + draft", "preview%20+%20draft")] } };
+      const result = await check('[tool:' + JSON.stringify(batch) + ']\n[send-file:' + real + ']');
+      expect(result.issues).toEqual([]);
+      expect(result.artifactCount).toBe(2);
+      expect(result.acceptedArtifacts).toHaveLength(1);
+      expect(result.acceptedArtifacts[0]?.path).toBe(real);
+      const batchOnly = await check('[tool:' + JSON.stringify(batch) + ']');
+      expect(batchOnly.acceptedArtifacts[0]?.path).toBe(real);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("prefers a literal percent name and never decodes arbitrary escapes or twice", async () => {
+    const { root, workspace, check } = fixture();
+    try {
+      const tag = (file: string) => '[send-file:' + path.join(workspace, file) + ']';
+      for (const name of ["a b.txt", "a%20b.txt", "a+b.txt"]) writeFileSync(path.join(workspace, name), name);
+      const pair = await check(tag("a%20b.txt") + "\n" + tag("a b.txt"));
+      expect(pair.issues).toEqual([]);
+      expect(pair.acceptedArtifacts).toHaveLength(2);
+      for (const name of ["a%2520b.txt", "a%2Bb.txt", "a%20b.txt%20", "a%ZZb.txt"]) {
+        expect((await check(tag(name))).issues[0]?.reason).toBe("not-found");
+      }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("still rejects credential files and files outside the allowed directory", async () => {
+    const { root, workspace, check } = fixture();
+    try {
+      mkdirSync(path.join(workspace, "safe dir"));
+      writeFileSync(path.join(workspace, "safe dir", ".env"), "fixture");
+      writeFileSync(path.join(root, "outside file.txt"), "fixture");
+      const text = [path.join(workspace, "safe%20dir", ".env"), path.join(root, "outside%20file.txt")]
+        .map(file => '[send-file:' + file + ']').join("\n");
+      expect((await check(text)).issues.map(issue => issue.reason)).toEqual(["credentials-file", "outside-workspace"]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

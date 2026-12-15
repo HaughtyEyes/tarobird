@@ -10474,7 +10474,7 @@ describe("core service compatibility profile", () => {
       expect(rendered).not.toContain("Done, file sent.");
       expect(channel.send).toHaveBeenCalledWith(
         "oc_chat",
-        { text: "文件未发送：文件不存在（cctb-lark-missing-report.txt）。发送方引用了一个从未生成的路径。" },
+        { text: "文件未发送：指定路径下的文件不存在（cctb-lark-missing-report.txt）。请核对文件路径后重试。" },
         { replyTo: "om_missing_file" },
       );
     } finally {
@@ -10507,7 +10507,7 @@ describe("core service compatibility profile", () => {
       expect(rendered).not.toContain("All files sent.");
       expect(channel.send).toHaveBeenCalledWith(
         "oc_chat",
-        { text: "文件未发送：文件不存在（cctb-lark-missing-batch.txt）。发送方引用了一个从未生成的路径。" },
+        { text: "文件未发送：指定路径下的文件不存在（cctb-lark-missing-batch.txt）。请核对文件路径后重试。" },
         { replyTo: "om_missing_batch" },
       );
     } finally {

@@ -5,7 +5,7 @@ import { open, realpath } from "node:fs/promises";
 import { MAX_FILE_BYTES, type Json } from "../client-protocol/index.js";
 import { extractDeliveryTagMatches } from "./shared/delivery-tags.js";
 import { extractCoreToolTagMatches, parseCoreToolTagPayload } from "./shared/tool-tags.js";
-import { isCoreSendToolName, normalizeCoreSendTool } from "./delivery-preflight.js";
+import { isCoreSendToolName, normalizeCoreSendTool, resolveReplyArtifactPath } from "./delivery-preflight.js";
 
 export interface AppDeliveryReceipt { path: string; messageId: string; sha256: string }
 /** Per-user-turn publication promises shared across automatic repair attempts. */
@@ -31,8 +31,10 @@ export async function stripAlreadyDeliveredAppArtifacts(text: string, delivered:
   const alreadyDelivered = async (value: string): Promise<boolean> => {
     // A marker echoing a deferred native intent must not retry a failed atomic batch piecemeal.
     if (claimed.has(path.normalize(value))) return true;
+    const filePath = await resolveReplyArtifactPath(value);
+    if (filePath !== value && claimed.has(path.normalize(filePath))) return true;
     try {
-      const canonical = await realpath(value);
+      const canonical = await realpath(filePath);
       if (claimed.has(canonical)) return true;
       const hashes = versions.get(canonical);
       if (!hashes) return false;

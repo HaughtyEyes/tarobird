@@ -1,4 +1,4 @@
-import { realpath, stat } from "node:fs/promises";
+import { lstat, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { channelProfile } from "./channel-profile.js";
 import { MAX_FILE_BYTES } from "../client-protocol/index.js";
@@ -212,6 +212,27 @@ export async function resolveCoreDeliveryRoots(
       ? await appAnyFilePathAllowed(input.stateDir)
       : input.allowAnyAbsolutePath === true || coreAnyFilePathAllowed(),
   };
+}
+
+/**
+ * Models sometimes write a local path with URL-style spaces in a reply.
+ * Resolve that spelling before deduplication. The result still needs ordinary
+ * preflight. Explicit filesystem operations keep their literal path semantics.
+ */
+export async function resolveReplyArtifactPath(rawPath: string): Promise<string> {
+  const literal = rawPath.trim();
+  if (!literal.includes("%20") || !path.isAbsolute(literal)) return literal;
+  // Do not reinterpret a network root or introduce trailing whitespace that
+  // Windows or the preflight's trim could silently discard.
+  if (path.parse(literal).root.includes("%20") || /%20(?:[\\/]|$)/.test(literal)) return literal;
+  try {
+    // Even a dangling link owns its literal spelling. A permission error,
+    // non-directory parent or other failure must never select another file.
+    await lstat(literal);
+    return literal;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? literal.replaceAll("%20", " ") : literal;
+  }
 }
 
 /** The exact local checks applied before the sender reads and uploads a path. */

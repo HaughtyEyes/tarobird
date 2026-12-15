@@ -35,6 +35,7 @@ import {
   CORE_FILE_UPLOAD_MAX_BYTES,
   normalizeCoreSendTool,
   preflightCoreDeliveryPath,
+  resolveReplyArtifactPath,
   preflightCoreInlineFile,
   resolveCoreDeliveryRoots,
   type CoreFileRejectReason,
@@ -439,8 +440,9 @@ export async function deliverCoreResponse(input: {
   if (deliveryMatches.length > 0) {
     const unclaimedMatches: typeof deliveryMatches = [];
     for (const match of deliveryMatches) {
-      if (await claimCoreArtifactPath(claimedArtifactPaths, match.path)) {
-        unclaimedMatches.push(match);
+      const filePath = await resolveReplyArtifactPath(match.path);
+      if (await claimCoreArtifactPath(claimedArtifactPaths, filePath)) {
+        unclaimedMatches.push({ ...match, path: filePath });
       }
     }
     deliveryMatches = unclaimedMatches;
@@ -772,15 +774,12 @@ async function executeCoreToolTag(input: {
     let ok = true;
     const hadArtifacts = normalized.artifacts.length > 0;
     const claimedArtifactPaths = input.claimedArtifactPaths;
-    let artifacts = normalized.artifacts;
-    if (claimedArtifactPaths) {
-      const unclaimed: typeof artifacts = [];
-      for (const artifact of artifacts) {
-        if (await claimCoreArtifactPath(claimedArtifactPaths, artifact.path)) {
-          unclaimed.push(artifact);
-        }
+    let artifacts: typeof normalized.artifacts = [];
+    for (const artifact of normalized.artifacts) {
+      const filePath = await resolveReplyArtifactPath(artifact.path);
+      if (!claimedArtifactPaths || await claimCoreArtifactPath(claimedArtifactPaths, filePath)) {
+        artifacts.push({ ...artifact, path: filePath });
       }
-      artifacts = unclaimed;
     }
     if (hadArtifacts && artifacts.length === 0) {
       return true;
@@ -1506,8 +1505,8 @@ function renderCoreFileDeliveryError(
         : hostT(locale, "拒绝发送凭据类文件：.env* / *.pem / *.key / id_rsa / id_ed25519 这类文件永远不会被发送——即使它在工作区内，也不受 TAROBOT_ALLOW_ANY_FILE_PATH=1 影响。如确需分享，请只把不涉密的内容单独写入普通文件。");
     case "not-found":
       return name
-        ? hostT(locale, "文件未发送：文件不存在（{0}）。发送方引用了一个从未生成的路径。", name)
-        : hostT(locale, "文件未发送：文件不存在。发送方引用了一个从未生成的路径。");
+        ? hostT(locale, "文件未发送：指定路径下的文件不存在（{0}）。请核对文件路径后重试。", name)
+        : hostT(locale, "文件未发送：指定路径下的文件不存在。请核对文件路径后重试。");
     case "permission-denied":
       return name
         ? hostT(locale, "文件未发送：没有读取权限（{0}）。", name)
