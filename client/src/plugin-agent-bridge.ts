@@ -7,6 +7,7 @@ type Registration = {
   state?: PluginAgentState | null;
   hostClientId?: string;
   stateRevision: number;
+  retry?: ReturnType<typeof setTimeout>;
 };
 
 /** One sandbox on one Host, conversation and tab. Hiding it suspends Host
@@ -26,12 +27,13 @@ export function createPluginAgentBridge(options: {
   let visible = false;
   const active = () => visible && isCurrent();
   const detach = (registration: Registration) => {
+    clearTimeout(registration.retry);
     const id = registration.hostClientId;
     registration.hostClientId = undefined;
     return id ? connection.pluginAgentDetach(id, true) : Promise.resolve(true);
   };
 
-  async function attach(clientId: string, registration: Registration) {
+  async function attach(clientId: string, registration: Registration, retry = -1) {
     // Local IDs belong to the iframe. Each Host attachment gets a separate
     // ID so a delayed attach, callback, or revoke cannot affect its successor.
     const hostClientId = `pa_${crypto.randomUUID()}`;
@@ -54,8 +56,18 @@ export function createPluginAgentBridge(options: {
       };
     } catch (error) {
       if (ownsAttachment()) {
-        clients.delete(clientId);
-        if (active()) onEvent(clientId, { event: "closed" });
+        registration.hostClientId = undefined;
+        const transient = error instanceof TypeError || (error instanceof Error && error.message === "plugin_agent_offline");
+        if (retry >= 0 && retry < 5 && transient && active()) {
+          registration.retry = setTimeout(() => {
+            if (active() && clients.get(clientId) === registration && !registration.hostClientId) {
+              void attach(clientId, registration, retry + 1).catch(() => undefined);
+            }
+          }, 500 * 2 ** retry);
+        } else {
+          clients.delete(clientId);
+          if (isCurrent()) onEvent(clientId, { event: "closed" });
+        }
       }
       void connection.pluginAgentDetach(hostClientId, true).catch(() => undefined);
       throw error;
@@ -108,7 +120,7 @@ export function createPluginAgentBridge(options: {
       if (visible === next) return;
       visible = next;
       if (visible) {
-        for (const [clientId, registration] of clients) void attach(clientId, registration).catch(() => undefined);
+        for (const [clientId, registration] of clients) void attach(clientId, registration, 0).catch(() => undefined);
       } else {
         for (const registration of clients.values()) void detach(registration).catch(() => undefined);
       }

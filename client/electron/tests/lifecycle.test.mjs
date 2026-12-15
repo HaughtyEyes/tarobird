@@ -292,6 +292,34 @@ test('the App document keeping unsaved work after the Host answer cancels and fo
   assert.equal(f.steps().filter(step => step === 'decide').length, 2);
 });
 
+test('a dirty renderer cancels before the local Host is stopped', async () => {
+  const f = hostFixture({ answer: 'stop' }); await f.lifecycle.start();
+  f.window.webContents.executeJavaScript = async script => {
+    assert.match(script, /beforeunload/);
+    return false;
+  };
+  for (let i = 0; i < 3; i++) { quitAttempt(f); await settle(); }
+  assert.deepEqual(f.steps(), ['decide', 'quit-request', 'prepare', 'quit-request', 'cancelled']);
+  assert.equal(f.lifecycle.quitting, false);
+});
+
+test('ordinary keyboard and mouse edits cannot race the last draft check, and recover on stop failure', async () => {
+  const f = hostFixture({ answer: 'stop', stopped: false });
+  await f.lifecycle.start();
+  const contents = f.window.webContents;
+  const blocked = [];
+  const edit = () => {
+    for (const name of ['before-input-event', 'before-mouse-event']) {
+      contents.emit(name, { preventDefault() { blocked.push(name); } });
+    }
+  };
+  contents.executeJavaScript = async () => { edit(); return true; };
+  for (let i = 0; i < 3; i++) { quitAttempt(f); await settle(); }
+  assert.deepEqual(f.steps().slice(-2), ['stop', 'cancelled']);
+  edit();
+  assert.deepEqual(blocked, ['before-input-event', 'before-mouse-event']);
+});
+
 test('repeated Quit presses share one Host question', async () => {
   let answer; const f = hostFixture({ answer: () => new Promise(resolve => { answer = resolve; }) }); await f.lifecycle.start();
   assert.equal(quitAttempt(f), true); assert.equal(quitAttempt(f), true); await settle();

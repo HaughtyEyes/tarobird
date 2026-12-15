@@ -2720,17 +2720,23 @@ export class HubConnection {
   private async renewCanvasAgentSession(clientId: string): Promise<void> {
     const session = this.canvasAgentSessions.get(clientId), ws = this.ws;
     if (!session || session.closed || session.renewing || this.closed || !this.state.canvasAgentAvailable || this.state.status !== "online" || ws?.readyState !== WebSocket.OPEN) return;
+    const ownerId = this.state.user?.id;
     session.renewing = true;
     try {
       const issued = await this.issueCanvasAgentToken(session.conversationId, session.windowId, session.tabId, clientId, session.token);
-      if (this.canvasAgentSessions.get(clientId) !== session || session.closed || this.closed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
+      if (this.canvasAgentSessions.get(clientId) !== session || session.closed || this.closed || this.state.user?.id !== ownerId || this.state.user?.role !== "owner" || this.isReadOnly) {
         await this.revokeCanvasAgentToken(session.conversationId, clientId, issued.token).catch(() => undefined);
         return;
       }
       session.token = issued.token;
       session.expiresAt = issued.expiresAt;
       session.protocolVersion = issued.protocolVersion;
-      ws.send(JSON.stringify({ v: 1, type: "canvas.agent.attach", token: issued.token, clientId }));
+      // A planned route change preserves the token request but replaces
+      // its socket. Attach to the current authenticated connection, or let
+      // the next ready event renew the rotated token if still offline.
+      const current = this.ws;
+      if (this.state.status !== "online" || current?.readyState !== WebSocket.OPEN) return;
+      current.send(JSON.stringify({ v: 1, type: "canvas.agent.attach", token: issued.token, clientId }));
       this.scheduleCanvasAgentRenewal(clientId);
     } catch (error) {
       if (this.canvasAgentSessions.get(clientId) === session && !session.closed && !this.closed && this.state.status === "online") {
@@ -2911,6 +2917,7 @@ export class HubConnection {
   private async renewPluginAgentSession(clientId: string): Promise<void> {
     const session = this.pluginAgentSessions.get(clientId), ws = this.ws;
     if (!session || session.closed || session.renewing || this.closed || !this.state.pluginAgentAvailable || this.state.status !== "online" || ws?.readyState !== WebSocket.OPEN) return;
+    const ownerId = this.state.user?.id;
     session.renewing = true;
     try {
       const issued = await this.issuePluginAgentToken({
@@ -2923,14 +2930,19 @@ export class HubConnection {
         tools: session.tools,
         renewToken: session.token,
       });
-      if (this.pluginAgentSessions.get(clientId) !== session || session.closed || this.closed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
+      if (this.pluginAgentSessions.get(clientId) !== session || session.closed || this.closed || this.state.user?.id !== ownerId || this.state.user?.role !== "owner" || this.isReadOnly) {
         await this.revokePluginAgentToken(session.conversationId, session.pluginId, clientId, issued.token).catch(() => undefined);
         return;
       }
       session.token = issued.token;
       session.expiresAt = issued.expiresAt;
       session.protocolVersion = issued.protocolVersion;
-      ws.send(JSON.stringify({ v: 1, type: "plugin.agent.attach", token: issued.token, clientId }));
+      // A planned route change preserves the token request but replaces
+      // its socket. Attach to the current authenticated connection, or let
+      // the next ready event renew the rotated token if still offline.
+      const current = this.ws;
+      if (this.state.status !== "online" || current?.readyState !== WebSocket.OPEN) return;
+      current.send(JSON.stringify({ v: 1, type: "plugin.agent.attach", token: issued.token, clientId }));
       this.schedulePluginAgentRenewal(clientId);
     } catch (error) {
       if (this.pluginAgentSessions.get(clientId) === session && !session.closed && !this.closed && this.state.status === "online") {

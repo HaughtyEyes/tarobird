@@ -663,7 +663,7 @@ export function buildPluginCsp(
 }
 
 function stripDisallowedMetaAndBase(root: ParentNode): void {
-  for (const node of root.querySelectorAll("iframe, frame, frameset, portal, fencedframe, object, embed")) node.remove();
+  for (const node of root.querySelectorAll("iframe, frame, frameset, portal, fencedframe, object, embed, noscript")) node.remove();
   for (const link of root.querySelectorAll("link")) {
     const rel = link.getAttribute("rel")?.toLowerCase().split(/\s+/) ?? [];
     if (rel.some(token => /^(?:dns-prefetch|preconnect|prefetch|prerender|preload|modulepreload)$/.test(token))) link.remove();
@@ -718,18 +718,18 @@ function stripCommentsAndUntrustedCsp(html: string): string {
       continue;
     }
     if (html[i] === "<") {
-      const rawTag = /^<(script|style|title|textarea)\b/i.exec(html.slice(i));
+      const rawTag = /^<(script|style|title|textarea|noscript)\b/i.exec(html.slice(i));
       if (rawTag) {
         const tagName = rawTag[1]!.toLowerCase();
         const closeNeedle = `</${tagName}`;
         const closeIdx = lower.indexOf(closeNeedle, i + rawTag[0].length);
         if (closeIdx === -1) {
-          out += html.slice(i);
+          if (tagName !== "noscript") out += html.slice(i);
           break;
         }
         const closeEnd = html.indexOf(">", closeIdx + closeNeedle.length);
         const endPos = closeEnd === -1 ? n : closeEnd + 1;
-        out += html.slice(i, endPos);
+        if (tagName !== "noscript") out += html.slice(i, endPos);
         i = endPos;
         continue;
       }

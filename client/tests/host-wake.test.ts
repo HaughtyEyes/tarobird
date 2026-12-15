@@ -134,6 +134,32 @@ describe("host-wake client contract", () => {
     expect(mock.wakeCalls.filter(id => id === HOST_A).length).toBe(5);
   });
 
+  it("isolates an outstanding wake from a changed destination", async () => {
+    const mock = makeBridge({ [HOST_A]: { url: WAKE_URL } });
+    let finish!: (value: HostWakeResult) => void;
+    mock.setWakeHandler(() => new Promise(resolve => { finish = resolve; }));
+    setHostWakeTestHooks({ bridge: mock.bridge });
+    const stale = triggerHostWakeOnSend(HOST_A);
+    await vi.waitFor(() => expect(mock.wakeCalls).toHaveLength(1));
+    await saveHostWakeConfig({ hostId: HOST_A, url: WAKE_URL + "/new" });
+    expect(getHostWakeState(HOST_A).status).toBe("idle");
+    mock.setWakeHandler(async () => ({ ok: true, status: 202 }));
+    await expect(triggerHostWakeOnSend(HOST_A)).resolves.toMatchObject({ ok: true });
+    finish({ ok: false, kind: "not_configured" });
+    await stale;
+    expect(getHostWakeState(HOST_A).status).toBe("requested");
+    expect(mock.wakeCalls).toHaveLength(2);
+  });
+
+  it("does not forget the configuration after a failed native removal", async () => {
+    const mock = makeBridge({ [HOST_A]: { url: WAKE_URL } });
+    setHostWakeTestHooks({ bridge: mock.bridge });
+    await loadHostWakeMetadata(HOST_A);
+    mock.bridge.clear = async () => { throw new Error("vault unavailable"); };
+    await expect(clearHostWakeConfig(HOST_A)).rejects.toThrow("vault unavailable");
+    await expect(triggerHostWakeOnSend(HOST_A)).resolves.toMatchObject({ ok: true });
+  });
+
   it("ignores stale in-flight wake responses if the host came online meanwhile", async () => {
     const mock = makeBridge({ [HOST_A]: { url: WAKE_URL } });
     let finishWake!: (value: HostWakeResult) => void;

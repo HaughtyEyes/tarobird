@@ -52,7 +52,7 @@ export const HTML_PREVIEW_BOOTSTRAP_SCRIPT = `(()=>{`
   + `const hasOwn=uncurry(Object.prototype.hasOwnProperty);`
   + `const setHas=uncurry(Set.prototype.has),setAdd=uncurry(Set.prototype.add),wsHas=uncurry(WeakSet.prototype.has),wsAdd=uncurry(WeakSet.prototype.add),reExec=uncurry(RegExp.prototype.exec);`
   + `const reTest=(re,s)=>reExec(re,s)!==null;`
-  + `const strTrim=uncurry(String.prototype.trim),strLower=uncurry(String.prototype.toLowerCase),strUpper=uncurry(String.prototype.toUpperCase),strIndexOf=uncurry(String.prototype.indexOf),strLastIndexOf=uncurry(String.prototype.lastIndexOf),strSlice=uncurry(String.prototype.slice);`
+  + `const strTrim=uncurry(String.prototype.trim),strLower=uncurry(String.prototype.toLowerCase),strUpper=uncurry(String.prototype.toUpperCase),strLastIndexOf=uncurry(String.prototype.lastIndexOf),strSlice=uncurry(String.prototype.slice);`
   + `const seen=new Set();`
   + `for(const root of [globalThis,window,self]){`
   + `for(let obj=root;obj&&obj!==Object.prototype;obj=getProto(obj)){`
@@ -62,12 +62,10 @@ export const HTML_PREVIEW_BOOTSTRAP_SCRIPT = `(()=>{`
   + `}}}`
   + `const blockedTags=new Set(["IFRAME","FRAME","FRAMESET","PORTAL","FENCEDFRAME","OBJECT","EMBED","BASE"]);`
   + `const blockedAttrTags=new Set(["IFRAME","FRAME","FRAMESET","PORTAL","FENCEDFRAME","OBJECT","EMBED"]);`
-  + `const blockedContainerTags=new Set(["iframe","frameset","portal","fencedframe","object"]);`
   + `const blockedRels=/^(?:dns-prefetch|preconnect|prefetch|prerender|preload|modulepreload)$/i;`
   + `const blockedHttpEquiv=/^(?:content-security-policy|content-security-policy-report-only|x-dns-prefetch-control|refresh)$/i;`
   + `const referrerRe=/^referrer$/i;`
   + `const disallowedHtmlRe=/<\\s*(?:iframe|frame|frameset|portal|fencedframe|object|embed|base|link|meta)\\b/i;`
-  + `const writeTagRe=/^<\\s*(\\/?)\\s*([a-z][a-z0-9-]*)/i;`
   + `const selector="iframe,frame,frameset,portal,fencedframe,object,embed,base,link,meta,template";`
   + `const nodeTypeGet=uncurry(getDesc(Node.prototype,"nodeType")?.get);`
   + `const tagNameGet=uncurry(getDesc(Element.prototype,"tagName")?.get);`
@@ -159,10 +157,10 @@ export const HTML_PREVIEW_BOOTSTRAP_SCRIPT = `(()=>{`
   + `if(typeof Document.parseHTMLUnsafe==="function"){const parseUnsafeU=uncurry(Document.parseHTMLUnsafe);lockMethod(Document,"parseHTMLUnsafe",function parseHTMLUnsafe(html){const doc=parseUnsafeU(this,html);scrubSubtree(doc);return doc;});}`
   + `if(typeof Document.prototype.execCommand==="function"){const execU=uncurry(Document.prototype.execCommand);lockMethod(Document.prototype,"execCommand",function execCommand(cmd,ui,val){const c=Str(cmd),v=val===undefined?"":Str(val);if(strLower(c)==="inserthtml"&&reTest(disallowedHtmlRe,v))return false;return execU(this,c,ui,v);});}`
   + `const writeU=uncurry(Document.prototype.write),readyStateGet=uncurry(getDesc(Document.prototype,"readyState")?.get);`
+  // Reject a restricted write atomically, including buffered pieces.
+  // A second hand-written tokenizer can disagree with the live HTML parser.
   + `let writeBuf="";`
-  + `const findEnd=(s,start)=>{let q=null;for(let i=start+1;i<s.length;i++){const c=s[i];if(q){if(c===q)q=null;}else if(c==='"'||c==="'"){q=c;}else if(c===">"){return i+1;}}return s.length;};`
-  + `const stripWriteHtml=(s)=>{let out="",i=0,n=s.length;const low=strLower(s);while(i<n){if(s[i]==="<"){const end=findEnd(s,i),tag=strSlice(s,i,end);const m=reExec(writeTagRe,tag);if(m){const isClose=m[1]==="/",tn=strLower(m[2]);if(setHas(blockedTags,strUpper(tn))||tn==="link"||tn==="meta"){if(!isClose&&setHas(blockedContainerTags,tn)){const closeNeedle="</"+tn;const ci=strIndexOf(low,closeNeedle,end);i=ci===-1?n:findEnd(s,ci);continue;}i=end;continue;}}out+=tag;i=end;continue;}out+=s[i++];}return out;};`
-  + `const safeWrite=(doc,args,ln)=>{try{if(readyStateGet&&readyStateGet(doc)!=="loading")return;}catch{return;}let raw="";for(let i=0;i<args.length;i++)raw+=Str(args[i]);const combined=writeBuf+raw+(ln?"\\n":"");if(strLastIndexOf(combined,"<")>strLastIndexOf(combined,">")){writeBuf=combined;return;}writeBuf="";writeU(doc,reTest(disallowedHtmlRe,combined)?stripWriteHtml(combined):combined);};`
+  + `const safeWrite=(doc,args,ln)=>{try{if(readyStateGet&&readyStateGet(doc)!=="loading")return;}catch{return;}let raw="";for(let i=0;i<args.length;i++)raw+=Str(args[i]);const combined=writeBuf+raw+(ln?"\\n":"");if(strLastIndexOf(combined,"<")>strLastIndexOf(combined,">")){writeBuf=combined;return;}writeBuf="";if(!reTest(disallowedHtmlRe,combined))writeU(doc,combined);};`
   + `lockMethod(Document.prototype,"open",function open(){return this;});`
   + `lockMethod(Document.prototype,"write",function write(){safeWrite(this,arguments,false);});`
   + `lockMethod(Document.prototype,"writeln",function writeln(){safeWrite(this,arguments,true);});`
@@ -178,7 +176,10 @@ const DISALLOWED_CONTAINER_TAGS = new Set(["iframe", "frameset", "portal", "fenc
 const DISALLOWED_VOID_TAGS = new Set(["frame", "embed", "base"]);
 const RAWTEXT_TAGS = new Set(["script", "style", "title", "textarea", "xmp"]);
 
-function stripDisallowedElements(root: ParentNode): void {
+function stripDisallowedElements(root: ParentNode, scripts: boolean): void {
+  // DOMParser always parses with scripting disabled. A scripted srcdoc would
+  // otherwise reparse fallback children in a different tokenizer state.
+  if (scripts) for (const node of root.querySelectorAll("noscript")) node.remove();
   for (const node of [...root.querySelectorAll("iframe, frame, frameset, portal, fencedframe, object, embed, base")]) {
     node.remove();
   }
@@ -196,7 +197,7 @@ function stripDisallowedElements(root: ParentNode): void {
     }
   }
   for (const template of [...root.querySelectorAll("template")]) {
-    stripDisallowedElements(template.content);
+    stripDisallowedElements(template.content, scripts);
   }
 }
 
@@ -324,7 +325,7 @@ function findMatchingCloseEnd(html: string, lower: string, tagName: string, sear
 /** Comment- and rawtext-aware HTML sanitizer used when DOMParser is unavailable (Node tests).
  * Skips comments and rawtext tags (`script`, `style`, `title`, `textarea`, `xmp`) while still
  * stripping disallowed meta/base/resource-hint link/frame/embed tags, including inside `<template>`. */
-function stripDisallowedHtmlWithoutDom(html: string): string {
+function stripDisallowedHtmlWithoutDom(html: string, scripts: boolean): string {
   let out = "";
   let i = 0;
   const n = html.length;
@@ -342,7 +343,7 @@ function stripDisallowedHtmlWithoutDom(html: string): string {
       if (closeTag) {
         const tagEnd = findTagEnd(html, i);
         const tagName = closeTag[1]!.toLowerCase();
-        if (DISALLOWED_CONTAINER_TAGS.has(tagName) || DISALLOWED_VOID_TAGS.has(tagName)) {
+        if ((scripts && tagName === "noscript") || DISALLOWED_CONTAINER_TAGS.has(tagName) || DISALLOWED_VOID_TAGS.has(tagName)) {
           i = tagEnd;
           continue;
         }
@@ -372,7 +373,7 @@ function stripDisallowedHtmlWithoutDom(html: string): string {
           i = endPos;
           continue;
         }
-        if (DISALLOWED_CONTAINER_TAGS.has(tagName)) {
+        if ((scripts && tagName === "noscript") || DISALLOWED_CONTAINER_TAGS.has(tagName)) {
           i = findMatchingCloseEnd(html, lower, tagName, tagEnd);
           continue;
         }
@@ -454,7 +455,7 @@ export function prepareHtmlPreviewDocument(rawHtml: string, options: { allowScri
 
   if (typeof DOMParser !== "undefined") {
     const doc = new DOMParser().parseFromString(`${doctype}\n${bodySource}`, "text/html");
-    stripDisallowedElements(doc);
+    stripDisallowedElements(doc, !!options.allowScripts);
     let head = doc.head;
     if (!head) {
       head = doc.createElement("head");
@@ -503,7 +504,7 @@ export function prepareHtmlPreviewDocument(rawHtml: string, options: { allowScri
     + `<meta http-equiv="x-dns-prefetch-control" content="off">`
     + `<meta name="referrer" content="no-referrer">`
     + bootstrapTag;
-  const sanitized = stripDisallowedHtmlWithoutDom(bodySource);
+  const sanitized = stripDisallowedHtmlWithoutDom(bodySource, !!options.allowScripts);
   if (doctypeMatch) {
     return `${doctype}${securityPrefix}\n${sanitized}`;
   }

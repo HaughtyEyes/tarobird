@@ -813,7 +813,7 @@ export class HubServer {
       return [...this.clients].some((c) => c.session?.deviceId === deviceId && c.foreground && c.ws.readyState === WebSocket.OPEN && now - c.lastSeenAt <= foregroundTimeoutMs);
     });
     const deliverOwnerSystemPush = async (alert: RelayCertAlert): Promise<void | { deferred?: boolean }> => {
-      if (this.stopping) return;
+      if (this.stopping) return { deferred: true };
       const rows = await this.store.db.serial(() => this.store.db.all<{
         id: string;
         push_json: string;
@@ -828,7 +828,7 @@ export class HubServer {
       let attempted = 0;
       let quietDeferred = 0;
       for (const row of rows) {
-        if (this.stopping) return;
+        if (this.stopping) return { deferred: true };
         let rawSub: unknown;
         try { rawSub = JSON.parse(row.push_json); } catch { continue; }
         const sub = pushSubscriptionSchema.safeParse(rawSub);
@@ -874,7 +874,7 @@ export class HubServer {
         };
         await attemptDelivery(0);
       }
-      if (attempted === 0 && quietDeferred > 0) return { deferred: true };
+      if (this.stopping || (attempted === 0 && quietDeferred > 0)) return { deferred: true };
     };
     this.relayCertMonitor = new RelayCertMonitor({
       db: store.db,

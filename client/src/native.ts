@@ -63,15 +63,21 @@ export function flushDeferredPairingLink(): boolean {
 }
 export function navigateDeepLink(raw: string): boolean {
   try {
-    const url = new URL(raw);
+    // Some WebViews treat custom schemes as opaque, leaving hostname
+    // empty. Parse only the registered, literal authorities as hierarchical.
+    const match = /^(tarocub|tarobird):\/\/(conversation|pair)(?=\/|[?#]|$)/i.exec(raw.trim());
+    if (!match) return false;
+    const scheme = match[1]!.toLowerCase();
+    const url = new URL(raw.trim().replace(/^[^:]+:/, "https:"));
+    if (url.hostname !== match[2]!.toLowerCase() || url.username || url.password || url.port) return false;
     // Phase 1 registers tarobird:// and pairing links on Linux only; other
     // platforms keep handling tarocub://conversation alone.
     const linux = nativePlatform() === "linux";
-    if (url.protocol !== "tarocub:" && !(linux && url.protocol === "tarobird:")) return false;
+    if (scheme !== "tarocub" && !(linux && scheme === "tarobird")) return false;
     if (url.hostname === "pair") {
       if (!linux) return false;
       const link = raw.trim();
-      const payload = parsePairingLink(url.protocol === "tarobird:" ? `tarocub:${link.slice("tarobird:".length)}` : link);
+      const payload = parsePairingLink(scheme === "tarobird" ? `tarocub:${link.slice("tarobird:".length)}` : link);
       launchHandled = true;
       const revision = ++deepLinkRevision;
       deferredDeepLink = undefined;

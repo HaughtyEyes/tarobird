@@ -27,6 +27,14 @@ describe("isHtmlFilename", () => {
 });
 
 describe("prepareHtmlPreviewDocument", () => {
+  it("preserves fallback content only in script-free previews", () => {
+    const raw = "<template><noscript>nested fallback</noscript></template><noscript>fallback only</noscript><p>kept</p>";
+    expect(prepareHtmlPreviewDocument(raw, { allowScripts: false })).toContain(raw);
+    const interactive = prepareHtmlPreviewDocument(raw, { allowScripts: true });
+    expect(interactive).not.toContain("fallback");
+    expect(interactive).toContain("<p>kept</p>");
+  });
+
   it("injects strict CSP, x-dns-prefetch-control: off, no-referrer, and WebRTC bootstrap right after doctype while preserving <html> attributes and <head>", () => {
     const raw = `<!DOCTYPE html>\n<html lang="zh" class="demo-theme"><head><title>测试报告</title><style>body{color:#111}</style></head><body><h1>你好</h1></body></html>`;
     const out = prepareHtmlPreviewDocument(raw, { allowScripts: true });

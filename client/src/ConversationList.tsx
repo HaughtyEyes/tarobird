@@ -234,7 +234,7 @@ export const ConversationList = memo(function ConversationList({ connection, hos
       : Object.values(activity[c.id]?.attention ?? {}).sort((a, b) => a.at - b.at)[0];
     const rowDispatchers = c.botIds.filter(id => isDispatcher(bots.find(b => b.id === id)));
     const rowTicketConversations = c.type === "group" && !c.parentId ? [c.id, ...children.map(child => child.id)] : [c.id];
-    const canDragToFolder = layout === "conversations" && !nested && !c.parentId && !c.archived && !bulk?.active && !selection && state.status === "online" && !!state.foldersAvailable;
+    const canDragToFolder = !recent && layout === "conversations" && !nested && !c.parentId && !c.archived && !bulk?.active && !selection && state.status === "online" && !!state.foldersAvailable;
     const rowBot = c.type === "direct" ? bot : undefined;
     const brandAtTime = layout === "conversations" && !recent && !selection;
     const timestamp = inbox && <time dateTime={inbox.activityAt ? new Date(inbox.activityAt).toISOString() : undefined}>{formatRowTime(inbox.activityAt, locale)}</time>;

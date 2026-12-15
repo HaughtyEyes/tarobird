@@ -2765,8 +2765,9 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     if (workbenchEligible) void openWorkbench(true).catch(reportWorkbenchOpenError);
     else if (filesEligible) { setFilesFocus(undefined); openFiles(); }
     else if (side.shown) { setDetails(false); closeSearch(); setRightMode("side"); }
+    else if (activePluginRecord?.enabled) { setDetails(false); closeSearch(); setRightMode("plugin"); }
   };
-  const sidePanelButton = sidePanelLayout && (workbenchEligible || filesEligible || side.shown) && <button ref={workbenchTrigger} type="button" className="icon-button side-panel-trigger"
+  const sidePanelButton = sidePanelLayout && (workbenchEligible || filesEligible || side.shown || activePluginRecord?.enabled) && <button ref={workbenchTrigger} type="button" className="icon-button side-panel-trigger"
     aria-label={t("侧边栏")} title={t("侧边栏")} aria-expanded={sidePanelVisible} onClick={() => { if (sidePanelVisible) closeSidePanel(); else openSidePanel(); }}><PanelRight size={18}/></button>;
   const sideTab: SidePanelExtraTab | undefined = sidePanelLayout && side.shown && sideEligible ? {
     key: "side", icon: <PanelRight size={14} aria-hidden="true"/>, title: t("侧边对话"), closeLabel: t("关闭侧边对话"), selected: sideVisible,
@@ -2805,7 +2806,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   };
   const sidePanelTabRow = (shown: boolean) => sidePanelChrome && <SidePanelTabRow chrome={sidePanelChrome} controller={workbench.controller} visible={shown}
     openWorkbenchTab={id => { void openWorkbench().then(controller => controller.change({ type: "select", id })).catch(reportWorkbenchOpenError); }}
-    newTab={() => { void openWorkbench(true).catch(reportWorkbenchOpenError); }}/>;
+    newTab={workbenchEligible ? () => { void openWorkbench(true).catch(reportWorkbenchOpenError); } : undefined}/>;
   // The other tabs list the Workbench's pages too.
   useEffect(() => {
     if (sidePanelLayout && workbenchEligible && (filesVisible || sideVisible || pluginSideVisible)) void workbench.ensure().catch(() => undefined);

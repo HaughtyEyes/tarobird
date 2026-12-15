@@ -1,3 +1,4 @@
+import { requireTeamworkWorkOpen } from "./teamwork-stop.js";
 import type { TeamworkParticipantRequest } from "../client-protocol/teamwork-participant.js";
 import { emptyTeamworkCancellation, type TeamworkCancellation } from "../client-protocol/teamwork-stop.js";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -199,12 +200,21 @@ export class HubTeamworkRunner {
 
   async ensureLocalConversation(userId: string, workflow: TeamworkWorkflow, node: TeamworkNode, signal: AbortSignal, bind = true): Promise<string> {
     if (node.conversationId) {
-      if (node.kind === "conversation") return node.conversationId;
-      const existing = await this.store.db.get<{ id: string }>(
-        "SELECT id FROM conversations WHERE id=? AND archived=0",
-        [node.conversationId],
-      );
-      if (existing) return existing.id;
+      const id = node.conversationId;
+      const existing = await this.store.db.serial(async () => {
+        signal.throwIfAborted();
+        const row = await this.store.db.get<{ archived: number; owner_id: string }>(
+          "SELECT archived,owner_id FROM conversations WHERE id=?", [id]);
+        if (!row || row.archived) {
+          if (node.kind === "conversation") throw new HubError(row ? "conversation_archived" : "conversation_not_found", row ? 409 : 404);
+          return false;
+        }
+        if (row.owner_id !== userId) throw new HubError("conversation_forbidden", 403);
+        await this.store.requireMember(userId, id);
+        await this.store.requireBot(node.botId, id);
+        return true;
+      });
+      if (existing) return id;
     }
     const created = await allocateTeamworkConversation(async previous => {
       const { requestId, title } = await teamworkConversationRequest(workflow, node, previous);
@@ -379,21 +389,41 @@ export class HubTeamworkRunner {
           if (textReplyBusy) continue;
           // The owner may also reply in the node's own conversation.
           const paused = textPause;
-          const typed = await this.store.db.get<{ id: string; client_msg_id: string | null }>(
-            `SELECT m.id,m.client_msg_id FROM messages m JOIN deliveries d ON d.message_id=m.id
-             WHERE m.conversation_id=? AND d.bot_id=? AND m.author_type='user' AND m.author_id=? AND m.status='complete'
-               AND m.created_at>(SELECT created_at FROM messages WHERE id=?) AND (m.reply_to IS NULL OR m.reply_to=?)
-               AND m.bot_source_json IS NULL AND m.forwarded_json IS NULL AND m.discussion_json IS NULL
-               AND m.history_json IS NULL AND m.teamwork_context_json IS NULL AND m.teamwork_handoff IS NULL
-               AND NOT EXISTS (SELECT 1 FROM teamwork_inputs t WHERE t.message_id=m.id)
-               AND coalesce(m.client_msg_id,'') NOT GLOB 'twmsg_*' AND coalesce(m.client_msg_id,'') NOT GLOB 'twreply_*'
-               AND coalesce(m.client_msg_id,'') NOT GLOB 'twupq_*' AND coalesce(m.client_msg_id,'') NOT GLOB 'gdnote_*'
-             ORDER BY m.created_at,m.rowid LIMIT 1`,
-            [conversationId, node.botId, userId, paused.messageId, paused.messageId],
-          );
-          signal.throwIfAborted();
-          if (typed && textPause === paused && !textReplyBusy && !paused.accepted) {
-            await adoptInput(typed.id, typed.client_msg_id ?? undefined);
+          let claimed = false;
+          try {
+            const typed = await this.store.db.transaction(async () => {
+              signal.throwIfAborted();
+              if (textPause !== paused || paused.accepted) return;
+              await validate?.();
+              const candidate = await this.store.db.get<{ id: string; client_msg_id: string | null; dispatched: number }>(
+                `SELECT m.id,m.client_msg_id,d.dispatched FROM messages m JOIN deliveries d ON d.message_id=m.id
+                 WHERE m.conversation_id=? AND d.bot_id=? AND m.author_type='user' AND m.author_id=? AND m.status='complete'
+                   AND m.created_at>(SELECT created_at FROM messages WHERE id=?) AND (m.reply_to IS NULL OR m.reply_to=?)
+                   AND m.bot_source_json IS NULL AND m.forwarded_json IS NULL AND m.discussion_json IS NULL
+                   AND m.history_json IS NULL AND m.teamwork_context_json IS NULL AND m.teamwork_handoff IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM teamwork_inputs t WHERE t.message_id=m.id)
+                   AND coalesce(m.client_msg_id,'') NOT GLOB 'twmsg_*' AND coalesce(m.client_msg_id,'') NOT GLOB 'twreply_*'
+                   AND coalesce(m.client_msg_id,'') NOT GLOB 'twupq_*' AND coalesce(m.client_msg_id,'') NOT GLOB 'gdnote_*'
+                 ORDER BY m.created_at,m.rowid LIMIT 1`,
+                [conversationId, node.botId, userId, paused.messageId, paused.messageId],
+              );
+              if (!candidate || textPause !== paused || paused.accepted || textReplyBusy) return;
+              textReplyBusy = true;
+              claimed = true;
+              // Claim only the reply selected by this wait, atomically with
+              // the stop fence. A different branch cannot adopt it again.
+              signal.throwIfAborted();
+              await requireTeamworkWorkOpen(this.store.db, { sourceKey, scopeId: runId });
+              await this.store.db.run(
+                "INSERT INTO teamwork_inputs(message_id,bot_id,source_key,scope_id,admitted) VALUES(?,?,?,?,?)",
+                [candidate.id, node.botId, sourceKey, runId, candidate.dispatched ? 1 : 0],
+              );
+              return candidate;
+            });
+            signal.throwIfAborted();
+            if (typed) await adoptInput(typed.id, typed.client_msg_id ?? undefined);
+          } finally {
+            if (claimed) textReplyBusy = false;
           }
           continue;
         }

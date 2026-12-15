@@ -1125,7 +1125,11 @@ export class HubStore {
       if ((old.teamwork_handoff === 1) !== (input.teamworkHandoff === true)) throw new HubError("idempotency_conflict", 409);
       const workBot = input.mentions?.[0];
       const oldWork = workBot ? await teamworkInputBinding(this.db, workBot, old.id) : undefined;
-      if (oldWork?.scopeId !== work?.scopeId || oldWork?.sourceKey !== work?.sourceKey) throw new HubError("idempotency_conflict", 409);
+      // A regular owner message may have been adopted after its original send.
+      // It remains the same receipt; a replay cannot bind it to another run.
+      const adopted = oldWork && !work && !old.bot_source_json && !old.teamwork_context_json && !old.teamwork_handoff
+        && !/^(twmsg|twreply|twupq|gdnote)_/.test(input.clientMsgId);
+      if (!adopted && (oldWork?.scopeId !== work?.scopeId || oldWork?.sourceKey !== work?.sourceKey)) throw new HubError("idempotency_conflict", 409);
       const origin = old.bot_source_json ? JSON.parse(old.bot_source_json) as Message["botSource"] : undefined;
       if (!!origin !== !!input.botSource || origin && input.botSource && (origin.hostId !== input.botSource.hostId || origin.botId !== input.botSource.botId || origin.requestId !== input.botSource.requestId)) throw new HubError("idempotency_conflict", 409);
       // Queue promotion preserves the original send identity. Ordinary send
