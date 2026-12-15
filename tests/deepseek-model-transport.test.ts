@@ -105,6 +105,9 @@ it("negotiates explicit model reloads with the connected Gateway", async () => {
 
     gateway = await attachGateway({ stateDir, url, secret, botId: "bot", engine: "deepseek", runtime: createCoreServiceRuntime(),
       bridge: { handleAuthorizedMessage: async () => { throw new Error("unexpected_prompt"); } } });
+    // attachGateway starts the socket. Wait for its handshake so the Hub
+    // cannot inspect the previous, strictly legacy connection on this read.
+    await expect.poll(() => gateway?.transport.capabilities.length ?? 0).toBeGreaterThan(0);
     expect((await reload(false)).status).toBe(200);
     expect(read.mock.calls.at(-1)?.[3]).toBe(false);
     expect(read.mock.calls.at(-1)?.[4]?.interactiveDeepSeek).toBe(true);
