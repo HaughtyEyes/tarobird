@@ -78,8 +78,15 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
       expect(box!.x + box!.width).toBeLessThanOrEqual(320);
       expect(box!.height).toBeGreaterThanOrEqual(44);
     }
+    const workflows = /\/api\/teamworks(?:\?.*)?$/;
+    await page.route(workflows, route => route.abort());
     await nav(page).getByRole("button", { name: "工作流", exact: true }).click();
-    await expect(list(page).getByText("暂无已保存的工作流", { exact: true })).toBeVisible();
+    await expect(list(page).getByText("工作流暂时无法读取", { exact: true })).toBeVisible();
+    await expect(list(page).getByRole("button", { name: "重试" })).toBeVisible();
+    // A refresh can succeed before a user clicks Retry. Allow one automatic polling cycle.
+    await page.unroute(workflows);
+    await expect(list(page).getByText("暂无已保存的工作流", { exact: true })).toBeVisible({ timeout: 12_000 });
+    await expect(list(page).getByRole("button", { name: "重试" })).toHaveCount(0);
 
     const duplicateRequest = "phone_cross_host_fixture";
     const running = await create(a, "Alpha Running", [botNode(a, "Fixture Alpha", "alpha_node", 40)], duplicateRequest);
@@ -131,6 +138,9 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
     await b.close();
     await expect(list(page).getByRole("button", { name: /Bravo Pending/ })).toHaveCount(0);
     await expect(list(page).getByRole("button", { name: /Alpha Running/ })).toBeVisible();
+    await expect(list(page)).toHaveAttribute("aria-busy", "false");
+    await expect(list(page).getByRole("status")).toHaveCount(0);
+    await expect(list(page).getByRole("button", { name: "重试" })).toHaveCount(0);
     expect(writes).toEqual([]);
 
     expect(await nativeBack(page)).toBe(true);
