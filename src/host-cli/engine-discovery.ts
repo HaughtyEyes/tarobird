@@ -54,6 +54,20 @@ function isTimeoutError(error: unknown): boolean {
   return !!candidate.killed || candidate.signal === "SIGTERM" || candidate.code === "ETIMEDOUT";
 }
 
+// A normal Host exit must not abandon an in-flight detached probe, including
+// one between TERM and KILL. Use one listener across concurrent discoveries.
+const probeGroups = new Set<number>();
+function signalGroup(pid: number, signal: NodeJS.Signals) {
+  try { process.kill(-pid, signal); } catch { /* group already gone */ }
+}
+function killProbesOnExit() {
+  for (const pid of probeGroups) signalGroup(pid, "SIGKILL");
+}
+function forgetProbe(pid: number) {
+  probeGroups.delete(pid);
+  if (!probeGroups.size) process.off("exit", killProbesOnExit);
+}
+
 /** Execute a discovery helper command with stdin closed (`ignore`) and Windows
  * `.cmd`/`.bat` shim support (via `spawnEngine`, avoiding Node 22+ `execFile` EINVAL). */
 export const defaultCommandRunner: CommandRunner = (file, args, options) =>
@@ -67,6 +81,9 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) =>
     try {
       child = spawnEngine(file, args, {
         env: options.env,
+        // Only disposable probes own a new POSIX process group. Login scripts
+        // may run command substitutions that outlive the shell itself.
+        detached: process.platform !== "win32",
         windowsHide: options.windowsHide ?? true,
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -75,11 +92,18 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) =>
       return;
     }
 
-    let hardKillTimer: ReturnType<typeof setTimeout> | undefined;
+    const group = process.platform !== "win32" && child.pid && child.pid > 1 ? child.pid : undefined;
+    if (group) {
+      if (!probeGroups.size) process.once("exit", killProbesOnExit);
+      probeGroups.add(group);
+    }
+    let stopping = false;
+    let exited = false;
+    let drainTimer: ReturnType<typeof setTimeout> | undefined;
     let aborted = false;
     const cleanup = () => {
-      // hardKillTimer is left running: a timed-out interactive shell ignores SIGTERM
-      // and must still get its SIGKILL after the promise has settled.
+      if (drainTimer) clearTimeout(drainTimer);
+      if (group && !stopping) forgetProbe(group);
       if (timeoutTimer) clearTimeout(timeoutTimer);
       options.signal?.removeEventListener("abort", onAbort);
     };
@@ -90,34 +114,38 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) =>
       if (err) reject(err);
       else resolve({ stdout, stderr });
     };
-    const killChild = () => {
-      try {
-        if (child.exitCode === null && child.signalCode === null) {
-          child.kill("SIGTERM");
-          if (process.platform !== "win32") {
-            hardKillTimer = setTimeout(() => {
-              try {
-                if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-              } catch { /* ignore */ }
-            }, 250);
-            hardKillTimer.unref();
-          }
-        }
-      } catch { /* ignore */ }
+    const stopProbe = () => {
+      if (stopping || exited) return;
+      stopping = true;
+      if (!group) {
+        try {
+          if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+        } catch { /* already gone */ }
+        return;
+      }
+      // The leader may already have exited while a descendant holds a pipe.
+      // Keep escalation armed even if the leader exits or the caller settles.
+      signalGroup(group, "SIGTERM");
+      setTimeout(() => {
+        signalGroup(group, "SIGKILL");
+        forgetProbe(group);
+        // A script that started its own session can keep inherited pipes open.
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        if (aborted) finish(new DiscoveryAbortedError());
+      }, 250);
     };
-    // The owner is closing: terminate the child and settle only once it has exited,
-    // so nothing it spawned keeps writing into HOME or the state folder.
     function onAbort() {
       aborted = true;
       if (timeoutTimer) clearTimeout(timeoutTimer);
-      if (child.exitCode !== null || child.signalCode !== null) { finish(new DiscoveryAbortedError()); return; }
-      killChild();
+      if (exited) finish(new DiscoveryAbortedError());
+      else stopProbe();
     }
     options.signal?.addEventListener("abort", onAbort, { once: true });
 
     const timeoutTimer = options.timeout > 0
       ? setTimeout(() => {
-        killChild();
+        stopProbe();
         finish(Object.assign(new Error(`Command timed out after ${options.timeout}ms`), {
           killed: true,
           signal: "SIGTERM",
@@ -128,10 +156,10 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) =>
     timeoutTimer?.unref();
 
     const onData = (target: "stdout" | "stderr", chunk: Buffer) => {
-      if (settled) return;
+      if (settled || aborted) return;
       totalBytes += chunk.length;
       if (totalBytes > MAX_RUNNER_BUFFER) {
-        killChild();
+        stopProbe();
         finish(Object.assign(new Error("Command maxBuffer exceeded"), { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" }));
         return;
       }
@@ -142,7 +170,7 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) =>
     child.stdout?.on("data", (chunk: Buffer) => onData("stdout", chunk));
     child.stderr?.on("data", (chunk: Buffer) => onData("stderr", chunk));
     child.once("error", error => finish(aborted ? new DiscoveryAbortedError() : error));
-    child.once("close", (code, signal) => {
+    const complete = (code: number | null, signal: NodeJS.Signals | null) => {
       if (aborted) {
         finish(new DiscoveryAbortedError());
       } else if (code === 0 && !signal) {
@@ -155,6 +183,24 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) =>
           stderr,
         }));
       }
+    };
+    if (group) child.once("exit", (code, signal) => {
+      if (stopping || settled) return;
+      exited = true;
+      forgetProbe(group);
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      // A successful rc may legitimately start a background helper holding
+      // the pipes open. Allow final output to drain, then ignore further data
+      // without killing the helper or closing its pipe under it.
+      drainTimer = setTimeout(() => {
+        for (const stream of [child.stdout, child.stderr]) {
+          if (stream && "unref" in stream && typeof stream.unref === "function") stream.unref();
+        }
+        complete(code, signal);
+      }, 100);
+    });
+    child.once("close", (code, signal) => {
+      if (!group || !aborted) complete(code, signal);
     });
   });
 
