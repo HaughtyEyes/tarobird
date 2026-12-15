@@ -411,7 +411,7 @@ function makeClientId(prefix: string): string {
 // Host + Bot and of the chat. It is persisted with the run on every device, so a
 // retry can tell an Agent replaced in place from a turn that may still be running.
 // Ids from older Apps or the Hub runner have no target; their turn is still checked.
-const TARGETED_INPUT_ID = /^twmsg_[0-9a-f]{20}_([bc])([0-9a-f]{8})([0-9a-f]{8})$/;
+const TARGETED_INPUT_ID = /^(?:twmsg|twreply)_[0-9a-f]{20}_([bc])([0-9a-f]{8})([0-9a-f]{8})$/;
 
 function inputTargetDigest(...parts: string[]): string {
   // FNV-1a. A collision only keeps the previous-turn check.
@@ -431,9 +431,7 @@ function inputSentElsewhere(clientMsgId: string | undefined, node: TeamworkNode)
   const sent = clientMsgId ? TARGETED_INPUT_ID.exec(clientMsgId) : null;
   if (!sent) return false;
   if (sent[2] !== inputTargetDigest(node.hostPublicKey, node.botId)) return true;
-  // A Bot node without a chat allocates one, which can return its own earlier chat
-  // but never a chat the node had been linked to.
-  return node.conversationId ? sent[3] !== inputTargetDigest(node.conversationId) : sent[1] === "c";
+  return !!node.conversationId && sent[3] !== inputTargetDigest(node.conversationId);
 }
 
 export interface TeamworkOrchestratorCallbacks {
@@ -795,6 +793,7 @@ export class TeamworkOrchestrator {
 
   /** Execute one node turn on its owning Host, handling AskUserQuestion auto/upstream resolution, attachment handoff & approval card surfacing. */
   private async executeNodeTurn(input: {
+    onChatInput?: (messageId: string) => void;
     workflow: TeamworkWorkflowConfig;
     run: TeamworkRun;
     node: TeamworkNode;
@@ -1209,7 +1208,7 @@ export class TeamworkOrchestrator {
         }
         textAnswerBusy = true;
         try {
-          const replyClientMsgId = makeClientId("twreply");
+          const replyClientMsgId = teamworkInputClientMsgId(input.node, conversationId).replace(/^twmsg_/, "twreply_");
           const waits = await this.sendNodeInput(input.node, [], input.callbacks.getHosts(),
             { clientMsgId: replyClientMsgId, conversationId, text: answer.text, attachments: [] }, input.signal, true,
             await input.callbacks.bindWork?.(input.run, input.node.hostPublicKey, input.signal),
@@ -1237,6 +1236,7 @@ export class TeamworkOrchestrator {
           && !message.botSource && !message.forwardedFrom && !message.groupDiscussion && !message.historyContext
           && !/^(?:twmsg|twreply|twupq|gdnote)_/.test(message.clientMsgId ?? ""));
         if (!typed) return true;
+        input.onChatInput?.(typed.id);
         adoptInput(typed.clientMsgId ?? watchClientMsgId, typed.id, false);
         return false;
       };
@@ -1640,6 +1640,7 @@ export class TeamworkOrchestrator {
         });
         const result = await this.executeNodeTurn({
           workflow, run, node: target, prompt, upstreamInputs, signal, callbacks,
+          onChatInput: id => seenTurns.get(target.id)?.add(id),
           upstreamArtifacts: handoff?.output.artifacts,
           upstreamNode: handoff?.fromNode,
           upstreamContextText: handoff?.output.output,
@@ -1719,7 +1720,7 @@ export class TeamworkOrchestrator {
             const parent = inputs.get(turnId);
             // Card continuations belong to the input that produced the card.
             // Handoffs and consultations are already owned by their dispatch.
-            if (!parent || seen.has(turnId) || parent.clientMsgId?.startsWith("twupq_") || parent.clientMsgId?.startsWith("twmsg_") ||
+            if (!parent || seen.has(turnId) || /^(twupq|twreply|twmsg)_/.test(parent.clientMsgId ?? "") ||
               observedCards.has(turnId) || parent.blocks.some(block => block.type === "card" && isTeamworkConfirmationCard(block))) continue;
             const observed = observedTurns.get(turnId) ?? new Set<string>();
             const confirmation = resolveTeamworkConfirmation(replies, id => repliesByTurn.get(id) ?? [], observed);
@@ -1855,6 +1856,13 @@ export class TeamworkOrchestrator {
       if (targetNodeId !== input.nodeId && previous && (resuming || previous.error === "node_host_disconnected")
         && (previous.startedAt !== undefined || previous.lastInputClientMsgId || previous.lastInputMessageId
           || previous.lastMessageId || previous.roundsCompleted || previous.pendingApproval)) return;
+      // Switching back to a Bot can recover its earlier deterministic chat.
+      // Resolve the actual destination before allowing a retry to bypass a still-live input.
+      const sent = previous?.lastInputClientMsgId && TARGETED_INPUT_ID.exec(previous.lastInputClientMsgId);
+      if (sent && sent[1] === "c" && sent[2] === inputTargetDigest(targetNode.hostPublicKey, targetNode.botId)
+        && targetNode.kind === "bot" && !targetNode.conversationId && previous?.status !== "completed") {
+        await this.ensureNodeConversation(targetNode, { id: input.run.workflowId, name: input.workflow.name }, input.callbacks, retryController.signal);
+      }
       // An Agent replaced in place gets the retry in its own chat; the old turn cannot block it.
       const priorTurnMayStillRun = previous && previous.status !== "completed" &&
         !inputSentElsewhere(previous.lastInputClientMsgId, targetNode) &&

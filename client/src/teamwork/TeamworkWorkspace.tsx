@@ -1803,19 +1803,20 @@ export function TeamworkWorkspace({
       const run = await teamworkRuntime.startSaved(target, saved, runGoal, () => {
         // Once admitted, the submitted goal is already in the run history.
         // Keep later typing dirty while a long-running node continues to work.
-        if (workflowEpochRef.current === epoch && startingRunRef.current === launch) setCleanGoal(enteredGoal);
+        if (workflowEpochRef.current !== epoch || startingRunRef.current !== launch) return;
+        setCleanGoal(enteredGoal);
+        setWaitingPanelOpen(false);
+        setWaitingCollapsedByUser(false);
+        setWaitingTransitionNotice("");
+        setFocusedWaitingNodeId(undefined);
+        setWaitingDrafts({});
+        setFrozenFocusSession(undefined);
+        lastOpenFocusRef.current = undefined;
+        resetWaitingRef.current();
       });
       if (workflowEpochRef.current !== epoch || startingRunRef.current !== launch) return;
       setActiveRun(run);
       setRunHistory(prev => [run, ...prev.filter(item => item.workflowId === run.workflowId && item.id !== run.id)].slice(0, 20));
-      setWaitingPanelOpen(false);
-      setWaitingCollapsedByUser(false);
-      setWaitingTransitionNotice("");
-      setFocusedWaitingNodeId(undefined);
-      setWaitingDrafts({});
-      setFrozenFocusSession(undefined);
-      lastOpenFocusRef.current = undefined;
-      resetWaitingRef.current();
     } catch (err) {
       if (workflowEpochRef.current === epoch && startingRunRef.current === launch) {
         if (err instanceof HubHttpError && err.code === "teamwork_unbounded_cycle") {

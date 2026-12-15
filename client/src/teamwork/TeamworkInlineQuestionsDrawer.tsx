@@ -610,6 +610,7 @@ function TextReplyContent({
   onMarkResolved: (itemKey: string) => void;
 }) {
   useLocale();
+  const sending = useRef(false);
   const inputId = useId();
   const [text, setText] = useState(() => typeof draft?.text === "string" ? draft.text : "");
   const [busy, setBusy] = useState<"reply" | "continue" | undefined>(undefined);
@@ -623,7 +624,8 @@ function TextReplyContent({
   const locked = !!termination || offline || readOnly || !!busy || !onReply;
 
   const answer = async (reply: string | undefined) => {
-    if (locked) return;
+    if (locked || sending.current) return;
+    sending.current = true;
     setBusy(reply === undefined ? "continue" : "reply");
     setError("");
     try {
@@ -634,6 +636,7 @@ function TextReplyContent({
         ? t("这里暂时无法回复。请打开原对话直接回复，工作流会接着执行。")
         : t("发送失败：{0}", cause instanceof Error ? cause.message : t("提交失败")));
     } finally {
+      sending.current = false;
       setBusy(undefined);
     }
   };
