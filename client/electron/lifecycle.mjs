@@ -89,6 +89,14 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
   // that can still cancel this quit has agreed.
   let hostDecision, deciding, hostStopped = false, stoppingHost, sessionEnding = false, closingWindow = false;
   let approvedWindow, guardedContents;
+  let pendingFullScreenHide;
+  const cancelPendingFullScreenHide = () => {
+    if (!pendingFullScreenHide) return;
+    if (!pendingFullScreenHide.window.isDestroyed?.()) {
+      pendingFullScreenHide.window.off?.('leave-full-screen', pendingFullScreenHide.onLeave);
+    }
+    pendingFullScreenHide = undefined;
+  };
   // Between the last draft check and native close, the Host may already be
   // stopping. Do not admit a new keystroke or mouse edit during that gap.
   const preventLateInput = event => event.preventDefault();
@@ -154,6 +162,7 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
     if (window && !window.isDestroyed()) window.webContents.send('tarobot:desktop-event:v1', { name: 'deep-link', payload: [raw] });
   };
   const show = async () => {
+    cancelPendingFullScreenHide();
     if (window?.isDestroyed()) window = undefined;
     if (!window) {
       if (!creating) creating = createWindow({
@@ -167,13 +176,34 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
           if (trayActivity?.source === value && trayActivity.rows.length) trayMenu();
           window.on('close', event => {
             if (quitting) return;
-            if (canCloseToTray()) { event.preventDefault(); window.hide(); return; }
+            if (canCloseToTray()) {
+              event.preventDefault();
+              if (pendingFullScreenHide?.window === value) return;
+              // On macOS, hiding a native fullscreen window directly strands an
+              // empty black Space; leave fullscreen first and hide once complete.
+              if (platform === 'darwin' && value.isFullScreen?.() && typeof value.setFullScreen === 'function') {
+                cancelPendingFullScreenHide();
+                const onLeave = () => {
+                  if (pendingFullScreenHide?.window === value) pendingFullScreenHide = undefined;
+                  if (!quitting && !value.isDestroyed()) value.hide();
+                };
+                pendingFullScreenHide = { window: value, onLeave };
+                value.once('leave-full-screen', onLeave);
+                value.setFullScreen(false);
+                return;
+              }
+              value.hide();
+              return;
+            }
             // On Linux without an available tray/AppIndicator, closing the main
             // window must quit through before-quit rather than stranding a hidden window.
             // It is still a window close: it never asks about the local Host.
             event.preventDefault();
             closingWindow = true;
             app.quit();
+          });
+          value.on('closed', () => {
+            if (pendingFullScreenHide?.window === value) cancelPendingFullScreenHide();
           });
           // Windows session end: before-quit is not emitted then, but never
           // let a later quit in this ending session ask about the Host.
@@ -271,6 +301,7 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
   app.on('second-instance', (_event, argv) => { handleArgs(argv); void show(); });
   app.on('activate', () => { if (app.isReady()) void show(); });
   app.on('before-quit', event => {
+    cancelPendingFullScreenHide();
     if (updating()) {
       event.preventDefault();
       if (guardedContents) cancelQuit();
@@ -327,6 +358,7 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
     if (platform === 'linux' && !canCloseToTray()) app.quit();
   });
   app.on('will-quit', () => {
+    cancelPendingFullScreenHide();
     releaseInput();
     if (restarting) {
       if (platform === 'linux' && validLinuxAppImagePath(env?.APPIMAGE)) {
