@@ -49,6 +49,8 @@ vi.mock("../src/remote-screen-viewer.js", () => {
       const reason = audioStatus.sessionReasons?.[sessionId];
       if (!audioStatus.allowed || !audioStatus.targetSupported) {
         this.emit({ audioAllowed: false, audioActive: false, audioReason: !audioStatus.targetSupported ? "screen_audio_unsupported" : "screen_audio_not_allowed" });
+      } else if (this.state.audioAllowed === false) {
+        this.emit({ audioAllowed: true, audioReason: undefined });
       } else if (!active && (this.state.audioActive || reason)) {
         this.emit({ audioAllowed: true, audioActive: false, audioReason: reason ?? "screen_audio_capture_ended" });
       }
@@ -279,6 +281,21 @@ describe("RemoteScreenPanel audio UI regression tests", () => {
     });
     return mockViewer.instances[0]!;
   }
+
+  it("detects newly allowed sharing without reconnecting or turning on audio by itself", async () => {
+    const screenStatus = vi.fn(async () => makeStatus());
+    const inst = await connect(rtcConnection("host_new_audio_grant", screenStatus));
+    await act(async () => { inst.emit({ audioAllowed: false, audioReason: "screen_audio_not_allowed" }); });
+    const toggle = () => container.querySelector<HTMLButtonElement>('button[data-screen-audio="toggle"]')!;
+    expect(toggle().getAttribute("aria-disabled")).toBe("true");
+    screenStatus.mockClear();
+    await act(async () => { toggle().click(); await vi.advanceTimersByTimeAsync(20); });
+    expect(screenStatus).toHaveBeenCalledTimes(1);
+    expect(toggle().getAttribute("aria-disabled")).toBeNull();
+    expect(inst.setAudioEnabled).not.toHaveBeenCalled();
+    await act(async () => { toggle().click(); });
+    expect(inst.setAudioEnabled).toHaveBeenCalledExactlyOnceWith(true);
+  });
 
   it("polls screen status while connected only when sound is on", async () => {
     const screenStatus = vi.fn(async () => makeStatus());

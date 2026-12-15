@@ -592,7 +592,11 @@ export class HubRemoteScreen {
     // to an already-superseded generation must NOT reset the new generation or
     // wipe out a pending control request.
     if (rtc.lastFrame > 0 && (rtc.activeAtMono !== undefined || rtc.lastFrameGeneration === live.streamGeneration)) {
-      if (live.rtcHandover && live.lease?.ready && live.visible) this.resetStreamForHandover(live);
+      // A current-generation stamp can race the first control handshake.
+      // Reset the decoder but retain a live request and its original deadline.
+      const now = this.monotonic();
+      const inFlight = (live.pendingControlMono ?? 0) > now || (live.lease?.deadlineMono ?? 0) > now;
+      if (live.rtcHandover && live.visible && inFlight) this.resetStreamForHandover(live);
       else this.resetStream(live);
       if (!this.sessions.has(live.value.id)) return;
       if (!this.toService({ type: "reset", sessionId: live.value.id, streamGeneration: live.streamGeneration })) this.closeSession(live.value.id, "screen_service_offline");

@@ -142,6 +142,22 @@ test('a comparison interrupted by stream reset can rebind once and never accepts
   assert.deepEqual(failures, []);
 });
 
+test('a pause between switch and acceptance can offer the resumed display again', async () => {
+  const { host, messages, sources } = pipeline('win32');
+  host.message({ type: 'surface-probe' });
+  const token = host.token;
+  sources[0].offer(1);
+  await tick();
+  assert.equal(messages.at(-1).type, 'surface-switch');
+  host.pause();
+  host.resume();
+  assert.notEqual(host.token, token);
+  host.message({ type: 'surface-accepted', token });
+  host.message({ type: 'surface-first', token: host.token });
+  assert.equal(messages.at(-1).type, 'surface-switch');
+  host.close();
+});
+
 test('a paused display stops capture, rejects old textures and resumes on a new binding', async () => {
   const { host, sources, readers, frame, failures, transfers } = pipeline('win32');
   host.message({ type: 'surface-probe' });

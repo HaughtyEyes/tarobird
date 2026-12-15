@@ -70,6 +70,8 @@ export const FULLSCREEN_HOVER_DWELL_MS = 400;
 /** Only a pointer resting this close to the top edge (within the narrow centered zone) starts the dwell. */
 export const FULLSCREEN_HOVER_EDGE_PX = 2;
 export const FULLSCREEN_CHROME_AUTOHIDE_MS = 2400;
+// DOM buttons uses left/right/middle bit order, unlike the button index.
+const POINTER_BUTTON_MASK = [1, 4, 2] as const;
 export const FULLSCREEN_TOOLBAR_SHORTCUT_LABEL = "Ctrl+Alt+Shift+T";
 
 export function isFullscreenToolbarShortcut(
@@ -188,6 +190,8 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
   const lifecycle=lifecycles.current.get(connection)??{opening:Promise.resolve(),retiring:Promise.resolve(),sessions:new Set<string>()};
   lifecycles.current.set(connection,lifecycle);
   const retire=()=>{const task=lifecycle.retiring.catch(()=>undefined).then(async()=>{for(const id of lifecycle.sessions){await connection.screenStop(id);lifecycle.sessions.delete(id);}});lifecycle.retiring=task;return task;};
+  const pressedButtons = useRef(new Map<0|1|2, 1|2|3>());
+  const buttonPointer = useRef<number | undefined>(undefined);
   const [modifierMode, setModifierMode] = useState<ScreenModifierMode>("command"), lastClick = useRef<{button:number;x:number;y:number;at:number;count:1|2|3}|undefined>(undefined);
   const knownTarget = useRef<{connection:HubConnection;platform:ScreenTargetPlatform}|undefined>(undefined);
   const tcpHint = useRef<{connection: HubConnection; url?: string; route?: ScreenRouteKind}>(undefined);
@@ -289,6 +293,8 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
     for (const ev of ups) viewer.current?.input({ kind: "key", code: ev.code, down: ev.down });
   }, []);
   const releaseControl = useCallback(() => {
+    pressedButtons.current.clear();
+    buttonPointer.current = undefined;
     flushMapper();
     viewer.current?.release();
   }, [flushMapper]);
@@ -333,6 +339,7 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
     }
   };
   const openChromeImmediate=()=>{cancelHoverReveal();reveal();hideLater();};
+  const nativeToolbar = useRef<() => void>(()=>{});
   const collapseChrome=(restoreCanvasFocus=true)=>{
     cancelHoverReveal();clearTimeout(hideTimer.current);hideTimer.current=undefined;
     pointerInChrome.current=false;
@@ -372,6 +379,10 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
     if(chrome.current?.contains(document.activeElement)){clearTimeout(hideTimer.current);hideTimer.current=undefined;}
     else hideLater();
   },[desktopFullscreen,chromeVisible]);
+  nativeToolbar.current = () => {
+    if(chromeVisibleRef.current)collapseChrome();
+    else openChromeImmediate();
+  };
   useEffect(()=>{if(!desktopFullscreen)return;if(tools||transportOpen)reveal();else if(chromeVisibleRef.current)hideLater();},[desktopFullscreen,tools,transportOpen]);
   useEffect(()=>{
     if(!desktopFullscreen||!visible){swallowedToolbarKey.current=false;return;}
@@ -410,7 +421,7 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
   // authoritative audioStatus so mid-session Host allowAudio changes and
   // target capture_ended events propagate promptly without touching /screen/v1/control.
   useEffect(()=>{
-    if(!visible||mobile&&!mobileForeground||state.state==="closed"||!connState.screenAudioAvailable||!audioPref.enabled){
+    if(!visible||mobile&&!mobileForeground||state.state==="closed"||!connState.screenAudioAvailable){
       refreshConnectedAudioRef.current=()=>{};
       return;
     }
@@ -433,10 +444,17 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
       lastAudioStallRefreshAt.current=now;
       void read();
     };
+    if (!audioPref.enabled) {
+      // An explicit availability check should work even before the first opt-in.
+      return () => {live=false;refreshConnectedAudioRef.current=()=>{};};
+    }
     const timer=setInterval(()=>void read(),3000),focus=()=>void read();
     window.addEventListener("focus",focus);document.addEventListener("visibilitychange",focus);
     return()=>{live=false;refreshConnectedAudioRef.current=()=>{};clearInterval(timer);window.removeEventListener("focus",focus);document.removeEventListener("visibilitychange",focus);};
   },[connection,visible,state.state,mobile,mobileForeground,connState.screenAudioAvailable,audioPref.enabled]);
+  useEffect(() => {
+    if (tools && !audioPref.enabled) refreshConnectedAudioRef.current();
+  }, [tools, audioPref.enabled]);
   useEffect(()=>{
     const update=()=>{
       const nowVisible=visible&&(!mobile||mobileForeground)&&document.visibilityState==="visible";
@@ -445,7 +463,7 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
     };
     update();
     const focus=()=>{update();if(!mobile)viewer.current?.resumeInput();};
-    const blur=()=>{lastClick.current=undefined;setCanvasFocused(false);if(mobile)releaseControl();else{flushMapper();viewer.current?.pauseInput();}};
+    const blur=()=>{lastClick.current=undefined;pressedButtons.current.clear();buttonPointer.current=undefined;setCanvasFocused(false);if(mobile)releaseControl();else{flushMapper();viewer.current?.pauseInput();}};
     document.addEventListener("visibilitychange",update);
     window.addEventListener("focus",focus);
     window.addEventListener("blur",blur);
@@ -503,6 +521,16 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
       const metricsOpts = { routeHint: connectRoute, udpRequested: s.udpStatus?.enabled ?? false, transportPreference: transportPreferenceRef.current, serverTimeOffsetMs, rtcSignaling: result.rtcSignaling, videoElement: video.current ?? undefined, audioElement: audio.current ?? undefined, audioEnabled: audioPrefRef.current.enabled, onAudioStall: () => refreshConnectedAudioRef.current(), targetPlatform: connectTarget };
       const shortcutCallbacks = !mobile ? {
         onNativeShortcutKey: (event: { code: string; down: boolean; repeat: boolean; modifiers: number }) => {
+          if (n !== attempt.current) return;
+          if (event.code === "KeyT" && fullscreenUi.current.desktopFullscreen) {
+            const chord = SCREEN_SHORTCUT_MOD.ctrl | SCREEN_SHORTCUT_MOD.alt | SCREEN_SHORTCUT_MOD.shift;
+            if (swallowedToolbarKey.current || (event.down && event.modifiers === chord)) {
+              const first = !swallowedToolbarKey.current;
+              swallowedToolbarKey.current = event.down;
+              if (first && event.down && !event.repeat) nativeToolbar.current();
+              return;
+            }
+          }
           dispatchMappedKeyRef.current({ code: event.code, down: event.down, repeat: event.repeat, native: true, modifiers: event.modifiers });
         },
         onNativeShortcutEscape: () => {
@@ -538,6 +566,42 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
   };
   const changeQuality=(value:ScreenQuality)=>{setQuality(value);setError("");if(state.state!=="closed")void connect(value);};
   const point=(e:{clientX:number;clientY:number})=>{const b=canvas.current!.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-b.left)/b.width)),y:Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))};};
+  // Pointer Events deliver intermediate button transitions as pointermove.
+  // Only synchronize a gesture started on this canvas. A focus-restoring up
+  // or a drag entering the canvas must never synthesize a remote click.
+  const syncButtons = (e: {clientX:number;clientY:number;button:number;buttons:number;pointerId:number}, phase:"down"|"move"|"up") => {
+    const current = viewer.current;
+    if (!current?.state.controlling || current.state.inputPaused) return;
+    if (phase === "down") {
+      if (e.button < 0 || e.button > 2 || (buttonPointer.current !== undefined && buttonPointer.current !== e.pointerId)) return;
+      buttonPointer.current = e.pointerId;
+    }
+    if (buttonPointer.current !== e.pointerId) return;
+    const held = pressedButtons.current;
+    const mask = phase === "up" ? 0 : phase === "down" ? POINTER_BUTTON_MASK[e.button]! : e.buttons;
+    for (const [button,count] of held) {
+      if (mask & POINTER_BUTTON_MASK[button]!) continue;
+      held.delete(button);
+      current.input({kind:"button", ...point(e), button, down:false, clicks:count});
+    }
+    for (const button of [0,1,2] as const) {
+      if (!(mask & POINTER_BUTTON_MASK[button]) || held.has(button)) continue;
+      const at=performance.now(), last=lastClick.current;
+      const count=last && last.button===button && at-last.at<=450 && Math.hypot(e.clientX-last.x,e.clientY-last.y)<=4 && last.count<3
+        ? (last.count+1) as 2|3 : 1;
+      lastClick.current={button,x:e.clientX,y:e.clientY,at,count};
+      held.set(button,count);
+      current.input({kind:"button", ...point(e), button, down:true, clicks:count});
+    }
+    if (phase === "up" || !(mask & 7)) buttonPointer.current=undefined;
+  };
+  useEffect(() => {
+    if (!state.controlling || state.inputPaused) {
+      pressedButtons.current.clear();
+      buttonPointer.current = undefined;
+    }
+  }, [state.controlling,state.inputPaused]);
+
   const touchPoint=(e:{clientX:number;clientY:number})=>{const b=viewport.current!.getBoundingClientRect();return{x:e.clientX-b.left,y:e.clientY-b.top};};
   const shortcut=(codes:readonly string[])=>{if(!state.controlling)return;canvas.current?.focus();for(const code of codes)viewer.current?.input({kind:"key",code,down:true});for(const code of [...codes].reverse())viewer.current?.input({kind:"key",code,down:false});};
   // The landscape editor is one line tall: a typed line break scrolls the words out of
@@ -881,6 +945,7 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
   const audioIcon = audioOn ? <Volume2 size={15}/> : <VolumeX size={15}/>;
   const toggleAudio = () => {
     if (!audioAvailability.available) {
+      refreshConnectedAudioRef.current();
       if (audioReasonText) setTools(true);
       return;
     }
@@ -1048,10 +1113,10 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
       <div className="screen-surface" style={mobile?{width:fitSize.width,height:fitSize.height,transform:`translate(-50%,-50%) translate(${transform.x}px,${transform.y}px) scale(${transform.zoom})`}:scale==="fit"?(state.width&&state.height?{aspectRatio:`${state.width}/${state.height}`,width:`min(100cqw, calc(100cqh * ${state.width/state.height}))`}:undefined):{width:(state.width??640)*Number(scale),height:(state.height??360)*Number(scale)}}>
       <canvas ref={canvas} tabIndex={0} style={{cursor:aimPointer?undefined:pointer}} aria-label={t("{0}的远程屏幕",hostName)} className={[state.fresh?"":"screen-stale",aimPointer?"screen-pointer-aim":""].filter(Boolean).join(" ")}
         onFocus={()=>{syncCanvasFocus();if(!mobile)viewer.current?.resumeInput();}}
-        onBlur={e=>{lastClick.current=undefined;setCanvasFocused(false);if(mobile){if(!panel.current?.contains(e.relatedTarget as Node|null))releaseControl();return;}if(!document.hasFocus()&&!e.relatedTarget){flushMapper();viewer.current?.pauseInput();}else if(viewer.current?.state.controlling||viewer.current?.state.pending)releaseControl();}} onContextMenu={e=>{if(state.controlling||mobile)e.preventDefault();}}
-        onPointerDown={e=>{if(mobile&&e.pointerType!=="mouse"||!viewer.current?.state.controlling)return;e.preventDefault();e.currentTarget.focus();syncCanvasFocus();if(!mobile)viewer.current?.resumeInput();e.currentTarget.setPointerCapture(e.pointerId);if(e.button>=0&&e.button<=2){const at=performance.now(),last=lastClick.current;const count=last&&last.button===e.button&&at-last.at<=450&&Math.hypot(e.clientX-last.x,e.clientY-last.y)<=4&&last.count<3?(last.count+1) as 2|3:1;lastClick.current={button:e.button,x:e.clientX,y:e.clientY,at,count};viewer.current?.input({kind:"button",...point(e),button:e.button as 0|1|2,down:true,clicks:count});}}}
-        onPointerUp={e=>{if(mobile&&e.pointerType!=="mouse")return;const current=viewer.current;if(current?.state.controlling&&!current.state.inputPaused){e.preventDefault();if(e.button>=0&&e.button<=2&&lastClick.current?.button===e.button)current.input({kind:"button",...point(e),button:e.button as 0|1|2,down:false,clicks:lastClick.current.count});}if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}
-        onPointerMove={e=>{const current=viewer.current;if((!mobile||e.pointerType==="mouse")&&current?.state.controlling&&!current.state.inputPaused)current.pointerMove(e);}} onPointerCancel={()=>{if(!mobile&&!document.hasFocus()){flushMapper();viewer.current?.pauseInput();}else releaseControl();}}
+        onBlur={e=>{lastClick.current=undefined;pressedButtons.current.clear();buttonPointer.current=undefined;setCanvasFocused(false);if(mobile){if(!panel.current?.contains(e.relatedTarget as Node|null))releaseControl();return;}if(!document.hasFocus()&&!e.relatedTarget){flushMapper();viewer.current?.pauseInput();}else if(viewer.current?.state.controlling||viewer.current?.state.pending)releaseControl();}} onContextMenu={e=>{if(state.controlling||mobile)e.preventDefault();}}
+        onPointerDown={e=>{if(mobile&&e.pointerType!=="mouse"||!viewer.current?.state.controlling)return;e.preventDefault();e.currentTarget.focus();syncCanvasFocus();if(!mobile)viewer.current?.resumeInput();e.currentTarget.setPointerCapture(e.pointerId);syncButtons(e,"down");}}
+        onPointerUp={e=>{if(mobile&&e.pointerType!=="mouse")return;const current=viewer.current;if(current?.state.controlling&&!current.state.inputPaused){e.preventDefault();syncButtons(e,"up");}if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}
+        onPointerMove={e=>{const current=viewer.current;if((!mobile||e.pointerType==="mouse")&&current?.state.controlling&&!current.state.inputPaused){syncButtons(e,"move");current.pointerMove(e);}}} onPointerCancel={()=>{pressedButtons.current.clear();buttonPointer.current=undefined;if(!mobile&&!document.hasFocus()){flushMapper();viewer.current?.pauseInput();}else releaseControl();}}
         onKeyDown={e=>{const current=viewer.current;if(e.code==="Escape"&&e.ctrlKey&&e.altKey&&e.shiftKey&&current&&(current.state.controlling||current.state.autoResuming)){e.preventDefault();releaseControl();return;}if(!current?.state.controlling)return;if(current.state.inputPaused||e.nativeEvent.isComposing||(e.code!=="PrintScreen"&&!screenKeyCodeSchema.safeParse(e.code).success))return;e.preventDefault();dispatchMappedKey({code:e.code,down:true,repeat:e.repeat,native:false,modifiers:(e.ctrlKey?SCREEN_SHORTCUT_MOD.ctrl:0)|(e.altKey?SCREEN_SHORTCUT_MOD.alt:0)|(e.shiftKey?SCREEN_SHORTCUT_MOD.shift:0)|(e.metaKey?SCREEN_SHORTCUT_MOD.meta:0)});}}
         onKeyUp={e=>{if(swallowedToolbarKey.current&&(e.code==="KeyT"||(!e.code&&e.key.toLowerCase()==="t"))){swallowedToolbarKey.current=false;e.preventDefault();return;}const current=viewer.current;if(!current?.state.controlling||current.state.inputPaused||e.nativeEvent.isComposing||(e.code!=="PrintScreen"&&!screenKeyCodeSchema.safeParse(e.code).success))return;e.preventDefault();dispatchMappedKey({code:e.code,down:false,repeat:false,native:false,modifiers:(e.ctrlKey?SCREEN_SHORTCUT_MOD.ctrl:0)|(e.altKey?SCREEN_SHORTCUT_MOD.alt:0)|(e.shiftKey?SCREEN_SHORTCUT_MOD.shift:0)|(e.metaKey?SCREEN_SHORTCUT_MOD.meta:0)});}}
       />
