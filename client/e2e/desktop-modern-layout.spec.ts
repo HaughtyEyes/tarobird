@@ -59,7 +59,9 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
     const rail = sidebar(page).locator(".desktop-nav-rail");
     await expect(rail).toBeVisible();
     const workbench = rail.locator(".desktop-rail-account");
-    await expect(workbench.locator(".desktop-rail-workbench-label")).toHaveText("工作台");
+    await expect(workbench).toHaveAccessibleName(/^工作台/);
+    await expect(workbench.locator(".desktop-rail-avatar-box")).toBeVisible();
+    await expect(workbench).not.toContainText("工作台");
     await workbench.click();
     const workspaceMenu = workspace(page).locator(".workspace-menu");
     await expect(workspaceMenu).toBeVisible();

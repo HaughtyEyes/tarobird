@@ -156,7 +156,6 @@ export function DesktopNavRail({
               <i className={`status-dot ${status}`} aria-hidden="true"/>
             </span>
             <span className="screen-reader-only">{hostName}</span>
-            <span className="desktop-rail-workbench-label" aria-hidden="true">{t("工作台")}</span>
           </button>
           {/* The rail clips its animated contents. Anchor the menu outside the clip,
               but keep it inside the host so a host switch still hides it. */}
