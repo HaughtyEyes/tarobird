@@ -35,7 +35,7 @@ export type ShellProbeResult = {
 export type CommandRunner = (
   file: string,
   args: string[],
-  options: { timeout: number; env?: NodeJS.ProcessEnv; windowsHide?: boolean; signal?: AbortSignal },
+  options: { timeout: number; cwd?: string; env?: NodeJS.ProcessEnv; windowsHide?: boolean; signal?: AbortSignal },
 ) => Promise<{ stdout: string; stderr: string }>;
 
 /** Thrown when an owner's close aborts discovery: the result must not be cached or used. */
@@ -81,6 +81,7 @@ export const defaultCommandRunner: CommandRunner = (file, args, options) =>
     try {
       child = spawnEngine(file, args, {
         env: options.env,
+        cwd: options.cwd,
         // Only disposable probes own a new POSIX process group. Login scripts
         // may run command substitutions that outlive the shell itself.
         detached: process.platform !== "win32",
@@ -486,8 +487,13 @@ export async function probeLoginShellEnvironment(options: {
   const commands = (options.commands ?? []).filter(cmd => /^[A-Za-z0-9._-]+$/.test(cmd));
 
   const { args } = buildShellProbeInvocation(shell, commands);
+  // Discovery is per user, not per project. A replaced app bundle or an
+  // inaccessible launch directory can leave zsh with PWD=".", where older
+  // profile scripts (including nvm) loop while looking for a parent.
+  const cwd = path.posix.isAbsolute(env.HOME) && directoryExists(env.HOME) ? env.HOME : "/";
   const probeEnv: NodeJS.ProcessEnv = {
     ...env,
+    PWD: cwd,
     [SHELL_ENV_PROBE_FLAG]: "1",
     TERM: "dumb",
     DISABLE_AUTO_UPDATE: "true",
@@ -495,7 +501,7 @@ export async function probeLoginShellEnvironment(options: {
   };
 
   try {
-    const { stdout } = await runner(shell, args, { timeout, env: probeEnv, signal: options.signal });
+    const { stdout } = await runner(shell, args, { timeout, cwd, env: probeEnv, signal: options.signal });
     const startIdx = stdout.indexOf(SHELL_PATH_BEGIN);
     const endIdx = stdout.indexOf(SHELL_PATH_END, startIdx >= 0 ? startIdx + SHELL_PATH_BEGIN.length : 0);
     if (startIdx < 0 || endIdx < 0) {
