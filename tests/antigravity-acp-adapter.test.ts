@@ -1047,6 +1047,27 @@ describe("AntigravityAcpAdapter core", () => {
     });
   });
 
+  it("does not attribute a prior prompt's generation failure to the next prompt on the same worker", async () => {
+    const harness = createHarness();
+    const adapter = track(await adapterFor(harness));
+    const first = adapter.sendUserMessage(SESSION_A, { text: "first", files: [] });
+    await waitFor(() => harness.children[0]?.server.prompts.length === 1);
+    const child = harness.children[0]!;
+    child.stderr.emitData("Output retries exhausted after 4 attempts\n");
+    child.server.failPrompt({ code: -32603, message: "Internal error" });
+    await expect(settleWithin(first)).rejects.toThrow("Output retries exhausted after 4 attempts");
+
+    const next = adapter.sendUserMessage(SESSION_A, { text: "next", files: [] });
+    await waitFor(() => child.server.prompts.length === 2);
+    child.stderr.emitData("current diagnostic\n");
+    child.server.failPrompt({ code: -32603, message: "Internal error" });
+    const failure = await settleWithin(next).catch((error: Error) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain("current diagnostic");
+    expect((failure as Error).message).not.toContain("Output retries exhausted");
+    expect(harness.children).toHaveLength(1);
+  });
+
   it("does not retry with path-only fallback on non-media RPC errors", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "agy-acp-nonmedia-err-"));
     tempRoots.push(root);

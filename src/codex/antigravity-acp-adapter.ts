@@ -1967,6 +1967,9 @@ export class AntigravityAcpAdapter implements CodexAdapter {
       // Whatever an idle wake-up already pushed is delivered before this
       // message takes the session over; agy streams the rest under it.
       this.flushWake(worker);
+      // A reused ACP process can carry diagnostics from a different request.
+      // Keep startup output for the first turn and share the tail within a turn (steers).
+      if (worker.promptSeq > 0) worker.stderrTail = "";
       worker.turn = turn;
       worker.lastTurnHandler = input.onEngineEvent;
       const swarmCmd = parseSwarmCommand(input.text);

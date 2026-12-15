@@ -19,10 +19,11 @@ async function pair(page: Page, hub: HubServer) {
   await waitForClientOnline(page);
 }
 
-for (const failure of ["policy", "effort"] as const) for (const locale of ["zh", "en"] as const) test(`${failure} failure is actionable on both clients without replay; next input succeeds (${locale})`, async ({ browser }, info) => {
+for (const failure of ["policy", "effort", "generation"] as const) for (const locale of ["zh", "en"] as const) test(`${failure} failure is actionable on both clients without replay; next input succeeds (${locale})`, async ({ browser }, info) => {
+  const engine = failure === "policy" ? "deepseek" : "antigravity";
   const root = await mkdtemp(path.join(os.tmpdir(), "client-error-feedback-"));
   const stateDir = path.join(root, "bot"); await mkdir(stateDir);
-  await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ engine: failure === "effort" ? "antigravity" : "deepseek", locale }));
+  await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ engine, locale }));
   const hub = await HubServer.start({ stateDir: path.join(root, "hub"), clientDir: path.resolve("dist") });
   const desktopContext = await browser.newContext({ viewport: { width: 1360, height: 900 } });
   const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -33,9 +34,10 @@ for (const failure of ["policy", "effort"] as const) for (const locale of ["zh",
     const secret = randomBytes(32).toString("base64url");
     await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('alpha','错误反馈验收',?)", [hashSecret(secret)]);
     const chat = await hub.store.createConversation("owner", ["alpha"], "错误后的继续对话", "direct");
-    gateway = await attachGateway({ stateDir, url: hub.instanceUrl.replace("http", "ws") + "/instance", secret, botId: "alpha", engine: failure === "effort" ? "antigravity" : "deepseek", runtime,
+    gateway = await attachGateway({ stateDir, url: hub.instanceUrl.replace("http", "ws") + "/instance", secret, botId: "alpha", engine, runtime,
       bridge: { handleAuthorizedMessage: async input => {
         const key = input.text.includes("继续正常问题") ? "continue" : "reject"; calls.push(key);
+        if (key === "reject" && failure === "generation") throw new Error("agent executor error: generating and executing: A response attempt was discarded due to a generation error\nOutput retries exhausted after 4 attempts\nfixture-provider-id");
         if (key === "reject") throw new Error(failure === "policy" ? "DeepSeek Harness agent failed: Content Exists Risk (request_id: fixture-provider-id)" : 'Antigravity emitted result before init\nerror: invalid model selection (--model "" --effort "xhigh"): gemini-3.8-flash has no "xhigh" effort (available: low, medium, high)');
         return { text: locale === "zh" ? "新的问题已正常完成。" : "The next request completed normally." };
       } } });
@@ -45,11 +47,15 @@ for (const failure of ["policy", "effort"] as const) for (const locale of ["zh",
     }
     await desktop.getByRole("textbox", { name: "消息", exact: true }).fill("普通验收问题");
     await desktop.getByRole("button", { name: "发送消息", exact: true }).click();
-    const errorText = failure === "effort" ? (locale === "zh" ? "不支持 xhigh" : "does not support xhigh") : locale === "zh" ? "本轮被模型的内容安全策略拦截" : "the model's content-safety policy blocked this turn";
+    const [errorText, guidance] = {
+      effort: locale === "zh" ? ["不支持 xhigh", "无需重启"] : ["does not support xhigh", "no restart is needed"],
+      policy: locale === "zh" ? ["本轮被模型的内容安全策略拦截", "重启实例无效"] : ["the model's content-safety policy blocked this turn", "restarting the instance will not help"],
+      generation: [locale === "zh" ? "模型未能生成完整回复" : "could not generate a complete reply", "/compact"],
+    }[failure];
     for (const page of [desktop, phone]) {
       const feedback = page.locator(".message-body").filter({ hasText: errorText });
       await expect(feedback).toBeVisible();
-      await expect(feedback).toContainText(failure === "effort" ? (locale === "zh" ? "无需重启" : "no restart is needed") : locale === "zh" ? "重启实例无效" : "restarting the instance will not help");
+      await expect(feedback).toContainText(guidance);
       await expect(feedback).not.toContainText("fixture-provider-id");
       expect(await page.locator("body").innerHTML()).not.toContain("fixture-provider-id");
       await expect(page.getByRole("button", { name: "发送消息", exact: true })).toBeVisible();
@@ -62,7 +68,7 @@ for (const failure of ["policy", "effort"] as const) for (const locale of ["zh",
     expect(await phone.locator("body").innerHTML()).not.toContain("fixture-provider-id");
     await phone.getByRole("textbox", { name: "消息", exact: true }).fill("继续正常问题");
     await phone.getByRole("button", { name: "发送消息", exact: true }).click();
-    for (const page of [desktop, phone]) await expect(page.getByText(locale === "zh" ? "新的问题已正常完成。" : "The next request completed normally.", { exact: true })).toBeVisible();
+    for (const page of [desktop, phone]) await expect(page.locator(".message-body").getByText(locale === "zh" ? "新的问题已正常完成。" : "The next request completed normally.", { exact: true })).toBeVisible();
     await expect.poll(() => runtime.activeRuns.size).toBe(0);
     expect(calls).toEqual(["reject", "continue"]); expect(pageErrors).toEqual([]);
     await phone.screenshot({ path: info.outputPath(`${failure}-feedback-${locale}-phone.png`) });

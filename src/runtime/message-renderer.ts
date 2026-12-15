@@ -1,5 +1,5 @@
 import { chunkMarkdown } from "./markdown-chunks.js";
-import { extractQuotaResetHint, renderEngineSettingsError, renderEngineBusyError, renderMalformedToolInputError, renderDeepSeekOfficeTimeout, type FailureCategory } from "./error-classification.js";
+import { extractQuotaResetHint, renderEngineSettingsError, renderEngineBusyError, renderMalformedToolInputError, renderGenerationFailure, renderDeepSeekOfficeTimeout, type FailureCategory } from "./error-classification.js";
 import { hostT } from "../locales/index.js";
 
 import type { Locale } from "./locale.js";
@@ -167,6 +167,8 @@ export function renderCategorizedErrorMessage(
   locale: Locale = "en",
   engine?: EngineName,
 ): string {
+  const generation = renderGenerationFailure(detail, category, locale);
+  if (generation) return generation;
   const officeTimeout = category === "engine-timeout" ? renderDeepSeekOfficeTimeout(detail, locale) : undefined;
   if (officeTimeout) return officeTimeout;
   if (category === "engine-settings") return renderEngineSettingsError(detail, locale);
