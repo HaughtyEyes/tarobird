@@ -68,7 +68,7 @@ for (const failure of ["policy", "effort", "generation"] as const) for (const lo
     expect(await phone.locator("body").innerHTML()).not.toContain("fixture-provider-id");
     await phone.getByRole("textbox", { name: "消息", exact: true }).fill("继续正常问题");
     await phone.getByRole("button", { name: "发送消息", exact: true }).click();
-    for (const page of [desktop, phone]) await expect(page.getByText(locale === "zh" ? "新的问题已正常完成。" : "The next request completed normally.", { exact: true })).toBeVisible();
+    for (const page of [desktop, phone]) await expect(page.locator(".message-body").getByText(locale === "zh" ? "新的问题已正常完成。" : "The next request completed normally.", { exact: true })).toBeVisible();
     await expect.poll(() => runtime.activeRuns.size).toBe(0);
     expect(calls).toEqual(["reject", "continue"]); expect(pageErrors).toEqual([]);
     await phone.screenshot({ path: info.outputPath(`${failure}-feedback-${locale}-phone.png`) });
