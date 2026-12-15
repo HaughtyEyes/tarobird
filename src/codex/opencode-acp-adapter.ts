@@ -192,6 +192,8 @@ type OpenCodeSubagent = {
   closed: boolean;
   userStopped: boolean;
   stoppedLaunches?: Set<string>;
+  stoppedWithoutParent?: boolean;
+  pendingResumeId?: string;
   stopping: boolean;
   activation: number;
   startedAt: number;
@@ -2329,6 +2331,14 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     return undefined;
   }
 
+  private stoppedLaunch(sub: OpenCodeSubagent | undefined, id: string | undefined, observed: boolean): boolean {
+    if (!sub?.stoppedLaunches) return false;
+    if (!id || sub.stoppedLaunches.has(id)) return true;
+    // With no original call ID, a lone terminal update is not evidence
+    // of a new launch. An observed start can legitimately reuse the child.
+    return !!sub.stoppedWithoutParent && id !== sub.parentToolCallId && !observed;
+  }
+
   private ensureSubagent(
     worker: Worker,
     childSessionId: string,
@@ -2409,7 +2419,6 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       return sub;
     }
 
-    if (opts.parentToolCallId && sub.stoppedLaunches?.has(opts.parentToolCallId)) return sub;
     if (sub.closed) {
       // A delayed launch acknowledgement cannot undo /stop. A new parent
       // invocation may deliberately resume the same native child session.
@@ -2497,6 +2506,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       // parallel launches we cannot yet attribute that child to one call.
       // Explicit requests to resume a session can still be approved later.
       if (!sub.parentToolCallId) {
+        sub.stoppedWithoutParent = true;
         for (const pending of worker.pendingSubagentTools.values()) {
           const input = asRecord(pending.rawInput);
           if (!input?.sessionID && !input?.sessionId && !input?.task_id) stopped.add(pending.toolCallId);
@@ -2792,16 +2802,23 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       } else if (wakeChildId && (isSubagentToolName(toolName) || isBackgroundSubagentLaunch(update.rawInput, update, textOutput) || (id ? worker.pendingSubagentTools.has(id) : false))) {
         const pendingTool = id ? worker.pendingSubagentTools.get(id) : undefined;
         if (id) worker.pendingSubagentTools.delete(id);
-        const sub = this.ensureSubagent(worker, wakeChildId, {
-          parentToolCallId: id,
-          label: wakeLabel ?? pendingTool?.label,
-          background: true,
-          owner: wake.owner ?? worker.lastTurnHandler,
-          reopen: update.status !== "failed",
-        });
+        const child = worker.subagents.get(wakeChildId);
+        const started = kind === "tool_call" || update.status === "in_progress" || !!pendingTool
+          || (!!id && (wake.openTools.has(id) || child?.pendingResumeId === id));
         wake.launchedSubagents.add(wakeChildId);
-        if (update.status === "failed" && !sub.closed && !(id && sub.stoppedLaunches?.has(id))) {
-          void this.finishSubagent(worker, sub, "error");
+        if (!this.stoppedLaunch(child, id, started)) {
+          const sub = this.ensureSubagent(worker, wakeChildId, {
+            parentToolCallId: id,
+            label: wakeLabel ?? pendingTool?.label,
+            background: true,
+            owner: wake.owner ?? worker.lastTurnHandler,
+            reopen: update.status !== "failed",
+          });
+          // A resume can start while the previous activation is still live.
+          // Keep its ID across a stop even if the wake timer fires first.
+          if (id && !finished && id !== sub.parentToolCallId) sub.pendingResumeId = id;
+          if (finished && sub.pendingResumeId === id) sub.pendingResumeId = undefined;
+          if (update.status === "failed" && !sub.closed) void this.finishSubagent(worker, sub, "error");
         }
       }
     }
@@ -2894,6 +2911,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     turn.toolSeen = true;
 
     let tool = worker.tools.get(id);
+    const started = !!tool || update.sessionUpdate === "tool_call" || update.status === "in_progress";
     if (!tool) {
       const name = (typeof update.name === "string" && update.name.trim())
         || (typeof update.title === "string" && update.title.trim())
@@ -2947,7 +2965,8 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       });
     }
 
-    if (isDelegate && tool.status !== "pending") {
+    const stopped = childSessionId && this.stoppedLaunch(worker.subagents.get(childSessionId), id, started);
+    if (isDelegate && !stopped && tool.status !== "pending") {
       if (childSessionId) {
         worker.pendingSubagentTools.delete(id);
         this.ensureSubagent(worker, childSessionId, {
@@ -2990,7 +3009,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         worker.pendingSubagentTools.delete(id);
         const linked = (childSessionId ? worker.subagents.get(childSessionId) : undefined)
           ?? worker.subagentByParentToolId.get(id);
-        if (linked && !linked.closed && !linked.stoppedLaunches?.has(id)) {
+        if (linked && !linked.closed && !stopped) {
           if (tool.status === "failed") {
             void this.finishSubagent(worker, linked, "error");
           } else if (delegateBg) {

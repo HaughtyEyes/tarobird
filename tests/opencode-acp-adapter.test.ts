@@ -385,7 +385,7 @@ rl.on("line", async (line) => {
           say("done"); endPrompt();
           setTimeout(() => { notifyUpdate(update); say("late update delivered"); }, 50);
         } else {
-          notifyUpdate({ sessionUpdate: "tool_call", toolCallId: "tc_new", name: "subagent",
+          notifyUpdate({ sessionUpdate: "tool_call", toolCallId: "tc_new", name: "subagent", title: "subagent",
             status: "in_progress", rawInput: { task_id: "ses_det_1" } });
           notifyUpdate(update); say("resumed"); endPrompt();
         }
@@ -1322,12 +1322,13 @@ async function wireOpenCode(
 afterEach(async () => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()!;
-    await rm(dir, { recursive: true, force: true });
+    // Windows can briefly hold the fixture directory while taskkill exits.
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
 describe("buildOpenCodeConfigContent", () => {
-  it("isolates stopped launches from a reused child even when the first acknowledgement was ambiguous", async () => {
+  it.each([false, true])("isolates stopped launches from a reused child (ambiguous pending calls: %s)", async pending => {
     const dir = await makeTempDir("oc-stop-unlinked-");
     const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [] });
     try {
@@ -1336,8 +1337,10 @@ describe("buildOpenCodeConfigContent", () => {
       const wake = (toolCallId: string, status: string, rawInput?: Record<string, string>) =>
         adapter["trackWake"](worker, "tool_call_update", { toolCallId, name: "subagent", status, rawInput,
           ...(status !== "in_progress" ? { rawOutput: { metadata: { sessionID: "ses_det_1", status: "running" } } } : {}) });
-      wake("old", "in_progress", { description: "same" });
-      wake("other", "in_progress", { description: "same" });
+      if (pending) {
+        wake("old", "in_progress", { description: "same" });
+        wake("other", "in_progress", { description: "same" });
+      }
       adapter["handleUpdate"](worker, { sessionId: id, update: { sessionUpdate: "agent_message_chunk",
         content: { type: "text", text: "started" },
         _meta: { "opencode/child-session": { id: "ses_det_1", parentID: id, depth: 1, title: "same" } } } });
