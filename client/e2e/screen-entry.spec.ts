@@ -16,11 +16,14 @@ const workspaceButton = (page: Page) => page.getByRole("button", { name: "会话
 
 for (const width of [1360, 900]) test(`workspace, side tabs and screen share the chat boundary at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 840 });
-  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files");
+  // Give the window room to expand, so an inadvertent request would resize it.
+  await page.exposeFunction("resizeFixture", (width: number, height: number) => page.setViewportSize({ width, height }));
+  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files&resizable");
   const rail = page.locator(".conversation-workspace-rail");
   await workspaceButton(page).click();
   await expect(rail).toBeVisible();
   const initial = await chatRect(page);
+  await expect(page.locator(".app-shell")).not.toHaveAttribute("data-side-window", /.+/);
   await sidePanelToggle(page).click();
   await expect(page.locator(".side-panel-start:visible")).toBeVisible({ timeout: 12_000 });
   await expect.poll(() => chatRect(page)).toEqual(initial);
@@ -40,6 +43,10 @@ for (const width of [1360, 900]) test(`workspace, side tabs and screen share the
   await workspaceButton(page).click();
   await expect(panel(page)).toBeVisible();
   expect(await chatRect(page)).toEqual(dragged);
+  // Opening Workspace first leaves both the native frame and its minimum width alone.
+  expect(await page.evaluate(() => (window as any).screenEntryFixture.calls.filter(
+    (command: string) => command === "desktop_window_side_minimum" || command === "desktop_window_size",
+  ))).toEqual([]);
   if (width === 900) {
     await expect(page.locator(".app-shell > .sidebar")).toBeHidden();
     await page.getByRole("button", { name: "展开侧栏", exact: true }).click();
