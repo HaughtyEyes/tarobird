@@ -115,7 +115,7 @@ export function useAdjacentHeaderHeight(row: { current: HTMLElement | null }, vi
  */
 export function SidePanelTabRow({ chrome, controller, visible, openWorkbenchTab, newTab }: {
   chrome: SidePanelChrome; controller?: WorkbenchController; visible: boolean;
-  openWorkbenchTab(id: string): void; newTab(): void;
+  openWorkbenchTab(id: string): void; newTab?(): void;
 }) {
   const row = useRef<HTMLDivElement>(null);
   useAdjacentHeaderHeight(row, visible);
@@ -152,7 +152,7 @@ export function SidePanelTabRow({ chrome, controller, visible, openWorkbenchTab,
           onClick={() => openWorkbenchTab(tab.id)}>{tabIcon(tab)}<span>{tab.title}</span></button>)}
         {chrome.extraTabs.map(tab => <SidePanelExtraTabButton key={tab.key} tab={tab}/>)}
       </div>
-      <button type="button" className="workbench-new-tab" aria-label={t("新标签页")} title={t("新标签页")} onClick={newTab}><Plus size={18}/></button>
+      {newTab && <button type="button" className="workbench-new-tab" aria-label={t("新标签页")} title={t("新标签页")} onClick={newTab}><Plus size={18}/></button>}
     </div>
     <div className="workbench-tab-actions">
       <button type="button" aria-label={t("返回聊天")} title={t("返回聊天")} onClick={chrome.close}><X size={18}/></button>

@@ -39,6 +39,7 @@ export function HostWakeSettings({
   const [clearToken, setClearToken] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [unreadable, setUnreadable] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "error" } | undefined>();
 
@@ -49,6 +50,11 @@ export function HostWakeSettings({
     if (!supported || !hostId) return;
     let alive = true;
     setLoaded(false);
+    setUnreadable(false);
+    setSaved({ configured: false, hasToken: false });
+    setUrl("");
+    setToken("");
+    setClearToken(false);
     setError("");
     setFeedback(undefined);
     void loadHostWakeMetadata(hostId)
@@ -63,6 +69,7 @@ export function HostWakeSettings({
       })
       .catch((err: unknown) => {
         if (!alive) return;
+        setUnreadable(true);
         setError(hostWakeErrorMessage(err));
         setLoaded(true);
       });
@@ -129,6 +136,7 @@ export function HostWakeSettings({
       ...(clearToken && nextToken === undefined ? { clearToken: true } : {}),
     })
       .then((meta) => {
+        setUnreadable(false);
         setSaved(meta);
         setUrl(meta.url ?? "");
         setToken("");
@@ -140,12 +148,13 @@ export function HostWakeSettings({
   };
 
   const handleClear = () => {
-    if (busy || testing || !saved.configured) return;
+    if (busy || testing || (!saved.configured && !unreadable)) return;
     setError("");
     setFeedback(undefined);
     setBusy(true);
     void clearHostWakeConfig(hostId)
       .then(() => {
+        setUnreadable(false);
         setSaved({ configured: false, hasToken: false });
         setUrl("");
         setToken("");
@@ -251,7 +260,7 @@ export function HostWakeSettings({
             >
               {testing ? t("正在测试…") : t("测试唤醒")}
             </button>
-            {saved.configured && (
+            {(saved.configured || unreadable) && (
               <button type="button" className="text-danger" disabled={busy || testing} onClick={handleClear}>
                 {t("移除")}
               </button>

@@ -46,6 +46,22 @@ describe("Sandbox live plugin bindings", () => {
     expect(connection.pluginAgentDetach).toHaveBeenCalledWith(resumed.clientId, true);
   });
 
+  it("resumes a retained tab after a transient reconnect error without losing its tools", async () => {
+    vi.useFakeTimers();
+    const connection = host();
+    const { bridge, onEvent } = bind(connection, "chat_one", "window_one", "tab_one");
+    try {
+      await bridge.connect("guest", tools);
+      bridge.setVisible(false);
+      connection.pluginAgentAttach.mockRejectedValueOnce(new Error("plugin_agent_offline"));
+      bridge.setVisible(true);
+      await vi.advanceTimersByTimeAsync(501);
+      expect(connection.pluginAgentAttach).toHaveBeenCalledTimes(3);
+      expect(onEvent).not.toHaveBeenCalled();
+      await expect(bridge.activate("guest")).resolves.toBe(true);
+    } finally { bridge.dispose(); vi.useRealTimers(); }
+  });
+
   it("forgets an explicit disconnect while hidden so the tab does not reconnect", async () => {
     const connection = host();
     const { bridge } = bind(connection, "chat_one", "window_one", "tab_one");

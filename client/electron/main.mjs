@@ -56,7 +56,7 @@ else {
   let paths, migration, updater, reader, screenService, screenIndicator, autostart, quitHost;
   const helper = path.join(process.resourcesPath, 'native', process.platform === 'win32' ? 'tarobot-desktop-core.exe' : 'tarobot-desktop-core');
   const lifecycle = installDesktopLifecycle(electron, { addon, production, updating: () => updater?.installing === true || [...owners.values()].some(owner => owner.services?.updates?.preparing),
-    prepareQuit: async () => { for (const owner of owners.values()) if (await owner.services?.prepareQuit?.() === false) return false; await screenService?.prepareQuit(); return true; },
+    prepareQuit: async () => { for (const owner of owners.values()) if (await owner.services?.prepareQuit?.() === false) return false; return true; },
     stopSharing: () => screenService?.stop(undefined, 'screen_service_stopped'),
     quitCancelled: () => { for (const owner of owners.values()) owner.services?.quitCancelled?.(); },
     // The Windows installer handoff quits (not relaunches) after an update.

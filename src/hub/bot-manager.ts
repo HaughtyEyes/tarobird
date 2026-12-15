@@ -1020,10 +1020,10 @@ export class BotManager {
           // start. Only a matching receipt may reopen delivery.
           if (!result.ok && attempt.phase === "unconfirmed" && child.connected && !this.stopping && !this.draining) {
             const status = await this.restartStatus(botId);
-            if (status.generation === attempt.generation && status.phase === "waiting") return restartScheduled;
+            if (!this.stopping && !this.draining && status.generation === attempt.generation && (status.phase === "waiting" || status.phase === "retiring")) return restartScheduled;
           }
         }
-        return result.ok && (result.receipt.phase === "waiting" || result.receipt.phase === "required")
+        return result.ok && !this.stopping && !this.draining && ["waiting", "retiring", "required"].includes(result.receipt.phase)
           ? restartScheduled : { ok: false, error: result.ok ? "restart_confirmation_unavailable" : result.error };
       }
 

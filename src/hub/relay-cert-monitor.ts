@@ -75,6 +75,7 @@ export function inspectExpiredRelayLeaf(
   signal?: AbortSignal,
 ): Promise<{ expiresAt?: string; fingerprint256?: string }> {
   return new Promise((resolve) => {
+    if (signal?.aborted) return resolve({});
     const port = origin.port ? Number(origin.port) : 443;
     const host = origin.hostname.replace(/^\[|\]$/g, "");
     const isIp = /^[\d.]+$/.test(host) || host.includes(":");
@@ -585,9 +586,9 @@ export class RelayCertMonitor {
     }
     let stateUpdated = false;
     for (const item of newlyTriggered) {
-      const outcome = await this.options.onAlertTriggered?.(item.alert).catch(() => {
+      const outcome = this.stopped || this.abort.signal.aborted ? { deferred: true } : await Promise.resolve().then(() => this.options.onAlertTriggered?.(item.alert)).catch(() => {
         this.options.onWarning?.("relay_cert_push_failed");
-        return undefined;
+        return { deferred: true };
       });
       if (outcome && outcome.deferred && state[item.url]) {
         if (item.priorNotified === undefined) delete state[item.url]!.notifiedLevel;

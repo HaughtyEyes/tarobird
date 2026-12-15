@@ -210,7 +210,8 @@ export async function saveHostWakeConfig(input: HostWakeSaveInput): Promise<Host
   // Saving a fresh configuration resets cooldown so the next send or test can fire cleanly.
   entry.epoch++;
   entry.lastTriggeredAt = undefined;
-  if (entry.state.status === "failed") {
+  inFlightByHost.delete(input.hostId);
+  if (entry.state.status !== "idle") {
     entry.state = IDLE_STATE;
     notify();
   }
@@ -219,7 +220,14 @@ export async function saveHostWakeConfig(input: HostWakeSaveInput): Promise<Host
 
 export async function clearHostWakeConfig(hostId: string): Promise<void> {
   if (!isValidHostWakeId(hostId)) return;
+  // Clearing an existing record must not depend on a successful capabilities
+  // probe. Keep the last known configuration if the vault refuses deletion.
+  if (hostWakeSupported()) {
+    const bridge = testBridgeOverride ?? (isElectron() ? desktopBridge : nativeBridge);
+    await bridge.clear({ hostId });
+  }
   configuredByHost.set(hostId, false);
+  inFlightByHost.delete(hostId);
   const entry = runtimeByHost.get(hostId);
   if (entry) {
     entry.epoch++;
@@ -227,9 +235,6 @@ export async function clearHostWakeConfig(hostId: string): Promise<void> {
     entry.lastTriggeredAt = undefined;
     notify();
   }
-  const bridge = await resolveBridge();
-  if (!bridge) return;
-  await bridge.clear({ hostId });
 }
 
 /** Called when the Host transitions to online so stale wake banners and
@@ -257,7 +262,7 @@ async function runWakeRequest(hostId: string, bridge: HostWakeBridge, updateInli
   } catch {
     parsed = { ok: false, kind: "network" };
   }
-  if (!parsed.ok && parsed.kind === "not_configured") {
+  if (entry.epoch === epoch && !parsed.ok && parsed.kind === "not_configured") {
     configuredByHost.set(hostId, false);
   }
   if (updateInlineState && entry.epoch === epoch) {
@@ -282,8 +287,10 @@ export async function triggerHostWakeOnSend(hostId: string): Promise<HostWakeRes
 
   let configured = configuredByHost.get(hostId);
   if (configured === undefined) {
+    const epoch = entryFor(hostId).epoch;
     try {
       const meta = metadataSchema.parse(await bridge.load({ hostId }));
+      if (entryFor(hostId).epoch !== epoch) return undefined;
       configured = meta.configured;
       configuredByHost.set(hostId, configured);
     } catch (error) {

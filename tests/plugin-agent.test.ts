@@ -338,7 +338,7 @@ describe("Host PluginAgentBroker end-to-end handshake, auth, security & Gateway 
     expect(listRes.status).toBe(200);
     const listJson = await listRes.json() as { result: { sessions: unknown[]; tools: Array<{ name: string }> } };
     expect(listJson.result.sessions).toHaveLength(2);
-    expect(listJson.result.tools.some((t) => t.name === "arcade.live_state")).toBe(true);
+    expect(listJson.result.tools.filter((t) => t.name === "arcade.live_state")).toHaveLength(1);
 
     // Ambiguous call without tabId fails closed
     const ambigRes = await mcpCall(hub, chat.id, turn.message.id, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "arcade.live_state", arguments: {} } });

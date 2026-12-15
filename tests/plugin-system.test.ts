@@ -1080,6 +1080,12 @@ describe("Plugin CSP wrapping, WebRTC hardening, domain filtering and theme reso
     expect(snap.todos).toEqual([{ text: "Analyze 68k RAM", done: true }]);
   });
 
+  it("drops fallback markup before the scripted guest is parsed", () => {
+    const out = wrapSandboxedDocument("<template><noscript>fallback-only</noscript></template><p>kept</p>", []);
+    expect(out).not.toContain("fallback-only");
+    expect(out).toContain("<p>kept</p>");
+  });
+
   it("injects host CSP and WebRTC-disabling bootstrap into real <head> before any plugin script", () => {
     expect(PLUGIN_SANDBOX_WEBRTC_GLOBALS).toContain("RTCPeerConnection");
     expect(PLUGIN_SANDBOX_WEBRTC_GLOBALS).toContain("webkitRTCPeerConnection");

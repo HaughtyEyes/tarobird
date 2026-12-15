@@ -169,12 +169,18 @@ describe("Host-run text question", () => {
 
   it("resumes when the owner replies in the node's own conversation", async () => {
     const f = await fixture();
-    const { snapshot } = await f.start();
+    const { snapshot, run } = await f.start();
     await f.reply(f.convA.id, "bot_a", ASK);
     await expect.poll(async () => (await snapshot()).nodeStates.a?.status, { timeout: 5_000 }).toBe("blocked");
     await new Promise(resolve => setTimeout(resolve, 5));
-    await f.store.sendMessage("owner", { conversationId: f.convA.id, clientMsgId: "owner_typed", text: "发", attachments: [] });
+    const typed = await f.store.sendMessage("owner", { conversationId: f.convA.id, clientMsgId: "owner_typed", text: "发", attachments: [] });
     await expect.poll(async () => (await snapshot()).nodeStates.a?.status, { timeout: 5_000 }).toBe("running");
+    expect(await f.store.db.serial(() => f.store.db.get(
+      "SELECT scope_id,bot_id FROM teamwork_inputs WHERE message_id=?", [typed.message.id],
+    ))).toEqual({ scope_id: run.id, bot_id: "bot_a" });
+    const replay = await f.store.sendMessage("owner", { conversationId: f.convA.id, clientMsgId: "owner_typed", mentions: ["bot_a"], text: "发", attachments: [] });
+    expect(replay.message.id).toBe(typed.message.id);
+    expect(replay.duplicate).toBe(true);
     await f.reply(f.convA.id, "bot_a", "Posted after the owner's reply.");
     const downstream = await f.reply(f.convB.id, "bot_b", "Summary done");
     expect(downstream.input.text).toContain("Posted after the owner's reply.");

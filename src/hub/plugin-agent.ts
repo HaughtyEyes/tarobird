@@ -155,6 +155,11 @@ export class PluginAgentBroker {
     const prior = [...this.grants.values()].find((grant) => sessionKey(grant) === targetKey);
     if (renewToken) {
       if (!prior || prior.tokenHash !== hashToken(renewToken)) throw new HubError("plugin_agent_unauthorized", 401);
+      // Renewal normally runs minutes early. Let already admitted calls finish
+      // with their original credential before rotating it on the client's retry.
+      if ([...this.pending.values()].some(call => call.tokenHash === prior.tokenHash)) {
+        throw new HubError("plugin_agent_renewal_busy", 409);
+      }
     } else if (prior) {
       throw new HubError("plugin_agent_client_in_use", 409);
     }
@@ -498,18 +503,14 @@ export class PluginAgentBroker {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
       };
-      const onAbort = () => {
-        this.pending.delete(requestId);
+      const cancel = (reason: "aborted" | "timeout") => {
+        if (!this.pending.delete(requestId)) return;
         cleanup();
-        session.sink.send("tool_cancel", { requestId, reason: "aborted" });
-        reject(new Error("PLUGIN_TOOL_CANCELLED"));
+        try { session.sink.send("tool_cancel", { requestId, reason }); } catch { /* disconnected */ }
+        reject(new Error(reason === "aborted" ? "PLUGIN_TOOL_CANCELLED" : "PLUGIN_TOOL_TIMEOUT"));
       };
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        cleanup();
-        session.sink.send("tool_cancel", { requestId, reason: "timeout" });
-        reject(new Error("PLUGIN_TOOL_TIMEOUT"));
-      }, TOOL_TIMEOUT_MS);
+      const onAbort = () => cancel("aborted");
+      const timer = setTimeout(() => cancel("timeout"), TOOL_TIMEOUT_MS);
       signal?.addEventListener("abort", onAbort, { once: true });
       this.pending.set(requestId, {
         sessionKey: session.key,
@@ -518,7 +519,13 @@ export class PluginAgentBroker {
         resolve: (value) => { cleanup(); resolve(value); },
         reject: (err) => { cleanup(); reject(err); },
       });
-      session.sink.send("tool_call", { requestId, tool, arguments: args });
+      try {
+        session.sink.send("tool_call", { requestId, tool, arguments: args });
+      } catch {
+        this.pending.delete(requestId);
+        cleanup();
+        reject(new HubError("plugin_agent_disconnected", 409));
+      }
     });
   }
 
@@ -567,7 +574,22 @@ export class PluginAgentBroker {
     if (method === "tools/list") {
       const pluginId = typeof params?.pluginId === "string" ? params.pluginId : undefined;
       const tabId = typeof params?.tabId === "string" ? params.tabId : undefined;
-      const listed = await this.listToolsForBot(input.actor, { pluginId, tabId });
+      let listed;
+      try {
+        listed = await this.listToolsForBot(input.actor, { pluginId, tabId });
+      } catch (error) {
+        const denied = error instanceof HubError && (error.status === 401 || error.status === 403);
+        return { status: denied ? 403 : 503, body: { jsonrpc: "2.0", id,
+          error: { code: denied ? -32003 : -32603, message: denied ? "plugin_agent_forbidden" : "plugin_agent_unavailable" } } };
+      }
+      // Keep the session list for explicit tab selection. Never guess which
+      // tab should receive an ambiguous call.
+      const unique = new Map<string, (typeof listed.tools)[number]>();
+      const ambiguous = new Set<string>();
+      for (const tool of listed.tools) {
+        if (unique.has(tool.qualifiedName)) ambiguous.add(tool.qualifiedName);
+        else unique.set(tool.qualifiedName, tool);
+      }
       const distinctPlugins = new Set(listed.sessions.map((s) => s.pluginId)).size;
       return {
         status: 200,
@@ -576,12 +598,12 @@ export class PluginAgentBroker {
           id,
           result: {
             sessions: listed.sessions,
-            tools: listed.tools.map((t) => ({
+            tools: [...unique.values()].map((t) => ({
               name: distinctPlugins > 1 ? t.qualifiedName : t.name,
-              description: `[${t.pluginId}] ${t.description}`,
+              description: "[" + t.pluginId + "] " + t.description + (ambiguous.has(t.qualifiedName) ? " Pass _tabId from sessions to choose a tab." : ""),
               inputSchema: t.inputSchema,
               ...(t.annotations ? { annotations: t.annotations } : {}),
-              _meta: { pluginId: t.pluginId, tabId: t.tabId, tool: t.name },
+              _meta: { pluginId: t.pluginId, ...(!ambiguous.has(t.qualifiedName) ? { tabId: t.tabId } : {}), tool: t.name },
             })),
           },
         },

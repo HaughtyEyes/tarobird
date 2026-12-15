@@ -88,7 +88,41 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
   // prepared or torn down; the Host is stopped only after every other step
   // that can still cancel this quit has agreed.
   let hostDecision, deciding, hostStopped = false, stoppingHost, sessionEnding = false, closingWindow = false;
-  const cancelQuit = () => { quitting = false; restarting = false; prepared = false; hostDecision = undefined; hostStopped = false; closingWindow = false; quitCancelled(); };
+  let approvedWindow;
+  const confirmDiscard = window => {
+    const loc = resolveElectronLocale({ app });
+    const result = dialog.showMessageBoxSync(window, { type: 'question', title: 'TaroBird',
+      message: pickElectronCopy(loc, {
+        zh: '仍有内容尚未保存完成。确定退出吗？',
+        en: 'Some work is still being saved. Quit anyway?',
+        ja: 'まだ保存されていない作業があります。終了しますか？',
+      }),
+      buttons: pickElectronCopy(loc, {
+        zh: ['继续使用', '退出'],
+        en: ['Keep open', 'Quit'],
+        ja: ['開いたままにする', '終了'],
+      }), defaultId: 0, cancelId: 0 });
+    return result === 1;
+  };
+  // Ask the main document before stopping a Host. The actual native unload
+  // guard still handles changes made after a clean preflight.
+  const allowHostStop = async () => {
+    const current = window;
+    if (!current || current.isDestroyed() || !current.webContents.executeJavaScript) return true;
+    let timeout;
+    try {
+      const clean = await Promise.race([
+        current.webContents.executeJavaScript('window.dispatchEvent(new Event("beforeunload", { cancelable: true }))'),
+        new Promise(resolve => { timeout = setTimeout(() => resolve(false), 5000); }),
+      ]);
+      if (current !== window || current.isDestroyed()) return false;
+      if (clean === true) return true;
+      if (!confirmDiscard(current)) return false;
+      approvedWindow = current;
+      return true;
+    } finally { clearTimeout(timeout); }
+  };
+  const cancelQuit = () => { approvedWindow = undefined; quitting = false; restarting = false; prepared = false; hostDecision = undefined; hostStopped = false; closingWindow = false; quitCancelled(); };
   const STOP_SHORTCUT = 'Control+Alt+Command+Escape';
   let currentShowShortcut = 'CommandOrControl+Shift+T';
   const trayAllowed = platform !== 'linux' || !/^(1|true|yes|on)$/i.test(String(env?.TAROBIRD_NO_TRAY ?? '').trim());
@@ -132,19 +166,8 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
           // let a later quit in this ending session ask about the Host.
           for (const name of ['query-session-end', 'session-end']) window.on(name, () => { sessionEnding = true; });
           window.webContents.on('will-prevent-unload', event => {
-            const loc = resolveElectronLocale({ app });
-            const result = dialog.showMessageBoxSync(window, { type: 'question', title: 'TaroBird',
-              message: pickElectronCopy(loc, {
-                zh: '仍有内容尚未保存完成。确定退出吗？',
-                en: 'Some work is still being saved. Quit anyway?',
-                ja: 'まだ保存されていない作業があります。終了しますか？',
-              }),
-              buttons: pickElectronCopy(loc, {
-                zh: ['继续使用', '退出'],
-                en: ['Keep open', 'Quit'],
-                ja: ['開いたままにする', '終了'],
-              }), defaultId: 0, cancelId: 0 });
-            if (result === 1) event.preventDefault(); else cancelQuit();
+            if ((quitting && approvedWindow === value) || confirmDiscard(value)) event.preventDefault();
+            else cancelQuit();
           });
           return value;
         }).finally(() => { creating = undefined; });
@@ -273,7 +296,7 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
     // Last step that can still cancel: a failed stop keeps the App open.
     if (hostDecision === 'stop' && !hostStopped) {
       event.preventDefault();
-      stoppingHost ??= Promise.resolve().then(() => hostQuit.stop(window)).catch(() => false).then(stopped => {
+      stoppingHost ??= allowHostStop().then(allowed => allowed && hostQuit.stop(window)).catch(() => false).then(stopped => {
         stoppingHost = undefined;
         if (stopped === true) { hostStopped = true; app.quit(); } else cancelQuit();
       });
