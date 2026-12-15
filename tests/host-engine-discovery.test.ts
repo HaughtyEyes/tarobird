@@ -886,3 +886,17 @@ print -r -- "$!" > "$HOME/background.pid"
     }
   },
 );
+
+it.runIf(process.platform !== "win32" && !!resolveEngineExecutable("/bin/zsh"))(
+  "starts login profiles in the supplied home, independent of the Host launch directory", async () => {
+    const home = await fixture();
+    const executable = await file(home, "profile-tools/dsh", "#!/bin/sh\nexit 0\n");
+    await file(home, ".zshrc", '[ "$PWD" -ef "$HOME" ] && export PATH="$HOME/profile-tools:$PATH"\n');
+    const caller = process.cwd();
+    const env = { HOME: home, ZDOTDIR: home, PWD: caller, PATH: "/usr/bin:/bin" };
+    const result = await probeLoginShellEnvironment({ shell: "/bin/zsh", env, commands: ["dsh"] });
+    expect(result.resolvedCommands.dsh).toBe(executable);
+    expect(process.cwd()).toBe(caller);
+    expect(env.PWD).toBe(caller);
+  },
+);
