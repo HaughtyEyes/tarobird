@@ -47,6 +47,54 @@ it.each(["zh", "en", "ja"] as const)("distinguishes DeepSeek native errors from 
   expect(renderedEngineFailure(renderCoreUserFacingError(delivery, "engine", locale))).toBeUndefined();
 });
 
+describe("Antigravity generation failures", () => {
+  const discarded = "agent executor error: generating and executing: A response attempt was discarded due to a generation error";
+  const exhausted = "Output retries exhausted after 4 attempts";
+
+  it.each([
+    ["zh", "模型未能生成完整回复", "切换模型", "新建对话"],
+    ["en-US", "could not generate a complete reply. Your conversation is preserved. If available", "switch models", "start a new conversation"],
+    ["ja", "完全な応答を生成できませんでした", "モデルを切り替え", "新しい会話"],
+  ] as const)("explains a rejected generation without exposing diagnostics (%s)", (locale, failure, change, fresh) => {
+    for (const detail of [discarded, exhausted, "Output retries exhausted after 2 attempts", `Internal error\n\nAntigravity stderr:\n${discarded}\n${exhausted}\nprivate-debug-value`]) {
+      const error = new Error(detail);
+      const core = renderCoreUserFacingError(error, "engine", locale);
+      expect(core).toContain(failure);
+      expect(core).toContain("/compact");
+      expect(core).toContain(change);
+      expect(core).toContain(fresh);
+      expect(core).not.toMatch(/private-debug-value|agent executor|\/reset|重启/);
+      expect(renderCategorizedErrorMessage(classifyFailure(error), detail, locale, "antigravity")).toBe(core);
+      expect(engineRetryReason(error)).toBeUndefined();
+    }
+  });
+
+  it("keeps the warning about partial work and does not invite replay", () => {
+    const error = new EngineIncompleteResponseError(discarded, "interrupted");
+    expect(getBusErrorSemantics(classifyFailure(error)).retryable).toBe(false);
+    const text = renderCoreUserFacingError(error, "engine", "zh");
+    expect(text).toContain("模型未能生成完整回复");
+    expect(text).toContain("核对已执行的操作");
+    expect(text).toContain("未自动重发");
+  });
+
+  it("does not replace specific service errors or match generic tool diagnostics", () => {
+    for (const [reason, expected] of [
+      ["API error: 503 No capacity available for model test", "模型服务暂时繁忙"],
+      ["not logged into Antigravity", "认证刷新失败"],
+      ["You've hit your usage limit", "使用额度已用完"],
+    ]) {
+      const error = new Error(`${reason}\n\nAntigravity stderr:\n${discarded}`);
+      expect(renderCoreUserFacingError(error, "engine", "zh")).toContain(expected);
+      expect(renderCategorizedErrorMessage(classifyFailure(error), error.message, "zh", "antigravity")).not.toContain("/compact");
+    }
+    for (const message of ["generation error", "agent executor error: generating and executing", "Output retries exhausted", "retries exhausted after 4 attempts"]) {
+      expect(renderCoreUserFacingError(new Error(message), "engine", "zh")).not.toContain("/compact");
+    }
+    expect(renderCoreUserFacingError(new Error(exhausted), "tool", "zh")).not.toContain("/compact");
+  });
+});
+
 describe("Pi native error guidance", () => {
   it("keeps missing models non-retryable and directs users to Pi provider setup", () => {
     const error = new PiRpcCommandError("prompt", "No models available", "no-model");

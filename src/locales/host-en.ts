@@ -154,6 +154,9 @@ export const HOST_EN = {
   "\n回复 /resume <编号> 绑定该 conversation。": "\nReply /resume <number> to attach that conversation.",
 
   // src/runtime/error-classification.ts
+  "模型未能生成完整回复。原对话已保留。": "The model could not generate a complete reply. Your conversation is preserved.",
+  "请先核对已执行的操作，本轮未自动重发请求。": "Check which actions already ran before continuing. The request was not automatically resent.",
+  "如果支持 `/compact`，可先用它压缩上下文。也可以切换模型或新建对话。": "If available, try `/compact` to shorten the context. You can also switch models or start a new conversation.",
   "模型返回的工具调用参数格式有误，本轮已停止。请先核对已执行操作的结果，再继续未完成的任务；无需重启实例。": "The model response contained malformed tool arguments, so this turn stopped. Review completed operations before continuing the unfinished task. No instance restart is needed.",
   "Office 工具超过 {0} 分钟未返回，本轮已停止。请先检查运行 Bot 的 Mac 上是否有待处理的权限提示；若文件已经生成，可让 Bot 先发送文件，再重试预览或转换。": "The Office tool did not return within {0} minutes, so this turn was stopped. Check the Mac running the Bot for a pending permission prompt. If the file was already created, ask the Bot to send it before retrying the preview or conversion.",
   "Pi 尚无可用模型。请在运行 Bot 的主机上执行 `pi auth login` 或配置提供商凭据，然后重新读取模型列表并重试。": "Pi has no available model. Run `pi auth login` or configure provider credentials on the host running this Bot, then refresh the model list and retry.",

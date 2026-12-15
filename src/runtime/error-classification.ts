@@ -7,7 +7,7 @@ import { ENGINE_CONFIG_ERROR_CODE, EngineConfigError } from "../state/engine-con
 import { FileWorkflowPreparationError } from "./file-workflow.js";
 import { CodexModelUnavailableError, EngineHistoryBusyError, EngineIncompleteResponseError, KimiPromptBusyError, KimiPromptFailureError } from "../codex/adapter.js";
 import { hostT } from "../locales/index.js";
-import type { Locale } from "./locale.js";
+import { normalizeLocale, type Locale } from "./locale.js";
 
 export type FailureCategory =
   | "auth"
@@ -54,6 +54,20 @@ function normalizeErrorText(error: unknown): string {
   }
 
   return String(error);
+}
+
+/** Display-only. These provider diagnostics do not prove a full context or
+ * authorize a replay. Keep more specific diagnoses (e.g. capacity) intact. */
+export function renderGenerationFailure(error: unknown, category: FailureCategory, locale: Locale): string | undefined {
+  if (category !== "unknown" && category !== "engine-cli" && category !== "engine-incomplete") return;
+  const text = normalizeErrorText(error);
+  if (!/\bA response attempt was discarded due to a generation error\b|\bOutput retries exhausted after [1-9]\d{0,2} attempts?\b/i.test(text)) return;
+  const warning = category === "engine-incomplete" ? hostT(locale, "请先核对已执行的操作，本轮未自动重发请求。") : "";
+  return [
+    hostT(locale, "模型未能生成完整回复。原对话已保留。"),
+    warning,
+    hostT(locale, "如果支持 `/compact`，可先用它压缩上下文。也可以切换模型或新建对话。"),
+  ].filter(Boolean).join(normalizeLocale(locale) === "en" ? " " : "");
 }
 
 export function renderMalformedToolInputError(locale: Locale): string {

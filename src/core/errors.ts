@@ -6,7 +6,7 @@ import { OmpFrameError, OmpProtocolVersionError } from "../codex/omp-rpc-protoco
 import { CodexThreadMissingError } from "../codex/app-server-adapter.js";
 import { ClaudeTurnWorkspaceUnavailableError } from "../runtime/conversation-resume.js";
 import { archiveReadErrorMessage } from "../runtime/zip-archive.js";
-import { classifyFailure, extractQuotaResetHint, renderEngineSettingsError, renderEngineBusyError, renderMalformedToolInputError, renderDeepSeekOfficeTimeout, renderPiProviderFailure } from "../runtime/error-classification.js";
+import { classifyFailure, extractQuotaResetHint, renderEngineSettingsError, renderEngineBusyError, renderMalformedToolInputError, renderGenerationFailure, renderDeepSeekOfficeTimeout, renderPiProviderFailure } from "../runtime/error-classification.js";
 import { AntigravityCommandStreamInterruptedError, EngineCancellationUnconfirmedError, EngineContextCompactionPendingError, EngineIncompleteResponseError, EngineStopTooLateError, KimiPromptFailureError, KimiTurnFailedError } from "../codex/adapter.js";
 import { formatCoreFileSize, isCoreAttachmentTooLargeError } from "./files.js";
 import { isChineseLocale, type Locale } from "../runtime/locale.js";
@@ -151,6 +151,10 @@ function renderCoreErrorText(
     // Keep the incomplete type non-retryable. Only bounded known causes are
     // exposed; never print the engine's raw diagnostics.
     const category = classifyFailure(new Error(error.message));
+    if (phase === "engine" && (category === "unknown" || category === "engine-cli")) {
+      const generation = renderGenerationFailure(error, "engine-incomplete", locale);
+      if (generation) return generation;
+    }
     const cause = category === "auth" ? hostT(locale, "引擎尚未登录或登录已过期，请先在主机上完成登录。")
       : category === "engine-quota" ? hostT(locale, "引擎额度已用尽，请等待额度恢复或增加账户额度。") : "";
     return cause + hostT(locale, "引擎提前结束了本轮，回答可能不完整。请先核对已执行的操作，再继续未完成的任务。原会话已保留，未自动重发请求。");
@@ -173,6 +177,8 @@ function renderCoreErrorText(
     return tooLarge;
   }
   const category = classifyFailure(error);
+  const generation = phase === "engine" ? renderGenerationFailure(error, category, locale) : undefined;
+  if (generation) return generation;
   const officeTimeout = category === "engine-timeout" ? renderDeepSeekOfficeTimeout(error, locale) : undefined;
   if (officeTimeout) return officeTimeout;
   if (category === "engine-tool-input") return renderMalformedToolInputError(locale);
