@@ -816,26 +816,6 @@
     background: var(--modern-filter-underline);
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-working-total {
-    min-width: 0;
-    height: auto;
-    padding: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: 11.5px;
-    font-weight: 500;
-  }
-
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-pending-total {
-    min-width: 0;
-    height: auto;
-    padding: 0;
-    background: transparent;
-    color: var(--orange);
-    font-size: 11.5px;
-    font-weight: 600;
-  }
-
   /* Match measurement ruler to the modern word-underline filter geometry */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-measure {
     gap: 12px;
