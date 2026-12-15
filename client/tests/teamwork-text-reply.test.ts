@@ -10,13 +10,13 @@ import { TeamworkOrchestrator, type TeamworkOrchestratorCallbacks } from "../src
 
 const ASK = "草稿已经填好：视频已 Ready。点 Post 会用你的账号公开发帖，发之前要你确认。回我一个「发」我就点 Post。";
 
-function fixture(options: { canPause?: boolean } = {}) {
+function fixture(options: { canPause?: boolean; watch?: boolean } = {}) {
   const nodes = ["a", "b"].map(id => ({
     id, kind: "conversation", hostId: "host", hostPublicKey: "pk", hostName: "Host",
     botId: "bot_" + id, botName: id, conversationId: "conv_" + id, x: 0, y: 0,
   }));
   const workflow = teamworkWorkflowConfigSchema.parse({
-    name: "Publish then summarize", nodes, edges: [{ id: "ab", fromNodeId: "a", toNodeId: "b" }],
+    name: "Publish then summarize", triggerMode: options.watch ? "watch" : "manual", nodes, edges: [{ id: "ab", fromNodeId: "a", toNodeId: "b" }],
   });
   const messages: Record<string, Message[]> = { conv_a: [], conv_b: [] };
   const listeners = new Set<() => void>();
@@ -236,3 +236,26 @@ it("ignores collaboration and other runs while waiting for a direct owner reply"
     await f.running.catch(() => undefined);
   }
 });
+
+it("hands an adopted conversation reply downstream only once in watch mode", async () => {
+  const f = fixture({ watch: true });
+  try {
+    await f.reply("a", ASK);
+    await vi.waitFor(() => expect(f.state()?.nodeStates.a?.status).toBe("blocked"), { timeout: 5_000 });
+    f.push(message("owner_typed", "conv_a", { authorType: "user", authorId: "owner", clientMsgId: "owner_typed_client",
+      blocks: [{ type: "text", text: "发" }] }));
+    await vi.waitFor(() => expect(f.state()?.nodeStates.a?.status).toBe("running"), { timeout: 5_000 });
+    await f.reply("a", "Posted after the owner's reply.");
+    await f.reply("b", "Summary done");
+    await new Promise(resolve => setTimeout(resolve, 3_200));
+    expect(f.send.mock.calls.filter(([payload]) => payload.conversationId === "conv_b")).toHaveLength(1);
+    f.push(message("owner_later", "conv_a", { authorType: "user", authorId: "owner", clientMsgId: "manual_later",
+      blocks: [{ type: "text", text: "Another" }] }));
+    await f.reply("a", "New independent answer.");
+    await vi.waitFor(() => expect(f.send.mock.calls.filter(([payload]) => payload.conversationId === "conv_b")).toHaveLength(2),
+      { timeout: 5_000 });
+  } finally {
+    f.orchestrator.stop();
+    await f.running.catch(() => undefined);
+  }
+}, 15_000);

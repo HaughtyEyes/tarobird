@@ -1075,6 +1075,17 @@ describe("retry after the previous turn timed out", () => {
     expect(send.mock.calls.map(([frame]) => frame.conversationId)).toEqual([expectedChat]);
   });
 
+  it("checks a still-streaming conversation if deterministic allocation returns that same chat", async () => {
+    const chats: Record<string, Message[]> = {};
+    const { send, callbacks, createConversation } = harness(chats);
+    const node = { kind: "bot", ...HOST_MAC, botId: "bot_codex" } as const;
+    const run = timedOutRun(chats, teamworkInputClientMsgId({ ...node, kind: "conversation" }, "conv_old"));
+    createConversation.mockResolvedValueOnce({ id: "conv_old", title: "Old", botIds: ["bot_codex"], archived: false });
+    await expect(new TeamworkOrchestrator().retryNode({ workflow: workflowWith(node), run, nodeId: "node_worker", callbacks }))
+      .rejects.toThrow("teamwork_previous_turn_unconfirmed");
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["an older App", "twmsg_0123456789abcdef0123"],
     ["the Hub runner", "twmsg_0123456789abcdef0123456789abcdef"],

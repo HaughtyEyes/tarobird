@@ -325,6 +325,79 @@ describe("useTeamworkWaitingCards & TeamworkInlineQuestionsDrawer regressions", 
     vi.unstubAllGlobals();
   });
 
+  async function renderTextReply(options: {
+    termination?: "stopped" | "failed";
+    onTextReply: (item: TeamworkWaitingNode, text?: string) => Promise<void>;
+    onMarkResolved?: (itemKey: string) => void;
+  }) {
+    const mock = createMockHost();
+    const node = makeNode();
+    const waitingNodes = extractWaitingTeamworkNodes([node], {
+      id: "twr_text", workflowId: "tw_text", goal: "Draft", triggerMode: "manual",
+      questionPolicy: "pause_branch", status: "running", startedAt: 1, edgeStates: {},
+      resolvedQuestions: [],
+      nodeStates: {
+        [node.id]: {
+          status: "blocked", roundsCompleted: 1,
+          pendingApproval: { kind: "text_reply", messageId: "msg_text", detail: "Which draft?" },
+        },
+      },
+    }, [mock.host]);
+    const item = waitingNodes[0]!;
+    const termination = options.termination;
+    await act(async () => {
+      root!.render(createElement(TeamworkInlineQuestionsDrawer, {
+        waitingNodes: termination ? [] : waitingNodes,
+        cardStates: {},
+        submissionGuard: new TeamworkInlineSubmissionGuard(),
+        submissionTick: 0,
+        focusedNodeId: node.id,
+        transitionNotice: "",
+        nodes: [node],
+        edges: [],
+        drafts: { [item.key]: { text: "Use the second draft." } },
+        ...(termination ? { frozenSession: { runId: "twr_text", item, termination } } : {}),
+        onSelectNode: () => undefined,
+        onOpenConversation: () => undefined,
+        onRetryLoad: () => undefined,
+        onRefreshAfterSubmit: () => undefined,
+        onMarkResolved: options.onMarkResolved ?? (() => undefined),
+        onTextReply: options.onTextReply,
+        onClose: () => undefined,
+      }));
+    });
+    const input = container!.querySelector<HTMLTextAreaElement>("textarea")!;
+    const submit = container!.querySelector<HTMLButtonElement>(".teamwork-focus-submit-btn")!;
+    return { item, input, submit };
+  }
+
+  it.each(["stopped", "failed"] as const)("keeps a text reply draft after the run is %s", async termination => {
+    const onTextReply = vi.fn();
+    const { input, submit } = await renderTextReply({ termination, onTextReply });
+    // linkedom does not reflect a textarea defaultValue into value on mount.
+    expect(input.defaultValue).toBe("Use the second draft.");
+    expect(input.hasAttribute("readOnly") || input.hasAttribute("readonly")).toBe(true);
+    expect(submit.disabled).toBe(true);
+    expect(onTextReply).not.toHaveBeenCalled();
+  });
+
+  it("admits only one text reply when two submits land before React renders the busy state", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const onTextReply = vi.fn(() => pending);
+    const onMarkResolved = vi.fn();
+    const { item, submit } = await renderTextReply({ onTextReply, onMarkResolved });
+    expect(submit.disabled).toBe(false);
+    await act(async () => {
+      submit.click();
+      submit.click();
+    });
+    expect(onTextReply).toHaveBeenCalledExactlyOnceWith(item, "Use the second draft.");
+    expect(onMarkResolved).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(onMarkResolved).toHaveBeenCalledExactlyOnceWith(item.key);
+  });
+
   it("shows the option names on focus buttons and submits the second choice by name", async () => {
     const stateDir = await mkdtemp(path.join(os.tmpdir(), "teamwork-choice-labels-"));
     const spec = {
