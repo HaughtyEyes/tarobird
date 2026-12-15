@@ -222,15 +222,16 @@ export function WorkspaceRailFooter({ connection, hostName, resources }: {
   }, [online]);
 
   const result = ownerId && view?.connection === connection && view.ownerId === ownerId ? view : undefined;
-  if (!resources && !result) return null;
-
   const updates = result?.updates ?? [];
   const count = updates.length;
+  // Keep an open panel anchored while its last update clears so the user can read the result.
+  const showUpdates = result && (count > 0 || open);
+  if (!resources && !showUpdates) return null;
   const label = count === 0 ? t("CLI 更新") : count === 1 ? t("1 个 CLI 更新") : t("{0} 个 CLI 更新", count);
   const busy = !online || result?.checking || !!result?.installing;
   return (
     <footer className="workspace-rail-footer">
-      {result && (
+      {showUpdates && (
         <>
           <button
             ref={trigger}

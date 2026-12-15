@@ -39,12 +39,30 @@ async function openEnglishPanel(page: Page) {
   return details;
 }
 
-test("shows old-Host checks and instructions, and keeps a manual check after an empty result", async ({ page }) => {
+test("an empty Windows update check reserves no footer space and later updates still appear", async ({ page }) => {
+  await page.clock.install();
+  await page.goto(`${base}?noResources&platform=win32`);
+  const footer = page.locator(".workspace-rail-footer");
+  await expect.poll(() => requests(page)).toHaveLength(1);
+  await expect(footer).toHaveCount(0);
+  await respond(page, 0, []);
+  await page.clock.fastForward(checkInterval + 1000);
+  await expect.poll(() => requests(page)).toHaveLength(2);
+  await expect(footer).toHaveCount(0);
+  await respond(page, 1, [codex]);
+  await expect(badge(page)).toHaveText("1");
+  await page.clock.fastForward(checkInterval + 1000);
+  await expect.poll(() => requests(page)).toHaveLength(3);
+  await respond(page, 2, []);
+  await expect(footer).toHaveCount(0);
+});
+
+test("shows old-Host guidance and keeps an empty result visible only until the panel closes", async ({ page }) => {
   await page.goto(base);
   await expect(metrics(page)).toContainText("CPU 7.5%");
   await expect(metrics(page)).toContainText("内存 256 MB");
-  await expect(badge(page)).toHaveText("");
   await expect.poll(() => requests(page)).toEqual([{ host: "Alpha", route: checkRoute, aborted: false }]);
+  await expect(badge(page)).toHaveCount(0);
   await respond(page, 0, [codex]);
 
   await expect(badge(page)).toHaveAccessibleName("1 个 CLI 更新");
@@ -78,6 +96,9 @@ test("shows old-Host checks and instructions, and keeps a manual check after an 
   await expect(badge(page)).toHaveAccessibleName("CLI 更新");
   await expect(details).toContainText("没有可用的 CLI 更新。");
   await expect(details.getByRole("button", { name: "重新检查" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect(badge(page)).toHaveCount(0);
   await expect(metrics(page)).toBeVisible();
 });
 
@@ -192,12 +213,14 @@ test("submits only explicit, version-bound actions, can retry, and shows the ver
   await page.evaluate(() => window.cliUpdatesFooterFixture.respond(2, { engine: "codex", installed: "0.159.3" }));
   await expect.poll(() => requests(page).then(all => all[3])).toEqual({ host: "Alpha", route: refreshRoute, aborted: false });
   await expect(badge(page)).toHaveText("2");
-  await respond(page, 3, []);
-  await expect(badge(page)).toHaveText("");
   await openEnglishPanel(page);
+  await respond(page, 3, []);
   await expect(details).toContainText("Updated to 0.159.3");
   await expect(details).toContainText("No CLI updates available.");
   await expect(details.getByRole("button", { name: "Update Codex", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(badge(page)).toHaveCount(0);
+  await expect(metrics(page)).toBeVisible();
 });
 
 test("requires a fresh target after an uncertain result and rejects rows without an install ID", async ({ page }) => {
@@ -224,7 +247,7 @@ test("requires a fresh target after an uncertain result and rejects rows without
 test("discards replies from the previous Host and can show an update without resource data", async ({ page }) => {
   await page.goto(`${base}?noResources&locale=en`);
   await expect.poll(() => requests(page)).toHaveLength(1);
-  await expect(badge(page)).toHaveText("");
+  await expect(badge(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Switch host" }).click();
   await expect.poll(() => requests(page)).toEqual([
     { host: "Alpha", route: checkRoute, aborted: true },
@@ -254,7 +277,7 @@ test("does not keep update actions or version receipts when permissions change",
   await page.evaluate(() => window.cliUpdatesFooterFixture.respond(1, { engine: "codex", installed: "0.159.3" }));
   await page.getByRole("button", { name: "Switch host" }).click();
   await expect.poll(() => requests(page).then(all => all.slice(2))).toEqual([{ host: "Beta", route: checkRoute, aborted: false }]);
-  await respond(page, 2, []);
+  await respond(page, 2, [claude]);
   await openEnglishPanel(page);
   await expect(details).toContainText("Host: Beta");
   await expect(details).not.toContainText("0.159.3");
@@ -269,14 +292,13 @@ for (const query of ["legacy", "member", "readOnly", "platform=android", "platfo
   });
 }
 
-test("allows manual recovery from an initial error and never reads in the background", async ({ page }) => {
+test("hides an initial failed check and resumes automatic checks only in the foreground", async ({ page }) => {
   await page.clock.install();
   await page.goto(`${base}?locale=en`);
   await expect.poll(() => requests(page)).toHaveLength(1);
   await fail(page, 0);
-  await expect(badge(page)).toHaveText("");
-  const details = await openEnglishPanel(page);
-  await expect(details).toContainText("Could not check for CLI updates. Try again.");
+  await expect(badge(page)).toHaveCount(0);
+  await expect(metrics(page)).toBeVisible();
 
   await page.evaluate(() => window.cliUpdatesFooterFixture.hide(true));
   await page.clock.fastForward(checkInterval + 1000);
@@ -288,5 +310,5 @@ test("allows manual recovery from an initial error and never reads in the backgr
   await page.clock.fastForward(checkInterval + 1000);
   await expect.poll(() => requests(page)).toHaveLength(3);
   await respond(page, 2, []);
-  await expect(badge(page)).toHaveText("");
+  await expect(badge(page)).toHaveCount(0);
 });
