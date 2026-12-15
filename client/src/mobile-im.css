@@ -522,6 +522,17 @@
     font-weight: 600;
   }
 
+  /* Center the digits using the font's cap height and baseline. Older
+     WebViews keep the inline-flex centering from sidebar-layout.css. */
+  @supports (text-box: trim-both cap alphabetic) and (align-content: center) {
+    .mobile-home .mh-chip-label > :is(.sidebar-unread-total, .sidebar-pending-total, .sidebar-working-total) {
+      display: inline-block;
+      text-box: trim-both cap alphabetic;
+      align-content: center;
+      text-align: center;
+    }
+  }
+
   .mobile-home .mh-chip-label > .sidebar-pending-total {
     background: var(--badge-pending-bg, #fdf2df);
     color: var(--badge-pending-fg, #8c4f00);
