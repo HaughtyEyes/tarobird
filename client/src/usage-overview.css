@@ -47,7 +47,7 @@
 @media (min-width: 761px) {
   :root[data-window-chrome="mac-overlay"]:not([data-window-fullscreen])
     .app-shell.is-sidebar-collapsed > .usage-overview-shell > .usage-overview-topbar {
-    padding-left: var(--window-controls-width, 88px);
+    padding-left: var(--window-controls-width, 80px);
   }
 }
 

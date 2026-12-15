@@ -26,7 +26,7 @@ export function desktopWindowOptions({ title = 'TaroBird', preload, session, pro
     } : {}),
     // No acceptFirstMouse on macOS: the click that activates the window stays
     // with AppKit, so it never reaches the page or a paused remote screen.
-    ...(platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 17 } } : {}),
+    ...(platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 13, y: 17 } } : {}),
     webPreferences: { ...secureWebPreferences(preload, session), devTools: !production, backgroundThrottling: false },
   };
 }

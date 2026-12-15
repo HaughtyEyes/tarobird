@@ -2966,10 +2966,31 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const sidebarEffectivelyCollapsed = wideSidebarCollapsed || detailsHideSidebar || panelHidesSidebar;
   const modernDesktop = !pane && !phone && normalizeDesktopLayout(preferences.desktopLayout) === "modern";
   const railCollapsed = modernDesktop && preferences.desktopRailCollapsed === true;
+  const [railAnim, setRailAnim] = useState<"collapsing" | "expanding" | null>(null);
+  const railAnimTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(railAnimTimer.current), []);
+  const cancelRailAnim = useCallback(() => {
+    window.clearTimeout(railAnimTimer.current);
+    railAnimTimer.current = undefined;
+    setRailAnim(null);
+  }, []);
   const setRailCollapsed = useCallback((collapsed: boolean) => {
     if (menu === "workspace") closeMenu();
+    if (collapsed !== railCollapsed) {
+      window.clearTimeout(railAnimTimer.current);
+      setRailAnim(collapsed ? "collapsing" : "expanding");
+      railAnimTimer.current = window.setTimeout(() => {
+        railAnimTimer.current = undefined;
+        setRailAnim(null);
+      }, 250);
+    }
     setPreferences({ ...preferences, desktopRailCollapsed: collapsed });
-  }, [menu, closeMenu, preferences, setPreferences]);
+  }, [menu, closeMenu, railCollapsed, preferences, setPreferences]);
+  const currentViewTitle = preferences.sidebarLayout === "conversations"
+    ? t("按对话")
+    : preferences.sidebarLayout === "recent"
+      ? t("最近")
+      : t("按 Bot");
   const openWorkspaceTool = useCallback((tool: "profile" | "settings" | "files" | "capabilities" | "schedules" | "operations" | "resources" | "archives" | "usage") => {
     if (tool === "profile" || tool === "settings") { setSettingsFromMenu(false); setSettingsSection("general"); setSettings(true); }
     else if (tool === "files") setFileCenter(true);
@@ -3027,11 +3048,18 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     <button ref={sidebarToggleRef} type="button" className="icon-button sidebar-toggle"
       aria-expanded={!sidebarEffectivelyCollapsed} aria-label={sidebarToggleLabel} title={sidebarToggleLabel}
       onClick={handleWideSidebarToggle}>
-      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.85}>
-        {!sidebarEffectivelyCollapsed && <path d="M9 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3z" stroke="none" fill="currentColor" fillOpacity={0.78}/>}
-        <rect x="2.5" y="3.5" width="19" height="17" rx="3.25"/>
-        <path d="M9.35 3.75v16.5"/>
-      </svg>
+      {modernDesktop ? (
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round">
+          <rect x="3" y="4" width="18" height="16" rx="2.75"/>
+          <path d="M9 4v16"/>
+        </svg>
+      ) : (
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.85}>
+          {!sidebarEffectivelyCollapsed && <path d="M9 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3z" stroke="none" fill="currentColor" fillOpacity={0.78}/>}
+          <rect x="2.5" y="3.5" width="19" height="17" rx="3.25"/>
+          <path d="M9.35 3.75v16.5"/>
+        </svg>
+      )}
     </button>
   ) : null;
   const collapseSidebarButton = !sidebarEffectivelyCollapsed && sidebarToggleButton;
@@ -3072,7 +3100,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     openWorkMessage={(conversationId, messageId) => setFocusTarget({ conversationId, messageId })}
     openWorkQueue={(id, botId) => { setTicketQueueRequest({ conversationId: id, botId, id: Date.now() }); selectChat(id); }}/>
     : null;
-  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} data-side-window={sideWindowLayout} data-widget-owner={widgetOwner} className={`app-shell ${sideVisible || screenVisible || pluginSideVisible || terminalVisible || (workbenchVisible || filesVisible) && !phone ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <Sidebar className="is-modern-sidebar" railCollapsed={railCollapsed} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
+  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} data-side-window={sideWindowLayout} data-widget-owner={widgetOwner} className={`app-shell ${sideVisible || screenVisible || pluginSideVisible || terminalVisible || (workbenchVisible || filesVisible) && !phone ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <Sidebar className="is-modern-sidebar" railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
     <DesktopNavRail
       collapsed={railCollapsed}
       onCollapse={() => setRailCollapsed(true)}
@@ -3098,6 +3126,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     <div className="sidebar-list-column">
       {railCollapsed && <button type="button" className="desktop-rail-edge-restore" aria-label={t("展开左侧导航栏")} title={t("展开左侧导航栏")} onClick={() => setRailCollapsed(false)}><ChevronRight size={8} strokeWidth={2.3} aria-hidden="true"/></button>}
       <div className={compactDesktopTitle ? "brand desktop-chat-brand" : "brand"}>
+        {railAnim === "collapsing" && <span className="modern-brand-ghost modern-brand-ghost-expanded" aria-hidden="true"><BrandName mascot/></span>}
+        {railAnim === "expanding" && <span className="modern-brand-ghost modern-brand-ghost-c1" aria-hidden="true">{currentViewTitle}</span>}
         {railCollapsed ? <DesktopViewTitleMenu layout={preferences.sidebarLayout} changeLayout={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })} adhd={sidebarAdhdConfig} onExpandRail={() => setRailCollapsed(false)}/> : <BrandName mascot/>}
         {!railCollapsed && compactDesktopTitle && collapseSidebarButton}
         {railCollapsed && <div className="desktop-c1-actions">

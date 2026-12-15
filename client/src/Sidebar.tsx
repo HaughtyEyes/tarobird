@@ -8,7 +8,7 @@ const minimum = 200;
 
 /** Width belongs to this window, not a host or persisted preference. The root
  * custom property shares it across mounted hosts and resets on a fresh launch. */
-export function Sidebar({ shown, active, collapsed = false, className = "", railCollapsed, children }: { shown: boolean; active: boolean; collapsed?: boolean; className?: string; railCollapsed?: boolean; children: ReactNode }) {
+export function Sidebar({ shown, active, collapsed = false, className = "", railCollapsed, railAnimating, onRailAnimCancel, children }: { shown: boolean; active: boolean; collapsed?: boolean; className?: string; railCollapsed?: boolean; railAnimating?: "collapsing" | "expanding" | null; onRailAnimCancel?: () => void; children: ReactNode }) {
   useLocale();
   const id = useId(), sidebar = useRef<HTMLElement>(null), handle = useRef<HTMLDivElement>(null);
   const savedScrollTops = useRef<Map<string, number>>(new Map());
@@ -130,7 +130,7 @@ export function Sidebar({ shown, active, collapsed = false, className = "", rail
     }
     wasCollapsed.current = true;
   }, [collapsed]);
-  return <aside ref={sidebar} id={id} className={`sidebar ${shown ? "shown" : ""}${className ? ` ${className}` : ""}`} data-rail-collapsed={railCollapsed ? "true" : undefined} hidden={collapsed}>
+  return <aside ref={sidebar} id={id} className={`sidebar ${shown ? "shown" : ""}${className ? ` ${className}` : ""}`} data-rail-collapsed={railCollapsed ? "true" : undefined} data-rail-animating={railAnimating ?? undefined} hidden={collapsed}>
     {children}
     <div ref={handle} className="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-controls={id}
       aria-label={t("调整侧栏宽度")} title={t("拖动调整侧栏宽度，双击恢复默认")}
@@ -139,6 +139,7 @@ export function Sidebar({ shown, active, collapsed = false, className = "", rail
       onPointerDown={event => {
         if (!active || !event.isPrimary || event.button !== 0 || drag.current) return;
         event.preventDefault(); event.currentTarget.focus({ preventScroll: true });
+        onRailAnimCancel?.();
         drag.current = { id: event.pointerId, x: event.clientX, width: sidebar.current!.getBoundingClientRect().width };
         event.currentTarget.setPointerCapture(event.pointerId);
         document.documentElement.dataset.sidebarResizing = "true";

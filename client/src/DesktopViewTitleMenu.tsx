@@ -67,6 +67,7 @@ export function DesktopViewTitleMenu({ layout, changeLayout, adhd, onExpandRail 
           <span className="desktop-menu-label">{t("最近")}</span>
           {listed("recent") && <Check size={14} className="desktop-view-title-check" aria-hidden="true"/>}
         </button>
+        {(overview || adhd) && <hr/>}
         {overview && (
           <button type="button" aria-pressed={overview.active} disabled={!!adhd?.active && adhd.disabled} onClick={() => { overview.open(); setOpen(false); }}>
             <LayoutGrid size={15} aria-hidden="true"/>

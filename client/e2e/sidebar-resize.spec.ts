@@ -58,7 +58,7 @@ test('Bot and topic previews fill resized rows while unread badges stay at the t
     await expect(sidebar(page).locator(`[data-conversation-id="${unread.id}"] .unread-badge`)).toHaveText('1');
     await expect(sidebar(page).locator(`[data-conversation-id="${topic.id}"] .unread-badge`)).toHaveText('1');
     await expect(selected.locator('small')).toHaveText(preview);
-    await drag(page, 180); await expect(sidebar(page)).toHaveCSS('width', '500px');
+    await drag(page, 180); await expect(sidebar(page)).toHaveCSS('width', '486px');
     await sidebar(page).screenshot({ path: info.outputPath('bot-preview-wide.png') });
     const checkRows = async () => {
       const geometry = await rows.evaluateAll(nodes => nodes.map(node => {
@@ -79,11 +79,11 @@ test('Bot and topic previews fill resized rows while unread badges stay at the t
     };
     const wide = await checkRows();
     await separator(page).focus(); await page.keyboard.press('Home');
-    await expect(sidebar(page)).toHaveCSS('width', '272px');
+    await expect(sidebar(page)).toHaveCSS('width', '268px');
     const narrow = await checkRows();
-    expect(wide - narrow).toBeCloseTo(228, 0);
+    expect(wide - narrow).toBeCloseTo(218, 0);
     await separator(page).focus(); await page.keyboard.press('End');
-    await expect(sidebar(page)).toHaveCSS('width', '552px');
+    await expect(sidebar(page)).toHaveCSS('width', '548px');
     await checkRows();
     for (const palette of ['cli', 'pixel']) {
       await page.evaluate(palette => { document.documentElement.dataset.palette = palette; }, palette);
@@ -102,13 +102,13 @@ test('desktop split drags both panes, bounds narrow windows, and resets on a fre
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve('dist') });
   try {
     await seed(hub, '侧栏验收'); await pair(page, hub, '主机 A');
-    await expect(sidebar(page)).toHaveCSS('width', '320px');
+    await expect(sidebar(page)).toHaveCSS('width', '306px');
     const composer = workspace(page).getByRole('textbox', { name: '消息', exact: true });
     await composer.fill('保留这份草稿');
     const before = (await workspace(page).locator('.conversation-main').boundingBox())!;
     await drag(page, 110);
-    await expect(sidebar(page)).toHaveCSS('width', '430px');
-    await expect(separator(page)).toHaveAttribute('aria-valuenow', '430');
+    await expect(sidebar(page)).toHaveCSS('width', '416px');
+    await expect(separator(page)).toHaveAttribute('aria-valuenow', '416');
     const after = (await workspace(page).locator('.conversation-main').boundingBox())!;
     expect(after.width).toBeCloseTo(before.width - 110, 0); expect(after.x).toBeCloseTo(before.x + 110, 0);
     await expect(composer).toHaveValue('保留这份草稿');
@@ -116,17 +116,17 @@ test('desktop split drags both panes, bounds narrow windows, and resets on a fre
     await page.screenshot({ path: info.outputPath('desktop-resized.png') });
     for (const palette of ['cli', 'pixel']) {
       await page.evaluate(palette => { document.documentElement.dataset.palette = palette; }, palette);
-      await drag(page, 24); await expect(sidebar(page)).toHaveCSS('width', palette === 'cli' ? '454px' : '478px');
+      await drag(page, 24); await expect(sidebar(page)).toHaveCSS('width', palette === 'cli' ? '440px' : '464px');
     }
-    await drag(page, 400); await expect(sidebar(page)).toHaveCSS('width', '552px');
+    await drag(page, 400); await expect(sidebar(page)).toHaveCSS('width', '548px');
     await page.setViewportSize({ width: 800, height: 900 });
     await expect(sidebar(page)).toHaveCSS('width', '440px');
     expect((await workspace(page).locator('.conversation-main').boundingBox())!.width).toBeGreaterThanOrEqual(340);
-    await drag(page, -600); await expect(sidebar(page)).toHaveCSS('width', '272px');
-    await separator(page).dblclick(); await expect(sidebar(page)).toHaveCSS('width', '320px');
-    await page.setViewportSize({ width: 1600, height: 900 }); await expect(sidebar(page)).toHaveCSS('width', '336px');
-    await drag(page, 80); await expect(sidebar(page)).toHaveCSS('width', '416px');
-    await page.reload(); await expect(sidebar(page)).toHaveCSS('width', '336px');
+    await drag(page, -600); await expect(sidebar(page)).toHaveCSS('width', '268px');
+    await separator(page).dblclick(); await expect(sidebar(page)).toHaveCSS('width', '306px');
+    await page.setViewportSize({ width: 1600, height: 900 }); await expect(sidebar(page)).toHaveCSS('width', '322px');
+    await drag(page, 80); await expect(sidebar(page)).toHaveCSS('width', '402px');
+    await page.reload(); await expect(sidebar(page)).toHaveCSS('width', '322px');
     await expect(composer).toHaveValue('保留这份草稿');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
@@ -137,22 +137,22 @@ test('keyboard resizing, interrupted drags and mobile transitions keep the split
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve('dist') });
   try {
     await seed(hub, '键盘验收'); await pair(page, hub, '主机 A');
-    await separator(page).focus(); await page.keyboard.press('ArrowRight'); await expect(sidebar(page)).toHaveCSS('width', '328px');
-    await page.keyboard.press('Shift+ArrowLeft'); await expect(sidebar(page)).toHaveCSS('width', '296px');
-    await page.keyboard.press('Home'); await expect(sidebar(page)).toHaveCSS('width', '272px');
-    await page.keyboard.press('End'); await expect(sidebar(page)).toHaveCSS('width', '552px');
-    await page.keyboard.press('Enter'); await expect(sidebar(page)).toHaveCSS('width', '320px');
+    await separator(page).focus(); await page.keyboard.press('ArrowRight'); await expect(sidebar(page)).toHaveCSS('width', '314px');
+    await page.keyboard.press('Shift+ArrowLeft'); await expect(sidebar(page)).toHaveCSS('width', '282px');
+    await page.keyboard.press('Home'); await expect(sidebar(page)).toHaveCSS('width', '268px');
+    await page.keyboard.press('End'); await expect(sidebar(page)).toHaveCSS('width', '548px');
+    await page.keyboard.press('Enter'); await expect(sidebar(page)).toHaveCSS('width', '306px');
     await drag(page, 80, false); await page.keyboard.press('Escape'); await page.mouse.up();
-    await expect(sidebar(page)).toHaveCSS('width', '320px');
+    await expect(sidebar(page)).toHaveCSS('width', '306px');
     await drag(page, 80, false); await page.evaluate(() => window.dispatchEvent(new Event('blur'))); await page.mouse.up();
     expect(await page.evaluate(() => !!document.documentElement.dataset.sidebarResizing)).toBe(false);
-    await drag(page, 20); await expect(sidebar(page)).toHaveCSS('width', '420px');
+    await drag(page, 20); await expect(sidebar(page)).toHaveCSS('width', '406px');
     await drag(page, 20, false); await page.setViewportSize({ width: 390, height: 844 }); await page.mouse.up();
     await expect(workspace(page).locator('.sidebar-resize-handle')).toBeHidden();
     expect(await page.evaluate(() => !!document.documentElement.dataset.sidebarResizing)).toBe(false);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.setViewportSize({ width: 1360, height: 900 });
-    await expect(separator(page)).toBeVisible(); await separator(page).dblclick(); await expect(sidebar(page)).toHaveCSS('width', '320px');
+    await expect(separator(page)).toBeVisible(); await separator(page).dblclick(); await expect(sidebar(page)).toHaveCSS('width', '306px');
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -162,13 +162,13 @@ test('sidebar width follows this window across host and conversation switches', 
   const b = await HubServer.start({ stateDir: path.join(root, 'b'), origins: [a.url] });
   try {
     await seed(a, 'A 对话'); await seed(b, 'B 对话'); await pair(page, a, '主机 A');
-    await drag(page, 100); await expect(sidebar(page)).toHaveCSS('width', '420px');
-    await pair(page, b, '主机 B', true); await expect(sidebar(page)).toHaveCSS('width', '420px');
+    await drag(page, 100); await expect(sidebar(page)).toHaveCSS('width', '406px');
+    await pair(page, b, '主机 B', true); await expect(sidebar(page)).toHaveCSS('width', '406px');
     await setListOption(page, '按主机分组', true);
     await workspace(page).getByRole('region', { name: '主机：主机 A', exact: true }).getByRole('button', { name: /^A 对话/ }).click();
-    await expect(sidebar(page)).toHaveCSS('width', '420px');
-    await separator(page).dblclick(); await expect(sidebar(page)).toHaveCSS('width', '320px');
+    await expect(sidebar(page)).toHaveCSS('width', '406px');
+    await separator(page).dblclick(); await expect(sidebar(page)).toHaveCSS('width', '306px');
     await workspace(page).getByRole('region', { name: '主机：主机 B', exact: true }).getByRole('button', { name: /^B 对话/ }).click();
-    await expect(sidebar(page)).toHaveCSS('width', '320px');
+    await expect(sidebar(page)).toHaveCSS('width', '306px');
   } finally { await page.close(); await a.close(); await b.close(); await rm(root, { recursive: true, force: true }); }
 });

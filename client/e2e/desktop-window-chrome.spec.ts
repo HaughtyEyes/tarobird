@@ -23,8 +23,8 @@ async function pair(page: Page, hub: HubServer, name: string) {
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
 }
-// Electron trafficLightPosition 18,17 draws three 14px buttons from x 18 to 77, y 17 to 30.
-const controls = [[19, 18], [25, 24], [48, 24], [71, 24], [77, 30]] as const;
+// Electron trafficLightPosition 13,17 draws three 14px buttons from x 13 to 72, y 17 to 30.
+const controls = [[14, 18], [20, 24], [43, 24], [66, 24], [72, 30]] as const;
 const underControls = (page: Page) => page.evaluate(points => points.map(([x, y]) => document.elementFromPoint(x, y)?.closest("button,a,input,select,textarea,[role=button],[role=tab]")?.outerHTML.slice(0, 80) ?? null), controls);
 
 async function checkChatHeaderAlignment(page: Page) {
@@ -213,7 +213,7 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     await page.evaluate(() => { document.documentElement.dataset.windowChrome = "mac-overlay"; });
     // Wide: the lights sit in the brand row; the host filter and search start below it.
     expect(await underControls(page)).toEqual([null, null, null, null, null]);
-    expect(await brand.locator(":scope>*").first().evaluate(node => node.getBoundingClientRect().left)).toBeGreaterThanOrEqual(88);
+    expect(await brand.locator(":scope>*").first().evaluate(node => node.getBoundingClientRect().left)).toBeGreaterThanOrEqual(80);
     await checkChatHeaderAlignment(page);
     const rowBottom = await brand.evaluate(node => node.getBoundingClientRect().bottom);
     expect(await page.locator(".host-controls").filter({ visible: true }).first().evaluate(node => node.getBoundingClientRect().top)).toBeGreaterThanOrEqual(rowBottom);
@@ -225,7 +225,7 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     const back = page.getByRole("region", { name: "Team work" }).getByRole("button", { name: "返回聊天", exact: true });
     await expect(back).toBeVisible();
     expect(await underControls(page)).toEqual([null, null, null, null, null]);
-    expect(await back.evaluate(node => node.getBoundingClientRect().left)).toBeGreaterThanOrEqual(88);
+    expect(await back.evaluate(node => node.getBoundingClientRect().left)).toBeGreaterThanOrEqual(80);
     // In Electron the strip beside the lights moves the window like the bar; a modal suspends it.
     const strip = () => page.locator(".teamwork-shell").evaluate(node => getComputedStyle(node, "::before").getPropertyValue("app-region"));
     expect(await strip()).toBe("none");
@@ -241,7 +241,7 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     await bar.evaluate(node => { node.scrollLeft = node.scrollWidth; });
     expect(await bar.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
     expect(await underControls(page)).toEqual([null, null, null, null, null]);
-    expect(await bar.evaluate(node => node.getBoundingClientRect().left)).toBeGreaterThanOrEqual(88);
+    expect(await bar.evaluate(node => node.getBoundingClientRect().left)).toBeGreaterThanOrEqual(80);
     await bar.evaluate(node => { node.scrollLeft = 0; });
     await page.setViewportSize({ width: 1440, height: 900 });
     await back.click(); await expect(back).toHaveCount(0);
@@ -259,11 +259,11 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     await expect(separator).toHaveAttribute("aria-valuenow", "200");
     await expect(productName).toBeHidden();
     const team = brand.getByRole("button", { name: "打开 Team work", exact: true });
-    expect(await team.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(88);
+    expect(await team.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(80);
     await expect(team.locator(".teamwork-entry-label")).toBeVisible();
     const collapse = brand.getByRole("button", { name: "收起侧栏", exact: true });
     const toggle = await collapse.boundingBox();
-    expect(toggle!.x).toBeGreaterThanOrEqual(88);
+    expect(toggle!.x).toBeGreaterThanOrEqual(80);
     expect(toggle!.x + toggle!.width).toBeLessThanOrEqual((await team.boundingBox())!.x + 0.5);
     const right = await brand.locator(".sidebar-create-trigger").evaluate(el => el.getBoundingClientRect().right);
     expect(right).toBeLessThanOrEqual(await separator.evaluate(el => el.getBoundingClientRect().left));

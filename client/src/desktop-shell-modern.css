@@ -8,7 +8,8 @@
 @media (min-width: 761px) {
   /* ---------- 1. Semantic surface tokens (1:1 with approved E0 + D1-L1 mockups) ---------- */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] {
-    --modern-motion: 220ms cubic-bezier(0.2, 0.9, 0.25, 1);
+    --modern-ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+    --modern-motion: 220ms var(--modern-ease);
     --modern-board-radius: 14px;
     --modern-rail-solid: #f2f0ec;
     --modern-rail-bg: linear-gradient(180deg, #f3f1ed 0%, #f1efea 100%);
@@ -19,6 +20,7 @@
     --modern-rail-hover: rgba(0, 0, 0, 0.045);
     --modern-rail-active-bg: #ffffff;
     --modern-rail-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.04);
+    --modern-rail-avatar-border: rgba(0, 0, 0, 0.07);
     /* Outer backdrop stays pure white (var(--bg)) — zero beige/gray stripe beside the floating board. */
     --modern-shell-bg: var(--bg);
     --modern-list-bg: var(--sidebar-plane, var(--bg));
@@ -26,7 +28,8 @@
     --modern-board-border: rgba(0, 0, 0, 0.075);
     --modern-board-divider: #e8e8e8;
     --modern-board-shadow: 0 6px 24px -14px rgba(0, 0, 0, 0.12);
-    --modern-board-shadow-right: 4px 6px 24px -14px rgba(0, 0, 0, 0.12);
+    --modern-board-shadow-left: -3px 6px 24px -14px rgba(0, 0, 0, 0.12);
+    --modern-board-shadow-right: 3px 6px 24px -14px rgba(0, 0, 0, 0.12);
     --modern-seam-bg: rgba(255, 255, 255, 0.92);
     --modern-seam-border: rgba(0, 0, 0, 0.075);
     --modern-seam-ink: #a8a49e;
@@ -80,13 +83,15 @@
     --modern-rail-hover: rgba(255, 255, 255, 0.065);
     --modern-rail-active-bg: #262523;
     --modern-rail-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    --modern-rail-avatar-border: rgba(255, 255, 255, 0.1);
     --modern-shell-bg: var(--bg);
     --modern-list-bg: var(--bg);
     --modern-board-bg: #1a1a19;
     --modern-board-border: rgba(255, 255, 255, 0.09);
     --modern-board-divider: rgba(255, 255, 255, 0.08);
     --modern-board-shadow: 0 6px 24px -12px rgba(0, 0, 0, 0.46);
-    --modern-board-shadow-right: 4px 6px 24px -12px rgba(0, 0, 0, 0.42);
+    --modern-board-shadow-left: -3px 6px 24px -12px rgba(0, 0, 0, 0.44);
+    --modern-board-shadow-right: 3px 6px 24px -12px rgba(0, 0, 0, 0.42);
     --modern-seam-bg: #201f1d;
     --modern-seam-border: rgba(255, 255, 255, 0.12);
     --modern-seam-ink: #8e8a83;
@@ -123,13 +128,15 @@
       --modern-rail-hover: rgba(255, 255, 255, 0.065);
       --modern-rail-active-bg: #262523;
       --modern-rail-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+      --modern-rail-avatar-border: rgba(255, 255, 255, 0.1);
       --modern-shell-bg: var(--bg);
       --modern-list-bg: var(--bg);
       --modern-board-bg: #1a1a19;
       --modern-board-border: rgba(255, 255, 255, 0.09);
       --modern-board-divider: rgba(255, 255, 255, 0.08);
       --modern-board-shadow: 0 6px 24px -12px rgba(0, 0, 0, 0.46);
-      --modern-board-shadow-right: 4px 6px 24px -12px rgba(0, 0, 0, 0.42);
+      --modern-board-shadow-left: -3px 6px 24px -12px rgba(0, 0, 0, 0.44);
+      --modern-board-shadow-right: 3px 6px 24px -12px rgba(0, 0, 0, 0.42);
       --modern-seam-bg: #201f1d;
       --modern-seam-border: rgba(255, 255, 255, 0.12);
       --modern-seam-ink: #8e8a83;
@@ -173,6 +180,7 @@
     --modern-board-border: var(--border);
     --modern-board-divider: var(--border);
     --modern-board-shadow: none;
+    --modern-board-shadow-left: none;
     --modern-board-shadow-right: none;
     --modern-seam-bg: var(--bg);
     --modern-seam-border: var(--border-strong);
@@ -181,7 +189,7 @@
     --modern-filter-underline: var(--accent);
   }
 
-  /* ---------- 2. Outer shell canvas & modern two-column sidebar geometry (W1) ---------- */
+  /* ---------- 2. Outer shell canvas & modern two-column sidebar geometry (W1 = 306px) ---------- */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) {
     background: var(--modern-shell-bg);
   }
@@ -191,9 +199,10 @@
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]) {
-    --desktop-rail-width: 72px;
-    --modern-list-pad-left: 10px;
-    --desktop-sidebar-default: calc(248px + var(--desktop-rail-width));
+    --desktop-rail-open-width: 68px;
+    --desktop-rail-width: 68px;
+    --modern-list-pad-left: 9px;
+    --desktop-sidebar-default: calc(238px + var(--desktop-rail-width));
     display: flex;
     flex-direction: row;
     padding: 0;
@@ -206,15 +215,25 @@
     );
   }
 
+  /* Smoothly glide outer sidebar & floating board ONLY during rail collapse/expand (splitter drag stays 0ms instant). */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-animating] {
+    transition: width var(--modern-motion);
+  }
+
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]) {
-    /* Clears native macOS traffic lights (x = 18..77) completely inside the rail. */
-    --desktop-rail-width: 88px;
+    --desktop-rail-open-width: 76px;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]):not([data-rail-collapsed="true"]) {
+    /* Clears native macOS traffic lights (x = 13..72) inside the 76px rail; 76 + 230 = 306px W1 total. */
+    --desktop-rail-width: 76px;
+    --desktop-sidebar-default: calc(230px + var(--desktop-rail-width));
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-collapsed="true"] {
     --desktop-rail-width: 0px;
     --modern-list-pad-left: 16px;
-    --desktop-sidebar-default: 272px;
+    --desktop-sidebar-default: 264px;
   }
 
   /* ---------- 3. Leftmost Vertical Navigation Rail (E0) ---------- */
@@ -242,13 +261,16 @@
     background: var(--modern-rail-bg);
     border-right: 1px solid var(--modern-rail-border);
     opacity: 1;
-    transition: opacity 150ms ease;
+    transform: translateX(0);
+    transition: opacity 130ms ease-out 45ms, transform var(--modern-motion), border-right-color 140ms ease 40ms;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-nav-rail-wrap.is-collapsed > .desktop-nav-rail {
     opacity: 0;
+    transform: translateX(-14px);
     border-right-color: transparent;
     pointer-events: none;
+    transition: opacity 115ms ease-out, transform var(--modern-motion), border-right-color 110ms ease;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-nav-rail-drag {
@@ -260,8 +282,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    padding: 2px 7px 0;
+    gap: 3.5px;
+    width: var(--desktop-rail-open-width);
+    padding: 2px 5px 0;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
@@ -276,25 +299,29 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3.5px;
+    gap: 3px;
     width: 100%;
-    max-width: 64px;
+    max-width: 56px;
     min-width: 0;
-    padding: 7px 2px;
+    padding: 6.5px 2px;
     border: 0;
-    border-radius: 11px;
+    border-radius: 10px;
     background: transparent;
     color: var(--modern-rail-muted);
-    font-size: 10.2px;
+    font-size: 10px;
     font-weight: 500;
     line-height: 1.15;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
     transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  }
+
+  :root[data-window-chrome=mac-overlay]:not([data-window-fullscreen]):not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item {
+    max-width: 58px;
   }
 
   :root[lang^="ja"]:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item,
   :root[lang^="en"]:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item {
-    font-size: 10px;
+    font-size: 9.7px;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item > svg {
@@ -352,6 +379,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: 10px;
+    width: var(--desktop-rail-open-width);
     height: auto;
     margin: 0;
     padding: 8px 6px 12px;
@@ -389,7 +417,8 @@
     height: 30px;
     border-radius: 50%;
     background: var(--modern-rail-active-bg);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+    border: 1px solid var(--modern-rail-avatar-border);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-avatar-fallback {
@@ -446,18 +475,30 @@
     background: var(--modern-seam-bg);
     color: var(--modern-seam-ink);
     box-shadow: none;
-    transition: opacity 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 110ms ease-out 110ms, visibility 0s linear 0s, width 140ms ease, height 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-nav-rail-wrap.is-collapsed > .desktop-rail-seam-toggle {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 55ms ease-out, visibility 0s linear 55ms;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-seam-toggle:hover,
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-seam-toggle:focus-visible {
+    width: 12px;
+    height: 26px;
+    right: -6.5px;
     background: var(--modern-seam-bg);
     color: var(--modern-seam-ink-hover);
     border-color: var(--border-strong);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.14);
   }
 
-  /* Left-edge restore handle in State 2 (C1 -> E0): completely invisible at rest (零灰耳), reveals gently on hover/focus */
+  /* Left-edge restore handle in State 2 (C1 -> E0): softly visible at rest inside the 16px breathing gutter */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-edge-restore {
     position: absolute;
     top: 50%;
@@ -467,26 +508,26 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 11px;
-    height: 24px;
+    width: 10px;
+    height: 22px;
     padding: 0 1px 0 0;
     border: 1px solid var(--modern-seam-border);
     border-left: 0;
     border-radius: 0 999px 999px 0;
     background: var(--modern-seam-bg);
     color: var(--modern-seam-ink);
-    opacity: 0;
-    transition: opacity 160ms ease, width 150ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+    opacity: 1;
+    transition: opacity 140ms ease, width 140ms ease, height 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-edge-restore:hover,
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-edge-restore:focus-visible {
-    opacity: 1;
     width: 13px;
+    height: 26px;
     background: var(--modern-seam-bg);
     color: var(--modern-seam-ink-hover);
     border-color: var(--border-strong);
-    box-shadow: 1px 1px 4px rgba(0, 0, 0, 0.08);
+    box-shadow: 1px 2px 8px -2px rgba(0, 0, 0, 0.14);
   }
 
   /* ---------- 4. Pure-White Conversation List Column ---------- */
@@ -497,9 +538,24 @@
     flex: 1 1 auto;
     min-width: 0;
     height: 100%;
-    padding: 0 8px 0 var(--modern-list-pad-left);
+    padding: 0 7px 0 var(--modern-list-pad-left);
     background: var(--modern-list-bg, var(--sidebar-plane, var(--bg)));
     transition: padding-left var(--modern-motion);
+  }
+
+  /* Keep Bot name & model icon visible at compact W1 width (230-238px -> 214-222px container), still yielding below 204px (Home min width). */
+  @container (min-width: 204px) and (max-width: 220px) {
+    :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .conversation-inbox .inbox-row-bot {
+      display: flex;
+    }
+    :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .conversation-inbox .inbox-row-model {
+      display: inline-flex;
+    }
+    :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern]:not([data-model-icons=hidden]) .sidebar.is-modern-sidebar .conversation-inbox .conversation-row:has(.inbox-row-model) {
+      --inbox-model-space: 15px;
+      --inbox-time-width: min(5.5ch, 3.1em);
+      --inbox-time-height: 1.5em;
+    }
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-list-context {
@@ -509,15 +565,74 @@
 
   /* Top 48px header inside list column */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand {
+    position: relative;
     height: var(--conversation-bar-height, 48px);
     flex: 0 0 var(--conversation-bar-height, 48px);
     padding: 0 2px;
     gap: 2px;
+    transition: padding-left var(--modern-motion);
   }
 
   /* State 2 (C1) on macOS overlay reserves traffic-light space at top-left */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .sidebar.is-modern-sidebar[data-rail-collapsed="true"] > .sidebar-list-column > .brand {
     padding-left: calc(var(--window-controls-width) - var(--modern-list-pad-left));
+  }
+
+  /* Choreographed 220ms E0 <-> C1 header/footer crossfade (0-60ms ghost exit, 105-220ms staggered entrance) */
+  @keyframes modern-ghost-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+  @keyframes modern-enter-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes modern-footer-rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes modern-menu-spring {
+    from { opacity: 0; transform: translateY(-5px) scale(0.95); }
+    to { opacity: 1; transform: none; }
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .modern-brand-ghost {
+    position: absolute;
+    inset-block: 0;
+    left: 2px;
+    display: inline-flex;
+    align-items: center;
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
+    animation: modern-ghost-out 60ms ease-out forwards;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .modern-brand-ghost-c1 {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .modern-brand-ghost-c1 {
+    left: calc(var(--window-controls-width) - 16px);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar[data-rail-animating="collapsing"] .sidebar-list-column > .brand > :is(.desktop-view-title, .desktop-c1-actions) {
+    animation: modern-enter-fade 115ms var(--modern-ease) 105ms both;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar[data-rail-animating="collapsing"] .sidebar-list-column > .sidebar-footer {
+    animation: modern-footer-rise 115ms var(--modern-ease) 105ms both;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar[data-rail-animating="collapsing"] .desktop-rail-edge-restore {
+    animation: modern-enter-fade 110ms ease-out 110ms both;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar[data-rail-animating="expanding"] .sidebar-list-column > .brand > :is(.wordmark, .sidebar-toggle, .sidebar-create-trigger) {
+    animation: modern-enter-fade 120ms var(--modern-ease) 100ms both;
   }
 
   /* Bird mascot beside TaroBird in State 1 */
@@ -587,6 +702,11 @@
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-trigger > svg {
     flex: none;
     color: var(--muted);
+    transition: transform 180ms var(--modern-ease);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-trigger[aria-expanded=true] > svg {
+    transform: rotate(180deg);
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-label {
@@ -597,6 +717,7 @@
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-menu {
     min-width: 172px;
+    animation: modern-menu-spring 160ms var(--modern-ease) both;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-check {
@@ -717,16 +838,31 @@
 
   /* State 2 (C1) whisper-light borderless footer (Avatar + 🟢 hostName ⇅ + ⚙; no host count text) */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer {
-    height: 44px;
+    height: 42px;
     margin: 4px 0 0;
     padding: 0 2px 6px;
-    gap: 4px;
+    gap: 2px;
     border-top: 0;
     background: transparent;
   }
 
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer > [data-settings-entry="profile"] {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer > [data-settings-entry="profile"] .profile-avatar {
+    width: 22px !important;
+    height: 22px !important;
+  }
+
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer .workspace-trigger {
-    min-height: 30px;
+    flex: 0 1 auto;
+    margin-right: auto;
+    gap: 5px;
+    min-height: 28px;
     padding: 4px 6px;
     border-radius: 8px;
     background: transparent;
@@ -737,6 +873,10 @@
     background: var(--hover);
   }
 
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer .workspace-trigger-text {
+    flex: 0 1 auto;
+  }
+
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer .workspace-trigger-text > small {
     display: none;
   }
@@ -745,6 +885,23 @@
     font-size: 12px;
     font-weight: 500;
     color: var(--muted);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer > [data-settings-entry="settings"] {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 7px;
+    color: var(--muted);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer > [data-settings-entry="settings"] > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer > [data-settings-entry="settings"]:hover:not(:disabled) {
+    color: var(--text);
   }
 
   /* Keep splitter hairline invisible at rest; accent bar appears only on hover/drag */
@@ -767,10 +924,28 @@
     margin: 8px;
   }
 
-  /* Zero ├ / ┼ crosshairs: remove horizontal bottom rules under headers */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .host-workspace > .app-shell:not(.conversation-pane).is-sidebar-collapsed > .conversation-main > .conversation-header {
+    padding-left: calc(var(--window-controls-width) - 4px);
+  }
+
+  /* Zero ├ / ┼ crosshairs: remove horizontal bottom rules under headers & add 14px soft top fade veil */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .conversation-main > .conversation-header {
+    position: relative;
+    z-index: 3;
     border-bottom-color: transparent;
-    background: transparent;
+    background: var(--modern-board-bg);
+  }
+
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern]:not([data-palette=cli]) .app-shell:not(.conversation-pane) > .conversation-main > .conversation-header:not(:has(+ .group-topic-navigation))::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    height: 14px;
+    background: linear-gradient(180deg, var(--modern-board-bg) 0%, transparent 100%);
+    pointer-events: none;
+    z-index: 3;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .conversation-workspace-rail > .workspace-rail-header {
@@ -784,6 +959,7 @@
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
     border-right: 0;
+    box-shadow: var(--modern-board-shadow-left);
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > :is(.conversation-workspace-rail, .conversation-side-panel, .conversation-details):not([hidden]) {
@@ -824,24 +1000,41 @@
 }
 
 @media (min-width: 1500px) {
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]) {
-    --desktop-sidebar-default: calc(264px + var(--desktop-rail-width));
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]):not([data-rail-collapsed="true"]) {
+    --desktop-sidebar-default: calc(254px + var(--desktop-rail-width));
+  }
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]):not([data-rail-collapsed="true"]) {
+    --desktop-sidebar-default: calc(246px + var(--desktop-rail-width));
   }
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-collapsed="true"] {
-    --desktop-sidebar-default: 288px;
+    --desktop-sidebar-default: 280px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(
+    .sidebar.is-modern-sidebar,
     .desktop-nav-rail-wrap,
     .desktop-nav-rail,
     .sidebar-list-column,
+    .sidebar-list-column > .brand,
     .desktop-rail-item,
     .desktop-rail-seam-toggle,
-    .desktop-rail-edge-restore
+    .desktop-rail-edge-restore,
+    .desktop-view-title-trigger > svg,
+    .desktop-view-title-menu,
+    .modern-brand-ghost,
+    .sidebar.is-modern-sidebar[data-rail-animating] .desktop-view-title,
+    .sidebar.is-modern-sidebar[data-rail-animating] .desktop-c1-actions,
+    .sidebar.is-modern-sidebar[data-rail-animating] .sidebar-footer,
+    .sidebar.is-modern-sidebar[data-rail-animating] .wordmark,
+    .sidebar.is-modern-sidebar[data-rail-animating] .sidebar-toggle,
+    .sidebar.is-modern-sidebar[data-rail-animating] .sidebar-create-trigger
   ) {
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
   }
 }
 

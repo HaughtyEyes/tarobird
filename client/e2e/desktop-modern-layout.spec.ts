@@ -13,8 +13,8 @@ test.use({ serviceWorkers: "block" });
 const workspace = (page: Page) => page.locator(".host-workspace:not([hidden])");
 const sidebar = (page: Page) => workspace(page).locator(".sidebar");
 
-// Electron macOS trafficLightPosition 18,17 occupies x 18..77, y 17..30.
-const macControls = [[19, 18], [25, 24], [48, 24], [71, 24], [77, 30]] as const;
+// Electron macOS trafficLightPosition 13,17 occupies x 13..72, y 17..30.
+const macControls = [[14, 18], [20, 24], [43, 24], [66, 24], [72, 30]] as const;
 const hitsUnderMacControls = (page: Page) =>
   page.evaluate(points =>
     points.map(([x, y]) =>
@@ -95,16 +95,20 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       delete document.documentElement.dataset.desktopEngine;
       document.documentElement.dataset.windowChrome = "mac-overlay";
     });
-    await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(88);
+    await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(76);
+    await expect.poll(() => sidebar(page).evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(306);
     expect(await hitsUnderMacControls(page)).toEqual([null, null, null, null, null]);
 
     // 3. State 1 -> State 2 (C1): collapse leftmost nav rail via mid-seam button.
     await sidebar(page).getByRole("button", { name: "收起左侧导航栏", exact: true }).click();
     await expect(sidebar(page)).toHaveAttribute("data-rail-collapsed", "true");
     await expect(sidebar(page).locator(".desktop-view-title-trigger")).toBeVisible();
+    await expect(sidebar(page).locator(".desktop-rail-edge-restore")).toBeVisible();
+    await expect(sidebar(page).locator(".desktop-rail-edge-restore")).toHaveCSS("opacity", "1");
     await expect(sidebar(page).locator(".desktop-c1-teamwork")).toBeVisible();
     await expect(sidebar(page).locator(".desktop-c1-teamwork .teamwork-entry-label")).toHaveCount(0);
     await expect(sidebar(page).locator(".sidebar-list-column > .sidebar-footer")).toBeVisible();
+    await expect.poll(() => sidebar(page).evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(264);
     expect(await hitsUnderMacControls(page)).toEqual([null, null, null, null, null]);
 
     // Switch views via the borderless C1 title dropdown.

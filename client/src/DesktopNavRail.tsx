@@ -69,7 +69,7 @@ export function DesktopNavRail({
             aria-pressed={listed("conversations")}
             onClick={() => choose("conversations")}
           >
-            <MessagesSquare size={16} strokeWidth={1.85} aria-hidden="true"/>
+            <MessagesSquare size={15} strokeWidth={1.85} aria-hidden="true"/>
             <span>{t("按对话")}</span>
           </button>
           <button
@@ -80,7 +80,7 @@ export function DesktopNavRail({
             aria-pressed={listed("bots")}
             onClick={() => choose("bots")}
           >
-            <Bot size={16} strokeWidth={1.85} aria-hidden="true"/>
+            <Bot size={15} strokeWidth={1.85} aria-hidden="true"/>
             <span>{t("按 Bot")}</span>
           </button>
           <button
@@ -91,7 +91,7 @@ export function DesktopNavRail({
             aria-pressed={listed("recent")}
             onClick={() => choose("recent")}
           >
-            <History size={16} strokeWidth={1.85} aria-hidden="true"/>
+            <History size={15} strokeWidth={1.85} aria-hidden="true"/>
             <span>{t("最近")}</span>
           </button>
 
@@ -106,7 +106,7 @@ export function DesktopNavRail({
               title={adhd?.active && adhd.disabled ? adhd.reason : t("对话全览")}
               onClick={overview.open}
             >
-              <LayoutGrid size={16} strokeWidth={1.85} aria-hidden="true"/>
+              <LayoutGrid size={15} strokeWidth={1.85} aria-hidden="true"/>
               <span>{t("全览")}</span>
             </button>
           )}
@@ -120,7 +120,7 @@ export function DesktopNavRail({
               title={adhd.reason ?? "ADHD"}
               onClick={adhd.open}
             >
-              <PanelsTopLeft size={16} strokeWidth={1.85} aria-hidden="true"/>
+              <PanelsTopLeft size={15} strokeWidth={1.85} aria-hidden="true"/>
               <span>ADHD</span>
             </button>
           )}
@@ -133,7 +133,7 @@ export function DesktopNavRail({
               disabled={teamwork.disabled}
               onClick={teamwork.open}
             >
-              <TeamworkFlowGlyph size={16}/>
+              <TeamworkFlowGlyph size={15}/>
               <span>TeamWork</span>
             </button>
           )}
@@ -182,23 +182,24 @@ export function DesktopNavRail({
             title={updateReady ? t("设置（TaroBird {0} 已下载）", updateState.nextVersion ?? "") : t("设置")}
             onClick={event => { event.currentTarget.focus(); openTool("settings"); }}
           >
-            <Settings size={18} strokeWidth={1.85}/>
+            <Settings size={16} strokeWidth={1.75}/>
             {updateReady && <i className="update-ready-dot" aria-hidden="true"/>}
           </button>
         </div>
       </nav>
 
-      {!collapsed && (
-        <button
-          type="button"
-          className="desktop-rail-seam-toggle"
-          aria-label={t("收起左侧导航栏")}
-          title={t("收起左侧导航栏")}
-          onClick={onCollapse}
-        >
-          <ChevronLeft size={8} strokeWidth={2.3} aria-hidden="true"/>
-        </button>
-      )}
+      <button
+        type="button"
+        className="desktop-rail-seam-toggle"
+        aria-label={t("收起左侧导航栏")}
+        title={t("收起左侧导航栏")}
+        aria-hidden={collapsed || undefined}
+        tabIndex={collapsed ? -1 : undefined}
+        inert={collapsed || undefined}
+        onClick={onCollapse}
+      >
+        <ChevronLeft size={8} strokeWidth={2.3} aria-hidden="true"/>
+      </button>
     </div>
   );
 }
