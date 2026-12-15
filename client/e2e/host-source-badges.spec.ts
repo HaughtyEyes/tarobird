@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
+import { mobileHome, openMobileSearch } from "./fixtures/mobile.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { createServer } from "./fixtures/vite.js";
 
@@ -122,10 +123,24 @@ test("source hosts stay on the right and same-name rows keep their owner across 
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await workspace(page).getByRole("button", { name: "打开会话列表", exact: true }).click();
     }
+    // Mixed search results still need a source for each of the two identical Bot names.
+    const home = mobileHome(page);
+    await openMobileSearch(page);
+    await home.getByLabel("查找会话或 Bot", { exact: true }).fill("同名助手");
+    for (const name of hostNames) {
+      const result = home.locator(".mh-bot-main").filter({ has: page.locator(".host-source-badge", { hasText: name }) });
+      await bounded(result, result.locator(".host-source-badge"));
+    }
+    await home.getByRole("button", { name: "关闭搜索", exact: true }).click();
     await workspace(page).locator('.mh-tabbar').getByRole("button", { name: "Bot", exact: true }).click();
     for (const name of hostNames) {
-      const row = workspace(page).locator('.mh-bot-main').filter({ has: page.locator(".host-source-badge", { hasText: name }) });
-      await bounded(row, row.locator(".host-source-badge"));
+      const section = home.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) });
+      await expect(section.locator(".mh-section-title")).toHaveText(name);
+      const row = section.locator(".mh-bot-main");
+      await expect(row).toContainText("同名助手");
+      await expect(row.locator(".host-source-badge")).toHaveCount(0);
+      await expect(row).not.toContainText(name);
+      expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }
     await page.screenshot({ path: info.outputPath("phone-host-sources.png") });
   } finally { await page.close(); await Promise.all([a.close(), b.close(), vite.close()]); await rm(root, { recursive: true, force: true }); }
