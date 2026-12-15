@@ -3140,7 +3140,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
         {createMenuNode}
       </div>
       {sidebarSearchAndList}
-      {railCollapsed ? <WorkspaceFooter collapsedRail hostName={hostName} status={state.status} userId={state.user?.id} archivedCount={archivedChats.length} menuId={`${menuId}-workspace`} menuOpen={menu === "workspace"} trigger={workspaceTrigger} toggleMenu={() => toggleMenu("workspace")} closeMenu={closeMenu} hosts={workspaceHostEntries} selectHost={selectWorkspaceHost} resourcesAvailable={desktopResourcesAvailable} usageAvailable={!!openUsageOverview} open={openWorkspaceTool} updateStatusVisible={updateFooterVisible}/> : (updateFooterVisible && <DesktopUpdateSidebarStatus onOpenSettings={() => openWorkspaceTool("settings")}/>)}
+      {railCollapsed ? <WorkspaceFooter hostName={hostName} status={state.status} userId={state.user?.id} archivedCount={archivedChats.length} menuId={`${menuId}-workspace`} menuOpen={menu === "workspace"} trigger={workspaceTrigger} toggleMenu={() => toggleMenu("workspace")} closeMenu={closeMenu} hosts={workspaceHostEntries} selectHost={selectWorkspaceHost} resourcesAvailable={desktopResourcesAvailable} usageAvailable={!!openUsageOverview} open={openWorkspaceTool} updateStatusVisible={updateFooterVisible}/> : (updateFooterVisible && <DesktopUpdateSidebarStatus onOpenSettings={() => openWorkspaceTool("settings")}/>)}
     </div>
   </Sidebar> : <Sidebar shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}><div className={compactDesktopTitle ? "brand desktop-chat-brand" : "brand"}>
     <BrandName/>

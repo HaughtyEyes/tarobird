@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { Activity, Archive, BarChart3, CalendarClock, Check, ChevronDown, ChevronsUpDown, Cpu, FolderOpen, Plug, Settings } from "lucide-react";
+import { Activity, Archive, BarChart3, CalendarClock, Check, ChevronsUpDown, Cpu, FolderOpen, Plug, Settings } from "lucide-react";
 import { Avatar } from "./Avatar.js";
 import { DesktopMenu } from "./DesktopMenu.js";
 import { DesktopUpdateSidebarStatus, useDesktopUpdateState } from "./DesktopUpdates.js";
@@ -65,31 +65,19 @@ type Props = {
   hosts?: WorkspaceHostEntry[]; selectHost?: (id: string) => void;
   /** True only in the currently visible desktop sidebar so hidden host workspaces don't duplicate status regions. */
   updateStatusVisible?: boolean;
-  collapsedRail?: boolean;
 };
 
 /** One footer for the ordinary inbox and ADHD; actions retain their owning host. */
-export function WorkspaceFooter({ hostName, status, userId, archivedCount, menuId, menuOpen, trigger, toggleMenu, closeMenu, open, resourcesAvailable, usageAvailable, hosts, selectHost, updateStatusVisible = true, collapsedRail = false }: Props) {
+export function WorkspaceFooter({ hostName, status, userId, archivedCount, menuId, menuOpen, trigger, toggleMenu, closeMenu, open, resourcesAvailable, usageAvailable, hosts, selectHost, updateStatusVisible = true }: Props) {
   useLocale();
   const updateState = useDesktopUpdateState();
   const updateReady = isDesktop() && updateState.phase === "ready";
   const statusLabel = workspaceStatusLabel(status);
-  const dot = <i className={`status-dot ${status}`} aria-hidden="true"/>;
-  const dotOnAvatar = collapsedRail && !!userId;
   return <>
     {updateStatusVisible && <DesktopUpdateSidebarStatus onOpenSettings={() => open("settings")}/>}
     <div className="sidebar-footer">
-      {userId && <button className="icon-button" data-settings-entry="profile" aria-label={t("个人头像")} title={t("个人头像")} onClick={event => { event.currentTarget.focus(); open("profile"); }}>
-        <Avatar kind="user" id={userId} name={t("我")} size={26}/>
-        {dotOnAvatar && dot}
-      </button>}
-      <button ref={trigger} className="workspace-trigger" aria-label={t("工作台：{0}，{1}", hostName, statusLabel)} aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined} onClick={toggleMenu}>
-        <span className="workspace-trigger-text">
-          {!collapsedRail && <small>{t("工作台")}</small>}
-          <span>{!dotOnAvatar && dot}<span>{hostName}</span></span>
-        </span>
-        {collapsedRail ? <ChevronDown size={13} aria-hidden="true"/> : <ChevronsUpDown size={14}/>}
-      </button>
+      {userId && <button className="icon-button" data-settings-entry="profile" aria-label={t("个人头像")} title={t("个人头像")} onClick={event => { event.currentTarget.focus(); open("profile"); }}><Avatar kind="user" id={userId} name={t("我")} size={26}/></button>}
+      <button ref={trigger} className="workspace-trigger" aria-label={t("工作台：{0}，{1}", hostName, statusLabel)} aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined} onClick={toggleMenu}><span className="workspace-trigger-text"><small>{t("工作台")}</small><span><i className={`status-dot ${status}`}/><span>{hostName}</span></span></span><ChevronsUpDown size={14}/></button>
       <WorkspaceMenu hostName={hostName} status={status} archivedCount={archivedCount} menuId={menuId} menuOpen={menuOpen} trigger={trigger} closeMenu={closeMenu} open={open} resourcesAvailable={resourcesAvailable} usageAvailable={usageAvailable} hosts={hosts} selectHost={selectHost}/>
       <button className={`icon-button${updateReady ? " has-update-ready" : ""}`} data-settings-entry="settings" data-update-ready={updateReady ? "true" : undefined} aria-label={t("设置")} title={updateReady ? t("设置（TaroBird {0} 已下载）", updateState.nextVersion ?? "") : t("设置")} onClick={event => { event.currentTarget.focus(); open("settings"); }}><Settings size={19}/>{updateReady && <i className="update-ready-dot" aria-hidden="true"/>}</button>
     </div>
