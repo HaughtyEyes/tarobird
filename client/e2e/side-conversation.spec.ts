@@ -131,6 +131,8 @@ test("side file picker keeps attachment-only drafts on navigation and sends real
     const chooser = page.waitForEvent("filechooser"); await panel.getByRole("button", { name: "添加侧边附件", exact: true }).click();
     await (await chooser).setFiles({ name: "side-note.txt", mimeType: "text/plain", buffer: bytes });
     await expect(panel.getByRole("region", { name: "待发送的附件" })).toContainText("side-note.txt");
+    await expect(panel.locator(".attachment-draft").getByRole("button", { name: "添加", exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "添加侧边附件", exact: true })).toBeEnabled();
     await input.press("Escape"); await expect(panel).toBeVisible();
     await page.setViewportSize({ width: 1000, height: 480 }); await input.fill("较长的附件说明\n".repeat(18));
     await expect(panel.locator(".side-footnote")).toBeInViewport({ ratio: 1 });

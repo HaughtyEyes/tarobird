@@ -278,7 +278,17 @@ test("desktop and phone compose text, pictures and documents together and synchr
       ]);
       const previews = sender.getByRole("region", { name: "待发送的附件", exact: true });
       await expect(previews.locator("img")).toHaveCount(2); await previews.getByRole("button", { name: "移除 临时文件.txt", exact: true }).click();
-      await sender.locator('input[type="file"][multiple]').setInputFiles({ name: `${name}说明.txt`, mimeType: "text/plain", buffer: Buffer.from(`${name}附件中的完整内容`) });
+      const add = previews.getByRole("button", { name: "添加", exact: true });
+      const note = { name: `${name}说明.txt`, mimeType: "text/plain", buffer: Buffer.from(`${name}附件中的完整内容`) };
+      if (name === "电脑") {
+        await expect(add).toHaveCount(0);
+        const chooser = sender.waitForEvent("filechooser");
+        await sender.getByRole("button", { name: "添加文件", exact: true }).click();
+        await (await chooser).setFiles(note);
+      } else {
+        await expect(add).toBeVisible();
+        await sender.locator('input[type="file"][multiple]').setInputFiles(note);
+      }
       if (name === "手机") await sender.getByRole("textbox", { name: "消息", exact: true }).fill(text);
       await expect(sender.getByRole("textbox", { name: "消息", exact: true })).toHaveValue(text);
       await expect(previews).toContainText("3 个附件");
