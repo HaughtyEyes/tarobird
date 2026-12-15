@@ -3096,7 +3096,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       selectHost={selectWorkspaceHost}
     />
     <div className="sidebar-list-column">
-      {railCollapsed && <button type="button" className="desktop-rail-edge-restore" aria-label={t("展开左侧导航栏")} title={t("展开左侧导航栏")} onClick={() => setRailCollapsed(false)}><ChevronRight size={10} strokeWidth={2.2} aria-hidden="true"/></button>}
+      {railCollapsed && <button type="button" className="desktop-rail-edge-restore" aria-label={t("展开左侧导航栏")} title={t("展开左侧导航栏")} onClick={() => setRailCollapsed(false)}><ChevronRight size={8} strokeWidth={2.3} aria-hidden="true"/></button>}
       <div className={compactDesktopTitle ? "brand desktop-chat-brand" : "brand"}>
         {railCollapsed ? <DesktopViewTitleMenu layout={preferences.sidebarLayout} changeLayout={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })} adhd={sidebarAdhdConfig} onExpandRail={() => setRailCollapsed(false)}/> : <BrandName mascot/>}
         {!railCollapsed && compactDesktopTitle && collapseSidebarButton}

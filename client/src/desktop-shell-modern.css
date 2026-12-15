@@ -6,44 +6,45 @@
    ========================================================================== */
 
 @media (min-width: 761px) {
-  /* ---------- 1. Semantic surface tokens (Light, Dark, System Dark, Accents) ---------- */
+  /* ---------- 1. Semantic surface tokens (1:1 with approved E0 + D1-L1 mockups) ---------- */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] {
     --modern-motion: 220ms cubic-bezier(0.2, 0.9, 0.25, 1);
     --modern-board-radius: 14px;
-    --modern-rail-bg: linear-gradient(180deg, #f3f1ed 0%, #f1efea 100%);
     --modern-rail-solid: #f2f0ec;
-    --modern-rail-border: rgba(24, 22, 18, 0.06);
-    --modern-rail-divider: rgba(24, 22, 18, 0.08);
+    --modern-rail-bg: linear-gradient(180deg, #f3f1ed 0%, #f1efea 100%);
+    --modern-rail-border: rgba(0, 0, 0, 0.055);
+    --modern-rail-divider: rgba(0, 0, 0, 0.08);
     --modern-rail-ink: #171717;
-    --modern-rail-muted: #6e6a64;
-    --modern-rail-hover: rgba(24, 22, 18, 0.048);
+    --modern-rail-muted: #5c5852;
+    --modern-rail-hover: rgba(0, 0, 0, 0.045);
     --modern-rail-active-bg: #ffffff;
-    --modern-rail-active-shadow: 0 1px 3px rgba(24, 22, 18, 0.075), 0 0 0 0.5px rgba(24, 22, 18, 0.06);
-    --modern-shell-bg: #f8f7f5;
+    --modern-rail-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.04);
+    /* Outer backdrop stays pure white (var(--bg)) — zero beige/gray stripe beside the floating board. */
+    --modern-shell-bg: var(--bg);
+    --modern-list-bg: var(--sidebar-plane, var(--bg));
     --modern-board-bg: var(--bg);
-    --modern-board-border: rgba(24, 22, 18, 0.075);
-    --modern-board-divider: #ebebea;
-    --modern-board-shadow: 0 1px 2px rgba(24, 22, 18, 0.03), 0 6px 20px -10px rgba(24, 22, 18, 0.08);
-    --modern-board-shadow-right: 1px 1px 2px rgba(24, 22, 18, 0.025), 4px 6px 18px -10px rgba(24, 22, 18, 0.07);
-    --modern-seam-bg: #ffffff;
-    --modern-seam-border: rgba(24, 22, 18, 0.085);
+    --modern-board-border: rgba(0, 0, 0, 0.075);
+    --modern-board-divider: #e8e8e8;
+    --modern-board-shadow: 0 6px 24px -14px rgba(0, 0, 0, 0.12);
+    --modern-board-shadow-right: 4px 6px 24px -14px rgba(0, 0, 0, 0.12);
+    --modern-seam-bg: rgba(255, 255, 255, 0.92);
+    --modern-seam-border: rgba(0, 0, 0, 0.075);
     --modern-seam-ink: #a8a49e;
     --modern-seam-ink-hover: #57534e;
-    --modern-filter-underline: #171717;
+    --modern-filter-underline: var(--mono-signal, var(--accent));
   }
 
   /* Mono accent harmonization (Light) */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-palette=mono][data-mono-accent=none],
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-palette=mono][data-mono-accent=graphite] {
-    --modern-rail-bg: #f3f3f3;
     --modern-rail-solid: #f3f3f3;
-    --modern-shell-bg: #f7f7f7;
-    --modern-rail-muted: #666666;
+    --modern-rail-bg: #f3f3f3;
+    --modern-rail-muted: #606060;
+    --modern-filter-underline: #171717;
   }
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-palette=mono][data-mono-accent]:not([data-mono-accent=none],[data-mono-accent=warm-gray],[data-mono-accent=graphite]) {
     --modern-rail-solid: color-mix(in srgb, var(--mono-mark) 10%, #f4f4f3);
     --modern-rail-bg: linear-gradient(180deg, color-mix(in srgb, var(--mono-mark) 11%, #f5f5f4) 0%, color-mix(in srgb, var(--mono-mark) 9%, #f2f2f1) 100%);
-    --modern-shell-bg: color-mix(in srgb, var(--mono-mark) 5%, #f8f8f7);
     --modern-filter-underline: var(--mono-signal, var(--text));
   }
 
@@ -58,7 +59,7 @@
     --modern-rail-hover: var(--canvas-hover);
     --modern-rail-active-bg: var(--raised);
     --modern-rail-active-shadow: var(--elev-1);
-    --modern-shell-bg: color-mix(in srgb, var(--canvas) 72%, var(--bg));
+    --modern-shell-bg: var(--bg);
     --modern-board-border: var(--border);
     --modern-board-divider: var(--border);
     --modern-seam-bg: var(--raised);
@@ -68,39 +69,39 @@
     --modern-filter-underline: var(--accent);
   }
 
-  /* Dark mode (explicit dark): coherent 3-step charcoal elevation (rail/frame -> list -> lifted board) */
+  /* Dark mode (explicit dark): clean dark backdrop with zero seam trench beside the lifted board */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-theme=dark] {
-    --modern-rail-solid: #111110;
-    --modern-rail-bg: linear-gradient(180deg, #121211 0%, #10100f 100%);
-    --modern-rail-border: rgba(255, 255, 255, 0.06);
+    --modern-rail-solid: #181715;
+    --modern-rail-bg: linear-gradient(180deg, #1a1917 0%, #171614 100%);
+    --modern-rail-border: rgba(255, 255, 255, 0.065);
     --modern-rail-divider: rgba(255, 255, 255, 0.08);
     --modern-rail-ink: var(--text);
     --modern-rail-muted: #9c9891;
     --modern-rail-hover: rgba(255, 255, 255, 0.065);
-    --modern-rail-active-bg: #232220;
-    --modern-rail-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
-    --modern-shell-bg: #111110;
-    --modern-list-bg: #151514;
-    --modern-board-bg: #191918;
-    --modern-board-border: rgba(255, 255, 255, 0.085);
-    --modern-board-divider: rgba(255, 255, 255, 0.075);
-    --modern-board-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px -10px rgba(0, 0, 0, 0.52);
-    --modern-board-shadow-right: 2px 1px 2px rgba(0, 0, 0, 0.24), 4px 8px 20px -10px rgba(0, 0, 0, 0.44);
-    --modern-seam-bg: #1f1e1c;
+    --modern-rail-active-bg: #262523;
+    --modern-rail-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    --modern-shell-bg: var(--bg);
+    --modern-list-bg: var(--bg);
+    --modern-board-bg: #1a1a19;
+    --modern-board-border: rgba(255, 255, 255, 0.09);
+    --modern-board-divider: rgba(255, 255, 255, 0.08);
+    --modern-board-shadow: 0 6px 24px -12px rgba(0, 0, 0, 0.46);
+    --modern-board-shadow-right: 4px 6px 24px -12px rgba(0, 0, 0, 0.42);
+    --modern-seam-bg: #201f1d;
     --modern-seam-border: rgba(255, 255, 255, 0.12);
     --modern-seam-ink: #8e8a83;
     --modern-seam-ink-hover: #e5e2dc;
-    --modern-filter-underline: var(--text);
+    --modern-filter-underline: var(--mono-signal, var(--text));
   }
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-theme=dark]:is([data-palette^=white-],[data-palette=sage],[data-palette=ocean]) {
-    --modern-rail-solid: color-mix(in srgb, var(--canvas) 88%, #000);
-    --modern-rail-bg: color-mix(in srgb, var(--canvas) 88%, #000);
+    --modern-rail-solid: var(--canvas);
+    --modern-rail-bg: var(--canvas);
     --modern-rail-muted: var(--muted);
     --modern-rail-hover: var(--canvas-hover);
     --modern-rail-active-bg: var(--raised);
-    --modern-shell-bg: color-mix(in srgb, var(--canvas) 88%, #000);
-    --modern-list-bg: var(--canvas);
-    --modern-board-bg: var(--bg);
+    --modern-shell-bg: var(--bg);
+    --modern-list-bg: var(--bg);
+    --modern-board-bg: var(--raised);
     --modern-board-border: var(--border);
     --modern-board-divider: var(--border);
     --modern-seam-bg: var(--raised);
@@ -113,37 +114,37 @@
   /* Dark mode (system dark) */
   @media (prefers-color-scheme: dark) {
     :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-theme=system] {
-      --modern-rail-solid: #111110;
-      --modern-rail-bg: linear-gradient(180deg, #121211 0%, #10100f 100%);
-      --modern-rail-border: rgba(255, 255, 255, 0.06);
+      --modern-rail-solid: #181715;
+      --modern-rail-bg: linear-gradient(180deg, #1a1917 0%, #171614 100%);
+      --modern-rail-border: rgba(255, 255, 255, 0.065);
       --modern-rail-divider: rgba(255, 255, 255, 0.08);
       --modern-rail-ink: var(--text);
       --modern-rail-muted: #9c9891;
       --modern-rail-hover: rgba(255, 255, 255, 0.065);
-      --modern-rail-active-bg: #232220;
-      --modern-rail-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
-      --modern-shell-bg: #111110;
-      --modern-list-bg: #151514;
-      --modern-board-bg: #191918;
-      --modern-board-border: rgba(255, 255, 255, 0.085);
-      --modern-board-divider: rgba(255, 255, 255, 0.075);
-      --modern-board-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px -10px rgba(0, 0, 0, 0.52);
-      --modern-board-shadow-right: 2px 1px 2px rgba(0, 0, 0, 0.24), 4px 8px 20px -10px rgba(0, 0, 0, 0.44);
-      --modern-seam-bg: #1f1e1c;
+      --modern-rail-active-bg: #262523;
+      --modern-rail-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+      --modern-shell-bg: var(--bg);
+      --modern-list-bg: var(--bg);
+      --modern-board-bg: #1a1a19;
+      --modern-board-border: rgba(255, 255, 255, 0.09);
+      --modern-board-divider: rgba(255, 255, 255, 0.08);
+      --modern-board-shadow: 0 6px 24px -12px rgba(0, 0, 0, 0.46);
+      --modern-board-shadow-right: 4px 6px 24px -12px rgba(0, 0, 0, 0.42);
+      --modern-seam-bg: #201f1d;
       --modern-seam-border: rgba(255, 255, 255, 0.12);
       --modern-seam-ink: #8e8a83;
       --modern-seam-ink-hover: #e5e2dc;
-      --modern-filter-underline: var(--text);
+      --modern-filter-underline: var(--mono-signal, var(--text));
     }
     :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-theme=system]:is([data-palette^=white-],[data-palette=sage],[data-palette=ocean]) {
-      --modern-rail-solid: color-mix(in srgb, var(--canvas) 88%, #000);
-      --modern-rail-bg: color-mix(in srgb, var(--canvas) 88%, #000);
+      --modern-rail-solid: var(--canvas);
+      --modern-rail-bg: var(--canvas);
       --modern-rail-muted: var(--muted);
       --modern-rail-hover: var(--canvas-hover);
       --modern-rail-active-bg: var(--raised);
-      --modern-shell-bg: color-mix(in srgb, var(--canvas) 88%, #000);
-      --modern-list-bg: var(--canvas);
-      --modern-board-bg: var(--bg);
+      --modern-shell-bg: var(--bg);
+      --modern-list-bg: var(--bg);
+      --modern-board-bg: var(--raised);
       --modern-board-border: var(--border);
       --modern-board-divider: var(--border);
       --modern-seam-bg: var(--raised);
@@ -166,7 +167,8 @@
     --modern-rail-hover: var(--hover);
     --modern-rail-active-bg: var(--surface);
     --modern-rail-active-shadow: inset 0 0 0 1px var(--border-strong);
-    --modern-shell-bg: var(--canvas);
+    --modern-shell-bg: var(--bg);
+    --modern-list-bg: var(--bg);
     --modern-board-bg: var(--bg);
     --modern-board-border: var(--border);
     --modern-board-divider: var(--border);
@@ -196,7 +198,7 @@
     flex-direction: row;
     padding: 0;
     border-right: 0;
-    background: var(--sidebar-plane, var(--bg));
+    background: var(--modern-list-bg, var(--sidebar-plane, var(--bg)));
     width: clamp(
       calc(200px + var(--desktop-rail-width)),
       var(--desktop-sidebar-width, var(--desktop-sidebar-default)),
@@ -204,19 +206,15 @@
     );
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]) {
     /* Clears native macOS traffic lights (x = 18..77) completely inside the rail. */
     --desktop-rail-width: 88px;
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar[data-rail-collapsed="true"] {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-collapsed="true"] {
     --desktop-rail-width: 0px;
     --modern-list-pad-left: 16px;
     --desktop-sidebar-default: 272px;
-  }
-
-  :root[data-sidebar-resizing=true] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar {
-    transition: none;
   }
 
   /* ---------- 3. Leftmost Vertical Navigation Rail (E0) ---------- */
@@ -261,9 +259,9 @@
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-nav {
     display: flex;
     flex-direction: column;
-    align-items: stretch;
-    gap: 3px;
-    padding: 4px 6px 0;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px 0;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
@@ -278,17 +276,18 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 3.5px;
     width: 100%;
+    max-width: 64px;
     min-width: 0;
-    padding: 7px 2px 6px;
+    padding: 7px 2px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 11px;
     background: transparent;
     color: var(--modern-rail-muted);
-    font-size: 10.5px;
+    font-size: 10.2px;
     font-weight: 500;
-    line-height: 1.2;
+    line-height: 1.15;
     letter-spacing: -0.01em;
     transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
   }
@@ -318,7 +317,7 @@
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item[aria-pressed=true] {
     background: var(--modern-rail-active-bg);
     color: var(--modern-rail-ink);
-    font-weight: 600;
+    font-weight: 630;
     box-shadow: var(--modern-rail-active-shadow);
   }
 
@@ -339,8 +338,9 @@
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-divider {
+    width: 28px;
     height: 1px;
-    margin: 7px 10px;
+    margin: 7px auto;
     background: var(--modern-rail-divider);
     flex: none;
   }
@@ -351,10 +351,10 @@
     flex-direction: column;
     align-items: center;
     justify-content: flex-end;
-    gap: 8px;
+    gap: 10px;
     height: auto;
     margin: 0;
-    padding: 8px 6px 14px;
+    padding: 8px 6px 12px;
     border-top: 0;
     background: transparent;
     flex: none;
@@ -365,8 +365,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
+    width: 34px;
+    height: 34px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -387,6 +387,9 @@
     justify-content: center;
     width: 30px;
     height: 30px;
+    border-radius: 50%;
+    background: var(--modern-rail-active-bg);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-avatar-fallback {
@@ -395,26 +398,24 @@
     width: 30px;
     height: 30px;
     border-radius: 50%;
-    background: var(--modern-rail-active-bg);
-    color: var(--modern-rail-muted);
-    box-shadow: var(--modern-rail-active-shadow);
+    color: var(--grey);
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-avatar-box > .status-dot {
     position: absolute;
     right: -1px;
     bottom: -1px;
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border: 2px solid var(--modern-rail-solid);
     box-shadow: none;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-settings {
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
     padding: 0;
-    border-radius: 9px;
+    border-radius: 8px;
     color: var(--modern-rail-muted);
   }
 
@@ -431,7 +432,7 @@
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-seam-toggle {
     position: absolute;
     top: 50%;
-    right: -5px;
+    right: -5.5px;
     transform: translateY(-50%);
     z-index: 4;
     display: inline-flex;
@@ -445,7 +446,7 @@
     background: var(--modern-seam-bg);
     color: var(--modern-seam-ink);
     box-shadow: none;
-    transition: opacity 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+    transition: opacity 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-seam-toggle:hover,
@@ -456,7 +457,7 @@
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
   }
 
-  /* Symmetric left-edge restore handle in State 2 (C1 -> E0) */
+  /* Left-edge restore handle in State 2 (C1 -> E0): completely invisible at rest (零灰耳), reveals gently on hover/focus */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-edge-restore {
     position: absolute;
     top: 50%;
@@ -466,7 +467,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 10px;
+    width: 11px;
     height: 24px;
     padding: 0 1px 0 0;
     border: 1px solid var(--modern-seam-border);
@@ -474,11 +475,10 @@
     border-radius: 0 999px 999px 0;
     background: var(--modern-seam-bg);
     color: var(--modern-seam-ink);
-    opacity: 0.42;
-    transition: opacity 150ms ease, width 150ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+    opacity: 0;
+    transition: opacity 160ms ease, width 150ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column:hover > .desktop-rail-edge-restore,
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-edge-restore:hover,
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-edge-restore:focus-visible {
     opacity: 1;
@@ -524,27 +524,33 @@
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand .wordmark {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     min-width: 0;
     margin-right: 4px;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand .wordmark-icon-sidebar {
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     flex: none;
-    border-radius: 5px;
+    border-radius: 6px;
     object-fit: contain;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .brand .wordmark-text {
-    font-size: 15px;
-    font-weight: 680;
-    letter-spacing: -0.02em;
+    font-size: 15.8px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Compact 32px search pill matching approved mockup */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .search-box {
+    height: 32px;
+    border-radius: 9px;
   }
 
   /* State 2 (C1) clickable borderless view-title dropdown (按对话 ⌄) */
@@ -565,12 +571,12 @@
     height: 30px;
     padding: 0 6px 0 2px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 8px;
     background: transparent;
     color: var(--text);
     font-size: 15px;
-    font-weight: 650;
-    letter-spacing: -0.015em;
+    font-weight: 700;
+    letter-spacing: -0.02em;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-view-title-trigger:hover,
@@ -608,10 +614,10 @@
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-c1-actions > .icon-button {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
     padding: 0;
-    border-radius: var(--radius);
+    border-radius: 7px;
     color: var(--grey);
   }
 
@@ -624,22 +630,22 @@
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-unread-filter {
     background: transparent;
     border-radius: 0;
-    margin: 6px 0 4px;
+    margin: 5px 0 4px;
     padding: 0 2px;
-    gap: 10px;
+    gap: 12px;
     flex-wrap: nowrap;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-chip {
     position: relative;
     flex: 0 0 auto;
-    min-height: 28px;
-    padding: 2px 1px 6px;
+    min-height: 26px;
+    padding: 2px 0 5px;
     border-radius: 0;
     background: transparent;
     box-shadow: none;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
   }
 
@@ -652,25 +658,24 @@
     background: transparent;
     box-shadow: none;
     color: var(--text);
-    font-weight: 600;
+    font-weight: 640;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-chip[aria-pressed=true]::after {
     content: "";
     position: absolute;
-    left: 50%;
+    left: 0;
+    right: 0;
     bottom: 0;
-    width: 18px;
     height: 1.8px;
-    transform: translateX(-50%);
     border-radius: 999px;
     background: var(--modern-filter-underline);
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-unread-total {
-    width: 6px;
-    min-width: 6px;
-    height: 6px;
+    width: 5.5px;
+    min-width: 5.5px;
+    height: 5.5px;
     padding: 0;
     border-radius: 50%;
     font-size: 0;
@@ -700,28 +705,28 @@
 
   /* Match measurement ruler to the modern word-underline filter geometry */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .sidebar-filter-measure {
-    gap: 10px;
+    gap: 12px;
   }
 
   /* Selected row: clean neutral fill, ZERO stray left vertical bar */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar.is-modern-sidebar .conversation-row.selected {
     background: var(--selected-row);
     box-shadow: none;
-    border-radius: 9px;
+    border-radius: 10px;
   }
 
   /* State 2 (C1) whisper-light borderless footer (Avatar + 🟢 hostName ⇅ + ⚙; no host count text) */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer {
-    height: 46px;
+    height: 44px;
     margin: 4px 0 0;
-    padding: 0 2px 4px;
+    padding: 0 2px 6px;
     gap: 4px;
     border-top: 0;
     background: transparent;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer .workspace-trigger {
-    min-height: 32px;
+    min-height: 30px;
     padding: 4px 6px;
     border-radius: 8px;
     background: transparent;
@@ -737,9 +742,9 @@
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .sidebar-list-column > .sidebar-footer .workspace-trigger-text > span {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
-    color: var(--grey);
+    color: var(--muted);
   }
 
   /* Keep splitter hairline invisible at rest; accent bar appears only on hover/drag */
@@ -749,7 +754,7 @@
 
   /* ---------- 5. Unified 14px Floating Board (E0) + Single 1px Line (D1-L1) ---------- */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .conversation-main {
-    margin: 8px 8px 8px 6px;
+    margin: 8px 8px 8px 2px;
     border-radius: var(--modern-board-radius);
     border: 1px solid var(--modern-board-border);
     background: var(--modern-board-bg);
@@ -805,7 +810,7 @@
   /* Expanded workbench & usage overview adopt the same floating board frame */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).workbench-expanded > .workbench-wide,
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .usage-overview-shell {
-    margin: 8px 8px 8px 6px;
+    margin: 8px 8px 8px 2px;
     border-radius: var(--modern-board-radius);
     border: 1px solid var(--modern-board-border);
     box-shadow: var(--modern-board-shadow);
@@ -829,7 +834,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(
-    .sidebar.is-modern-sidebar,
     .desktop-nav-rail-wrap,
     .desktop-nav-rail,
     .sidebar-list-column,
