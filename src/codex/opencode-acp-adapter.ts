@@ -191,6 +191,7 @@ type OpenCodeSubagent = {
   status: OpenCodeSubagentStatus;
   closed: boolean;
   userStopped: boolean;
+  stoppedLaunches?: Set<string>;
   stopping: boolean;
   activation: number;
   startedAt: number;
@@ -2408,6 +2409,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       return sub;
     }
 
+    if (opts.parentToolCallId && sub.stoppedLaunches?.has(opts.parentToolCallId)) return sub;
     if (sub.closed) {
       // A delayed launch acknowledgement cannot undo /stop. A new parent
       // invocation may deliberately resume the same native child session.
@@ -2489,6 +2491,19 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     status: Exclude<OpenCodeSubagentStatus, "running">,
   ): Promise<void> {
     if (sub.closed) return sub.emitChain;
+    if (sub.userStopped) {
+      const stopped = sub.stoppedLaunches ??= new Set<string>();
+      // A child may speak before the parent reports its session ID. With
+      // parallel launches we cannot yet attribute that child to one call.
+      // Explicit requests to resume a session can still be approved later.
+      if (!sub.parentToolCallId) {
+        for (const pending of worker.pendingSubagentTools.values()) {
+          const input = asRecord(pending.rawInput);
+          if (!input?.sessionID && !input?.sessionId && !input?.task_id) stopped.add(pending.toolCallId);
+        }
+      } else stopped.add(sub.parentToolCallId);
+      while (stopped.size > MAX_FINISHED_TOOLS_PER_SUBAGENT) stopped.delete(stopped.values().next().value!);
+    }
     const now = Date.now();
     sub.closed = true;
     sub.status = status;
@@ -2785,7 +2800,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
           reopen: update.status !== "failed",
         });
         wake.launchedSubagents.add(wakeChildId);
-        if (update.status === "failed" && !sub.closed) {
+        if (update.status === "failed" && !sub.closed && !(id && sub.stoppedLaunches?.has(id))) {
           void this.finishSubagent(worker, sub, "error");
         }
       }
@@ -2975,7 +2990,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         worker.pendingSubagentTools.delete(id);
         const linked = (childSessionId ? worker.subagents.get(childSessionId) : undefined)
           ?? worker.subagentByParentToolId.get(id);
-        if (linked && !linked.closed) {
+        if (linked && !linked.closed && !linked.stoppedLaunches?.has(id)) {
           if (tool.status === "failed") {
             void this.finishSubagent(worker, linked, "error");
           } else if (delegateBg) {

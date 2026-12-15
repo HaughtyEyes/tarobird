@@ -172,3 +172,88 @@ test("a phone can answer a text question without launching another conversation"
     { nodeId: "node_publish", messageId: "msg_text_ask", text: "暂不发布" },
   ]);
 });
+
+test("phone retains a draft across loss of the workflow host and branch failure", async ({ page }) => {
+  await page.goto(url + "inlineQuestions=1&showcase=1");
+  const online = (online: boolean) => page.evaluate(online => window.dispatchEvent(
+    new CustomEvent("teamwork-inline-host-online", { detail: { hostId: "host_mac", online } })), online);
+  await page.locator(".teamwork-waiting-pill").tap();
+  const card = page.getByTestId("teamwork-focus-card");
+  const note = card.locator('textarea[name="q0_other"]');
+  await note.fill("my edit");
+  await online(false);
+  await expect(card).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("teamwork-inline-terminate-run", {
+    detail: { status: "failed", nodeId: "node_mac_arch" },
+  })));
+  await online(true);
+  await page.getByRole("button", { name: "查看草稿" }).tap({ timeout: 5000 });
+  await expect(note).toHaveValue("my edit");
+  await expect(card.getByRole("button", { name: "提交并继续" })).toBeDisabled();
+  await online(false);
+  await expect(card).toHaveCount(0);
+  await expect(page.locator(".teamwork-focus-collapsed-bar")).toHaveCount(0);
+  await online(true);
+  await page.getByRole("button", { name: "查看草稿" }).tap();
+  await expect(note).toHaveValue("my edit");
+  await expect(page.locator("body")).not.toHaveAttribute("data-submit");
+});
+
+test("phone keeps a plain text reply during a transient disconnect", async ({ page }) => {
+  await page.goto(url + "inlineQuestions=1&showcase=1&textReply=1");
+  await page.locator(".teamwork-waiting-pill").tap();
+  const card = page.getByTestId("teamwork-focus-card");
+  const reply = card.getByRole("textbox", { name: "回复 Codex" });
+  await reply.fill("未发送的文字");
+  for (const online of [false, true]) {
+    await page.evaluate(online => window.dispatchEvent(new CustomEvent("teamwork-inline-host-online", {
+      detail: { hostId: "host_mac", online },
+    })), online);
+    if (!online) await expect(card).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "继续作答" }).tap();
+  await expect(reply).toHaveValue("未发送的文字");
+  await card.getByRole("button", { name: "回复并继续" }).tap();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, "__teamworkTextReplies"))).toEqual([
+    { nodeId: "node_publish", messageId: "msg_text_ask", text: "未发送的文字" },
+  ]);
+});
+
+test("phone freezes the failed branch without replacing its draft with a sibling", async ({ page }) => {
+  await page.goto(url + "inlineQuestions=1&multiWaiting=1");
+  await page.locator(".teamwork-waiting-pill").tap();
+  const card = page.getByTestId("teamwork-focus-card");
+  const note = card.locator('textarea[name="q1_other"]');
+  await note.fill("first branch");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("teamwork-inline-terminate-run", {
+    detail: { status: "failed", nodeId: "node_mac_arch", branchOnly: true },
+  })));
+  await expect(card.getByRole("button", { name: "提交并继续" })).toBeDisabled();
+  await expect(note).toHaveValue("first branch");
+  await card.getByRole("button", { name: "先收起" }).tap();
+  await page.locator(".teamwork-waiting-pill").tap();
+  await expect(card).toContainText("Windows 编译测试");
+  await expect(page.locator("body")).not.toHaveAttribute("data-submit");
+});
+
+test("phone initially frames two parallel steps when both fit", async ({ page }) => {
+  await page.goto(url + "liveRun=1&boundTitles=1");
+  await expect(page.locator(".teamwork-node")).toHaveCount(2);
+  await expect(page.locator(".teamwork-node").last()).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator(".teamwork-node").first()).toBeInViewport({ ratio: 0.99 });
+});
+
+test("phone overview skips nested buttons during keyboard navigation", async ({ page }) => {
+  await page.goto(url + "disconnect=unsent");
+  await page.locator(".teamwork-phone-zoom__overview").tap();
+  const action = page.locator("[data-teamwork-phone-overview] .teamwork-node-continue");
+  await expect(action).toBeVisible();
+  await action.evaluate(el => el.focus());
+  await expect(action).not.toBeFocused();
+  const node = page.locator(".teamwork-node").filter({ has: page.locator(".teamwork-node-continue") });
+  await node.press("Enter");
+  await expect(page.locator("[data-teamwork-phone-overview]")).toHaveCount(0);
+  await expect(page.locator("body")).not.toHaveAttribute("data-send");
+  await page.locator(".teamwork-node-continue").press("Enter");
+  await expect(page.locator("body")).toHaveAttribute("data-send", '"conv_build"');
+});

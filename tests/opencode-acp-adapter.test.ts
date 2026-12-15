@@ -1327,6 +1327,41 @@ afterEach(async () => {
 });
 
 describe("buildOpenCodeConfigContent", () => {
+  it("isolates stopped launches from a reused child even when the first acknowledgement was ambiguous", async () => {
+    const dir = await makeTempDir("oc-stop-unlinked-");
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [] });
+    try {
+      const first = await adapter.sendUserMessage((await adapter.createSession(1)).sessionId, { files: [], text: "seed" });
+      const id = first.sessionId!, worker = adapter["workers"].get(id)!;
+      const wake = (toolCallId: string, status: string, rawInput?: Record<string, string>) =>
+        adapter["trackWake"](worker, "tool_call_update", { toolCallId, name: "subagent", status, rawInput,
+          ...(status !== "in_progress" ? { rawOutput: { metadata: { sessionID: "ses_det_1", status: "running" } } } : {}) });
+      wake("old", "in_progress", { description: "same" });
+      wake("other", "in_progress", { description: "same" });
+      adapter["handleUpdate"](worker, { sessionId: id, update: { sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "started" },
+        _meta: { "opencode/child-session": { id: "ses_det_1", parentID: id, depth: 1, title: "same" } } } });
+      const task = (await adapter.listTasks(id)).tasks[0]!;
+      expect(worker.subagents.get("ses_det_1")?.parentToolCallId).toBeUndefined();
+      const stop = async () => expect(await adapter.stopTask(id, { taskId: task.id })).toEqual({ outcome: "accepted" });
+      const status = async () => (await adapter.listTasks(id)).tasks[0]?.status;
+      await stop();
+      wake("old", "completed");
+      expect(await status()).toBe("stopped");
+      wake("new", "in_progress", { sessionID: "ses_det_1" });
+      wake("new", "completed");
+      expect(await status()).toBe("running");
+      wake("old", "failed");
+      expect(await status()).toBe("running");
+      wake("resume", "in_progress", { sessionID: "ses_det_1" });
+      await stop();
+      wake("old", "completed");
+      expect(await status()).toBe("stopped");
+      wake("resume", "completed");
+      expect(await status()).toBe("running");
+    } finally { await adapter.destroy(); }
+  });
+
   it("keeps an explicitly stopped subagent terminal on late parent notifications", async () => {
     const dir = await makeTempDir("oc-stop-late-");
     const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [], wakeQuietMs: 100 });

@@ -96,7 +96,7 @@ it('shares model/effort CAS and preserves config/session through competing nativ
   expect(status).toMatchObject({ ok: true, settings: { catalogStatus: 'ready', choices: ['', 'off', 'medium'] } });
 });
 
-it("invalidates a prepared catalog when the shared profile changes before saving", async () => {
+async function preparedFixture() {
   const { DeepSeekSettingsCatalog } = await import("../src/runtime/deepseek-settings-catalog.js");
   const root = await mkdtemp(path.join(os.tmpdir(), "dsh-prepared-")); directories.push(root);
   const source = path.join(root, "models.json"), file = path.join(root, "config.json");
@@ -110,6 +110,40 @@ it("invalidates a prepared catalog when the shared profile changes before saving
   vi.stubEnv("DSH_FIXTURE_CATALOG", source);
   vi.stubEnv("DSH_FIXTURE_TRACE", path.join(root, "trace"));
   const reads = new DeepSeekSettingsCatalog(root);
+  return { reads, root, source, file, original };
+}
+
+it("keeps equivalent refreshed catalogs usable but rejects a changed provider response", async () => {
+  const { reads, source, root } = await preparedFixture();
+  const first = reads.get(await reads.prepare({ refresh: true }))!;
+  const before = await modelSettings(root, "deepseek", 0, undefined, undefined, false, undefined, first);
+  if (!before.ok) throw Error(before.error);
+  const second = reads.get(await reads.prepare({ refresh: true }))!;
+  const patch = { revision: before.settings.revision, model: "a/second" };
+  expect(await modelSettings(root, "deepseek", 0, patch, undefined, false, undefined, first))
+    .toMatchObject({ ok: true, settings: { model: "a/second" } });
+  await writeFile(source, (await readFile(source, "utf8")).replace("second", "other"));
+  await reads.prepare({ refresh: true });
+  expect(await second.current(root)).toBe(false);
+});
+
+it("refreshes a near-expired cache before preparing settings without extending its lifetime", async () => {
+  const { reads, root } = await preparedFixture();
+  const initial = reads.get(await reads.prepare({ refresh: true }))!;
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 29_990);
+  try {
+    const renewed = reads.get(await reads.prepare({ refresh: false }))!;
+    clock.mockReturnValue(now + 30_010);
+    expect(await initial.current(root)).toBe(false);
+    expect(await renewed.current(root)).toBe(true);
+    clock.mockReturnValue(now + 60_000);
+    expect(await renewed.current(root)).toBe(false);
+  } finally { clock.mockRestore(); }
+});
+
+it("invalidates a prepared catalog when the shared profile changes before saving", async () => {
+  const { reads, root, file, original } = await preparedFixture();
   const read = reads.get(await reads.prepare({ refresh: true }))!;
   const before = await modelSettings(root, "deepseek", 0, undefined, undefined, false, undefined, read);
   if (!before.ok) throw Error(before.error);

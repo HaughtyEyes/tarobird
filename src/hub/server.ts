@@ -4188,17 +4188,14 @@ export class HubServer {
         try {
           try { result = steerResultSchema.parse(await this.callBot(botId, "steer", { conversationId, userId, requestId: input.requestId, targetId: input.targetId, text: input.text, ...(prior.mode ? { mode: prior.mode } : {}), ...exact, ...steerWorkbench })); }
           catch { result = { outcome: "unknown", reason: "uncertain" } as const; }
-          const { sourceMessageId: runSource, replyToMessageId, ...outcome } = result;
+          const runSource = result.sourceMessageId;
           // design.open must not reach the run's old device once this input may
           // be part of it; open-panel steering also binds its frozen board context
           // to the live run so workbench.context / workbench.command stay current.
-          if (connection && (connection.designOpen || openSteerContext || storedWorkbench?.workbenchContextOmitted) && outcome.outcome !== "rejected") {
+          if (connection && (connection.designOpen || openSteerContext || storedWorkbench?.workbenchContextOmitted) && result.outcome !== "rejected") {
             for (const parent of runSource ? [runSource] : await this.liveRunSources(botId, conversationId)) if (parent !== message.id && await this.liveRunSource(botId, conversationId, parent, connection)) await this.store.bindRunInput(parent, message.id);
           }
-          // The App folds the accepted input into a card with this replyTo.
-          const replyTo = replyToMessageId ?? runSource;
-          const turn = outcome.outcome === "accepted" && replyTo && replyTo !== message.id ? { sourceMessageId: replyTo } : {};
-          await reply(200, await this.store.finishSteering(message.id, { ...outcome, ...turn })); return;
+          await reply(200, await this.store.finishSteering(message.id, result)); return;
         } finally { if (connection && --flight.calls <= 0 && this.steersInFlight.get(message.id) === flight) this.steersInFlight.delete(message.id); }
       }
       if (route === "/api/avatars" && req.method === "GET") { await reply(200, await this.avatars.list(userId, session)); return; }

@@ -827,6 +827,25 @@ it.runIf(process.platform !== "win32")("never spawns the login shell for a bare 
   expect(calls.filter(call => isShellProbe(call.args))).toHaveLength(1);
 });
 
+it.skipIf(process.platform === "win32")("awaits the actual probe exit after escalating an abort", async () => {
+  const home = await fixture();
+  const pidFile = path.join(home, "leader.pid");
+  const controller = new AbortController();
+  const result = defaultCommandRunner("/bin/sh", ["-c", "trap '' TERM; echo $$ > leader.pid; exec sleep 10"], {
+    cwd: home, signal: controller.signal, timeout: 5000,
+  }).catch(error => error.name);
+  try {
+    await expect.poll(() => readFile(pidFile, "utf8").catch(() => "")).toMatch(/^\d+/);
+    const pid = Number(await readFile(pidFile, "utf8"));
+    controller.abort();
+    expect(await result).toBe("DiscoveryAbortedError");
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+  } finally {
+    controller.abort();
+    await result;
+  }
+});
+
 it.runIf(process.platform !== "win32" && !!resolveEngineExecutable("/bin/zsh")).each(["timeout", "abort"])(
   "reaps a login shell command substitution that ignores TERM on %s", async kind => {
     const home = await fixture();
