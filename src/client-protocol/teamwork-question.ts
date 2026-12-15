@@ -136,6 +136,24 @@ export function isSideEffectConfirmationCard(toolInput: unknown): boolean {
   return questions.some(q => isSideEffectConfirmationQuestion(q, cardTitle));
 }
 
+// In ordinary prose a Bot may explain that it did not show a confirmation card.
+// Match the whole description, never a standalone marker or a live card header.
+const ABSENT_CONFIRMATION_CARD = new RegExp(
+  String.raw`(?:(?:没(?:有)?|未(?:曾)?|不再)(?:弹出?|显示|发出|发送|发起)|(?:不是|并非)(?:(?:这个|该|本)节点的)?)\s*${OWNER_CONFIRMATION_MARKER_PATTERN.source}\s*卡片?`,
+  "g",
+);
+// "Even if you approved, it would still be impossible" is a status report.
+// Keep the conditional when approval actually enables the action.
+const INEFFECTIVE_CONFIRMATION = /(?:就算|即使|即便|哪怕)(?:现在)?(?:你|您)(?:现在)?(?:确认|同意|批准|授权|点头)(?:了|之后|以后|后|的话)(?=[，, \t]*(?:也|仍然?|依然|还是)(?:无法|没法|不能|不行|办不到|发不出|做不到|执行不了))/g;
+
+// If we set aside a mention of confirmation, keep short follow-up requests
+// that otherwise relied on that mention to pause the workflow.
+const FOLLOWUP_REQUEST_PATTERNS: readonly RegExp[] = [
+  /(?:请|麻烦|劳烦)(?:你|您)?(?:直接|明确|再次|手动)?(?:确认|批准|同意|授权|回复|答复)/,
+  /(?:确认|批准|同意|授权)(?:后|之后|以后|吗|么|[?？])/,
+  /(?:是否|能否|可以|要不要)[^。！？?\n]{0,40}[?？]/,
+];
+
 // Plain-text requests for the owner's own reply or confirmation. Bots are told to ask with a card,
 // but some still end the turn with "回我一个「发」" or "waiting for your approval". Courtesy endings
 // such as "如需调整请告诉我" or "let me know if you want changes" deliberately do not match.
@@ -175,10 +193,14 @@ export function teamworkTextQuestionExcerpt(text: string, policy: TeamworkQuesti
   const tail = teamworkReplyTail(text);
   if (!tail) return undefined;
   // Remove only the negated phrase, not a separate request later in the same reply.
-  const requests = tail
+  // A heading on the next line can itself be the actual confirmation request.
+  const prose = tail.split("\n").map(line => line.replace(ABSENT_CONFIRMATION_CARD, " ")).join("\n")
+    .replace(INEFFECTIVE_CONFIRMATION, " ");
+  const requests = prose
     .replace(/(?:不(?:再)?(?:需要|用|必|要)|无需|无须|没必要|甭|毋须)(?:再)?(?:等(?:待)?)?(?:你|您|主人)(?:的)?(?:确认|批准|同意|授权|点头|拍板|定夺|回复|答复)/g, "")
     .replace(/\b(?:do(?:es)?n['’]t|not|never|no longer)\s+(?:need|require|wait(?:ing)?\s+(?:for|on))\s+(?:your|the owner['’]?s?)\s+(?:explicit\s+)?(?:confirmation|approval|go-?ahead|sign-?off|ok|okay|permission|reply|answer)\b/gi, "");
-  const asks = OWNER_CONFIRMATION_MARKER_PATTERN.test(tail)
+  const asks = hasTeamworkOwnerConfirmationMarker(prose)
+    || (prose !== tail && FOLLOWUP_REQUEST_PATTERNS.some(pattern => pattern.test(requests)))
     || TEXT_OWNER_REQUEST_PATTERNS.some(pattern => pattern.test(requests))
     || policy === "pause_branch" && /[?？][\s*_`)）」』"”]*$/.test(tail);
   return asks ? tail.slice(-320) : undefined;

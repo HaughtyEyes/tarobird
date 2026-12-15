@@ -159,6 +159,7 @@ it("resumes when the owner replies in the node's own conversation", async () => 
 
 it.each([
   ["run storage cannot keep the pause", { canPause: false }, ASK],
+  ["a status report about an absent card", {}, "没有弹 [本人确认] 卡，即便你确认了也没法上传。"],
   ["a courtesy ending", {}, "视频已经剪好并导出。如需调整请告诉我。"],
 ] as const)("completes as before for %s", async (_name, options, reply) => {
   const f = fixture(options);
