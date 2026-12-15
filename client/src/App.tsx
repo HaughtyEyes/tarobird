@@ -49,7 +49,11 @@ import { blocksModalHistory } from "./modal-history.js";
 import { isAgentBusRecord } from "./agent-bus-record.js";
 import { isActiveTranscriptionMessage, isTranscriptionMessage } from "../../src/client-protocol/voice-presentation.js";
 import { Cpu, Hourglass, Layers, ListOrdered, Workflow } from "lucide-react";
-import { TeamworkEntryBadge } from "./teamwork/TeamworkEntryIcon.js";
+import { TeamworkEntryBadge, TeamworkFlowGlyph } from "./teamwork/TeamworkEntryIcon.js";
+import { DesktopNavRail } from "./DesktopNavRail.js";
+import { DesktopViewTitleMenu } from "./DesktopViewTitleMenu.js";
+import { DesktopUpdateSidebarStatus } from "./DesktopUpdates.js";
+import { isDesktopDevice, normalizeDesktopLayout } from "./desktop-layout.js";
 import { WorkspaceFilesPanel, type FilesNavigation, WORKSPACE_FILE_DRAG_MIME, formatWorkspaceFileMention } from "./WorkspaceFilesPanel.js";
 import { recordedRunChanges } from "./DiffViewerTrigger.js";
 import { RunChangesEntryContext } from "./run-changes-entry.js";
@@ -653,9 +657,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     ? pluginStore.installed[activePluginPanel.pluginId] : undefined;
   const mobilePluginRecord = mobilePluginPanel ? pluginStore.installed[mobilePluginPanel.pluginId] : undefined;
   const pluginSideVisible = !usageOverviewOpen && pluginRuntimeAvailable && !pane && !phone && rightMode === "plugin" && !!activePluginRecord?.enabled && visible && !details && searchResults === undefined;
-  const desktopDevice = !["ios", "android"].includes(nativePlatform())
-    && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent)
-    && !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const desktopDevice = isDesktopDevice(nativePlatform());
   const [terminalAccess, setTerminalAccess] = useState<{ connection: HubConnection; allowed: boolean }>(() => ({ connection, allowed: false }));
   useEffect(() => {
     if (!desktopDevice || phone || !!pane || state.status !== "online" || !state.hostTerminalAvailable) {
@@ -2459,8 +2461,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       followLatest.current = false; setShowLatest(true); setFocusTarget({ conversationId, messageId });
     }).catch(error => setError(error instanceof Error ? error.message : String(error)));
   }, [cache]);
-  const desktopInputDevice = !["ios", "android"].includes(nativePlatform()) && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const railEnabled = !phone && !pane && desktopInputDevice && !coarseTouch;
+  const railEnabled = !phone && !pane && desktopDevice && !coarseTouch;
   const railItems = useMemo(() => !railEnabled ? [] : buildMessageRailItems(displayedMessages, {
     attachmentFallback: t("附件消息"),
     cardFallback: t("卡片消息"),
@@ -2960,6 +2961,61 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const dockedPanelHidesSidebar = shortAndroidLayout && (workbenchVisible && !workbenchExpanded || filesVisible);
   const panelHidesSidebar = workspaceHidesSidebar || dockedPanelHidesSidebar;
   const sidebarEffectivelyCollapsed = wideSidebarCollapsed || detailsHideSidebar || panelHidesSidebar;
+  const modernDesktop = desktopDevice && !pane && !phone && normalizeDesktopLayout(preferences.desktopLayout) === "modern";
+  const railCollapsed = modernDesktop && preferences.desktopRailCollapsed === true;
+  const [railAnim, setRailAnim] = useState<"collapsing" | "expanding" | null>(null);
+  const railAnimTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(railAnimTimer.current), []);
+  const cancelRailAnim = useCallback(() => {
+    window.clearTimeout(railAnimTimer.current);
+    railAnimTimer.current = undefined;
+    setRailAnim(null);
+  }, []);
+  const setRailCollapsed = useCallback((collapsed: boolean) => {
+    if (menu === "workspace") closeMenu();
+    if (collapsed !== railCollapsed) {
+      window.clearTimeout(railAnimTimer.current);
+      setRailAnim(collapsed ? "collapsing" : "expanding");
+      railAnimTimer.current = window.setTimeout(() => {
+        railAnimTimer.current = undefined;
+        setRailAnim(null);
+      }, 250);
+    }
+    setPreferences({ ...preferences, desktopRailCollapsed: collapsed });
+  }, [menu, closeMenu, railCollapsed, preferences, setPreferences]);
+  const currentViewTitle = preferences.sidebarLayout === "conversations"
+    ? t("按对话")
+    : preferences.sidebarLayout === "recent"
+      ? t("最近")
+      : t("按 Bot");
+  const openWorkspaceTool = useCallback((tool: "profile" | "settings" | "files" | "capabilities" | "schedules" | "operations" | "resources" | "archives" | "usage") => {
+    if (tool === "profile" || tool === "settings") { setSettingsFromMenu(false); setSettingsSection("general"); setSettings(true); }
+    else if (tool === "files") setFileCenter(true);
+    else if (tool === "capabilities") { setDetailBot(undefined); setCapabilities(true); }
+    else if (tool === "schedules") setScheduledTasks("list");
+    else if (tool === "operations") setOperations(true);
+    else if (tool === "resources") { resourcesReturnFocus.current = workspaceTrigger.current; setResourcesOpen(true); }
+    else if (tool === "archives") setArchives(true);
+    else if (tool === "usage") openUsageOverview?.();
+  }, [openUsageOverview]);
+  const workspaceHostEntries = shell?.hostSwitch?.hosts.map(host => ({ id: host.id, name: host.name, status: host.connection?.state.status ?? "offline", current: host.id === shell.host.id }));
+  const selectWorkspaceHost = shell?.hostSwitch ? (id: string) => { closeMenu(); if (id !== shell.host.id) shell.hostSwitch!.select(id); } : undefined;
+  const sidebarAdhdConfig = shell?.openAdhd ? { open: shell.openAdhd, disabled: paneBusy || shell.adhdBlocked, reason: paneBusy || shell.adhdBlocked ? t("请先完成各对话的发送、上传或录音。") : undefined } : undefined;
+  const createMenuNode = <DesktopMenu id={`${menuId}-create`} label={t("新建")} open={menu === "create"} close={closeMenu} trigger={createTrigger} placement="down-end" className="create-menu">{([
+    ["direct", MessageSquarePlus, t("新建对话"), t("为已有 Bot 开一个独立对话"), () => shell ? shell.create("direct") : setNewChat({ kind: "direct", ...(choosableBot ? { botId: choosableBot.id } : {}) })],
+    ["bot", BotIcon, t("新建 Bot"), t("独立的工作区、人设与记忆"), () => shell ? shell.create("bot") : setNewBot(true)],
+    ["group", Users, t("新建群组"), t("多个 Bot 同群，按话题分开讨论"), () => shell ? shell.create("group") : setNewChat({ kind: "group", ...(activeBot ? { botId: activeBot.id } : {}) })],
+    ...(shell?.createTeamwork ? [["teamwork", Workflow, t("新建 Team work"), t("多个 Bot 按流程接力完成任务"), shell.createTeamwork] as const] : []),
+    ["schedule", CalendarClock, t("新建定时任务"), t("让 Bot 按计划自动完成工作"), () => shell ? shell.create("schedule") : setScheduledTasks("create")],
+  ] as const).map(([kind, Icon, label, detail, run]) => <button key={kind} aria-labelledby={`${menuId}-create-${kind}`} aria-describedby={`${menuId}-create-${kind}-detail`} disabled={kind === "teamwork" && (paneBusy || shell?.adhdBlocked)} onClick={run}><Icon size={16}/><span className="desktop-menu-text"><span id={`${menuId}-create-${kind}`}>{label}</span><small id={`${menuId}-create-${kind}-detail`}>{detail}</small></span></button>)}</DesktopMenu>;
+  const sidebarSearchAndList = <>
+    {shell?.controls}
+    <form className="search-box sidebar-find" onSubmit={(event) => search(event, true, findText)}><Search size={16}/><input ref={findInput} aria-label={t("查找会话或搜索消息")} placeholder={t("查找会话或搜索消息…")} maxLength={256} value={findText} onChange={(e) => { setFindText(e.target.value); if (!(e.nativeEvent as InputEvent).isComposing) setFindQuery(e.target.value); }} onCompositionEnd={(e) => setFindQuery(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape" && findText && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); setFindText(""); setFindQuery(""); } }}/>{findText ? <button type="button" className="icon-button" aria-label={t("清除查找")} title={t("清除查找")} onClick={() => { setFindText(""); setFindQuery(""); findInput.current?.focus(); }}><X size={14}/></button> : <kbd>↵</kbd>}</form>
+    {findText.trim() && <button type="button" className="sidebar-message-search" aria-label={t("搜索历史消息")} onClick={(event) => search(event, true, findText)}><Search size={16} aria-hidden="true"/><span><b>{t("搜索历史消息")}</b>{shell && <small>{t("仅当前主机：{0}", shell.host.name)}</small>}</span><kbd aria-hidden="true">↵</kbd></button>}
+    {!modernDesktop && <SidebarLayoutSwitch value={preferences.sidebarLayout} change={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })} adhd={sidebarAdhdConfig}/>}
+    <SidebarUnreadFilter filter={shell ? shell.inboxFilter : localInboxFilter} unreadCount={shell ? shell.unreadCount : localUnreadCount} pendingCount={shell ? shell.pendingCount : localPendingCount} workingCount={shell ? shell.workingCount : localWorkingCount} change={shell ? shell.changeInboxFilter : changeLocalInboxFilter}/>
+    {shell ? shell.navigation({ conversations, bots: navigationBots, selected, pins, globalPins, activity }, findQuery) : <FolderListOptions hosts={standaloneSidebarHosts} defaultConnection={connection} visible={visible} scope={preferences.sidebarLayout} conversationDrag={preferences.sidebarLayout === "conversations"} options={standaloneSidebarOptions}><ConversationList showDisconnectedBots={preferences.showDisconnectedBots} layout={preferences.sidebarLayout} inboxFilter={localInboxFilter} retainedConversationId={localInboxFilter ? localRetainedOpen : undefined} openBot={openStandaloneBot} connection={connection} hostId="local" newChat={newStandaloneDirectChat} filtered={!!findQuery.trim()} conversations={findQuery.trim() ? conversationsMatching(conversations, navigationBots, findQuery, hostName) : conversations} bots={navigationBots} selected={usageOverviewOpen ? "" : selected} pins={pins} globalPins={globalPins} activity={activity} select={selectStandaloneChat}/></FolderListOptions>}
+  </>;
   const updateFooterVisible = visible && !pane && !phone && !sidebarEffectivelyCollapsed;
   const reportUpdateFooterVisibility = shell?.updateFooterVisibility;
   const workspaceHostId = shell?.host.id;
@@ -2989,11 +3045,18 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     <button ref={sidebarToggleRef} type="button" className="icon-button sidebar-toggle"
       aria-expanded={!sidebarEffectivelyCollapsed} aria-label={sidebarToggleLabel} title={sidebarToggleLabel}
       onClick={handleWideSidebarToggle}>
-      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.85}>
-        {!sidebarEffectivelyCollapsed && <path d="M9 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3z" stroke="none" fill="currentColor" fillOpacity={0.78}/>}
-        <rect x="2.5" y="3.5" width="19" height="17" rx="3.25"/>
-        <path d="M9.35 3.75v16.5"/>
-      </svg>
+      {modernDesktop ? (
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round">
+          <rect x="3" y="4" width="18" height="16" rx="2.75"/>
+          <path d="M9 4v16"/>
+        </svg>
+      ) : (
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.85}>
+          {!sidebarEffectivelyCollapsed && <path d="M9 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3z" stroke="none" fill="currentColor" fillOpacity={0.78}/>}
+          <rect x="2.5" y="3.5" width="19" height="17" rx="3.25"/>
+          <path d="M9.35 3.75v16.5"/>
+        </svg>
+      )}
     </button>
   ) : null;
   const collapseSidebarButton = !sidebarEffectivelyCollapsed && sidebarToggleButton;
@@ -3034,29 +3097,59 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     openWorkMessage={(conversationId, messageId) => setFocusTarget({ conversationId, messageId })}
     openWorkQueue={(id, botId) => { setTicketQueueRequest({ conversationId: id, botId, id: Date.now() }); selectChat(id); }}/>
     : null;
-  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} data-side-window={sideWindowLayout} data-widget-owner={widgetOwner} className={`app-shell ${sideVisible || screenVisible || pluginSideVisible || terminalVisible || (workbenchVisible || filesVisible) && !phone ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <><Sidebar shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}><div className={compactDesktopTitle ? "brand desktop-chat-brand" : "brand"}>
+  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} data-side-window={sideWindowLayout} data-widget-owner={widgetOwner} className={`app-shell ${sideVisible || screenVisible || pluginSideVisible || terminalVisible || (workbenchVisible || filesVisible) && !phone ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
+    <DesktopNavRail
+      collapsed={railCollapsed}
+      onCollapse={() => setRailCollapsed(true)}
+      layout={preferences.sidebarLayout}
+      changeLayout={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })}
+      adhd={sidebarAdhdConfig}
+      teamwork={shell?.openAgentBus ? { open: shell.openAgentBus, disabled: paneBusy || shell.adhdBlocked } : undefined}
+      hostName={hostName}
+      status={state.status}
+      userId={state.user?.id}
+      archivedCount={archivedChats.length}
+      menuId={`${menuId}-workspace`}
+      menuOpen={menu === "workspace"}
+      trigger={workspaceTrigger}
+      toggleMenu={() => toggleMenu("workspace")}
+      closeMenu={closeMenu}
+      openTool={openWorkspaceTool}
+      resourcesAvailable={desktopResourcesAvailable}
+      usageAvailable={!!openUsageOverview}
+      hosts={workspaceHostEntries}
+      selectHost={selectWorkspaceHost}
+    />
+    <div className="sidebar-list-column">
+      {railCollapsed && <button type="button" className="desktop-rail-edge-restore" aria-label={t("展开左侧导航栏")} title={t("展开左侧导航栏")} onClick={() => setRailCollapsed(false)}><ChevronRight size={8} strokeWidth={2.3} aria-hidden="true"/></button>}
+      <div className={compactDesktopTitle ? "brand desktop-chat-brand" : "brand"}>
+        {railAnim === "collapsing" && <span className="modern-brand-ghost modern-brand-ghost-expanded" aria-hidden="true"><BrandName mascot/></span>}
+        {railAnim === "expanding" && <span className="modern-brand-ghost modern-brand-ghost-c1" aria-hidden="true">{currentViewTitle}</span>}
+        {railCollapsed ? <DesktopViewTitleMenu layout={preferences.sidebarLayout} changeLayout={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })} adhd={sidebarAdhdConfig} onExpandRail={() => setRailCollapsed(false)}/> : <BrandName mascot/>}
+        {!railCollapsed && compactDesktopTitle && collapseSidebarButton}
+        {railCollapsed && <div className="desktop-c1-actions">
+          {collapseSidebarButton}
+          {shell?.openAgentBus && <button type="button" className="icon-button desktop-c1-teamwork" aria-label={t("打开 Team work")} title="TeamWork" disabled={paneBusy || shell.adhdBlocked} onClick={shell.openAgentBus}><TeamworkFlowGlyph size={16}/></button>}
+          <button ref={createTrigger} className="icon-button sidebar-create-trigger" aria-label={t("新建")} title={t("新建")} aria-expanded={menu === "create"} aria-controls={menu === "create" ? `${menuId}-create` : undefined} onClick={() => toggleMenu("create")}><Plus size={16} strokeWidth={2}/></button>
+        </div>}
+        {!railCollapsed && <>
+          {shell?.openMobileTeamworkList && <button type="button" className="icon-button mobile-teamwork-entry" aria-label={t("工作流")} title={t("工作流")} onClick={shell.openMobileTeamworkList}><Workflow size={18}/></button>}
+          <button ref={createTrigger} className="icon-button sidebar-create-trigger" aria-label={t("新建")} title={t("新建")} aria-expanded={menu === "create"} aria-controls={menu === "create" ? `${menuId}-create` : undefined} onClick={() => toggleMenu("create")}><Plus size={16} strokeWidth={2}/></button>
+          {!compactDesktopTitle && collapseSidebarButton}
+        </>}
+        {createMenuNode}
+      </div>
+      {sidebarSearchAndList}
+      {railCollapsed ? <WorkspaceFooter hostName={hostName} status={state.status} userId={state.user?.id} archivedCount={archivedChats.length} menuId={`${menuId}-workspace`} menuOpen={menu === "workspace"} trigger={workspaceTrigger} toggleMenu={() => toggleMenu("workspace")} closeMenu={closeMenu} hosts={workspaceHostEntries} selectHost={selectWorkspaceHost} resourcesAvailable={desktopResourcesAvailable} usageAvailable={!!openUsageOverview} open={openWorkspaceTool} updateStatusVisible={updateFooterVisible}/> : (updateFooterVisible && <DesktopUpdateSidebarStatus onOpenSettings={() => openWorkspaceTool("settings")}/>)}
+    </div>
+  </Sidebar> : <Sidebar shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}><div className={compactDesktopTitle ? "brand desktop-chat-brand" : "brand"}>
     <BrandName/>
     {compactDesktopTitle && collapseSidebarButton}
     {shell?.openMobileTeamworkList && <button type="button" className="icon-button mobile-teamwork-entry" aria-label={t("工作流")} title={t("工作流")} onClick={shell.openMobileTeamworkList}><Workflow size={18}/></button>}
     {shell?.openAgentBus && <button className="agent-bus-entry" aria-label={t("打开 Team work")} title="Team work" disabled={paneBusy || shell.adhdBlocked} onClick={shell.openAgentBus}><TeamworkEntryBadge/></button>}
     <button ref={createTrigger} className="icon-button sidebar-create-trigger" aria-label={t("新建")} title={t("新建")} aria-expanded={menu === "create"} aria-controls={menu === "create" ? `${menuId}-create` : undefined} onClick={() => toggleMenu("create")}><Plus size={20}/></button>
     {!compactDesktopTitle && collapseSidebarButton}
-    <DesktopMenu id={`${menuId}-create`} label={t("新建")} open={menu === "create"} close={closeMenu} trigger={createTrigger} placement="down-end" className="create-menu">{([
-    ["direct", MessageSquarePlus, t("新建对话"), t("为已有 Bot 开一个独立对话"), () => shell ? shell.create("direct") : setNewChat({ kind: "direct", ...(choosableBot ? { botId: choosableBot.id } : {}) })],
-    ["bot", BotIcon, t("新建 Bot"), t("独立的工作区、人设与记忆"), () => shell ? shell.create("bot") : setNewBot(true)],
-    ["group", Users, t("新建群组"), t("多个 Bot 同群，按话题分开讨论"), () => shell ? shell.create("group") : setNewChat({ kind: "group", ...(activeBot ? { botId: activeBot.id } : {}) })],
-    ...(shell?.createTeamwork ? [["teamwork", Workflow, t("新建 Team work"), t("多个 Bot 按流程接力完成任务"), shell.createTeamwork] as const] : []),
-    ["schedule", CalendarClock, t("新建定时任务"), t("让 Bot 按计划自动完成工作"), () => shell ? shell.create("schedule") : setScheduledTasks("create")],
-  ] as const).map(([kind, Icon, label, detail, run]) => <button key={kind} aria-labelledby={`${menuId}-create-${kind}`} aria-describedby={`${menuId}-create-${kind}-detail`} disabled={kind === "teamwork" && (paneBusy || shell?.adhdBlocked)} onClick={run}><Icon size={16}/><span className="desktop-menu-text"><span id={`${menuId}-create-${kind}`}>{label}</span><small id={`${menuId}-create-${kind}-detail`}>{detail}</small></span></button>)}</DesktopMenu></div>{shell?.controls}<form className="search-box sidebar-find" onSubmit={(event) => search(event, true, findText)}><Search size={16}/><input ref={findInput} aria-label={t("查找会话或搜索消息")} placeholder={t("查找会话或搜索消息…")} maxLength={256} value={findText} onChange={(e) => { setFindText(e.target.value); if (!(e.nativeEvent as InputEvent).isComposing) setFindQuery(e.target.value); }} onCompositionEnd={(e) => setFindQuery(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape" && findText && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); setFindText(""); setFindQuery(""); } }}/>{findText ? <button type="button" className="icon-button" aria-label={t("清除查找")} title={t("清除查找")} onClick={() => { setFindText(""); setFindQuery(""); findInput.current?.focus(); }}><X size={14}/></button> : <kbd>↵</kbd>}</form>{findText.trim() && <button type="button" className="sidebar-message-search" aria-label={t("搜索历史消息")} onClick={(event) => search(event, true, findText)}><Search size={16} aria-hidden="true"/><span><b>{t("搜索历史消息")}</b>{shell && <small>{t("仅当前主机：{0}", shell.host.name)}</small>}</span><kbd aria-hidden="true">↵</kbd></button>}<SidebarLayoutSwitch value={preferences.sidebarLayout} change={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })} adhd={shell?.openAdhd ? { open: shell.openAdhd, disabled: paneBusy || shell.adhdBlocked, reason: paneBusy || shell.adhdBlocked ? t("请先完成各对话的发送、上传或录音。") : undefined } : undefined}/><SidebarUnreadFilter filter={shell ? shell.inboxFilter : localInboxFilter} unreadCount={shell ? shell.unreadCount : localUnreadCount} pendingCount={shell ? shell.pendingCount : localPendingCount} workingCount={shell ? shell.workingCount : localWorkingCount} change={shell ? shell.changeInboxFilter : changeLocalInboxFilter}/>{shell ? shell.navigation({ conversations, bots: navigationBots, selected, pins, globalPins, activity }, findQuery) : <FolderListOptions hosts={standaloneSidebarHosts} defaultConnection={connection} visible={visible} scope={preferences.sidebarLayout} conversationDrag={preferences.sidebarLayout === "conversations"} options={standaloneSidebarOptions}><ConversationList showDisconnectedBots={preferences.showDisconnectedBots} layout={preferences.sidebarLayout} inboxFilter={localInboxFilter} retainedConversationId={localInboxFilter ? localRetainedOpen : undefined} openBot={openStandaloneBot} connection={connection} hostId="local" newChat={newStandaloneDirectChat} filtered={!!findQuery.trim()} conversations={findQuery.trim() ? conversationsMatching(conversations, navigationBots, findQuery, hostName) : conversations} bots={navigationBots} selected={usageOverviewOpen ? "" : selected} pins={pins} globalPins={globalPins} activity={activity} select={selectStandaloneChat}/></FolderListOptions>}<WorkspaceFooter hostName={hostName} status={state.status} userId={state.user?.id} archivedCount={archivedChats.length} menuId={`${menuId}-workspace`} menuOpen={menu === "workspace"} trigger={workspaceTrigger} toggleMenu={() => toggleMenu("workspace")} closeMenu={closeMenu} hosts={shell?.hostSwitch?.hosts.map(host => ({ id: host.id, name: host.name, status: host.connection?.state.status ?? "offline", current: host.id === shell.host.id }))} selectHost={shell?.hostSwitch ? id => { closeMenu(); if (id !== shell.host.id) shell.hostSwitch!.select(id); } : undefined} resourcesAvailable={desktopResourcesAvailable} usageAvailable={!!openUsageOverview} open={tool => {
-      if (tool === "profile" || tool === "settings") { setSettingsFromMenu(false); setSettingsSection("general"); setSettings(true); }
-      else if (tool === "files") setFileCenter(true);
-      else if (tool === "capabilities") { setDetailBot(undefined); setCapabilities(true); }
-      else if (tool === "schedules") setScheduledTasks("list");
-      else if (tool === "operations") setOperations(true);
-      else if (tool === "resources") { resourcesReturnFocus.current = workspaceTrigger.current; setResourcesOpen(true); }
-      else if (tool === "archives") setArchives(true);
-      else if (tool === "usage") openUsageOverview?.();
-    }} updateStatusVisible={updateFooterVisible}/></Sidebar>{sidebar && <button className="sidebar-backdrop" aria-label={t("关闭会话列表")} onClick={() => setSidebar(false)}/>}</>}
+    {createMenuNode}</div>{sidebarSearchAndList}<WorkspaceFooter hostName={hostName} status={state.status} userId={state.user?.id} archivedCount={archivedChats.length} menuId={`${menuId}-workspace`} menuOpen={menu === "workspace"} trigger={workspaceTrigger} toggleMenu={() => toggleMenu("workspace")} closeMenu={closeMenu} hosts={workspaceHostEntries} selectHost={selectWorkspaceHost} resourcesAvailable={desktopResourcesAvailable} usageAvailable={!!openUsageOverview} open={openWorkspaceTool} updateStatusVisible={updateFooterVisible}/></Sidebar>}{sidebar && <button className="sidebar-backdrop" aria-label={t("关闭会话列表")} onClick={() => setSidebar(false)}/>}</>}
   {phone && <Suspense fallback={<div className="mobile-home loading-screen" role="status">{t("正在打开 TaroBird…")}</div>}><MobileHome showDisconnectedBots={preferences.showDisconnectedBots} changeShowDisconnectedBots={showDisconnectedBots => setPreferences({ ...preferences, showDisconnectedBots })} density={preferences.layoutDensity} groupByHost={preferences.sidebarGroupByHost} changeGroupByHost={sidebarGroupByHost => setPreferences({ ...preferences, sidebarGroupByHost })} notice={visible && sidebar && (shell?.networkNotice || share.entry) ? <>{shell?.networkNotice}{share.entry}</> : undefined} hosts={shell?.mobileHosts({ conversations, bots: navigationBots, activity, pins, globalPins }) ?? [{ id: "local", name: t("我的主机"), connection, conversations, bots: navigationBots, activity, pins, globalPins }]} registeredHostCount={shell?.registeredHostCount} hostFilter={shell?.hostFilter} hostFilterOptions={shell?.hostFilterOptions} changeHostFilter={shell?.changeMobileHostFilter} activeHostId={shell?.host.id ?? "local"} activeConversation={shell?.activeConversation ?? { hostId: "local", conversationId: selected }} visible={visible && sidebar} scrollPositions={mobileScroll} inbox={mobileInbox} updateInbox={updateMobileInbox} tab={mobileTab} setTab={setMobileTab} teamwork={shell?.mobileTeamwork}
     archived={(hostId, ids) => { if (shell) shell.conversationsArchived(hostId, ids); else { const next = selectionAfterArchive(selected, ids, conversations, navigationItems({ connection, bots: state.bots, conversations }, preferences.showDisconnectedBots).conversations, activity); if (next !== undefined) { setSelected(next); setFocusTarget(undefined); closeSearch(); } } }}
     select={(hostId, id, messageId) => { if (shell) shell.mobileSelect(hostId, { kind: "select", conversationId: id, messageId }); else { setFocusTarget(messageId ? { conversationId: id, messageId } : undefined); setSelected(id); closeSearch(); setSidebar(false); } }}

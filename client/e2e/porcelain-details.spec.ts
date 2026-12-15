@@ -31,10 +31,17 @@ async function fixture(page: Page, run: (hub: HubServer, conversationId: string)
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 }
 
+async function useClassicDesktop(page: Page) {
+  await openSettings(page);
+  await page.getByLabel("桌面界面风格", { exact: true }).selectOption("classic");
+  await closeSettings(page);
+}
+
 test("the personal avatar restores focus without a ring in chat and ADHD", async ({ page, browserName }, info) => {
   const next = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
   const previous = browserName === "webkit" && process.platform === "darwin" ? "Alt+Shift+Tab" : "Shift+Tab";
   await fixture(page, async () => {
+    await useClassicDesktop(page);
     for (const layout of ["chat", "adhd"]) {
       if (layout === "adhd") await page.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
       const avatar = page.locator('.sidebar-footer [data-settings-entry="profile"]').filter({ visible: true });
@@ -64,6 +71,7 @@ test("Tab marks sidebar modes quietly without changing the selected mode", async
   const next = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
   const previous = browserName === "webkit" && process.platform === "darwin" ? "Alt+Shift+Tab" : "Shift+Tab";
   await fixture(page, async () => {
+    await useClassicDesktop(page);
     for (const theme of ["light", "dark"]) {
       await page.evaluate(theme => Object.assign(document.documentElement.dataset, { palette: "mono", theme }), theme);
       const group = page.getByRole("group", { name: "列表排列方式", exact: true }).filter({ visible: true });
@@ -92,6 +100,7 @@ test("Tab marks sidebar modes quietly without changing the selected mode", async
 test("the sidebar edge is one line that the conversation header rule meets", async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 900 });
   await fixture(page, async () => {
+    await useClassicDesktop(page);
     for (const palette of ["white-violet", "white-orange", "mono"]) for (const theme of ["light", "dark"]) {
       await page.evaluate(settings => Object.assign(document.documentElement.dataset, settings), { palette, theme });
       const edge = await page.locator(".host-workspace:not([hidden]) .app-shell").evaluate(shell => {

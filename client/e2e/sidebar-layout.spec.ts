@@ -741,7 +741,7 @@ test('desktop defaults to Bots; flat inbox shares phone ordering and keeps selec
     for (const palette of ['white-teal', 'cli', 'pixel']) {
       await page.evaluate(palette => { document.documentElement.dataset.palette = palette; }, palette);
       expect(await sidebar(page).locator('.conversation-list').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-      expect(await sidebar(page).locator('.sidebar-layout-switch').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(await sidebar(page).locator('.sidebar-layout-switch, .desktop-rail-nav').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await expect(mode(page, '按对话')).toBeVisible();
       await expect(sidebar(page).locator('.inbox-row-bot').first()).toBeHidden();
       await page.screenshot({ path: info.outputPath(`narrow-${palette}.png`), animations: 'disabled' });
@@ -1020,13 +1020,14 @@ test('inbox titles keep their width ahead of Bot names and host labels at every 
     await expect(sidebar(page).locator(`[data-conversation-id="${long.id}"] .unread-badge`)).toBeVisible();
     await expect(sidebar(page).locator('.folder-heading .host-source-badge')).toHaveCount(2);
     await expect(sidebar(page).locator('.conversation-row .host-source-badge')).toHaveCount(0);
-    const width = (value: number) => page.evaluate(value => document.documentElement.style.setProperty('--desktop-sidebar-width', `${value}px`), value);
+    const railWidth = await sidebar(page).evaluate(node => parseFloat(getComputedStyle(node).getPropertyValue('--desktop-rail-width')) || 0);
+    const width = (value: number, offset = railWidth) => page.evaluate(value => document.documentElement.style.setProperty('--desktop-sidebar-width', `${value}px`), value + offset);
     const titled = (rows: InboxGeometry[], title: string) => rows.find(row => row.title === title)!;
     for (const palette of ['default', 'cli', 'white-teal']) {
       await page.evaluate(palette => { if (palette === 'default') delete document.documentElement.dataset.palette; else document.documentElement.dataset.palette = palette; }, palette);
       for (const size of [480, 360, 288, 272, 240, 200]) {
         await width(size);
-        await expect(sidebar(page)).toHaveCSS('width', `${size}px`);
+        await expect(sidebar(page)).toHaveCSS('width', `${size + railWidth}px`);
         const rows = await inboxGeometry(page);
         for (const row of rows) expectTitleFirst(row, `${palette}@${size}`);
         // The default width must keep enough of a 12-character title to tell chats apart.
@@ -1061,7 +1062,7 @@ test('inbox titles keep their width ahead of Bot names and host labels at every 
     const picker = page.locator('.adhd-shell > .sidebar');
     await expect(picker.locator(`[data-conversation-id="${long.id}"] .adhd-picker-attention`)).toHaveText('待回答');
     for (const size of [480, 272, 200]) {
-      await width(size);
+      await width(size, 0);
       await expect(picker).toHaveCSS('width', `${size}px`);
       const rows = await inboxGeometry(page, picker);
       expect(rows).toHaveLength(6);

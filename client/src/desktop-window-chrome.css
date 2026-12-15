@@ -1,8 +1,8 @@
 /* macOS desktop: the content runs under a transparent title bar. The traffic
-   lights sit in the sidebar's top row (Electron trafficLightPosition 18,17: 14px buttons from x 18 to 77, centred 24px down), so reserve
+   lights sit in the sidebar's top row (Electron trafficLightPosition 9,17: 14px buttons with 9px spacing from x 9 to 69, centred 24px down), so reserve
    their room wherever the window's top-left corner is something else. Full
    screen hides them. */
-:root[data-window-chrome=mac-overlay]:not([data-window-fullscreen]){--window-controls-width:88px}
+:root[data-window-chrome=mac-overlay]:not([data-window-fullscreen]){--window-controls-width:78px}
 /* The viewer normally lets blank toolbar areas pass through to the image.
    Only its visible action row becomes a Mac drag target, not export feedback
    or the fading gradient below it. Fullscreen keeps the image gesture surface. */
