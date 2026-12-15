@@ -743,6 +743,11 @@ test("desktop filter counts stay solid badges while the phone inbox keeps its so
           await expect(count).toHaveText(/^\d+$/);
           await expect(count).toHaveCSS("font-size", "10px");
           await expect(count).toHaveCSS("height", "15px");
+          if (layout === "modern" && await page.evaluate(() => CSS.supports("text-box", "trim-both cap alphabetic"))) {
+            await expect(count).toHaveCSS("text-box-trim", "trim-both");
+            await expect(count).toHaveCSS("text-box-edge", "cap alphabetic");
+            await expect(count).toHaveCSS("align-content", "center");
+          }
           expect(await count.evaluate(el => el.clientWidth >= el.scrollWidth && el.clientHeight >= el.scrollHeight)).toBe(true);
         }
         expect(await paint(desktop.locator(".sidebar-unread-total"))).toEqual({ background: "rgb(209, 62, 66)", color: "rgb(255, 255, 255)", weight: "700" });
