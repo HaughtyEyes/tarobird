@@ -900,7 +900,7 @@ export class HubStore {
       // Topics inherit membership, including archived topics when restored.
       // Never remove access while a queued/active delivery or working ticket still needs it.
       for (const row of rows) for (const bot of (await this.conversationRow(row.id)).botIds.filter(bot => !change.botIds.includes(bot))) {
-        if (await this.db.get("SELECT 1 FROM deliveries d JOIN messages m ON m.id=d.message_id WHERE m.conversation_id=? AND d.bot_id=? AND d.status='pending' UNION ALL SELECT 1 FROM action_deliveries WHERE conversation_id=? AND bot_id=? AND status='pending' UNION ALL SELECT 1 FROM messages WHERE conversation_id=? AND author_type='bot' AND author_id=? AND status IN ('pending','streaming') UNION ALL SELECT 1 FROM dispatch_tickets WHERE conversation_id=? AND dispatcher_bot_id=? AND status='working' LIMIT 1", [row.id, bot, row.id, bot, row.id, bot, row.id, bot])) throw new HubError("group_bot_busy", 409);
+        if (await this.db.get("SELECT 1 FROM deliveries d JOIN messages m ON m.id=d.message_id WHERE m.conversation_id=? AND d.bot_id=? AND d.status IN ('pending','steering') UNION ALL SELECT 1 FROM action_deliveries WHERE conversation_id=? AND bot_id=? AND status='pending' UNION ALL SELECT 1 FROM messages WHERE conversation_id=? AND author_type='bot' AND author_id=? AND status IN ('pending','streaming') UNION ALL SELECT 1 FROM dispatch_tickets WHERE conversation_id=? AND dispatcher_bot_id=? AND status='working' LIMIT 1", [row.id, bot, row.id, bot, row.id, bot, row.id, bot])) throw new HubError("group_bot_busy", 409);
       }
       await this.db.run("UPDATE conversations SET title=? WHERE id=?", [change.title, id]);
       for (const row of rows) {
@@ -1012,7 +1012,7 @@ export class HubStore {
     if (m.status === "deleted") {
       // A queued input may be recalled before claim. Once handed to a worker,
       // deletion cannot pretend to undo it or release the execution fence.
-      if (await this.db.get("SELECT 1 FROM deliveries WHERE message_id=? AND status='pending' AND dispatched=1", [m.id])) throw new HubError("queue_already_dispatched", 409);
+      if (await this.db.get("SELECT 1 FROM deliveries WHERE message_id=? AND status IN ('pending','steering') AND dispatched=1", [m.id])) throw new HubError("queue_already_dispatched", 409);
       await this.db.run("UPDATE deliveries SET status='cancelled' WHERE message_id=? AND status='pending' AND dispatched=0", [m.id]);
     }
     const recalled = m.status === "deleted" ? await this.db.all<{ attachment_id: string }>("SELECT attachment_id FROM message_attachments WHERE message_id=?", [m.id]) : [];
@@ -2764,7 +2764,7 @@ export class HubStore {
     const inserted = await this.db.run("INSERT OR IGNORE INTO message_deletions VALUES(?,?,?)", [userId, messageId, Date.now()]);
     if (inserted.changes) {
       events.push(await this.append(conversationId, "message.deleted", { userId, message: tombstone() }, false));
-      for (const delivery of await this.db.all<{ bot_id: string }>("SELECT bot_id FROM deliveries WHERE message_id=? AND status='pending'", [messageId]))
+      for (const delivery of await this.db.all<{ bot_id: string }>("SELECT bot_id FROM deliveries WHERE message_id=? AND status IN ('pending','steering')", [messageId]))
         events.push(await this.queueEventInTransaction(conversationId, delivery.bot_id));
     }
     await this.db.run("UPDATE push_outbox SET status='cancelled' WHERE status='pending' AND device_id IN (SELECT id FROM devices WHERE user_id=?) AND json_extract(payload_json,'$.messageId')=?", [userId, messageId]);
@@ -2796,7 +2796,7 @@ export class HubStore {
       // pending inputs, active foreground/background runs and answer
       // follow-ups); `actions` is a superset prefilter for card actions.
       const rows = await this.db.all<Pick<MessageRow, "id" | "author_id" | "author_type" | "version" | "client_msg_id" | "created_at"> & { busy: number; actions: number }>(`SELECT id,author_id,author_type,version,client_msg_id,created_at,
-        (status IN ('pending','streaming') OR EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=messages.id AND d.status='pending')
+        (status IN ('pending','streaming') OR EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=messages.id AND d.status IN ('pending','steering'))
           OR (status='complete' AND author_type='bot' AND (instr(blocks_json,'"nativeRun"')>0 OR instr(blocks_json,'"scopedRun"')>0 OR instr(blocks_json,'"answerFollowup"')>0)
             AND CASE WHEN json_valid(blocks_json) THEN EXISTS(SELECT 1 FROM json_each(blocks_json) b WHERE json_extract(b.value,'$.extra.nativeRun.phase') IN (${activeRunPhaseParams})
               OR json_extract(b.value,'$.extra.scopedRun.phase') IN (${activeRunPhaseParams}) OR json_extract(b.value,'$.extra.answerFollowup.phase') IN ('queued','processing')) ELSE 0 END)) AS busy,

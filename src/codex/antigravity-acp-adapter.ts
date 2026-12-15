@@ -1147,7 +1147,7 @@ export class AntigravityAcpAdapter implements CodexAdapter {
       if (signal.aborted || this.destroyed) throw new AcpHistoryError("cancelled");
       if (this.pendingWorkers.has(sessionId) || this.sessionRestartPending(sessionId)
         || this.liveWorker(sessionId) !== worker || worker?.turn || worker?.reserved || worker?.closing || worker?.pendingPermissions) throw new AcpHistoryError("busy");
-      if (worker && (worker.wake || this.hasOpenBackgroundTools(worker))) throw new AcpHistoryError("background_work");
+      if (worker && (worker.wake || worker.scopedMonitor?.hasActiveScopes() || this.hasOpenBackgroundTools(worker))) throw new AcpHistoryError("background_work");
       const swarmFiles = worker ? this.syncSwarmFromFilesSync(worker) : readSwarmBoardFilesSync(this.brainDir, sessionId).parsed;
       const swarm = mergeSwarmSnapshots(worker?.swarm, swarmFiles, { sessionId });
       if (swarm && !this.endedSwarmSessions.has(sessionId) && hasActiveSwarmExecution(swarm)) throw new AcpHistoryError("background_work");
@@ -1371,7 +1371,7 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     const now = Date.now();
     for (const worker of new Set(this.workers.values())) {
       if (worker.removed || worker.closing) continue;
-      if (worker.turn || worker.reserved || worker.pendingPermissions > 0 || worker.wake) return true;
+      if (worker.turn || worker.reserved || worker.pendingPermissions > 0 || worker.wake || worker.scopedMonitor?.hasActiveScopes()) return true;
       const fileSwarm = this.syncSwarmFromFilesSync(worker);
       if (worker.swarm && this.isSwarmWithinHardCap(worker.swarm, now)) {
         const merged = mergeSwarmSnapshots(worker.swarm, fileSwarm, { sessionId: worker.sessionId ?? undefined });
@@ -1728,7 +1728,7 @@ export class AntigravityAcpAdapter implements CodexAdapter {
   /** The worker for a message. A stop while agy acp is still starting ends that process and the message. */
   private async startedWorker(requestedId: string, workspace: string, launchKey: string, approvalMode: ApprovalMode, signal?: AbortSignal): Promise<Worker> {
     if (signal?.aborted) throw new Error(STOPPED_BY_USER);
-    const creation = this.getOrCreateWorker(requestedId, workspace, launchKey, approvalMode);
+    const creation = this.getOrCreateWorker(requestedId, workspace, launchKey, approvalMode, signal);
     if (!signal) return await creation;
     let onAbort: (() => void) | undefined;
     const stopped = new Promise<never>((_resolve, reject) => {
@@ -1747,12 +1747,14 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     }
   }
 
-  private async getOrCreateWorker(requestedId: string, workspace: string, launchKey: string, approvalMode: ApprovalMode): Promise<Worker> {
+  private async getOrCreateWorker(requestedId: string, workspace: string, launchKey: string, approvalMode: ApprovalMode, signal?: AbortSignal): Promise<Worker> {
+    if (signal?.aborted) throw new Error(STOPPED_BY_USER);
+    if (this.destroyed) throw new Error("Adapter destroyed");
     if (this.historySessions.has(requestedId)) throw new AcpHistoryError("busy");
     if (this.sessionRestartPending(requestedId)) throw new Error("Antigravity's old process is still exiting");
     let sessionId = requestedId;
     const existing = this.liveWorker(sessionId);
-    if (existing) {
+    if (existing && (existing.launchKey !== launchKey || !this.pendingWorkers.has(sessionId))) {
       if (existing.launchKey === launchKey && !existing.closing) return existing;
       if (existing.turn || existing.reserved) throw new Error("Cannot reconfigure Antigravity session while a turn is in flight");
       sessionId = existing.sessionId ?? sessionId;
@@ -1761,10 +1763,19 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     const pending = this.pendingWorkers.get(sessionId);
     if (pending) {
       // Another message started this process, maybe with other approval flags or another workspace.
-      const started = await pending;
+      let started: Worker;
+      try {
+        started = await pending;
+      } catch (error) {
+        // Only the owner of the cancelled startup was stopped. No input was admitted.
+        if (!(error instanceof Error) || error.message.split("\n", 1)[0] !== STOPPED_BY_USER
+          || signal?.aborted || this.pendingWorkers.get(sessionId) === pending) throw error;
+        return this.getOrCreateWorker(sessionId, workspace, launchKey, approvalMode, signal);
+      }
       if (started.launchKey === launchKey) return started;
       throw new Error("Antigravity approval or workspace settings changed while agy acp was starting; send the message again");
     }
+    if (signal?.aborted) throw new Error(STOPPED_BY_USER);
     const creation = this.createWorker(sessionId, workspace, launchKey, approvalMode);
     this.pendingWorkers.set(sessionId, creation);
     try {
@@ -2520,6 +2531,8 @@ export class AntigravityAcpAdapter implements CodexAdapter {
       // Ignore stale calls before both activity tracking and idle wake tracking.
       // Otherwise a late "in_progress" can reopen a finished tool indefinitely.
       const id = update.toolCallId;
+      if (!turn && kind === "tool_call_update" && typeof id === "string" && !worker.tools.has(id)
+        && !["pending", "in_progress", "completed", "failed"].includes(String(update.status))) return;
       if (typeof id === "string" && !worker.tools.has(id) && worker.finishedTools.has(id)) return;
       const toolProgressed = this.trackTool(worker, update, turn);
       if (toolProgressed && turn) {
@@ -2666,7 +2679,6 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     if (kind === "usage_update" && !worker.wake) return;
     const wake = worker.wake ??= { text: "", openTools: new Set() };
     if (worker.swarm?.ownerTurn?.onEngineEvent) wake.owner ??= worker.swarm.ownerTurn.onEngineEvent;
-    const settling = wake.timer !== undefined;
     if (wake.timer) clearTimeout(wake.timer);
     wake.timer = undefined;
     const toolId = (kind === "tool_call" || kind === "tool_call_update") && typeof update.toolCallId === "string"
@@ -2689,7 +2701,6 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     // An intervening chunk must rearm an existing timer, never just erase it.
     if (wake.openTools.size) return;
     const usage = kind === "usage_update";
-    if (!usage && !finished && !settling && !wake.text.trim()) return;
     const quietMs = usage ? this.wakeQuietMs : Math.max(this.wakeQuietMs * 2, 200);
     wake.timer = setTimeout(() => this.flushWake(worker), quietMs);
     wake.timer.unref?.();

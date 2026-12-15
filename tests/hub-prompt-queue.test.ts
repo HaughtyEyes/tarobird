@@ -100,6 +100,19 @@ describe("durable host prompt queue", () => {
     expect((await q.take("bot", chatId, () => true))?.id).toBe(a.id);
     expect(peer.frames.filter(frame => frame.method === "steer")).toHaveLength(0);
   });
+  it("keeps a claimed supplement busy until the Gateway responds", async () => {
+    const peer = await worker(dshCaps, "deepseek");
+    const a = await send("only");
+    const request = post(mutation(await read(), { type: "steer", messageId: a.id, targetId: "active" }));
+    const call = await peer.next("instance.call");
+    try {
+      await expect(hub.store.clearMessages("owner", chatId, { throughId: a.id })).rejects.toThrow("message_clear_active");
+    } finally {
+      peer.send({ type: "instance.result", id: call.id, result: { outcome: "accepted", sourceMessageId: "source" } });
+      expect((await request).status).toBe(200);
+    }
+    await expect(hub.store.clearMessages("owner", chatId, { throughId: a.id })).resolves.toMatchObject({ clearedIds: [a.id] });
+  });
   it("restores the precise position on refusal, wakes the queue and allows a fresh target", async () => {
     const peer = await worker(dshCaps, "deepseek");
     const a = await send("first"), b = await send("second"), c = await send("third");

@@ -1688,6 +1688,49 @@ describe("Antigravity parallel subagents, workflows and background shell reader"
     expect(JSON.stringify(scopedEvents)).not.toContain("LATE_CALL_VICTIM_SECRET");
   });
 
+  it("observes workflow completion after thirty minutes of child-only transcript progress", async () => {
+    const sessionId = "parent-wf-slow";
+    const childId = "child-wf-slow";
+    const taskKey = "task-4";
+    const sysDir = path.join(brainDir, sessionId, ".system_generated");
+    const logPath = path.join(sysDir, "tasks", `${taskKey}.log`);
+    const txPath = path.join(brainDir, childId, ".system_generated", "logs", "transcript.jsonl");
+    let now = Date.now();
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const monitor = new AntigravityScopedMonitor({ brainDir, getSessionId: () => sessionId, isWorkerLive: () => true, pollIntervalMs: 1_000_000 });
+    try {
+      const emitted: EngineStreamEvent[] = [];
+      await mkdir(sysDir, { recursive: true });
+      await monitor.prepareBaseline();
+      await writeText(logPath, `- [phase] Audit\n- [agent:self] Lane A: running (${childId})\n`);
+      await writeBackdatedChild(brainDir, childId, now, "First progress");
+      monitor.trackWorkflowLaunch({ taskKey, parentCallId: "wf_slow", emit: event => { emitted.push(event); } });
+      await monitor.pollNow();
+      expect(emitted).toContainEqual(expect.objectContaining({
+        type: "scoped", event: expect.objectContaining({ type: "scope_status", status: "running" }),
+      }));
+
+      for (const step of [2, 3]) {
+        now += 20 * 60_000;
+        await writeFile(txPath, JSON.stringify({ step_index: step, type: "PLANNER_RESPONSE", status: "DONE", thinking: `Progress ${step}` }) + "\n", { flag: "a" });
+        await monitor.pollNow();
+      }
+      expect(monitor.hasActiveScopes()).toBe(true);
+
+      await writeText(logPath, `- [phase] Audit\n- [agent:self] Lane A: done (${childId}): "Audit complete."\n`);
+      await monitor.pollNow();
+      expect(emitted).toContainEqual(expect.objectContaining({
+        type: "scoped", event: expect.objectContaining({ type: "scope_status", status: "done" }),
+      }));
+      expect(emitted).toContainEqual(expect.objectContaining({
+        type: "scoped", event: expect.objectContaining({ type: "assistant_text", text: "Audit complete." }),
+      }));
+    } finally {
+      await monitor.close();
+      nowSpy.mockRestore();
+    }
+  });
+
   it("reads a workflow child's transcript head once per file and workflow start, but re-checks a replaced transcript", async () => {
     const sessionId = "parent-wf-head-cache-01";
     const childId = "head-cache-child";
