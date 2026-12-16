@@ -29,7 +29,7 @@ const expansion = createSideWindowExpansion(nativeWindow);
  * Preserve its reading measure only until the next explicit layout change.
  * Maximized and fullscreen windows always reclaim all available space. */
 export function useInPlaceChatWidth(root: RefObject<HTMLElement | null>, split: boolean, scope?: string) {
-  const measure = useRef<{ scope?: string; width: number } | undefined>(undefined);
+  const measure = useRef<{ scope?: string; width: number; hiddenList: boolean } | undefined>(undefined);
   useLayoutEffect(() => {
     const shell = root.current;
     if (!shell || !isDesktop()) return;
@@ -45,7 +45,7 @@ export function useInPlaceChatWidth(root: RefObject<HTMLElement | null>, split: 
     if (!split) {
       if (!previous || previous.scope !== scope || shell.dataset.dockMode) return;
       shell.style.setProperty("--closed-chat-width", `${previous.width}px`);
-      shell.dataset.keepChatWidth = "true";
+      shell.dataset.keepChatWidth = previous.hiddenList ? "restore-list" : "true";
       window.addEventListener("resize", clear, { once: true });
       return () => { window.removeEventListener("resize", clear); clear(); };
     }
@@ -53,7 +53,7 @@ export function useInPlaceChatWidth(root: RefObject<HTMLElement | null>, split: 
     const record = () => {
       if (ordinary && chat.clientWidth && !shell.classList.contains("workbench-expanded")) {
         const content = chat.querySelector(":scope > .message-scroll");
-        measure.current = { scope, width: content?.getBoundingClientRect().width || chat.clientWidth };
+        measure.current = { scope, width: content?.getBoundingClientRect().width || chat.clientWidth, hiddenList: !!shell.querySelector(":scope > .sidebar[hidden]") };
       }
     };
     const checkMode = () => {

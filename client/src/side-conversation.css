@@ -98,7 +98,7 @@
   .app-shell.has-side-panel[data-side-window=expanded]{--side-panel-min:var(--side-window-panel-min,320px);--side-main-min:min(440px,calc(var(--side-window-base-width) - var(--side-window-sidebar-width)));--side-sidebar:var(--side-window-sidebar-width)}
   .app-shell.has-side-panel[data-dock-mode].is-sidebar-collapsed{--side-sidebar:0px}
   .app-shell.has-side-panel[data-side-window]>:is(.conversation-side-panel,.conversation-workspace-rail){--side-default:var(--side-window-panel-width,400px)}
-  .app-shell.has-side-panel[data-side-window=pending]>.conversation-main{flex:0 0 calc(var(--side-window-base-width) - var(--side-window-sidebar-width))}
+  .app-shell.has-side-panel[data-side-window=pending]>.conversation-main{flex:0 0 calc(var(--side-window-base-width) - var(--side-window-sidebar-width) - var(--side-frame-insets,0px))}
   .app-shell.has-side-panel[data-side-window=pending]>:is(.conversation-side-panel,.conversation-workspace-rail){position:absolute;inset-block:0;right:0;z-index:8;width:clamp(320px,var(--side-panel-width,var(--side-window-panel-width,400px)),calc(100% - var(--side-window-sidebar-width,272px) - 24px));visibility:hidden;pointer-events:none;animation:none}
 }
 
@@ -106,13 +106,18 @@
 .workbench-loading{align-items:center;justify-content:center;color:var(--muted);font-size:13px;animation:none}
 .workbench-loading[hidden]{display:none}
 @media(min-width:761px){
-  .app-shell.has-side-panel[data-side-window-resizing]>.conversation-main{flex:0 0 max(0px,calc(var(--side-window-resize-base-width) - var(--side-window-sidebar-width)))}
+  .app-shell.has-side-panel[data-side-window-resizing]>.conversation-main{flex:0 0 max(0px,calc(var(--side-window-resize-base-width) - var(--side-window-sidebar-width) - var(--side-frame-insets,0px)))}
   .app-shell.has-side-panel[data-side-window-resizing]>:is(.conversation-side-panel,.conversation-workspace-rail):not(.workbench-wide){flex:1 1 0}
 }
 
 /* In-place close: retain readable lines and the input width, without leaving
    an empty panel, constraining the title bar or changing mobile layouts. */
 @media(min-width:761px){
+  /* A narrow workspace temporarily hides the directory. When it returns,
+     let it use the spare room without overwriting its saved width. */
+  .app-shell[data-keep-chat-width=restore-list]:not(.has-side-panel)>.sidebar{
+    max-width:max(calc(200px + var(--desktop-rail-width,0px)),calc(100% - var(--closed-chat-width) - var(--side-frame-insets,0px) - 2px))
+  }
   .app-shell[data-keep-chat-width]:not(.has-side-panel)>.conversation-main>:is(.message-scroll,.composer-wrap){
     width:min(100%,var(--closed-chat-width));align-self:center
   }

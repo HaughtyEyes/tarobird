@@ -361,9 +361,10 @@ const readingWidths = (page: Page) => page.locator(".conversation-main > :is(.me
   elements.map(element => element.getBoundingClientRect().width));
 
 for (const platform of ["windows", "mac"]) test(`closing a resized side panel keeps chat width and can reopen on ${platform}`, async ({ page }) => {
-  const sizes: number[] = [];
+  const sizes: number[] = [], pending: number[] = [];
   await page.exposeFunction("resizeFixture", async (width: number, height: number) => {
     sizes.push(width);
+    if (sizes.length === 3) pending.push((await page.locator(".conversation-main").boundingBox())!.width);
     await page.setViewportSize({ width, height });
   });
   await page.setViewportSize({ width: 1130, height: 800 });
@@ -386,6 +387,7 @@ for (const platform of ["windows", "mac"]) test(`closing a resized side panel ke
   await expect(shell).toHaveAttribute("data-side-window", "expanded");
   await expect.poll(() => chatRect(page)).toEqual(chat);
   expect(sizes).toEqual([1530, 1074, 1530]);
+  expect(pending).toEqual([chat[1]! - chat[0]!]);
 });
 
 for (const mode of ["normal", "maximized", "fullscreen"]) test(`closing the last inline workspace respects a ${mode} window`, async ({ page }) => {
@@ -405,4 +407,21 @@ for (const mode of ["normal", "maximized", "fullscreen"]) test(`closing the last
     await page.setViewportSize({ width: 1310, height: 800 });
   }
   await expect.poll(async () => (await readingWidths(page)).every((w, i) => w > before[i]! + 200)).toBe(true);
+});
+
+test("a narrow workspace restores the list without squeezing the conversation or locking its divider", async ({ page }) => {
+  await page.setViewportSize({ width: 930, height: 800 });
+  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files&chrome&windows&resizable");
+  const list = page.locator(".app-shell > .sidebar");
+  await workspaceButton(page).click();
+  await expect(list).toBeHidden();
+  await dragDivider(page, "调整工作区宽度", -28);
+  const before = await readingWidths(page);
+  expect(before).toHaveLength(2);
+  await workspaceButton(page).click();
+  await expect(list).toBeVisible();
+  await expect.poll(() => readingWidths(page)).toEqual(before);
+  const restored = (await list.boundingBox())!.width;
+  await list.getByRole("separator", { name: "调整侧栏宽度" }).press("ArrowRight");
+  await expect.poll(async () => (await list.boundingBox())!.width).toBeGreaterThan(restored);
 });

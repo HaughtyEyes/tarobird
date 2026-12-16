@@ -192,6 +192,8 @@
   /* ---------- 2. Outer shell canvas & modern two-column sidebar geometry ---------- */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) {
     --desktop-sidebar-default: 330px;
+    /* Outer board insets (2 + 8) also count while the native frame is moving. */
+    --side-frame-insets: 10px;
     background: var(--modern-shell-bg);
   }
 
@@ -969,6 +971,7 @@
 
   /* State 3 (entire left side collapsed via ◧): symmetric 8px inset all around */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).is-sidebar-collapsed > .conversation-main {
+    --side-frame-insets: 16px;
     margin: 8px;
   }
 
