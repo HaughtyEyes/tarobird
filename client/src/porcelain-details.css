@@ -391,37 +391,8 @@
   :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .mobile-conversation-action-title{font-size:16px}
   :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .mobile-conversation-actions{padding-bottom:max(16px,var(--app-safe-bottom))}
 }
-/* Phone 运行状态: white grouped cards on the canvas. Refresh is a small pill, the Hub entries are one
-   list with chevrons, each instance is one card with its avatar inline, and its actions are soft tiles. */
 @media(max-width:760px),(hover:none) and (pointer:coarse){
   :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operations-panel>.operations-body{background:var(--canvas)}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operations-body>h3{margin:20px 4px 8px;padding-top:0;border-top:0;font-size:12.5px;font-weight:600;color:var(--label,var(--muted))}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operations-body>button:first-child{position:relative;display:flex;align-items:center;gap:6px;min-height:36px;margin:0 0 -8px auto;padding:0 14px;border:0;border-radius:999px;background:var(--raised);box-shadow:0 0 0 1px var(--border);font-size:13px;font-weight:500;color:var(--grey)}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operations-body>button:first-child::before{content:"";width:14px;height:14px;background:currentColor;-webkit-mask:var(--ops-refresh) center/contain no-repeat;mask:var(--ops-refresh) center/contain no-repeat;--ops-refresh:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E")}
-  /* Compact pills keep a 44px touch target. */
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) :is(.operations-body>button:first-child,.operation-bot>.avatar-setting>button)::after{content:"";position:absolute;inset:-6px -2px}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-metrics{gap:6px;margin:0 0 10px}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-metrics span{padding:6px 12px;border-radius:999px;background:var(--raised);box-shadow:0 0 0 1px var(--border);font-size:12.5px;color:var(--grey)}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operations-body>.operation-metrics~button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:50px;margin:0;padding:0 16px;border:0;border-radius:0;background:var(--raised);box-shadow:inset 1px 0 0 var(--border),inset -1px 0 0 var(--border),inset 0 1px 0 var(--border);font-size:14.5px;font-weight:500;color:var(--text);text-align:left}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operations-body>.operation-metrics~button::after{content:"";flex:none;width:16px;height:16px;background:var(--muted);-webkit-mask:var(--ops-chevron) center/contain no-repeat;mask:var(--ops-chevron) center/contain no-repeat;--ops-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E")}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operations-body>.operation-metrics+button{border-radius:14px 14px 0 0}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operations-body>.operation-metrics~button:has(+h3){border-radius:0 0 14px 14px;box-shadow:inset 1px 0 0 var(--border),inset -1px 0 0 var(--border),inset 0 1px 0 var(--border),inset 0 -1px 0 var(--border)}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot{display:grid;grid-template-columns:44px minmax(0,1fr) auto;column-gap:12px;align-items:center;margin:0 0 10px;padding:14px 16px;border:0;border-radius:16px;background:var(--raised);box-shadow:0 0 0 1px var(--border)}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot>header{grid-column:2;grid-row:1;display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin:0;min-width:0}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot>header strong{display:flex;align-items:center;gap:6px;font-size:15.5px;min-width:0;max-width:100%;overflow-wrap:anywhere}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot>header small{font-size:12px;color:var(--label,var(--muted))}
-  /* The avatar editor joins the card's grid; its label and name repeat the header, but a save receipt still shows. */
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot>.avatar-setting{display:contents}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot>.avatar-setting>.profile-avatar{grid-column:1;grid-row:1;width:44px!important;height:44px!important}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot>.avatar-setting>div>:is(strong,small:not([role=status])){display:none}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot>.avatar-setting>:is(div,p){grid-column:1/-1}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operations-body .operation-bot>.avatar-setting>button{position:relative;grid-column:3;grid-row:1;min-height:32px;padding:0 10px;border:0;border-radius:999px;background:var(--surface);box-shadow:none;font-size:12.5px;color:var(--grey)}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot>:not(header,.avatar-setting){grid-column:1/-1}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot>p{margin:10px 0 0;font-size:13px;color:var(--grey)}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot .quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0 0}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot .quick-actions>button{min-height:44px;margin:0;padding:0 10px;border:0;border-radius:11px;background:var(--surface);box-shadow:none;font-size:13.5px;font-weight:500;color:var(--text);justify-content:center}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot .quick-actions>button:nth-last-child(2):nth-child(odd){grid-column:1/-1}
-  :root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .operation-bot .quick-actions>button:last-child{grid-column:1/-1;background:transparent;box-shadow:inset 0 0 0 1px var(--border);color:var(--grey)}
 }
 /* One sidebar edge: the conversation's own left border, so the header rule meets it in a clean T.
    The splitter keeps only its hover and drag highlight. */

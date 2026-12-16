@@ -1,0 +1,70 @@
+/* The compact overview shares the existing scrollport, safe areas and colour tokens.
+   Nested dashboards and desktop dialogs keep their original layout. */
+.operations-panel.phone-ops{
+  --op-running:#195fca;--op-pending:#ac5400;
+  --op-rule:var(--rule-soft,var(--border));
+}
+:root[data-theme=dark] .operations-panel.phone-ops{--op-running:#85b4ff;--op-pending:#ffb461}
+:root .operations-panel.phone-ops>.settings-page-header{
+  grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:5px;
+  min-height:52px;padding:4px 8px;border-bottom:0;background:var(--canvas,var(--bg))
+}
+.phone-ops .settings-page-header>.icon-button{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0}
+.phone-ops .settings-page-header h2{display:flex;align-items:center;min-width:0;gap:14px;font-size:19px}
+.phone-ops h2 span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:14px;border-left:1px solid var(--border-strong);color:var(--grey);font-size:15px;font-weight:400}
+:root .operations-panel.phone-ops>.operations-body{padding:0 12px 20px;background:var(--canvas,var(--bg));overflow-wrap:anywhere}
+.phone-ops .operations-body>h3{display:flex;align-items:baseline;gap:8px;margin:16px 6px 10px;border:0;padding:0;font-size:18px}
+.phone-ops h3 span{color:var(--muted);font-size:16px;font-weight:500}
+.phone-ops :is(.op-totals,.op-host,.op-list,.op-links){background:var(--raised,var(--bg));border-radius:15px;box-shadow:0 0 0 1px var(--op-rule) inset}
+.phone-ops .op-totals,.phone-ops .op-usage,.phone-ops .op-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
+.phone-ops .op-totals{grid-template-columns:repeat(3,minmax(0,1fr));padding:12px 0;color:var(--grey);font-size:13px;text-align:center}
+.phone-ops .op-totals strong{display:block;font-size:28px;line-height:1.1;font-weight:650;font-variant-numeric:tabular-nums;margin-bottom:3px}
+.phone-ops :is(.op-totals,.op-usage)>span+span{border-left:1px solid var(--op-rule)}
+.phone-ops .op-active{color:var(--op-running);font-weight:550}
+.phone-ops .op-approval{color:var(--op-pending);font-weight:550}
+.phone-ops .op-host{display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:4px 9px;padding:9px 8px;margin-top:8px;border-radius:12px;font-size:13px;color:var(--grey)}
+.phone-ops .op-host span+span:before{content:"·";margin-right:9px}
+.phone-ops .op-list{padding:0 12px}
+.phone-ops .operation-bot{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;column-gap:9px;background:transparent;padding:0;margin:0;border:0;border-radius:0}
+.phone-ops .operation-bot+.operation-bot{border-top:1px solid var(--op-rule)}
+.phone-ops .operation-bot>:not(.avatar-setting){grid-column:1/-1}
+.phone-ops .operation-bot>.op-toggle{
+  grid-row:1;display:flex;gap:8px;align-items:center;min-height:58px;padding:8px 0 9px 53px;
+  text-align:left;border:0;min-width:0;box-shadow:none;color:var(--text);background:transparent
+}
+.phone-ops .op-identity{flex:1;min-width:0;display:grid;gap:3px}
+.phone-ops .op-identity strong{font-weight:600;font-size:16px}
+.phone-ops .op-identity small{font-size:12px;font-weight:400;color:var(--grey)}
+.phone-ops .op-toggle[aria-expanded=false] .op-identity>*{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.phone-ops .op-toggle>svg{color:var(--muted);flex:none}
+.phone-ops .op-activity{max-width:42%;font-size:13px;font-weight:450;color:var(--grey);display:grid;gap:2px;text-align:right}
+.phone-ops .operation-bot>.op-toggle[aria-expanded=true]{grid-column:2;padding-left:0}
+/* The avatar participates in the row target until expanded; its editor is then a separate button. */
+.phone-ops .operation-bot>.avatar-setting{display:contents}
+.phone-ops .operation-bot>.avatar-setting>.profile-avatar{grid-column:1;grid-row:1;justify-self:center;width:40px!important;height:40px!important;pointer-events:none}
+.phone-ops .avatar-setting>div>:is(strong,small:not([role=status])),.phone-ops .op-toggle[aria-expanded=false]+.avatar-setting>button{display:none}
+.phone-ops .operation-bot>.avatar-setting>:is(div,p){grid-column:1/-1}
+:root .operations-panel.phone-ops .operations-body .op-toggle[aria-expanded=true]+.avatar-setting>button{
+  grid-column:1;grid-row:1;display:flex;align-items:flex-end;justify-content:flex-end;
+  box-sizing:border-box;width:44px;height:44px;padding:0;margin:0;gap:0;font-size:0;
+  border:0;background:transparent;box-shadow:none;position:relative
+}
+.phone-ops .avatar-setting>button>svg{width:19px;height:19px;padding:3px;border-radius:50%;background:var(--raised,var(--bg));color:var(--grey);box-shadow:0 0 0 1px var(--op-rule)}
+.phone-ops .op-usage{border-top:1px solid var(--op-rule);padding:11px 0 2px;font-size:12px;color:var(--grey)}
+.phone-ops .op-usage span{padding-left:6px}
+.phone-ops .op-usage span+span{padding-left:14px}
+.phone-ops .op-usage strong{display:block;color:var(--text);font-size:15px;line-height:1.3;margin-top:4px;font-variant-numeric:tabular-nums}
+.phone-ops .operation-bot p{margin:7px 5px 0;line-height:1.5}
+.phone-ops .quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0 12px}
+.phone-ops :is(.op-links,.quick-actions)>button{
+  display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;min-width:0;
+  font-size:14px;line-height:1.3;font-weight:500;padding:6px;border-radius:10px;border:0;
+  box-shadow:none;background:var(--surface);color:var(--text);white-space:normal;overflow-wrap:anywhere
+}
+.phone-ops :is(.op-links,.quick-actions) svg{flex:none}
+.phone-ops .quick-actions>button.op-restart{color:var(--accent,var(--blue));background:var(--accent-soft,var(--hover));font-weight:600}
+.phone-ops .quick-actions>button:nth-child(5){grid-column:1/-1}
+.phone-ops .op-links{margin-top:12px}
+.phone-ops .op-links>button{background:transparent;position:relative}
+.phone-ops .op-links>button+button:before{content:"";position:absolute;left:0;height:55%;border-left:1px solid var(--op-rule)}
+.phone-ops :is(.op-links,.quick-actions,.operation-bot)>button:active:not(:disabled){background:var(--hover)}

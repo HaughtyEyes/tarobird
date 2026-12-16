@@ -58,6 +58,7 @@ test("a managed worker confirms a UI restart, deduplicates its HTTP replay and s
     await page.screenshot({ path: info.outputPath("managed-restart-uncertain.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("alert")).toBeVisible();
+    await page.locator(".op-toggle").click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await page.screenshot({ path: info.outputPath("managed-restart-uncertain-phone.png") });
     await page.getByRole("button", { name: "刷新状态", exact: true }).click();
