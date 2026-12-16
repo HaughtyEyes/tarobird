@@ -45,6 +45,14 @@ async function main() {
     // ?two: a second conversation on each Host, for the viewer that follows the Host across conversations.
     const second = {...conversation,id:`chat-${key}-2`,title:`主机 ${key.toUpperCase()} 的第二个对话`,createdAt:2};
     await cache.saveConversations(params.has("two") ? [conversation, second] : [conversation]); await cache.saveSelectedConversation(conversation.id);
+    if (params.has("reply")) {
+      const at = Date.now(), conversationId = conversation.id;
+      await cache.apply({ v: 1, type: "event", conversationId, seq: 1, at, kind: "message.created", payload: {
+        id: "reply", conversationId, authorId: "bot", authorType: "bot", status: "complete", createdAt: at, version: 1,
+        blocks: [{ type: "card", elements: [{ type: "markdown", text: "运行状态" }, { type: "markdown", text: "示例回复" }],
+          extra: { nativeRun: { id: "run", version: 1, revision: 1, phase: "done", startedAt: at - 9000, updatedAt: at, endedAt: at, count: 1, completed: 1, failed: 0, truncated: false } } }],
+      } });
+    }
     const connection = new HubConnection({deviceId:`gui-${key}`,name:`Host ${key}`,publicKey:"fixture",hubPublicKey:key,routes:[]},cache);
     await cache.saveIdentity(connection.identity);
     connection.start = async()=>{}; connection.resume=()=>{};
