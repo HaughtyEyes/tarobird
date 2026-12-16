@@ -251,7 +251,11 @@ test("saved file opens and reveals from preview or chat, preserves save success 
     await expect(card(page).getByRole("alert")).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).fileActions.revealed)).toEqual(Array(3).fill("/fixture/用户选的名字.txt"));
     await page.screenshot({ path: info.outputPath("saved-reveal-chat.png") });
-    await page.setViewportSize({ width: 320, height: 844 }); await expectStatusFits(page);
+    await page.setViewportSize({ width: 320, height: 844 });
+    // At the breakpoint the narrow card replaces the desktop toolbar. Measure the
+    // new receipt, not a detached toolbar captured just before the layout change.
+    await expect(card(page).locator(".file-status").getByRole("status")).toHaveText("已保存");
+    await expectStatusFits(page);
     expect(await card(page).getByRole("status").evaluate(node => node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight) + 1)).toBe(true);
     await page.screenshot({ path: info.outputPath("saved-reveal-narrow.png") });
     await page.evaluate(() => { (window as any).fileActions.mode = "choose"; });
