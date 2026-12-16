@@ -57,6 +57,7 @@ for (const english of [false, true]) for (const phone of [false, true]) test(`An
     await expect(current).toBeChecked();
     await expect(current).toBeEnabled(); await expect(next).toBeEnabled();
     await input.fill(tr("也跑一下单元测试", "Also run the unit tests"));
+    await expect(page.locator(".composer-hint")).toBeEmpty();
     await noHorizontalOverflow(page, ".claude-send-choice");
     await shot(page, info, `${tag}-send-choice`);
     await next.click(); await expect(next).toBeChecked();
