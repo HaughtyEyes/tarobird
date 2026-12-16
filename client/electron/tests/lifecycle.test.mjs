@@ -371,3 +371,65 @@ test('OS shutdown or logoff never waits for a Host question (powerMonitor on mac
     assert.equal(f.steps().includes('decide'), false, name);
   }
 });
+
+test('macOS close in native fullscreen exits fullscreen before hiding and coalesces repeated close events', async () => {
+  const f = fixture({ platform: 'darwin' });
+  let fullScreen = true;
+  f.window.isFullScreen = () => fullScreen;
+  f.window.setFullScreen = value => {
+    f.events.push(['setFullScreen', value]);
+    fullScreen = Boolean(value);
+  };
+  await f.lifecycle.start();
+
+  let preventedFirst = false;
+  f.window.emit('close', { preventDefault() { preventedFirst = true; } });
+  let preventedSecond = false;
+  f.window.emit('close', { preventDefault() { preventedSecond = true; } });
+
+  assert.equal(preventedFirst, true);
+  assert.equal(preventedSecond, true);
+  assert.deepEqual(f.events.filter(event => event[0] === 'setFullScreen'), [['setFullScreen', false]]);
+  assert.equal(f.events.some(event => event[0] === 'hide'), false, 'must not hide before leave-full-screen completes');
+  assert.equal(f.window.listenerCount('leave-full-screen'), 1);
+
+  f.window.emit('leave-full-screen');
+  assert.deepEqual(f.events.filter(event => event[0] === 'hide'), [['hide']]);
+});
+
+test('re-showing or quitting while leaving macOS fullscreen cancels the pending hide', async () => {
+  const reshow = fixture({ platform: 'darwin' });
+  reshow.window.isFullScreen = () => true;
+  reshow.window.setFullScreen = value => reshow.events.push(['setFullScreen', value]);
+  await reshow.lifecycle.start();
+  reshow.window.emit('close', { preventDefault() {} });
+  assert.equal(reshow.window.listenerCount('leave-full-screen'), 1);
+  await reshow.lifecycle.show();
+  assert.equal(reshow.window.listenerCount('leave-full-screen'), 0);
+  reshow.window.emit('leave-full-screen');
+  assert.equal(reshow.events.some(event => event[0] === 'hide'), false);
+
+  const quit = hostFixture({ platform: 'darwin', answer: () => 'cancel' });
+  quit.window.isFullScreen = () => true;
+  quit.window.setFullScreen = value => quit.events.push(['setFullScreen', value]);
+  await quit.lifecycle.start();
+  quit.window.emit('close', { preventDefault() {} });
+  assert.equal(quit.window.listenerCount('leave-full-screen'), 1);
+  quitAttempt(quit);
+  assert.equal(quit.window.listenerCount('leave-full-screen'), 0);
+  quit.window.emit('leave-full-screen');
+  await settle();
+  assert.equal(quit.events.some(event => event[0] === 'hide'), false);
+});
+
+test('Windows close in fullscreen hides immediately without leaving fullscreen first', async () => {
+  const f = fixture({ platform: 'win32' });
+  f.window.isFullScreen = () => true;
+  f.window.setFullScreen = value => f.events.push(['setFullScreen', value]);
+  await f.lifecycle.start();
+  let prevented = false;
+  f.window.emit('close', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(f.events.some(event => event[0] === 'setFullScreen'), false);
+  assert.deepEqual(f.events.at(-1), ['hide']);
+});
