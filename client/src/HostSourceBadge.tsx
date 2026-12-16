@@ -23,7 +23,7 @@ function LinuxScreen({ size }: { size: number }) {
   </svg>;
 }
 
-export function HostPlatformIcon({ platform, size = 12 }: { platform?: HostPlatform; size?: number }) {
+export function HostPlatformIcon({ platform, size = 14 }: { platform?: HostPlatform; size?: number }) {
   if (platform === "linux") return <LinuxScreen size={size}/>;
   if (platform === "darwin" || platform === "win32") {
     return <svg aria-hidden="true" className="host-os-icon" width={size} height={size} viewBox="0 0 24 24">
