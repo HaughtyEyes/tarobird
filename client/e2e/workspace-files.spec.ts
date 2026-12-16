@@ -381,7 +381,7 @@ test("Files panel says where the Bot works and what this turn changed; 文件 is
     await selectConversation(page, f.convA.title);
     const header = page.locator(".host-workspace:not([hidden]) .conversation-header");
 
-    // 文件 is the side panel's pinned first tab: icon only until selected, no change count (owner, 2026-12-12).
+    // The pinned Files tab replaces the separate header trigger.
     await expect(header.locator(".files-trigger")).toHaveCount(0);
     await openFilesTab(page);
     const panel = page.locator("aside.workspace-files-panel");
@@ -389,6 +389,7 @@ test("Files panel says where the Bot works and what this turn changed; 文件 is
     const filesTab = panel.getByRole("tab", { name: "文件", exact: true });
     await expect(filesTab).toHaveAttribute("aria-selected", "true");
     await expect(filesTab).toHaveText("文件");
+    await expect(filesTab.locator("svg.lucide-folder")).toBeVisible();
 
     // The panel's header rule continues the conversation header's rule.
     const ruleY = async (selector: string) => page.locator(selector).evaluate((node) => Math.round(node.getBoundingClientRect().bottom));
@@ -466,11 +467,16 @@ test("Files panel says where the Bot works and what this turn changed; 文件 is
     await expect(changes).toBeInViewport();
     await expect(viewer).toHaveCount(0);
 
-    // Another tab leaves 文件 as an icon.
+    // Switching away keeps the folder and the full label visible.
     await panel.getByRole("button", { name: "新标签页", exact: true }).click();
     const workbenchFilesTab = page.locator(".workbench").getByRole("tab", { name: "文件", exact: true });
     await expect(workbenchFilesTab).toHaveAttribute("aria-selected", "false");
-    await expect(workbenchFilesTab).toHaveText("");
+    await expect(workbenchFilesTab.locator("svg.lucide-folder")).toBeVisible();
+    const label = workbenchFilesTab.getByText("文件", { exact: true });
+    await expect(label).toBeInViewport();
+    expect(await label.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await workbenchFilesTab.click();
+    await expect(filesTab).toHaveAttribute("aria-selected", "true");
   } finally { await f.close(); }
 });
 
