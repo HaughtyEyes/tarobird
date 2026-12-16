@@ -136,6 +136,11 @@ export class DesktopFiles {
       if (!sameFile(entry.before, current)) throw new Error('saved_file_destination_changed');
       try { await rename(entry.temporary, entry.target); }
       catch (error) {
+        // Windows also returns EPERM when another process opened the target
+        // without delete sharing. This does not establish a permission failure.
+        if (entry.before && this.platform === 'win32' && ['EPERM', 'EACCES'].includes(error?.code)) {
+          throw new Error('saved_file_replace_blocked');
+        }
         // EEXIST for the temporary sibling would not imply a destination conflict.
         if (['EEXIST', 'EISDIR', 'ENOTEMPTY'].includes(error?.code)) throw new Error('saved_file_name_conflict');
         throw error;

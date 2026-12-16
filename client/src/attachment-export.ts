@@ -68,6 +68,7 @@ export class DesktopSaveError extends Error {
     const messages: Record<string, string> = {
       saved_file_name_conflict: t("保存位置已有同名文件或文件夹，请换个名称后重试。"),
       saved_file_destination_changed: t("保存期间目标文件已变化。请检查原文件，或换个名称保存。"),
+      saved_file_replace_blocked: t("无法替换同名文件。文件可能正被占用，或你没有写入权限。请关闭占用它的应用，或换个名称保存。"),
       saved_file_no_space: t("保存位置的可用空间不足，请释放空间或选择其他位置。"),
       saved_file_permission: t("无法写入所选位置，请检查写入权限或选择其他文件夹。"),
       saved_file_in_use: t("目标文件正被占用，请关闭使用它的程序或换个名称保存。"),

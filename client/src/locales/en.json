@@ -1758,6 +1758,7 @@
   "这条消息已不在当前对话中，可能已被删除。": "This message is no longer in this chat. It may have been deleted.",
   "保存位置已有同名文件或文件夹，请换个名称后重试。": "A file or folder with this name already exists. Try saving with another name.",
   "保存期间目标文件已变化。请检查原文件，或换个名称保存。": "The destination changed while saving. Check the original file or save under another name.",
+  "无法替换同名文件。文件可能正被占用，或你没有写入权限。请关闭占用它的应用，或换个名称保存。": "Can’t replace the existing file. It may be in use or you may lack write access. Close the app using it or save under another name.",
   "保存位置的可用空间不足，请释放空间或选择其他位置。": "There isn’t enough space at this location. Free up space or choose another location.",
   "无法写入所选位置，请检查写入权限或选择其他文件夹。": "This location isn’t writable. Check write permissions or choose another folder.",
   "目标文件正被占用，请关闭使用它的程序或换个名称保存。": "The file is in use. Close the app using it or save under another name.",

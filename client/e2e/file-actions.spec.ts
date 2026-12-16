@@ -414,6 +414,7 @@ test("Electron file cards differentiate a name conflict, destination changes, lo
     for (const [stage, code, expected] of [
       ["begin", "saved_file_name_conflict", "已有同名文件或文件夹"],
       ["write", "saved_file_no_space", "可用空间不足"],
+      ["commit", "saved_file_replace_blocked", "无法替换同名文件。文件可能正被占用，或你没有写入权限"],
       ["commit", "saved_file_permission", "写入权限"],
       ["commit", "saved_file_in_use", "正被占用"],
       ["commit", "saved_file_destination_changed", "目标文件已变化"],
