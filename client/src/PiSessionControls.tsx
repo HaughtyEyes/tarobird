@@ -10,6 +10,8 @@ import { modelOptions } from "./model-selection.js";
 import { queueRequest } from "./prompt-queue-request.js";
 import { randomNonce } from "./identity.js";
 import { t, useLocale } from "./i18n.js";
+import { BrandIcon } from "./BotName.js";
+import { composerModelBrand } from "./model-brand.js";
 import "./composer-model-controls.css";
 import "./pi-session-controls.css";
 
@@ -131,9 +133,13 @@ export function PiSessionControls({ connection, conversationId, bot, owner, onli
   const query = search.trim().toLocaleLowerCase();
   const filtered = query ? choices.filter(option => `${option.label} ${option.id} ${option.provider ?? ""}`.toLocaleLowerCase().includes(query)) : choices;
   const blocked = !online || stale || reading || saving || uncertain;
+  const brand = composerModelBrand("pi", session?.model);
   const displayModel = choices.find(option => option.id === session?.model)?.label || session?.model || t("当前对话");
   return <div className="composer-model-controls pi-session-controls">
-    <button ref={trigger} type="button" className="composer-model-trigger" aria-label={t("Pi 对话设置")} aria-haspopup="dialog" aria-expanded={open} disabled={!owner || !online} title={t("调整当前 Pi 对话的模型与思考强度")} onClick={() => { setOpen(true); setRefresh(value => value + 1); }}><Cpu size={13} aria-hidden="true"/><span>Pi · {displayModel}</span><ChevronDown size={12} aria-hidden="true"/></button>
+    <button ref={trigger} type="button" className="composer-model-trigger" data-model-brand={brand} aria-label={t("Pi 对话设置")} aria-haspopup="dialog" aria-expanded={open} disabled={!owner || !online} title={t("调整当前 Pi 对话的模型与思考强度")} onClick={() => { setOpen(true); setRefresh(value => value + 1); }}>
+      {brand ? <BrandIcon brand={brand}/> : <Cpu size={13} aria-hidden="true"/>}
+      <span>Pi · {displayModel}</span><ChevronDown size={12} aria-hidden="true"/>
+    </button>
     {open && owner && <CreationDialog mobilePage title={t("Pi 对话设置")} closeLabel={t("关闭 Pi 对话设置")} close={() => setOpen(false)} busy={saving} returnFocus={trigger}>
       <div className="pi-session-panel">
         <p className="muted">{t("仅调整当前对话；运行中修改会用于后续模型调用，不改变 Bot 默认设置。")}</p>

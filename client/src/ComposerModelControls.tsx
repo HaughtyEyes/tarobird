@@ -18,6 +18,8 @@ import {
   useConversationEffortState,
 } from "./ConversationEffortDialog.js";
 import { t, useLocale } from "./i18n.js";
+import { BrandIcon } from "./BotName.js";
+import { composerModelBrand } from "./model-brand.js";
 import "./composer-model-controls.css";
 import { PiModelCatalogNotice } from "./PiModelSelect.js";
 import { DeepSeekModelCatalogNotice, deepSeekCatalogBlocked } from "./DeepSeekModelCatalog.js";
@@ -80,6 +82,7 @@ export function ComposerModelControls({
   const perConversationEffort = !!conversation && !conversation.archived && conversationEffortAvailable;
   const { override: modelOverride, effective: effectiveModel } = effectiveConversationModel(perConversationModel ? conversation : undefined, bot);
   const { override: effortOverride, effective: effortLabel } = effectiveConversationEffort(perConversationEffort ? conversation : undefined, bot);
+  const brand = composerModelBrand(bot.engine, effectiveModel);
   const displayedModel = effectiveModel || t("引擎默认模型");
 
   const modelTitle = !owner
@@ -169,6 +172,7 @@ export function ComposerModelControls({
       ref={modelTrigger}
       type="button"
       className="composer-model-trigger"
+      data-model-brand={brand}
       data-conversation-override={modelOverride ? "true" : undefined}
       aria-label={perConversationModel ? t("此对话模型：{0}", displayedModel) : t("模型设置：{0}", displayedModel)}
       aria-controls={picker === "model" ? id : undefined}
@@ -177,7 +181,8 @@ export function ComposerModelControls({
       disabled={!owner || (!online && !(perConversationModel && modelOverride && !globalChanges)) || saving}
       onClick={() => open("model")}
     >
-      <Cpu size={13} aria-hidden="true"/><span>{displayedModel}</span><ChevronDown size={12} aria-hidden="true"/>
+      {brand ? <BrandIcon brand={brand}/> : <Cpu size={13} aria-hidden="true"/>}
+      <span>{displayedModel}</span><ChevronDown size={12} aria-hidden="true"/>
     </button>
     <button
       ref={effortTrigger}

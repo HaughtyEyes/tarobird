@@ -96,12 +96,24 @@ test("model logos follow real Gateway configuration updates on desktop and phone
     // The hidden inbox intentionally pauses rendering; observe model updates
     // on the visible phone list now that the chat header has no model mark.
     await openMobileHome(phone);
-    for (const [model, brand] of [["claude-opus-5-5", "claude"], ["openai/gpt-6-astra", "openai"], ["sol", "openai"], ["luna", "openai"], ["sonnet", "claude"], ["haiku", "claude"], ["private-alias", ""], ["gemini-3.7-pro", "gemini"], ["Fable5", "claude"]]) {
+    const trigger = desktop.locator(".host-workspace:not([hidden]) .composer-model-trigger");
+    const pickerMark = trigger.locator(".bot-brand-icon");
+    for (const [model, brand] of [["deepseek-v4-pro", "deepseek"], ["kimi-code/k3", "kimi"], ["claude-opus-5-5", "claude"], ["openai/gpt-6-astra", "openai"], ["sol", "openai"], ["luna", "openai"], ["sonnet", "claude"], ["haiku", "claude"], ["private-alias", ""], ["gemini-3.7-pro", "gemini"], ["Fable5", "claude"]]) {
       await desktop.getByRole("textbox", { name: "消息", exact: true }).fill(`/model ${model}`);
       await desktop.getByRole("button", { name: "发送消息", exact: true }).click();
       for (const page of [desktop, phone]) {
         const name = page === phone ? mobileHome(phone).locator('[data-bot-name="agy"]').first() : desktop.locator('.header-bot-name [data-bot-name="agy"]');
         if (brand) await expect(name).toHaveAttribute("data-model-brand", brand); else await expect(name.locator(".bot-brand-icon")).toHaveCount(0);
+      }
+      await expect(trigger).toHaveText(model!);
+      if (brand) {
+        await expect(trigger).toHaveAttribute("data-model-brand", brand);
+        await expect(pickerMark).toBeVisible();
+        await expect(pickerMark).toHaveCSS("width", "13px");
+        await expect(trigger.locator(".lucide-cpu")).toHaveCount(0);
+      } else {
+        await expect(pickerMark).toHaveCount(0);
+        await expect(trigger.locator(".lucide-cpu")).toBeVisible();
       }
       if (brand) await expect(phoneMark(phone, "agy")).toBeVisible();
       else await expect(phoneMark(phone, "agy")).toHaveCount(0);
@@ -135,6 +147,8 @@ test("model logos follow real Gateway configuration updates on desktop and phone
     await desktopToggle.focus(); await desktopToggle.press('Space'); await expect(desktopToggle).not.toBeChecked();
     await closeSettings(desktop); await desktop.reload(); await waitForClientOnline(desktop);
     await expect(desktop.locator('.bot-brand-icon:visible')).toHaveCount(0);
+    await expect(trigger).toBeVisible();
+    await expect(pickerMark).toBeHidden();
     await openSettings(desktop); await expect(desktopToggle).not.toBeChecked(); await desktopToggle.click(); await closeSettings(desktop);
     await openMobileHome(phone);
     await mobileHome(phone).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: 'Bot', exact: true }).click();
