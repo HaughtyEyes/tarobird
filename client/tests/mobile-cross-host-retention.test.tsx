@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation } from "../../src/client-protocol/index.js";
 import type { HubConnection } from "../src/connection.js";
 
@@ -29,6 +29,7 @@ import {
   resetCrossHostFolderOrderCache,
   writeCrossHostFolderOrder,
 } from "../src/cross-host-folder-order.js";
+import { createMobileInboxStore } from "../src/mobile-inbox-store.js";
 import { MobileHome } from "../src/MobileHome.js";
 import { MobileListOptions } from "../src/MobileListOptions.js";
 import { setLocale } from "../src/i18n.js";
@@ -65,6 +66,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   setLocale("zh");
 });
+
+beforeEach(() => { vi.stubGlobal("document", { hidden: false }); });
 
 describe("mobile cross-host retention with 1 temporarily-ready host (#92 / #152)", () => {
   it("retains combined cross-host folder order and host badge when registeredHostCount > 1 and only 1 host is ready", () => {
@@ -107,6 +110,7 @@ describe("mobile cross-host retention with 1 temporarily-ready host (#92 / #152)
 
     const html = renderToStaticMarkup(
       <MobileHome
+        inboxStore={createMobileInboxStore()}
         hosts={[hostA]}
         registeredHostCount={2}
         activeHostId="hostA"
@@ -162,6 +166,7 @@ describe("mobile cross-host retention with 1 temporarily-ready host (#92 / #152)
 
     const hiddenHtml = renderToStaticMarkup(
       <MobileHome
+        inboxStore={createMobileInboxStore()}
         hosts={[host]}
         activeHostId="hostA"
         tab="me"
@@ -180,6 +185,7 @@ describe("mobile cross-host retention with 1 temporarily-ready host (#92 / #152)
 
     const visibleHtml = renderToStaticMarkup(
       <MobileHome
+        inboxStore={createMobileInboxStore()}
         hosts={[host]}
         activeHostId="hostA"
         tab="me"

@@ -2107,8 +2107,11 @@ and the existing network/run/delete suites listed in that audit.
   Bot directory rows open all live conversations for that Bot. Scoped lists
   reuse the Messages titlebar for the Bot name and Back action, with no extra
   selector row. Host+Bot scope composes with search and unread/attention/group
-  filters. `MobileInboxState` keeps scope and independent Bot-directory search
-  in the device shell so chat/host round trips retain the scoped list and scroll.
+  filters. `mobile-inbox-store.ts` keeps scope and independent Bot-directory
+  search in the device shell. Only the visible inbox subscribes to filter changes.
+  `MobileInboxRows.tsx` windows long phone lists within the shared scroller.
+  Counts use the full data. Test chat and host round trips, scroll restoration
+  and swiping in `mobile-inbox-window`, `mobile-host-filter` and `mobile-filter-swipe`.
   Group topics remain folded into their parent; Native Back clears scope before
   leaving the inbox. [Bot browsing](client/mobile-bot-conversations-2026-10-12.md).
   Phone attachment entry: `AttachmentPicker.tsx` owns the external Plus button's

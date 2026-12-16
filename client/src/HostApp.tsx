@@ -79,7 +79,8 @@ import { hostCleanupError, pairingState, pairingStateLabel } from "./pairing-sta
 import type { ResetStep } from "./local-reset.js";
 import { setLocale, t, useLocale } from "./i18n.js";
 import "./hosts.css";
-import type { MobileHost, MobileInboxState, MobileScrollPositions, MobileTab } from "./MobileHome.js";
+import type { MobileHost, MobileScrollPositions, MobileTab } from "./MobileHome.js";
+import { createMobileInboxStore, type MobileInboxStore } from "./mobile-inbox-store.js";
 import { HostPlatformIcon } from "./HostSourceBadge.js";
 import { hostNameSchema, hostProfileSchema } from "../../src/client-protocol/host-profile.js";
 import { HubHttpError } from "./http-error.js";
@@ -131,8 +132,7 @@ export type ManagedWorkspace = {
   mobileTeamwork?: MobileTeamworkListProps;
   openMobileTeamworkList?: () => void;
   setMobileTab: (value: MobileTab) => void;
-  mobileInbox: MobileInboxState;
-  updateMobileInbox: (value: MobileInboxState) => void;
+  mobileInboxStore: MobileInboxStore;
   mobileScrollPositions: RefObject<MobileScrollPositions>;
   mobileSelect: (id: string, value: Omit<HostCommand, "serial">) => void;
   activeConversation?: { hostId: string; conversationId: string };
@@ -366,7 +366,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   // 「本主机」 was removed (owner, 2026-12-05: 「本主机没什么用，最上面可以选主机的」): the Host menu above the list does it.
   const [historyHostId, setHistoryHostId] = useState("");
   const [mobileTab, setMobileTab] = useState<MobileTab>("messages");
-  const [mobileInbox, setMobileInbox] = useState<MobileInboxState>({ query: "", filter: "all" });
+  const [mobileInboxStore] = useState(createMobileInboxStore);
   const mobileScrollPositions = useRef<MobileScrollPositions>({ messages: 0, bots: 0, teamwork: 0, me: 0, overview: 0, recent: 0 });
   const [localHostKey, setLocalHostKey] = useState("");
   pool.localHostKey = localHostKey;
@@ -837,7 +837,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         }
         selectHost(entry.host.id);
         widenFilterForConversation(entry.host.id);
-        setMobileInbox(current => current.botScope && current.botScope.hostId !== entry.host.id ? { ...current, botScope: undefined } : current);
+        mobileInboxStore.update(current => current.botScope && current.botScope.hostId !== entry.host.id ? { ...current, botScope: undefined } : current);
         setCommands((old) => ({ ...old, [entry.host.id]: { serial: ++sequence.current, kind: "select", conversationId, messageId } }));
       });
       rejectNativeLink();
@@ -883,7 +883,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       return true;
     });
     return () => { stopTray?.(); scope.close(); window.removeEventListener("tarocub-navigate", navigateLink); };
-  }, [loading, pool, selectHost, leaveTeamworkForNavigation, widenFilterForConversation, windowsTray, nativeTeamworkDevice]);
+  }, [loading, pool, selectHost, leaveTeamworkForNavigation, widenFilterForConversation, mobileInboxStore, windowsTray, nativeTeamworkDevice]);
   useEffect(() => {
     const previous = previousPairingRegistration.current;
     if (previous && !state.hosts.some((entry) => entry.host.registrationId === previous)) { setPairing(false); setManaging(false); setConnections(false); setInitialJoin(undefined); setPairingEpoch((value) => value + 1); }
@@ -1275,7 +1275,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       }), mobileHosts: (current) => (historyHostId === entry.host.id ? allHosts.filter(other => other.host.id === entry.host.id || !networkHostBlocked(other, localHostKey)) : hosts).flatMap((other) => {
         const data = other.host.id === entry.host.id ? current : directories[other.host.id];
         return other.connection && data ? [{ id: other.host.id, name: other.host.name, connection: other.connection, ...data, viewingHistory: viewingHistory(other) }] : [];
-      }), mobileTab, setMobileTab, mobileTeamwork: !isDesktop() ? mobileTeamwork : undefined, openMobileTeamworkList: nativeTeamworkDevice ? openMobileTeamworkList : undefined, mobileInbox, mobileScrollPositions, updateMobileInbox: setMobileInbox, mobileSelect: command, activeConversation: activeId ? { hostId: activeId, conversationId: selected[activeId] ?? "" } : undefined, conversationsArchived, manageHosts: openNetwork, manageConnections: openConnections, addHost: () => setPairing(true), multiHost, hostSwitch: multiHost ? { hosts: hosts.map(other => ({ id: other.host.id, name: other.host.name, connection: other.connection })), select: selectHost } : undefined, registeredHostCount: (historyHostId === entry.host.id ? allHosts.filter(other => other.host.id === entry.host.id || !networkHostBlocked(other, localHostKey)) : hosts).length, hostFilter: filter, hostFilterOptions: hosts.map(other => ({ id: other.host.id, name: other.host.name })), changeMobileHostFilter, preferences, updatePreferences: setPreferences, create, selection: (id) => setSelected((old) => old[entry.host.id] === id ? old : { ...old, [entry.host.id]: id }), conversationOpened: () => {
+      }), mobileTab, setMobileTab, mobileTeamwork: !isDesktop() ? mobileTeamwork : undefined, openMobileTeamworkList: nativeTeamworkDevice ? openMobileTeamworkList : undefined, mobileInboxStore, mobileScrollPositions, mobileSelect: command, activeConversation: activeId ? { hostId: activeId, conversationId: selected[activeId] ?? "" } : undefined, conversationsArchived, manageHosts: openNetwork, manageConnections: openConnections, addHost: () => setPairing(true), multiHost, hostSwitch: multiHost ? { hosts: hosts.map(other => ({ id: other.host.id, name: other.host.name, connection: other.connection })), select: selectHost } : undefined, registeredHostCount: (historyHostId === entry.host.id ? allHosts.filter(other => other.host.id === entry.host.id || !networkHostBlocked(other, localHostKey)) : hosts).length, hostFilter: filter, hostFilterOptions: hosts.map(other => ({ id: other.host.id, name: other.host.name })), changeMobileHostFilter, preferences, updatePreferences: setPreferences, create, selection: (id) => setSelected((old) => old[entry.host.id] === id ? old : { ...old, [entry.host.id]: id }), conversationOpened: () => {
         if (activeRef.current === entry.host.id && entriesRef.current.some(current => current.host.registrationId === entry.host.registrationId && current.connection === entry.connection)) {
           widenFilterForConversation(entry.host.id);
         }

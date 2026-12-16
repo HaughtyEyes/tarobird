@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { addGlobalListener } from './global-event-hub.js';
 import {
   VELOCITY_WINDOW_MS,
@@ -95,6 +95,7 @@ export function MobileFilterSwipeViewport({
   onSelectFilter: (next: MobileInboxFilter) => void;
   renderPane: (paneFilter: MobileInboxFilter, active: boolean) => ReactNode;
 }) {
+  const activeView = useMemo(() => renderPane(filter, true), [filter, renderPane]);
   const pagerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<PagerViewState>({ phase: 'idle' });
@@ -564,7 +565,7 @@ export function MobileFilterSwipeViewport({
     >
       <div ref={trackRef} className="mh-filter-track">
         <div className="mh-filter-pane" data-role="current" data-filter={filter}>
-          {renderPane(filter, true)}
+          {activeView}
         </div>
         {adjacent && (
           <div

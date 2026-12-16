@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HubConnection } from "../src/connection.js";
 import { connectionErrorMessage } from "../src/connection-verification.js";
 import type { RouteDiagnosis } from "../src/route-diagnostics.js";
@@ -24,6 +24,7 @@ vi.mock("../src/i18n.js", () => ({
   formatList: (items: Iterable<string>) => [...items].join("、"),
 }));
 
+import { createMobileInboxStore } from "../src/mobile-inbox-store.js";
 import { MobileHome } from "../src/MobileHome.js";
 
 function makeConnection(flags: {
@@ -58,6 +59,9 @@ function makeConnection(flags: {
     resume: () => {},
   } as unknown as HubConnection;
 }
+
+beforeEach(() => { vi.stubGlobal("document", { hidden: false }); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("MobileHome HomeConnectionNotice stale-connection display (issue #754)", () => {
   it.each([
@@ -110,6 +114,7 @@ describe("MobileHome HomeConnectionNotice stale-connection display (issue #754)"
     const connection = makeConnection(flags);
     const html = renderToStaticMarkup(
       <MobileHome
+        inboxStore={createMobileInboxStore()}
         hosts={[{ id: "hub_a", name: "Studio Mac", connection, conversations: [], activity: {}, pins: [], bots: [] }]}
         activeHostId="hub_a"
         tab="messages"
