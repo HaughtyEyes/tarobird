@@ -1,4 +1,4 @@
-import { setListOption } from "./fixtures/mobile.js";
+import { selectConversation, setListOption } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { showDisconnectedBots } from "./fixtures/mobile.js";
 import { holdMessage } from "./fixtures/message-actions.js";
@@ -148,7 +148,8 @@ test("normal App pairs two hosts, isolates same IDs and drafts, retains uploads 
     await expect(manager.locator(".host-manager-row")).toHaveCount(1); await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
     await expect(visible(page)).toHaveAttribute("data-active-host", hostB);
-    await visible(page).locator('.mobile-home .mh-row').filter({hasText:'同名对话'}).click();
+    await selectConversation(page, "同名对话");
+    await expect(visible(page).locator(".conversation-header .header-host-source")).toHaveCount(0);
     await expect(visible(page).getByRole("textbox", { name: "消息", exact: true })).toHaveValue("B 重启后保留");
     expect(errors).toEqual([]);
   } finally { releaseUpload(); await page.close(); await a.close(); await b.close(); await rm(root, { recursive: true, force: true }); }
