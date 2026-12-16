@@ -50,10 +50,10 @@ only. Their conversation content is not reproduced and they are not committed.
 | Group header | "← back to group" (topics only), and the topic switcher ("默认讨论 · N 个话题" or "group · N 个话题", with an unread dot) | topic directory: search, archived filter, 默认讨论, all topics, 新建话题 |
 | Composer | attach, voice, collaborate, send. Groups: one **@ recipients** selector | recipient checkboxes; Steer/Stop appear only while a reply is detected |
 
-Multi-host identity stays obvious. With 2+ hosts, the sidebar shows the filter
-(with unread counts) and the host headings, and the header shows "运行于 X". With one
-host, the header label is visually hidden but kept in the DOM, and the footer entry
-names the host.
+With multiple hosts, the desktop sidebar identifies each conversation's host.
+The chat header keeps this information available to screen readers and shows
+the host badge when the sidebar is closed. Phone headers keep the host label
+and the quota indicator. A single host needs no extra badge.
 
 ## 3. Exact feature routes (desktop)
 

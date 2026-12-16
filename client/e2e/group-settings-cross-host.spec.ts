@@ -28,7 +28,7 @@ async function fixture(root: string, clientDir = path.resolve("dist")) {
   return { hub, peer, group, member };
 }
 
-test("desktop group items remain fully clickable beside the source Host on a crowded header", async ({ page }) => {
+test("desktop group items remain fully clickable with the source Host in the sidebar or header", async ({ page }) => {
   await page.setViewportSize({ width: 1120, height: 622 });
   const root = await mkdtemp(path.join(os.tmpdir(), "group-items-header-"));
   const { hub, peer } = await fixture(root, process.env.TAROBIRD_HEADER_TEST_CLIENT_DIR);
@@ -48,21 +48,23 @@ test("desktop group items remain fully clickable beside the source Host on a cro
     await waitForClientOnline(page);
     const active = page.locator(".host-workspace:not([hidden])");
     const button = active.getByRole("button", { name: "打开全群事项", exact: true });
-    const openItems = async (id: string, title: string) => {
+    const openItems = async (id: string, title: string, collapsed = false) => {
       await active.locator(`.sidebar .conversation-row[data-conversation-id="${id}"]`).click();
       const heading = active.getByRole("heading", { name: title, exact: true, level: 1 });
       await expect(heading).toBeAttached();
       await expect(active.locator(".conversation-header > .header-host-source")).toContainText("项目主机");
+      if (collapsed) await active.getByRole("button", { name: "收起侧栏", exact: true }).click();
+      await expect(active.locator(".conversation-header > .host-source-badge")).toHaveCount(collapsed ? 1 : 0);
       const geometry = await button.evaluate(button => {
         const bounds = button.getBoundingClientRect();
-        const badge = button.closest(".conversation-header")!.querySelector(".header-host-source")!.getBoundingClientRect();
+        const neighbor = button.closest(".conversation-header")!.querySelector(".host-source-badge, .header-topic")!.getBoundingClientRect();
         return {
           hits: [0.12, 0.5, 0.88].map(ratio => button.contains(document.elementFromPoint(bounds.left + bounds.width * ratio, bounds.top + bounds.height / 2))),
-          overlapsBadge: Math.min(bounds.right, badge.right) > Math.max(bounds.left, badge.left)
-            && Math.min(bounds.bottom, badge.bottom) > Math.max(bounds.top, badge.top),
+          overlapsNeighbor: Math.min(bounds.right, neighbor.right) > Math.max(bounds.left, neighbor.left)
+            && Math.min(bounds.bottom, neighbor.bottom) > Math.max(bounds.top, neighbor.top),
         };
       });
-      expect(geometry).toEqual({ hits: [true, true, true], overlapsBadge: false });
+      expect(geometry).toEqual({ hits: [true, true, true], overlapsNeighbor: false });
       await expect(heading).toBeVisible();
       await button.click();
       const panel = active.getByRole("dialog", { name: "群组活动", exact: true });
@@ -73,8 +75,11 @@ test("desktop group items remain fully clickable beside the source Host on a cro
     await openItems(group.id, group.title);
     const resize = active.getByRole("separator", { name: "调整侧栏宽度", exact: true });
     await resize.press("End");
-    await expect(resize).toHaveAttribute("aria-valuenow", "480");
+    const maximum = Number(await resize.getAttribute("aria-valuemax"));
+    expect(maximum).toBeGreaterThanOrEqual(480);
+    await expect(resize).toHaveAttribute("aria-valuenow", String(maximum));
     await openItems(group.id, group.title);
+    await openItems(group.id, group.title, true);
   } finally {
     await page.close();
     await Promise.all([hub.close(), peer.close()]);

@@ -328,7 +328,19 @@ test('source icons follow each authenticated Host even with identical names', as
     await expect(first.locator('svg path')).toHaveCSS('fill', 'rgb(89, 99, 115)');
     await expect(second.locator('svg path')).toHaveCSS('fill', 'rgb(50, 135, 216)');
     await row('测试任务').click();
-    await expect(workspace(page).locator('.conversation-header .host-source-badge')).toHaveAttribute('aria-description', 'Windows');
+    const headerBadge = workspace(page).locator('.conversation-header .host-source-badge');
+    const collapse = async () => {
+      await expect(headerBadge).toHaveCount(0);
+      await sidebar(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
+      await expect(headerBadge).toBeVisible();
+    };
+    const expand = async () => {
+      await workspace(page).getByRole('button', { name: '展开侧栏', exact: true }).click();
+      await expect(headerBadge).toHaveCount(0);
+    };
+    await collapse();
+    await expect(headerBadge).toHaveAttribute('aria-description', 'Windows');
+    await expand();
     system = 'linux';
     await page.reload();
     await expect(second).toHaveAttribute('aria-description', 'Linux');
@@ -344,7 +356,9 @@ test('source icons follow each authenticated Host even with identical names', as
       await expect(second.locator('.lucide-monitor')).toBeVisible();
       await row('测试任务').click();
       await expect(workspace(page).locator('.connection-pill.online')).toBeAttached();
-      await expect(workspace(page).locator('.conversation-header .host-source-badge .lucide-monitor')).toBeVisible();
+      await collapse();
+      await expect(headerBadge.locator('.lucide-monitor')).toBeVisible();
+      await expand();
     }
   } finally { await page.close(); await a.close(); await b.close(); await rm(root, { recursive: true, force: true }); }
 });

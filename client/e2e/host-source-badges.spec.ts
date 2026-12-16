@@ -74,9 +74,15 @@ test("source hosts stay on the right and same-name rows keep their owner across 
       await expect(workspace(page).locator(".message-blocks").filter({ hasText: `${index ? "B" : "A"} 主机的回复` })).toHaveCount(1);
       const header = workspace(page).locator(".conversation-header");
       const badge = header.locator(".host-source-badge");
+      await expect(badge).toHaveCount(0);
+      await expect(header.locator(".runtime-host-label")).toHaveText(`运行于 ${name}`);
+      await side.getByRole("button", { name: "收起侧栏", exact: true }).click();
       await expect(badge).toHaveAttribute("aria-label", `运行于 ${name}`);
       await expect(badge).toHaveAttribute("title", platform ? `运行于 ${name} · ${platform}` : `运行于 ${name}`);
-      await bounded(header, header.locator(".host-source-badge"));
+      await bounded(header, badge);
+      await header.getByRole("button", { name: "展开侧栏", exact: true }).click();
+      await expect(badge).toHaveCount(0);
+      await bounded(bot, bot.locator(".host-source-badge"));
     }
     await workspace(page).getByRole("button", { name: "按对话", exact: true }).click();
     const divider = workspace(page).getByRole("separator", { name: "调整侧栏宽度" });
