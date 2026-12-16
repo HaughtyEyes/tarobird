@@ -120,12 +120,10 @@
 .workbench-host-copy-save small { flex: 1; }
 
 .workbench-host-copy-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
-/* Desktop side panel (owner-approved mockups, 2026-12-12). Files is pinned first and shows only its icon until it is
-   selected; the side conversation and a plugin's panel join the same row. The start page is flat: thin borders and pale
-   tints in each kind's colour, no shadows or raised surfaces. */
+/* Files stays first in the shared side panel tab row. The start page uses
+   thin borders and pale tints without shadows or raised surfaces. */
 .side-panel-tab-separator{flex:none;width:1px;height:16px;margin:0 3px;background:var(--border,#dedbd6)}
 .workbench-tabs>.side-panel-files-tab{min-width:0;gap:5px;padding:3px 8px}
-.workbench-tabs>.side-panel-files-tab[aria-selected=false]{width:30px;padding:3px 0;justify-content:center}
 .workbench-tabs>:is(.side-panel-extra-tab,.side-panel-start-tab){gap:5px;padding-right:24px}
 :is(.workbench,.side-panel-tabrow) .workbench-tabs>button.side-panel-tab-close{position:relative;flex:none;width:16px;min-width:0;height:16px;min-height:0;margin-left:-23px;margin-right:4px;padding:0;border:0;border-radius:4px;background:transparent;box-shadow:none;color:var(--muted,#77716b)}
 :is(.workbench,.side-panel-tabrow) .workbench-tabs>button.side-panel-tab-close:hover{background:var(--hover,rgba(110,104,96,.09));color:var(--text,#242321)}

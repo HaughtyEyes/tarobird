@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
-import { Columns2, FileText, Files, Globe, LayoutGrid, Plus, Presentation, Puzzle, SquarePen, X } from "lucide-react";
+import { Columns2, FileText, Folder, Globe, LayoutGrid, Plus, Presentation, Puzzle, SquarePen, X } from "lucide-react";
 import type { WorkbenchController } from "./workbench-controller.js";
 import type { WorkbenchTab } from "./workbench-model.js";
 import { t } from "./i18n.js";
@@ -43,11 +43,11 @@ export function navigatePanelTabs(event: KeyboardEvent<HTMLDivElement>) {
   tabs[next]?.focus();
 }
 
-/** The Files tab is pinned and shows only its icon until it is selected. */
+/** Keep the pinned Files tab identifiable from every side panel page. */
 export function SidePanelFilesTab({ selected, select, controls }: { selected: boolean; select(): void; controls?: string }) {
   return <>
     <button type="button" role="tab" className="side-panel-files-tab" aria-selected={selected} aria-controls={controls} tabIndex={selected ? 0 : -1}
-      aria-label={t("文件")} title={t("文件")} onClick={select}><Files size={15} aria-hidden="true"/>{selected && <span>{t("文件")}</span>}</button>
+      aria-label={t("文件")} title={t("文件")} onClick={select}><Folder size={16} aria-hidden="true"/><span>{t("文件")}</span></button>
     <span className="side-panel-tab-separator" aria-hidden="true"/>
   </>;
 }
