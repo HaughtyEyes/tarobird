@@ -490,6 +490,35 @@ describe("handleLocalEngineTelegramCommand", () => {
     }
   });
 
+  it.each([
+    ["zh", "当前会话没有足够的内容可压缩。", "这次没有压缩上下文。DeepSeek 没能生成有效的摘要，原有内容已保留。可以继续对话，有新内容后再试。"],
+    ["en", "There is nothing to compact in this session yet.", "DeepSeek couldn't produce a useful summary. Your context is unchanged. Keep chatting and try again after adding more content."],
+    ["ja", "このセッションにはまだ圧縮できる内容がありません。", "DeepSeek が有効な要約を生成できなかったため、コンテキストは圧縮されませんでした。元の内容はそのままです。会話を続けてから、もう一度お試しください。"],
+  ] as const)("distinguishes DeepSeek /compact no-op and rejected summary (%s)", async (locale, empty, rejected) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "compact-receipts-"));
+    const sessionStore = { removeByChatId: vi.fn(), clearAll: vi.fn() };
+    const api = { sendMessage: vi.fn().mockResolvedValue({ message_id: 11 }) };
+    const bridge = { handleAuthorizedMessage: vi.fn()
+      .mockResolvedValueOnce({ text: "No compactable history yet.\n" })
+      .mockRejectedValueOnce(new Error("Compaction could not produce a useful summary. The attempt is recorded in the session log.")) };
+    try {
+      for (const [index, expected] of [empty, rejected].entries()) {
+        await handleLocalEngineCoreCommand({
+          stateDir: root, startedAt: Date.now(), locale, cfg: { engine: "deepseek" },
+          normalized: createNormalizedMessage("/compact"),
+          context: { api: api as never, instanceName: "default", updateId: 90 + index },
+          bridge, sessionStore, updateInstanceConfig: vi.fn(),
+        });
+        expect(api.sendMessage).toHaveBeenNthCalledWith(2 * (index + 1), 123, expected);
+      }
+      expect(bridge.handleAuthorizedMessage).toHaveBeenCalledTimes(2);
+      expect(sessionStore.removeByChatId).not.toHaveBeenCalled();
+      expect(sessionStore.clearAll).not.toHaveBeenCalled();
+    } finally {
+      await removeTempRoot(root);
+    }
+  });
+
   it("reads /context from an Antigravity ACP session and keeps rejecting it in print mode", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "agy-context-"));
     try {

@@ -267,8 +267,11 @@ export async function handleLocalEngineCoreCommand(input: {
         abortSignal: context.abortSignal,
       });
 
-      // A native compact can finish without any text of its own (Antigravity ACP).
-      const compactMsg = [hostT(locale, "上下文已压缩。"), result.text.trim() ? result.text : ""].filter(Boolean).join("\n\n");
+      // DSH returns a successful command receipt even when it skipped compaction.
+      // Match only its native no-op. An empty ACP response can be a real success.
+      const compactMsg = cfg.engine === "deepseek" && result.text.trim() === "No compactable history yet."
+        ? hostT(locale, "当前会话没有足够的内容可压缩。")
+        : [hostT(locale, "上下文已压缩。"), result.text.trim() ? result.text : ""].filter(Boolean).join("\n\n");
       compactAuditText = compactMsg;
       const chunks = chunkReplyMessage(compactMsg);
       await context.api.sendMessage(normalized.chatId, chunks[0]!);
@@ -284,7 +287,13 @@ export async function handleLocalEngineCoreCommand(input: {
       // a reset throws it away. Silently resetting here destroyed the very
       // conversation the user was trying to preserve. Leave the session intact
       // and let the user decide whether to /reset.
-      const fallbackMsg = hostT(locale, "这次没能压缩上下文，会话保持不变。如果想清空、重新开始，请发送 /reset。");
+      // commands/execute reports summary rejection as text, without an error code.
+      // It does not say whether the summary was too long or unusable for another reason.
+      const summaryRejected = cfg.engine === "deepseek" && error instanceof Error
+        && error.message.trim() === "Compaction could not produce a useful summary. The attempt is recorded in the session log.";
+      const fallbackMsg = summaryRejected
+        ? hostT(locale, "这次没有压缩上下文。DeepSeek 没能生成有效的摘要，原有内容已保留。可以继续对话，有新内容后再试。")
+        : hostT(locale, "这次没能压缩上下文，会话保持不变。如果想清空、重新开始，请发送 /reset。");
       compactAuditText = fallbackMsg;
       await context.api.sendMessage(normalized.chatId, fallbackMsg);
     }
