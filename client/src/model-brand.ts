@@ -24,6 +24,12 @@ export function isHarnessBrand(brand: ModelBrand): boolean {
   return HARNESS_BRANDS.has(brand);
 }
 
+/** The picker describes the selected model, even for a multi-provider harness.
+ * Only use the engine mark when the selection follows its default. */
+export function composerModelBrand(engine?: string, model?: string): ModelBrand | undefined {
+  return resolveModelBrand(configuredModelLabel(model) ? { model } : { engine })?.brand;
+}
+
 /** Identify the configured model, never the Bot's name or a historical reply.
  * Pi and oh-my-pi always show their agent harness brand regardless of model.
  * For other engines, explicit unknown models must not inherit a misleading engine brand. */

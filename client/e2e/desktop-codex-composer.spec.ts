@@ -124,7 +124,8 @@ test('desktop composer controls stay inside the input and receive separate click
     await expect(queue).toHaveAccessibleName('管理待执行消息，共 3 条');
     await checkToolbar('regular desktop running', { width: [800, 1360], live: true, oneRow: true });
     const sidebarSplitter = page.getByRole('separator', { name: '调整侧栏宽度', exact: true });
-    await page.setViewportSize({ width: 881, height: 900 });
+    // Account for the desktop navigation rail while keeping the 345px toolbar checks.
+    await page.setViewportSize({ width: 961, height: 900 });
     await sidebarSplitter.press('End');
     await checkToolbar('345px composer without the right panel', { width: [340, 350], live: true });
     await page.setViewportSize({ width: 1360, height: 900 });
@@ -137,7 +138,7 @@ test('desktop composer controls stay inside the input and receive separate click
     await splitter.press('End');
     await checkToolbar('wide window with narrow conversation', { width: [405, 425], live: true });
 
-    await page.setViewportSize({ width: 940, height: 900 });
+    await page.setViewportSize({ width: 1030, height: 900 });
     await splitter.press('End');
     await input.fill('Queued check four');
     await checkToolbar('345px composer running', { width: [340, 350], live: true });

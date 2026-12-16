@@ -846,7 +846,7 @@ summary[data-disclosure-icon]::-webkit-details-marker{display:none}
     .composer-toolbar:has(>.composer-model-controls)>.composer-hint.is-tip{display:none}
     .composer-toolbar:has(>.composer-model-controls)>.icon-button:not(.send-button),.composer-toolbar:has(>.composer-model-controls)>.composer-attachment-menu .icon-button{width:28px;height:28px;padding:5px}
     .composer-toolbar>.composer-model-controls>button{padding-inline:5px}
-    .composer-toolbar>.composer-model-controls>.composer-model-trigger>svg:first-child{display:none}
+    .composer-toolbar>.composer-model-controls>.composer-model-trigger>:is(svg,.bot-brand-icon):first-child{display:none}
   }
 }
 .composer-toolbar .icon-button{width:32px;height:32px;padding:7px;border-radius:50%;color:var(--muted)}

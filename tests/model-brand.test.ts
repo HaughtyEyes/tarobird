@@ -2,9 +2,28 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { configuredModelLabel, modelBrandNames, resolveModelBrand } from "../client/src/model-brand.js";
+import { composerModelBrand, configuredModelLabel, modelBrandNames, resolveModelBrand } from "../client/src/model-brand.js";
 import { CODEX_MODEL_CHOICES } from "../src/codex/model-capabilities.js";
 import { CLAUDE_MODEL_CHOICES } from "../src/state/instance-config.js";
+
+describe("Composer model brand", () => {
+  it.each([
+    ["codex", "gpt-6.3-astra", "openai"],
+    ["antigravity", "claude-opus-5-5", "claude"],
+    ["claude", "fable", "claude"],
+    ["antigravity", "gemini-4-neon-high", "gemini"],
+    ["kimi", "kimi-code/k3", "kimi"],
+    ["deepseek", "deepseek-v4-pro", "deepseek"],
+    ["opencode", "opencode/big-pickle", "opencode"],
+    ["pi", "anthropic/claude-sonnet-4.5", "claude"],
+    ["omp", "openai/gpt-6.3-astra", "openai"],
+    ["pi", undefined, "pi"],
+    ["omp", "auto", "omp"],
+    ["codex", "private-alias", undefined],
+  ])("shows the effective selection for %s / %s", (engine, model, expected) => {
+    expect(composerModelBrand(engine, model)).toBe(expected);
+  });
+});
 
 describe("Bot model brand", () => {
   it.each([
