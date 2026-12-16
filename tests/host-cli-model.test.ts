@@ -16,7 +16,10 @@ import { kimiModelConfig } from "./fixtures/kimi-model-config.js";
 import { discoverPiModels } from "../src/runtime/pi-model-discovery.js";
 import { parsePiModels } from "../src/codex/pi-models.js";
 import { discoverDeepSeekModels } from "../src/runtime/deepseek-model-discovery.js";
-vi.mock("../src/runtime/deepseek-model-discovery.js", () => ({ discoverDeepSeekModels: vi.fn() }));
+vi.mock(import("../src/runtime/deepseek-model-discovery.js"), async importOriginal => ({
+  ...await importOriginal(),
+  discoverDeepSeekModels: vi.fn(),
+}));
 vi.mock("../src/runtime/pi-model-discovery.js", () => ({ discoverPiModels: vi.fn() }));
 
 it("CLI lists native Kimi models and resets effort without replacing sessions", async () => {
@@ -89,7 +92,10 @@ it("CLI and App share authenticated model updates, scope, conflicts and permissi
 
 it.each(["pi", "codex", "deepseek"] as const)("CLI keeps %s effort off semantics and caller revisions", async engine => {
   const root = await mkdtemp(path.join(os.tmpdir(), "tarobird-off-cli-"));
-  vi.mocked(discoverDeepSeekModels).mockResolvedValue({ status: "ready", defaultModel: "fixture/reasoning", models: [{ id: "fixture/reasoning", provider: "fixture", modelId: "reasoning", label: "Reasoning", efforts: ["", "off", "high"] }] });
+  vi.mocked(discoverDeepSeekModels).mockImplementation(async (_env, _cwd, _fresh, timing) => {
+    timing?.onRead?.(async () => true);
+    return { status: "ready", defaultModel: "fixture/reasoning", models: [{ id: "fixture/reasoning", provider: "fixture", modelId: "reasoning", label: "Reasoning", efforts: ["", "off", "high"] }] };
+  });
   const model = engine !== "codex" ? "fixture/reasoning" : "gpt-6.1-sol";
   vi.mocked(discoverPiModels).mockResolvedValue({ status: "ready", models: parsePiModels([{ provider: "fixture", id: "reasoning", reasoning: true }]), defaultModel: "fixture/reasoning" });
   await initializeHost(root, "Off fixture");

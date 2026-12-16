@@ -35,7 +35,7 @@ beforeEach(async () => {
   });
   hub = await HubServer.start({ stateDir: root, managedBots: {
     entrypoint: path.resolve("tests/fixtures/manual-restart-worker.mjs"), cliWatch: { enabled: false },
-    env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, HOME: home, USERPROFILE: home, TAROBOT_MODEL_DISCOVERY: "0" },
+    env: { PATH: process.env.PATH, CODEX_EXECUTABLE: process.execPath, TMPDIR: process.env.TMPDIR, HOME: home, USERPROFILE: home, TAROBOT_MODEL_DISCOVERY: "0" },
   } });
   const deviceId = "restart_owner", key = generateKeyPairSync("ed25519");
   const pairing = await hub.auth.pair({ deviceId, name: "Restart owner", platform: "web", publicKey: key.publicKey.export({ type: "spki", format: "der" }).toString("base64") }, "fixture");
