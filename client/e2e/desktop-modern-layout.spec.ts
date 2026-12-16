@@ -102,6 +102,14 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       expect(await labels.evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.textContent))).toEqual([]);
     };
     await checkRailLabels();
+    const railSpacing = () => rail.locator(".desktop-rail-nav > .desktop-rail-item").evaluateAll(items => {
+      const centers = items.map(item => {
+        const rect = item.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      });
+      return centers.slice(1).map((y, i) => Math.round(y - centers[i]!));
+    });
+    expect(await railSpacing()).toEqual([48, 48, 60, 48, 48]);
     const dragArea = rail.locator(".desktop-nav-rail-drag");
     const wordmark = sidebar(page).locator(".sidebar-list-column > .brand .wordmark");
     await expect(wordmark.locator(".wordmark-icon-sidebar")).toBeHidden();
@@ -111,11 +119,12 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       return { image: style.backgroundImage, size: [style.width, style.height], hit: style.pointerEvents };
     });
     expect(mark.image).toContain("url(");
-    expect(mark.size).toEqual(["22px", "22px"]);
+    expect(mark.size).toEqual(["30px", "30px"]);
     expect(mark.hit).toBe("none");
     await expect(dragArea).toHaveCSS("justify-items", "center");
     await expect(dragArea).toHaveCSS("align-items", "center");
     const strip = (await dragArea.boundingBox())!;
+    expect([strip.width, strip.height]).toEqual([68, 48]);
     const first = (await rail.getByRole("button", { name: "按对话", exact: true }).boundingBox())!;
     expect(Math.abs(strip.x + strip.width / 2 - first.x - first.width / 2)).toBeLessThan(1);
     const title = (await wordmark.locator(".wordmark-text").boundingBox())!;
@@ -140,6 +149,7 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
     });
     await checkRailLabels();
     await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(78);
+    expect(await railSpacing()).toEqual([46, 46, 65, 46, 46]);
     await expect(wordmark.locator(".wordmark-icon-sidebar")).toBeVisible();
     expect(await dragArea.evaluate(el => getComputedStyle(el, "::before").backgroundImage)).toBe("none");
     await expect.poll(() => sidebar(page).evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(330);
