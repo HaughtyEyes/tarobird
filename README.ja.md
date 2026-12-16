@@ -24,6 +24,10 @@
   <a href="README.md">English</a>
 </p>
 
+<p align="center">
+  お問い合わせ &nbsp;·&nbsp; <a href="mailto:erictea@gmail.com">erictea@gmail.com</a> &nbsp;·&nbsp; <a href="https://x.com/cloveric">X @cloveric</a>
+</p>
+
 https://github.com/user-attachments/assets/9094aeb3-5961-46d7-af24-08bd5457dc59
 
 <p align="center"><sub>6 分の日本語解説動画 · <a href="https://youtu.be/gLdCBztz5c4">YouTube で見る</a> · <a href="assets/product/demo-ja.gif">アニメーション版</a></sub></p>
