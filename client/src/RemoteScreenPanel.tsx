@@ -1,6 +1,6 @@
 import { screenModifierModeApplies, screenShortcuts, type ScreenModifierMode, type ScreenTargetPlatform } from "../../src/client-protocol/screen-keys.js";
 import { SCREEN_SHORTCUT_MOD, ScreenFullscreenShortcutMapper, screenFullscreenShortcutSummary, type ScreenShortcutKeyInput } from "../../src/client-protocol/screen-fullscreen-shortcuts.js";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Activity, Check, CheckCircle2, Hand, Maximize, Maximize2, Minimize, Minimize2, X, Monitor, MoreHorizontal, ChevronDown, ChevronUp, Unplug, Keyboard, Plug, MousePointer2, CornerDownLeft, Volume2, VolumeX, Zap } from "lucide-react";
 import type { HubConnection } from "./connection.js";
@@ -18,6 +18,7 @@ import { isScreenReasonCode } from "./screen-errors.js";
 import { useScreenMobileLifecycle } from "./use-screen-mobile-lifecycle.js";
 import { ScreenTouch, SCREEN_TOUCH_HOLD_MS, type ScreenTransform } from "./screen-touch.js";
 import { invoke, isElectron } from "./desktop-bridge.js";
+import { SidePanelResize } from "./SidePanelResize.js";
 import {
   lockFullscreenKeyboard,
   readFullscreenShortcutsEnabled,
@@ -162,7 +163,8 @@ export function ScreenLastAutoStopNotice({ record, target }: { record: ScreenAut
   </p>;
 }
 
-export function RemoteScreenPanel({connection,hostName,visible,close,openSettings,standalone=false}:{connection:HubConnection;hostName:string;visible:boolean;close:()=>void;openSettings?:()=>void;standalone?:boolean}) {
+export function RemoteScreenPanel({connection,hostName,visible,close,openSettings,standalone=false,resizeDock=false}:{connection:HubConnection;hostName:string;visible:boolean;close:()=>void;openSettings?:()=>void;standalone?:boolean;resizeDock?:boolean}) {
+  const panelId = useId();
   const locale = useLocale(), windows = window.tarobotDesktop?.platform === "win32", linux = window.tarobotDesktop?.platform === "linux", desktopMac = isElectron() && window.tarobotDesktop?.platform === "darwin", mobile = isMobileScreenApp(), landscape = useLandscapePhone(mobile);
   const connState = useSyncExternalStore(notify => typeof connection.subscribe === "function" ? connection.subscribe(notify) : () => {}, () => connection.state);
   const landscapeNow = useRef(landscape); landscapeNow.current = landscape;
@@ -979,7 +981,7 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
   const settingsShown=state.state==="closed"&&!!openSettings&&!!(blocked||statusError||error);
   const legacyConnect=()=>{setLegacyQuality(true);setQuality(SCREEN_DEFAULT_QUALITY);void connect(SCREEN_DEFAULT_QUALITY,true);};
   const rail=RAIL_LABELS[locale];
-  return <aside ref={panel} hidden={!visible||mobile&&!mobileForeground} style={!mobile&&bounds?{position:"absolute",...bounds}:undefined} className={`conversation-side-panel remote-screen-panel${mobile?" screen-mobile":""}${landscape?" screen-landscape":""}${wide?" screen-wide":""}${fullscreen.active?" screen-fullscreen":""}`} aria-label={t("远程屏幕")} onFocusCapture={e=>{lastFocus.current=e.target;}} onBlurCapture={e=>{if(!mobile)return;if(e.relatedTarget instanceof Node&&panel.current?.contains(e.relatedTarget))return;queueMicrotask(()=>{if(!panel.current?.contains(document.activeElement))viewer.current?.release();});}}>
+  return <aside ref={panel} id={panelId} hidden={!visible||mobile&&!mobileForeground} style={!mobile&&bounds?{position:"absolute",...bounds}:undefined} className={`conversation-side-panel remote-screen-panel${mobile?" screen-mobile":""}${landscape?" screen-landscape":""}${wide?" screen-wide":""}${fullscreen.active?" screen-fullscreen":""}`} aria-label={t("远程屏幕")} onFocusCapture={e=>{lastFocus.current=e.target;}} onBlurCapture={e=>{if(!mobile)return;if(e.relatedTarget instanceof Node&&panel.current?.contains(e.relatedTarget))return;queueMicrotask(()=>{if(!panel.current?.contains(document.activeElement))viewer.current?.release();});}}>
     {desktopFullscreen&&!chromeVisible&&<div className="screen-fullscreen-hover-zone" onMouseDown={e=>e.preventDefault()} onPointerEnter={edgeHoverReveal} onPointerMove={edgeHoverReveal} onPointerLeave={cancelHoverReveal} onPointerCancel={cancelHoverReveal}><button type="button" className="screen-reveal" aria-label={t("显示屏幕工具栏")} aria-expanded={false} aria-keyshortcuts="Control+Alt+Shift+T" title={t("显示屏幕工具栏（{0}）",FULLSCREEN_TOOLBAR_SHORTCUT_LABEL)} onMouseDown={e=>e.preventDefault()} onClick={e=>{focusChromeOnReveal.current=document.activeElement===e.currentTarget;openChromeImmediate();}}><ChevronDown size={14} aria-hidden="true"/></button></div>}
     <div ref={chrome} className={`screen-chrome${desktopFullscreen?" screen-fullscreen-island":""}${desktopFullscreen&&!chromeVisible?" screen-chrome-hidden":""}`} onPointerEnter={()=>{if(!fullscreenUi.current.desktopFullscreen)return;pointerInChrome.current=true;reveal();}} onPointerLeave={()=>{if(!fullscreenUi.current.desktopFullscreen)return;pointerInChrome.current=false;hideLater(true);}} onFocusCapture={()=>{if(fullscreenUi.current.desktopFullscreen)reveal();}} onBlurCapture={()=>{if(fullscreenUi.current.desktopFullscreen)queueMicrotask(()=>hideLater());}} inert={desktopFullscreen&&!chromeVisible?true:undefined}>
     {!landscape&&<header className="screen-heading">
@@ -1153,5 +1155,6 @@ export function RemoteScreenPanel({connection,hostName,visible,close,openSetting
       </div>
     </>}
 
+    {resizeDock && !standalone && !mobile && !wide && !fullscreen.active && <SidePanelResize panel={panel} visible={visible} controls={panelId} label={t("调整屏幕面板宽度")}/>}
   </aside>;
 }

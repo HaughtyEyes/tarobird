@@ -220,3 +220,31 @@ describe('right-panel native width protection',()=>{
     expect(f.states.at(-1)).toMatchObject({expanded:false});
   });
 });
+
+describe("closing after an internal divider drag", () => {
+  it("closes at the adjusted chat width and reopens from the new baseline", async () => {
+    const f = fixture(), a = f.request();
+    f.controller.acquire(a); await f.controller.settled();
+    f.change({ height: 750, outerHeight: 778 });
+    expect(await f.controller.release(a.owner, 920)).toBe(920);
+    expect(f.current()).toMatchObject({ width: 920, height: 750 });
+    f.controller.acquire({ ...f.request(), viewport: 1400, panel: 480 });
+    await f.controller.settled();
+    expect(f.current().width).toBe(1400);
+    expect(f.states.at(-1)).toMatchObject({ viewport: 920, panel: 480, expanded: true });
+  });
+  it("preserves the divider in CSS pixels on a scaled monitor and keeps the window inside it", async () => {
+    const f = fixture({ ...frame(), x: 1380, scale: 1.5, width: 1500, outerWidth: 1500, work: { x: 0, y: 0, width: 2880, height: 1800 } });
+    const a = f.request();
+    f.controller.acquire(a); await f.controller.settled();
+    expect(await f.controller.release(a.owner, 1080)).toBe(1080);
+    expect(f.current()).toMatchObject({ width: 1620, x: 1260 });
+  });
+  it.each(["maximized", "fullscreen"])("does not force %s windows to shrink after a drag", async mode => {
+    const f = fixture(), a = f.request();
+    f.controller.acquire(a); await f.controller.settled();
+    f.change({ [mode]: true });
+    expect(await f.controller.release(a.owner, 912)).toBeUndefined();
+    expect(f.calls).toEqual([["size", 1400, 700]]);
+  });
+});

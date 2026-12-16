@@ -1027,8 +1027,8 @@ export function WorkspaceFilesPanel({
     inert={!visible || undefined}
     aria-label={t("工作区文件")}
   >
-    {!phone && <SidePanelResize panel={panelRef} visible={visible} controls={id} label={t("调整文件面板宽度")}/>}
     {tabRow}
+    {!phone && <SidePanelResize panel={panelRef} visible={visible} controls={id} label={t("调整文件面板宽度")}/>}
     <header className="wf-header">
       <div className="wf-header-title">
         <Files size={16} aria-hidden="true"/>

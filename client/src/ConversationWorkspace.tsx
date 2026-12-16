@@ -76,6 +76,7 @@ import { localeIntlTag, t, useLocale } from "./i18n.js";
 import { formatFileLimit } from "./files.js";
 import "./conversation-workspace.css";
 import { AllLocalBotsMessaging } from "./AllLocalBotsMessaging.js";
+import { SidePanelResize } from "./SidePanelResize.js";
 
 export type WorkspaceTab = "overview" | "comms" | "files";
 type HelpSectionId = "waiting" | "who" | "doing" | "comms" | "made";
@@ -229,6 +230,7 @@ export function useConversationBotComms(
 
 export interface ConversationWorkspaceProps {
   id: string;
+  resizeDock?: boolean;
   connection: HubConnection;
   conversation: Conversation;
   group?: Conversation;
@@ -263,6 +265,7 @@ export interface ConversationWorkspaceProps {
 
 export function ConversationWorkspace({
   id,
+  resizeDock,
   connection,
   conversation,
   group,
@@ -290,6 +293,7 @@ export function ConversationWorkspace({
   footerTools,
   onOpenSwarmBoard,
 }: ConversationWorkspaceProps) {
+  const rail = useRef<HTMLElement>(null);
   const locale = useLocale();
   const connState = useConnectionSelection(connection, current => ({
     status: current.state.status,
@@ -1598,7 +1602,7 @@ export function ConversationWorkspace({
   );
 
   return (
-    <aside id={id} className="conversation-workspace-rail" aria-label={t("会话工作区")}
+    <aside ref={rail} id={id} className="conversation-workspace-rail" aria-label={t("会话工作区")}
       onKeyDown={event => {
         const target = event.target as Element;
         if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.contains(target) || target.closest("dialog,[role='dialog'],[role='menu']")) return;
@@ -1620,6 +1624,7 @@ export function ConversationWorkspace({
           <RefreshCw size={14} className={commsLoading ? "spin" : undefined}/>
         </button>
       </header>
+      {resizeDock && <SidePanelResize panel={rail} visible controls={id} label={t("调整工作区宽度")}/>}
       {content}
       <WorkspaceRailFooter connection={connection} hostName={hostName} resources={footerTools}/>
     </aside>

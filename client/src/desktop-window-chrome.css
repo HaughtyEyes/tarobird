@@ -70,6 +70,21 @@
   --caption-height: env(titlebar-area-height, 48px);
 }
 @media (min-width:761px) {
+  /* The visible seam is the panel's border. Include the seam itself
+     and the adjacent two pixels in the grab area, even on clipped boards.
+     The grip follows the title row so it can subtract its native drag area. */
+  :root[data-desktop-engine=electron] .app-shell[data-dock-mode]>:is(.conversation-side-panel,.conversation-workspace-rail):has(>.side-resize-handle) {
+    overflow: clip;
+    overflow-clip-margin: border-box 2px;
+  }
+  :root[data-desktop-engine=electron] .app-shell[data-dock-mode]>:is(.conversation-side-panel,.conversation-workspace-rail)>.side-resize-handle {
+    left: -3px;
+    width: 11px;
+    z-index: 5;
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  :root[data-desktop-engine=electron] .app-shell[data-dock-mode]>:is(.conversation-side-panel,.conversation-workspace-rail)>.side-resize-handle::after { left: 2px }
   /* The queue is flush with the right edge. Keep its back action beside
      the heading, clear of the native buttons even when the window is zoomed. */
   :root[data-window-chrome=windows-overlay] .creation-dialog.prompt-queue-panel>header {

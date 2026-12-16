@@ -217,7 +217,7 @@
     background: var(--modern-list-bg, var(--sidebar-plane, var(--bg)));
     width: clamp(
       calc(200px + var(--desktop-rail-width)),
-      var(--desktop-sidebar-width, var(--desktop-sidebar-default)),
+      var(--desktop-sidebar-width, var(--side-window-sidebar-width, var(--desktop-sidebar-default))),
       min(calc(480px + var(--desktop-rail-width)), calc(100% - 360px))
     );
   }

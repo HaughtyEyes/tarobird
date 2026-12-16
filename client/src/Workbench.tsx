@@ -350,7 +350,6 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
       open={tab => action(() => controller.openLibraryFile({ scope: controller.scope, conversationId: controller.conversationId, kind: tab.kind, id: tab.id, title: tab.title }))}/>}
   </div>;
   return <aside id={id} ref={panel} className={`workbench${phone ? " workbench-phone" : expanded ? " workbench-wide" : " conversation-side-panel"}`} style={expandedBounds} hidden={!visible} onAnimationEnd={event => { if (event.target === event.currentTarget) scheduleBrowserLayout(); }} aria-label={t("工作台")}>
-    <SidePanelResize panel={panel} visible={visible && !phone && !expanded} controls={id} label={t("调整工作台宽度")}/>
     <div className="workbench-tabrow">
       <div className="workbench-tab-strip">
       <div className="workbench-tabs" role="tablist" aria-label={t("工作台标签")} ref={tabbar} onKeyDown={sidePanel ? navigatePanelTabs : undefined}>
@@ -391,6 +390,7 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
         </div>}
       </div>
     </div>
+    <SidePanelResize panel={panel} visible={visible && !phone && !expanded} controls={id} label={t("调整工作台宽度")}/>
     {visible && hostCopiesOpen && <WorkbenchHostCopies controller={controller} close={() => setHostCopiesOpen(false)} onChanged={() => setHostCopyLinkChange(value => value + 1)} returnFocus={menuTrigger}/>}
     {sharedList && <div className="workbench-shared-list-host">
       <Suspense fallback={<p role="status">{t("正在读取共享设计…")}</p>}>

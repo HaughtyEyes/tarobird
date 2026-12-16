@@ -21,12 +21,17 @@ const statuses: Record<string, ScreenStatus> = Object.fromEntries(["a", "b"].map
 }])) as Record<string, ScreenStatus>;
 const params = new URLSearchParams(location.search);
 const resizable = params.has("resizable");
-if (!params.has("web")) Object.assign(window, { tarobotDesktop: { version:1, engine:"electron", platform:"darwin", on:()=>()=>{}, openSocket:async()=>{}, invoke:async(command:string, args?: { width:number; height:number }) => {
+const windows = params.has("windows");
+const scale = windows ? devicePixelRatio : 1;
+if (!params.has("web")) Object.assign(window, { tarobotDesktop: { version:1, engine:"electron", platform:windows ? "win32" : "darwin", on:()=>()=>{}, openSocket:async()=>{}, invoke:async(command:string, args?: { width:number; height:number }) => {
   calls.push(command);
   if (command === "desktop_window_size" && args && resizable) {
-    return (window as unknown as { resizeFixture(w:number, h:number):Promise<void> }).resizeFixture(args.width, args.height);
+    return (window as unknown as { resizeFixture(w:number, h:number):Promise<void> }).resizeFixture(Math.round(args.width / scale), Math.round(args.height / scale));
   }
-  if (command === "desktop_window_read") return {x:0,y:0,width:innerWidth,height:innerHeight,outerWidth:innerWidth,outerHeight:innerHeight,scale:1,maximized:!resizable,fullscreen:false,resizable:true,work:{x:0,y:0,width:resizable ? 2560 : innerWidth,height:innerHeight}};
+  if (command === "desktop_window_read") {
+    const width = Math.round(innerWidth * scale), height = Math.round(innerHeight * scale);
+    return {x:0,y:0,width,height,outerWidth:width,outerHeight:height,scale,maximized:!resizable && !params.has("fullscreen"),fullscreen:params.has("fullscreen"),resizable:true,work:{x:0,y:0,width:resizable ? 2560 * scale : width,height}};
+  }
   if (command === "workbench_browser") return {status:"unsupported"};
   if (command === "desktop_host") return {running:false};
   return null;
@@ -35,6 +40,7 @@ applyAppearance({ theme:"light", palette:"mono", monoAccent:"warm-gray", animati
 async function main() {
   const connections = await Promise.all(["a", "b"].map(async key => {
     const cache = new ClientCache(`screen-entry-${key}-${crypto.randomUUID()}`);
+    if (params.has("classic")) await cache.savePreferences({ ...await cache.preferences(), desktopLayout: "classic" });
     const conversation = {id:`chat-${key}`,title:`主机 ${key.toUpperCase()} 的工作对话`,type:"direct" as const,ownerId:"owner",botIds:["bot"],archived:false,createdAt:1};
     // ?two: a second conversation on each Host, for the viewer that follows the Host across conversations.
     const second = {...conversation,id:`chat-${key}-2`,title:`主机 ${key.toUpperCase()} 的第二个对话`,createdAt:2};
@@ -59,9 +65,10 @@ async function main() {
     connection.screenConfigure = async()=>{calls.push(`configure:${key}`);throw Error("unexpected_grant");};
     return connection;
   }));
-  // ?chrome: the macOS window chrome of the real desktop shell (main.tsx), whose title rows are native drag handles.
-  const chrome = params.has("chrome");
+  // Native window chrome from main.tsx, whose title rows are window drag handles.
+  const chrome = params.has("chrome") || windows;
   if (chrome) { await import("../../src/desktop-window-chrome.css"); installDesktopWindowChrome(); }
+  if (chrome) await import("../../src/desktop-shell-modern.css");
   function Fixture() { const [index,setIndex] = useState(0); const workspace = <Workspace key={index} connection={connections[index]} forget={async()=>{}}/>; return <><button style={{position:"fixed",bottom:0,left:0,zIndex:999}} onClick={()=>setIndex(i=>1-i)}>Switch fixture host</button>{chrome ? <div className="host-workspace">{workspace}</div> : workspace}</>; }
   Object.assign(window,{screenEntryFixture:{calls,statuses,connections}});
   createRoot(document.getElementById("root")!).render(<Fixture/>);

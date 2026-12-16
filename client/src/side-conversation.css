@@ -1,7 +1,10 @@
 /* Shared right-side surface: both side chat and workbench use one allocation
    and entry animation, after useSideWindowExpansion settles native geometry. */
 .conversation-side-panel,
-.app-shell[data-dock-mode] > .conversation-workspace-rail{flex:0 0 clamp(var(--side-min),var(--side-panel-width,var(--side-default,400px)),calc(100% - var(--side-sidebar) - var(--side-main-min)))}
+.app-shell[data-dock-mode] > .conversation-workspace-rail{
+  --side-default-max:max(var(--side-min),calc(100% - var(--side-sidebar) - var(--side-main-min)));
+  flex:0 0 clamp(var(--side-panel-min,var(--side-min)),var(--side-panel-width,min(var(--side-default,400px),var(--side-default-max))),var(--side-resize-max,var(--side-default-max)))
+}
 .conversation-side-panel{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg);border-left:1px solid var(--border);animation:details-enter var(--t-med) var(--ease-out) both}
 .side-conversation{--side-muted:color-mix(in srgb,var(--muted) 70%,var(--text) 30%)}
 .side-conversation[hidden]{display:none}
@@ -54,7 +57,22 @@
 .side-conversation .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 @media(min-width:1500px){:is(.conversation-side-panel,.conversation-workspace-rail){--side-default:440px}}
 .app-shell:is([data-dock-mode=workspace],[data-dock-mode=split]) > :is(.conversation-side-panel,.conversation-workspace-rail){--side-default:var(--workspace-rail-width)}
-.app-shell[data-dock-mode=workspace].is-sidebar-collapsed{--side-sidebar:0px}
+/* Keep the original workspace width. In a tight desktop split, let the right
+   column give space back to the chat even when the original maximum is 320px. */
+.app-shell:is([data-dock-mode=workspace],[data-dock-mode=split]),
+.app-shell[data-dock-mode][data-side-window=split]{--side-panel-min:280px}
+@media(min-width:761px) and (max-width:1100px){
+  .app-shell:is([data-dock-mode=workspace],[data-dock-mode=split],[data-dock-mode][data-side-window=split]){
+    --side-drag-main-min:280px
+  }
+  .app-shell:is([data-dock-mode=workspace],[data-dock-mode=split],[data-dock-mode][data-side-window=split])>:is(.conversation-side-panel,.conversation-workspace-rail){
+    --side-resize-max:max(var(--side-default-max),calc(100% - var(--side-sidebar) - var(--side-drag-main-min)))
+  }
+}
+.app-shell[data-dock-mode]>.conversation-workspace-rail>.side-resize-handle,
+.app-shell[data-dock-mode]>.remote-screen-panel>.side-resize-handle{left:0;z-index:5}
+.app-shell[data-dock-mode]>:is(.conversation-workspace-rail,.remote-screen-panel)>.side-resize-handle::after{left:0}
+.app-shell[data-dock-mode]>.remote-screen-panel:has(>.side-resize-handle){padding-left:8px}
 @media(max-width:760px){.side-conversation{display:none}}
 @keyframes side-pulse{0%,100%{opacity:.45}50%{opacity:1}}
 
@@ -78,6 +96,7 @@
   .app-shell:is([data-side-window=pending],[data-side-window=expanded],[data-side-window=restoring])>.sidebar{width:clamp(200px,var(--side-window-sidebar-width,var(--desktop-sidebar-width,var(--desktop-sidebar-default))),min(480px,calc(100% - 360px)))}
   .app-shell[data-side-window=restoring]{width:min(100%,var(--side-window-base-width))}
   .app-shell.has-side-panel[data-side-window=expanded]{--side-main-min:min(440px,calc(var(--side-window-base-width) - var(--side-window-sidebar-width)));--side-sidebar:var(--side-window-sidebar-width)}
+  .app-shell.has-side-panel[data-dock-mode].is-sidebar-collapsed{--side-sidebar:0px}
   .app-shell.has-side-panel[data-side-window]>:is(.conversation-side-panel,.conversation-workspace-rail){--side-default:var(--side-window-panel-width,400px)}
   .app-shell.has-side-panel[data-side-window=pending]>.conversation-main{flex:0 0 calc(var(--side-window-base-width) - var(--side-window-sidebar-width))}
   .app-shell.has-side-panel[data-side-window=pending]>:is(.conversation-side-panel,.conversation-workspace-rail){position:absolute;inset-block:0;right:0;z-index:8;width:clamp(320px,var(--side-panel-width,var(--side-window-panel-width,400px)),calc(100% - var(--side-window-sidebar-width,272px) - 24px));visibility:hidden;pointer-events:none;animation:none}
@@ -89,4 +108,12 @@
 @media(min-width:761px){
   .app-shell.has-side-panel[data-side-window-resizing]>.conversation-main{flex:0 0 max(0px,calc(var(--side-window-resize-base-width) - var(--side-window-sidebar-width)))}
   .app-shell.has-side-panel[data-side-window-resizing]>:is(.conversation-side-panel,.conversation-workspace-rail):not(.workbench-wide){flex:1 1 0}
+}
+
+/* In-place close: retain readable lines and the input width, without leaving
+   an empty panel, constraining the title bar or changing mobile layouts. */
+@media(min-width:761px){
+  .app-shell[data-keep-chat-width]:not(.has-side-panel)>.conversation-main>:is(.message-scroll,.composer-wrap){
+    width:min(100%,var(--closed-chat-width));align-self:center
+  }
 }
