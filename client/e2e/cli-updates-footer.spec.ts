@@ -323,7 +323,13 @@ test("keeps compact CLI rows aligned during an update and labels manual-only ent
   const manual = panel.locator("li").filter({ hasText: "DeepSeek" });
   await expect(manual.getByText("手动更新", { exact: true })).toHaveAttribute("title", /手动更新/);
   await expect(manual.getByRole("button")).toHaveCount(0);
-  await expect(panel.locator(".cli-mark")).toHaveCount(3);
+  const marks = panel.locator(".cli-mark > .bot-brand-icon");
+  await expect(marks).toHaveCount(3);
+  for (const mark of await marks.all()) {
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveCSS("width", "22px");
+    await expect(mark).toHaveCSS("height", "22px");
+  }
   const layout = () => panel.evaluate(el => [el.clientWidth, el.scrollWidth, ...Array.from(el.querySelectorAll("li"), row => row.offsetHeight)]);
   const before = await layout();
   expect(before[0]).toBe(before[1]);
