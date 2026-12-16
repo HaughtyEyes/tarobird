@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createElectronUpdateBackend, ELECTRON_UPDATE_EVENT } from "./electron-update-backend.js";
 import { UpdateController, type UpdateEvent } from "./update-controller.js";
 
@@ -271,5 +271,68 @@ describe("Electron update backend", () => {
     expect(controller.state).toMatchObject({ phase: "disabled", provider: "linux-notice", releaseRepositoryMissing: true });
     expect(controller.state.disabledByPolicy).toBeUndefined();
     expect(calls).toEqual(["github_update_info"]);
+  });
+});
+
+describe("desktop updater contention", () => {
+  const info = { configured: true, version: "1.2.3", provider: "github", public: true } as const;
+  const busy = new Error("github_update_busy");
+
+  it("keeps one in-flight check across busy info and check calls", async () => {
+    vi.useFakeTimers();
+    try {
+      const backend = {
+        info: vi.fn().mockRejectedValueOnce(busy).mockResolvedValue(info),
+        check: vi.fn().mockRejectedValueOnce(busy).mockResolvedValue(null),
+        restart: vi.fn(),
+      };
+      const controller = new UpdateController(backend);
+      const pending = controller.check();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(controller.state.phase).toBe("checking");
+      expect(controller.check()).toBe(pending);
+      expect(controller.download()).toBe(pending);
+      expect(controller.install()).toBe(pending);
+      await vi.advanceTimersByTimeAsync(1500);
+      await pending;
+      expect(backend.info).toHaveBeenCalledTimes(2);
+      expect(backend.check).toHaveBeenCalledTimes(2);
+      expect(controller.state.phase).toBe("current");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("bounds the wait, retains verified downloads and allows a fresh check", async () => {
+    vi.useFakeTimers();
+    try {
+      const offer = { version: "1.2.4", staged: true, close: vi.fn() };
+      const check = vi.fn().mockResolvedValueOnce(offer).mockRejectedValue(busy);
+      const controller = new UpdateController({ info: async () => info, check, restart: vi.fn() });
+      await controller.check();
+      const pending = controller.check();
+      await vi.advanceTimersByTimeAsync(5000);
+      await pending;
+      expect(check).toHaveBeenCalledTimes(5);
+      expect(controller.state).toMatchObject({ phase: "ready", nextVersion: "1.2.4", error: "github_update_busy" });
+      check.mockResolvedValueOnce(offer);
+      await controller.check();
+      expect(controller.state.error).toBeUndefined();
+      expect(offer.close).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(["download", "install"] as const)("does not replay or cancel a busy %s", async action => {
+    const offer = {
+      version: "1.2.4", staged: action === "install", close: vi.fn(),
+      download: vi.fn().mockRejectedValue(busy), downloadAndInstall: vi.fn().mockRejectedValue(busy),
+    };
+    const check = vi.fn().mockResolvedValueOnce(offer).mockResolvedValue({ ...offer, staged: true });
+    const controller = new UpdateController({ info: async () => info, check, restart: vi.fn() }, true);
+    await controller.check();
+    await controller[action]();
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(controller.state).toMatchObject({ phase: "ready", nextVersion: "1.2.4", readyPromptVisible: true });
+    expect(offer.close).not.toHaveBeenCalled();
+    expect(offer.download).toHaveBeenCalledTimes(action === "download" ? 1 : 0);
+    expect(offer.downloadAndInstall).toHaveBeenCalledTimes(action === "install" ? 1 : 0);
   });
 });

@@ -49,20 +49,23 @@
   border-radius: var(--radius-xl, 12px);
   box-shadow: var(--elev-2, 0 6px 22px #0002);
   min-width: 0;
-  padding: 10px;
+  padding: 0 14px 4px;
   border: 1px solid var(--border);
 }
 
-.cli-updates-panel-header {
+.cli-updates-panel-header,
+.cli-updates-panel-header > div,
+.cli-updates-row {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 3px 8px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
-.cli-updates-panel-header > div {
-  min-width: 0;
+.cli-updates-panel-header {
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
 }
 
 .cli-updates-panel-header h3,
@@ -71,13 +74,13 @@
 }
 
 .cli-updates-panel-header h3 {
-  font-size: 13px;
-  line-height: 1.4;
+  flex: none;
+  font-size: 14px;
+  line-height: 1.45;
 }
 
 .cli-updates-panel-header p {
   overflow: hidden;
-  margin-top: 3px;
   color: var(--muted);
   font-size: 11.5px;
   text-overflow: ellipsis;
@@ -85,7 +88,6 @@
 }
 
 .cli-updates-list {
-  display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -93,46 +95,55 @@
 
 .cli-updates-list > li {
   min-width: 0;
-  padding: 7px 3px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-}
-
-.cli-updates-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.cli-updates-row > div {
-  min-width: 0;
-}
-
-.cli-updates-check-status:not(:empty),
-.cli-updates-row-status:not(:empty) {
-  color: var(--muted);
-  font-size: 11.5px;
+  padding: 10px 0;
+  font-size: 13px;
   line-height: 1.4;
+}
+
+.cli-updates-list > li + li {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.cli-updates-panel .cli-updates-row .cli-mark > .bot-brand-icon {
+  width: 22px;
+  height: 22px;
+}
+
+:root[data-model-icons=hidden] .cli-mark {
+  display: none;
+}
+
+.cli-updates-version {
+  min-width: 0;
+  flex: 1;
   overflow-wrap: anywhere;
 }
 
-.cli-updates-check-status:not(:empty) {
-  padding: 0 3px 7px;
+.cli-updates-version strong {
+  font-weight: 600;
 }
 
-.cli-updates-row-status:not(:empty) {
-  margin-top: 3px;
+.cli-updates-version small,
+.cli-updates-check-status:not(:empty),
+.cli-updates-row-status:not(:empty),
+.cli-updates-manual {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
-.cli-updates-list small {
+.cli-updates-check-status:not(:empty) { padding: 10px 0; }
+.cli-updates-row-status:not(:empty) { margin-top: 5px; }
+:root:not([data-model-icons=hidden]) .cli-updates-row-status:not(:empty) { padding-inline-start: 32px; }
+
+.cli-updates-version small {
   display: block;
   margin-top: 2px;
-  color: var(--muted);
-  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
+
+.cli-updates-version small span { color: var(--text); }
 
 .cli-updates-action {
   display: inline-flex;
@@ -140,29 +151,45 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-width: 26px;
-  min-height: 26px;
+  min-height: 28px;
   padding: 0 5px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .cli-updates-action:not([aria-disabled=true]):hover {
-  background: var(--surface);
+  background: var(--surface-alt);
   color: var(--text);
 }
 
 .cli-updates-install {
-  padding-inline: 8px;
+  min-width: 54px;
+  padding-inline: 10px;
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
 }
 
+.cli-updates-install:not([aria-disabled=true]):hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--raised));
+  color: var(--accent);
+}
+
 .cli-updates-action[aria-disabled=true] {
   cursor: default;
-  opacity: 0.65;
+  opacity: .65;
 }
+
+.cli-updates-install[aria-busy=true] {
+  background: transparent;
+  opacity: 1;
+  padding-inline: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cli-updates-install[aria-busy=true] svg { animation: cli-updates-spin 1s linear infinite; }
+}
+@keyframes cli-updates-spin { to { transform: rotate(1turn); } }

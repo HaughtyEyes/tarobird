@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Download, ExternalLink, RefreshCw } from "lucide-react";
+import { Check, Download, ExternalLink, LoaderCircle, RefreshCw } from "lucide-react";
 import {
   cliInstallResultSchema, cliUpdatesSchema, type CliInstallRequest, type CliUpdates,
 } from "../../src/client-protocol/cli-updates.js";
 import type { HostEngine } from "../../src/client-protocol/engine-settings.js";
+import { BrandIcon } from "./BotName.js";
+import { resolveModelBrand } from "./model-brand.js";
 import { anySignal, timeoutSignal } from "./abort-signals.js";
 import { useConnectionSelection } from "./connection-selection.js";
 import type { HubConnection } from "./connection.js";
@@ -71,6 +73,11 @@ function cliUpdateAccessDenied(error: unknown): boolean {
 function cliUpdatesOwner(connection: HubConnection): string | undefined {
   const { user, cliUpdatesAvailable } = connection.state;
   return user?.role === "owner" && cliUpdatesAvailable === true && !connection.isReadOnly ? user.id : undefined;
+}
+
+function CliMark({ engine }: { engine: HostEngine }) {
+  const brand = resolveModelBrand({ engine })?.brand;
+  return brand ? <span className="cli-mark" data-model-brand={brand}><BrandIcon brand={brand}/></span> : null;
 }
 
 /** This mounts only inside the active conversation rail. CPU and memory have their own lifecycle. */
@@ -295,22 +302,26 @@ export function WorkspaceRailFooter({ connection, hostName, resources }: {
                     return (
                       <li key={engine}>
                         <div className="cli-updates-row">
-                          <div>
+                          <CliMark engine={engine}/>
+                          <div className="cli-updates-version">
                             <strong>{name}</strong>
-                            <small dir="ltr">{installed} → {latest}</small>
+                            <small dir="ltr">{installed} → <span>{latest}</span></small>
                           </div>
                           {(installing || supportsInstall && !completed) && (
                             <button
                               type="button"
                               className="cli-updates-action cli-updates-install"
+                              aria-busy={installing}
                               data-menu-keep
                               aria-label={actionLabel}
                               aria-disabled={busy || !eligible}
                               onClick={() => { if (!busy && eligible) controls.current?.install(update); }}
                             >
+                              {installing && <LoaderCircle aria-hidden="true" size={13}/>}
                               {installing ? t("正在更新…") : retry ? t("重试") : t("更新")}
                             </button>
                           )}
+                          {!supportsInstall && !url && canInstall === false && <span className="cli-updates-manual" title={manual}>{t("手动更新")}</span>}
                           {!supportsInstall && url && (
                             <button
                               type="button"
@@ -319,21 +330,27 @@ export function WorkspaceRailFooter({ connection, hostName, resources }: {
                               title={t("查看 {0} 的 CLI 更新指南", name)}
                               onClick={() => { void openDesktopUrl(url).catch(() => undefined); }}
                             >
-                              <ExternalLink size={14} aria-hidden="true"/>
+                              {t("指南")}<ExternalLink size={12} aria-hidden="true"/>
                             </button>
                           )}
                         </div>
                         <div className="cli-updates-row-status" role="status">
-                          {installing ? t("正在更新 {0}…", name) : outcome?.status === "success" ? t("已更新至 {0}", outcome.installed)
-                            : retry ? t(INSTALL_ERRORS[outcome.code]) : !supportsInstall ? manual : undefined}
+                          {!installing && (outcome?.status === "success" ? t("已更新至 {0}", outcome.installed)
+                            : retry ? t(INSTALL_ERRORS[outcome.code]) : !supportsInstall && (url || canInstall !== false) ? manual : undefined)}
                         </div>
                       </li>
                     );
                   })}
                   {Object.entries(result.installs).map(([engine, outcome]) => outcome.status === "success" && !updates.some(update => update.engine === engine) && (
                     <li key={engine}>
-                      <strong>{formatEngineDisplayName(outcome.target.engine) ?? engine}</strong>
-                      <div className="cli-updates-row-status" role="status">{t("已更新至 {0}", outcome.installed)}</div>
+                      <div className="cli-updates-row">
+                        <CliMark engine={outcome.target.engine}/>
+                        <div className="cli-updates-version">
+                          <strong>{formatEngineDisplayName(outcome.target.engine) ?? engine}</strong>
+                          <small role="status">{t("已更新至 {0}", outcome.installed)}</small>
+                        </div>
+                        <Check size={16} aria-hidden="true"/>
+                      </div>
                     </li>
                   ))}
                 </ul>

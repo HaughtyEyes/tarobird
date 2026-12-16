@@ -312,3 +312,26 @@ test("hides an initial failed check and resumes automatic checks only in the for
   await respond(page, 2, []);
   await expect(badge(page)).toHaveCount(0);
 });
+
+test("keeps compact CLI rows aligned during an update and labels manual-only entries", async ({ page }) => {
+  await page.goto(base + "?platform=win32");
+  await expect.poll(() => requests(page)).toHaveLength(1);
+  await respond(page, 0, [installableClaude, installableCodex,
+    { engine: "deepseek", installed: "0.2.2-rc.5", latest: "0.3.0-rc.3", canInstall: false }]);
+  await badge(page).click();
+  const panel = page.locator(".cli-updates-panel");
+  const manual = panel.locator("li").filter({ hasText: "DeepSeek" });
+  await expect(manual.getByText("手动更新", { exact: true })).toHaveAttribute("title", /手动更新/);
+  await expect(manual.getByRole("button")).toHaveCount(0);
+  await expect(panel.locator(".cli-mark")).toHaveCount(3);
+  const layout = () => panel.evaluate(el => [el.clientWidth, el.scrollWidth, ...Array.from(el.querySelectorAll("li"), row => row.offsetHeight)]);
+  const before = await layout();
+  expect(before[0]).toBe(before[1]);
+  await panel.getByRole("button", { name: "更新 Claude Code", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "正在更新 Claude Code…" })).toHaveAttribute("aria-busy", "true");
+  await expect(panel.getByRole("button", { name: "更新 Codex", exact: true })).toBeDisabled();
+  expect(await layout()).toEqual(before);
+  await page.evaluate(() => { document.documentElement.dataset.modelIcons = "hidden"; });
+  await expect(panel.locator(".cli-mark").first()).toBeHidden();
+  await expect(manual).toContainText("0.2.2-rc.5 → 0.3.0-rc.3");
+});

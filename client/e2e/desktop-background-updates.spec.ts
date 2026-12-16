@@ -130,6 +130,7 @@ test.beforeEach(async ({ page }) => {
       staged: params.has("staged") || params.has("staged-offline"),
       startOutsideSettings: params.has("outside-settings"),
       holdCheck: params.has("hold-check"),
+      busyChecks: params.has("busy-check") ? 1 : 0,
       releaseCheck: undefined as undefined | (() => void),
       version: "1.2.4",
       notes: params.has("no-notes") ? " \n " : params.has("long-notes")
@@ -171,6 +172,7 @@ test.beforeEach(async ({ page }) => {
           };
         }
         if (command === "github_update_check") {
+          if (f.busyChecks > 0) { f.busyChecks--; throw new Error("github_update_busy"); }
           if (f.holdCheck) {
             await new Promise<void>(resolve => { f.releaseCheck = () => { f.holdCheck = false; resolve(); }; });
           }
@@ -628,4 +630,57 @@ test("an offline staged offer describes login as a check for newer releases and 
   await settings.getByRole("button", { name: "立即重启更新", exact: true }).click();
   await expect(settings.getByRole("alert")).toContainText("GitHub 更新信息无效");
   await expect(settings.getByRole("button", { name: "立即重启更新", exact: true })).toHaveCount(0);
+});
+
+test("busy discovery stays quiet, blocks duplicate clicks and restores real progress", async ({ page }) => {
+  await page.goto(server.resolvedUrls!.local[0] + "__bg-updates?windows&busy-check&hold-check");
+  const panel = page.locator(".desktop-updates");
+  const checking = panel.getByRole("button", { name: "正在检查更新…" });
+  await expect(checking).toBeDisabled();
+  await checking.dispatchEvent("click");
+  await page.waitForFunction(() => !!(window as any).bgUpdateFixture.releaseCheck);
+  await expect(checking).toBeDisabled();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await page.evaluate(() => (window as any).bgUpdateFixture.releaseCheck());
+  await panel.getByRole("button", { name: "下载更新", exact: true }).click();
+  await page.evaluate(() => {
+    const f = (window as any).bgUpdateFixture;
+    f.emit("offer-1", { event: "Started", data: { contentLength: 100 } });
+    f.emit("offer-1", { event: "Progress", data: { chunkLength: 37 } });
+  });
+  await expect(panel.getByRole("status")).toContainText("37%");
+  const check = panel.getByRole("button", { name: "检查更新", exact: true });
+  await expect(check).toBeDisabled();
+  await check.dispatchEvent("click");
+  await page.evaluate(() => (window as any).bgUpdateFixture.finishDownload());
+  await expect(panel.getByRole("button", { name: "立即重启更新" })).toBeEnabled();
+  expect(await updateCommands(page)).toEqual(["github_update_info", "github_update_check", "github_update_check", "github_update_download"]);
+});
+
+test("continued updater contention gives a neutral retry hint without hiding other errors", async ({ page }) => {
+  const panel = page.locator(".desktop-updates");
+  await expect(panel.getByText("下载更新", { exact: true })).toBeVisible();
+  await page.evaluate(() => { (window as any).bgUpdateFixture.busyChecks = 4; });
+  const check = panel.getByRole("button", { name: "检查更新", exact: true });
+  await check.click();
+  await expect(panel.getByRole("status")).toHaveText("更新程序仍在忙，请稍后再试。", { timeout: 10000 });
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await check.click();
+  await page.evaluate(() => { (window as any).bgUpdateFixture.failDownloadImmediately = "github_update_signature"; });
+  await panel.getByText("下载更新", { exact: true }).click();
+  await expect(panel.getByRole("alert")).toContainText("签名");
+  await expect(panel.getByText("更新程序仍在忙，请稍后再试。")).toHaveCount(0);
+});
+
+test("downloads without a known total show transferred bytes and no invented percentage", async ({ page }) => {
+  const panel = page.locator(".desktop-updates");
+  await panel.getByRole("button", { name: "下载更新", exact: true }).click();
+  await page.evaluate(() => {
+    const f = (window as any).bgUpdateFixture;
+    f.emit("offer-1", { event: "Started", data: {} });
+    f.emit("offer-1", { event: "Progress", data: { chunkLength: 2097152 } });
+  });
+  await expect(panel.getByRole("status")).toContainText("2 MiB");
+  await expect(panel.getByRole("status")).not.toContainText("%");
+  await page.evaluate(() => (window as any).bgUpdateFixture.finishDownload());
 });

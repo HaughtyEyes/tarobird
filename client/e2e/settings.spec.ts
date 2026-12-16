@@ -70,6 +70,9 @@ test("switching to the plugin marketplace keeps the desktop settings dialog and 
     await openSettings(page, "general");
     const navigation = page.getByRole("navigation", { name: "设置分类" });
     const dialog = page.locator("dialog.preferences-dialog[open]");
+    await expect(navigation.locator('[data-section="plugins"]')).toHaveCount(1);
+    await expect(dialog.getByText("扩展与插件", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "打开插件市场", exact: true })).toHaveCount(0);
     await dialog.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
     for (const viewport of [{ width: 1360, height: 900 }, { width: 1024, height: 700 }]) {
       await page.setViewportSize(viewport);
@@ -95,14 +98,14 @@ test("switching to the plugin marketplace keeps the desktop settings dialog and 
   }
 });
 
-async function dragSettings(page: Page, dialog: Locator, phone: boolean, dx = 100, dy = 24) {
+async function dragSettings(page: Page, dialog: Locator, fixed: boolean, dx = 100, dy = 24) {
   await dialog.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished.catch(() => undefined))));
   const before = (await dialog.boundingBox())!, header = (await dialog.locator(":scope>header").boundingBox())!;
   await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
   await page.mouse.down(); await page.mouse.move(header.x + header.width / 2 + dx, header.y + header.height / 2 + dy, { steps: 8 }); await page.mouse.up();
   const after = (await dialog.boundingBox())!;
-  expect(after.x - before.x).toBeCloseTo(phone ? 0 : dx, 0);
-  expect(after.y - before.y).toBeCloseTo(phone ? 0 : dy, 0);
+  expect(after.x - before.x).toBeCloseTo(fixed ? 0 : dx, 0);
+  expect(after.y - before.y).toBeCloseTo(fixed ? 0 : dy, 0);
   await expect(dialog).not.toHaveAttribute("data-dragging", "true");
 }
 
@@ -120,7 +123,13 @@ for (const phone of [false, true]) test(`connection shortcuts and settings categ
     await openWorkspacePage(page, "设置");
     await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^网络与连接/ }).click();
     const settings = page.getByRole("dialog", { name: "设置", exact: true });
-    await dragSettings(page, settings, phone);
+    // The main Settings page fills the desktop window. Only its nested
+    // desktop dialogs still move inside the window.
+    if (!phone) {
+      await expect(settings).toHaveClass(/desktop-preferences/);
+      expect(await settings.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() });
+    }
+    await dragSettings(page, settings, true);
     const networkPage = settings.getByRole("region", { name: "网络与连接", exact: true });
     await expect(networkPage.getByRole("button", { name: /^设备与网络/ })).toBeVisible();
     // A web renderer cannot view screens, so it lists no Screen control page.
