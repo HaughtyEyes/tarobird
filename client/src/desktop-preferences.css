@@ -92,7 +92,7 @@ dialog.preferences-dialog.desktop-preferences[open]::backdrop { background: tran
 .desktop-preferences .quota-overview-row .quota-meter { grid-area: meter; height: 6px; background: var(--surface); }
 .desktop-preferences .quota-overview-row .quota-meter > span[data-tone=ok] { background: #689cf0; }
 .desktop-preferences .quota-overview-row[data-stale] .quota-meter > span { background: #86a4cc; }
-.desktop-preferences .quota-overview-reset { grid-area: reset; color: var(--text); font-size: 13.5px; }
+.desktop-preferences .quota-overview-reset { grid-area: reset; color: var(--text); font-size: 13.5px; text-wrap: balance; }
 .desktop-preferences .quota-overview-age { grid-area: age; }
 .desktop-preferences .quota-open { grid-area: open; color: var(--grey); }
 .desktop-preferences .engine-quota :is(.quota-other > h4,.quota-detail-title) { margin: 30px 0 12px; font-size: 16px; color: var(--text); }

@@ -190,6 +190,10 @@ describe("retry backoff and age formatting (#137)", () => {
     expect(quotaReadingAgeLabel(iso(-125), now, "en")).toBe("2 hr ago");
     expect(quotaReadingAgeLabel(iso(-24 * 60), now, "zh")).toBe("1 天前");
     expect(quotaReadingAgeLabel(iso(-24 * 60), now, "en")).toBe("1 day ago");
+    expect(quotaReadingAgeLabel(iso(0), now, "ja")).toBe("たった今");
+    expect(quotaReadingAgeLabel(iso(-12), now, "ja")).toBe("12 分前");
+    expect(quotaReadingAgeLabel(iso(-125), now, "ja")).toBe("2 時間前");
+    expect(quotaReadingAgeLabel(iso(-24 * 60), now, "ja")).toBe("1 日前");
     expect(quotaReadingAgeLabel(iso(-72 * 60), now, "en")).toBe("3 days ago");
   });
 });

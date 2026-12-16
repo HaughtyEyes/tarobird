@@ -602,7 +602,13 @@ test("upgraded App negotiates currency balances for DeepSeek and displays Pi pro
     await expect(dsh).toContainText("赠送余额");
     await expect(dsh).toContainText("5.25 CNY");
     const overview = panel.getByRole("region", { name: "全部 Bot 的额度" });
-    await expect(overview).toContainText("DeepSeek Bot 没有百分比窗口");
+    const balance = overview.locator(".quota-group").filter({ hasText: "无百分比额度" });
+    await balance.getByRole("button", { name: /^无百分比额度/ }).click();
+    const wallet = balance.locator(".quota-group-item");
+    await expect(wallet).toContainText("DeepSeek Bot");
+    await expect(overview.locator(".quota-overview-pct")).toHaveCount(0);
+    await wallet.click();
+    await expect(dsh).toBeInViewport();
     await expect(overview.getByRole("button", { name: "读取", exact: true })).toHaveCount(0);
 
     const pi = panel.getByRole("region", { name: "Pi Bot · Pi", exact: true });
