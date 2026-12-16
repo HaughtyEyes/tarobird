@@ -79,7 +79,7 @@ test("group menu edits the clicked group, synchronizes topic members and keeps a
     await workspace(page).getByLabel("消息", { exact: true }).fill("保留的草稿");
     const heading = workspace(page).locator(".group-tree-heading");
     await heading.locator(".profile-avatar-group").click({ button: "right" });
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["群组设置", "添加 / 移除 Bot", "多选", "全局置顶", "分组置顶", "移至分组", "重命名群组F2", "删除群组"]);
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["群组设置", "添加 / 移除 Bot", "多选", "固定到侧边栏", "全局置顶", "分组置顶", "移至分组", "重命名群组F2", "删除群组"]);
     await page.screenshot({ path: info.outputPath("group-menu-desktop.png") }); await page.keyboard.press("Escape");
     // The expansion button is part of the same context target, not a native-menu hole.
     await heading.locator(".group-toggle").click({ button: "right" });

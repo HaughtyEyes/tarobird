@@ -1,4 +1,10 @@
 {
+  "固定到侧边栏": "Pin to sidebar",
+  "取消固定": "Unpin",
+  "固定的对话": "Pinned conversations",
+  "向上滚动固定对话": "Scroll pinned conversations up",
+  "向下滚动固定对话": "Scroll pinned conversations down",
+  "无法保存固定对话，请重试。": "Could not save pinned conversations. Try again.",
   "仍在执行": "Still running",
   "已送达，结果待确认": "Delivered, result unknown",
   "等待回复已超时": "Reply wait timed out",

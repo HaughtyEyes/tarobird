@@ -313,7 +313,7 @@
     gap: 3.5px;
     width: var(--desktop-rail-open-width);
     padding: 2px 5px 0;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: none;
@@ -400,13 +400,155 @@
     flex: none;
   }
 
+  .desktop-nav-rail > .desktop-rail-shortcuts {
+    position: relative;
+    display: flex;
+    width: var(--desktop-rail-open-width);
+    min-height: 0;
+    flex: 1 0 0;
+    flex-direction: column;
+  }
+
+  .desktop-nav-rail > .desktop-rail-shortcuts[data-has-shortcuts],
+  .desktop-nav-rail > .desktop-rail-shortcuts[data-shortcut-drop-eligible] {
+    min-height: min(58px, 20vh);
+  }
+
+  .desktop-rail-shortcuts[data-shortcut-drop-eligible]::after {
+    content: "";
+    position: absolute;
+    inset: 2px 5px;
+    border: 1px dashed var(--modern-rail-divider);
+    border-radius: 10px;
+    pointer-events: none;
+  }
+
+  .desktop-rail-shortcuts[data-shortcut-drop-over]::after {
+    border-color: var(--mono-signal, var(--accent, var(--blue)));
+    background: color-mix(in srgb, var(--mono-signal, var(--accent, var(--blue))) 9%, transparent);
+  }
+
+  .desktop-rail-shortcut-viewport {
+    --fade-start: 0px;
+    --fade-end: 0px;
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: none;
+    /* Leave enough contrast for the tiny arrows even over a moving avatar. */
+    mask-image: linear-gradient(to bottom,
+      transparent min(10px,var(--fade-start)), #000 var(--fade-start),
+      #000 calc(100% - var(--fade-end)), transparent calc(100% - min(10px,var(--fade-end))));
+  }
+
+  .desktop-rail-shortcut-viewport::-webkit-scrollbar { display: none; }
+  .desktop-rail-shortcuts[data-scroll-up] > .desktop-rail-shortcut-viewport { --fade-start: min(44px,30%); }
+  .desktop-rail-shortcuts[data-scroll-down] > .desktop-rail-shortcut-viewport { --fade-end: min(44px,30%); }
+  .desktop-rail-shortcuts:not([data-scroll-up],[data-scroll-down]) > .desktop-rail-shortcut-viewport { mask-image: none; }
+
+  .desktop-rail-shortcut-list {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .desktop-rail-shortcuts[data-has-shortcuts] .desktop-rail-shortcut-list {
+    padding: 7px 3px 5px;
+  }
+
+  .desktop-rail-shortcut {
+    position: relative;
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    width: calc(100% - 8px);
+    padding: 4px 2px 3px;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    background: transparent;
+    color: var(--modern-rail-ink);
+    cursor: pointer;
+  }
+
+  .desktop-rail-shortcut:hover,
+  .desktop-rail-shortcut[aria-expanded=true] { background: var(--modern-rail-hover); }
+
+  .desktop-rail-shortcut[aria-current=page] {
+    background: var(--modern-rail-active-bg);
+    border-color: var(--modern-rail-divider);
+  }
+
+  .desktop-rail-shortcut[aria-current=page]::before {
+    content: "";
+    position: absolute;
+    inset: 12px auto 12px -5px;
+    width: 3px;
+    border-radius: 4px;
+    background: var(--mono-signal, var(--modern-rail-ink));
+  }
+
+  .desktop-rail-shortcut:focus-visible,
+  .desktop-rail-shortcut-scroll:focus-visible {
+    outline: 2px solid var(--mono-signal, var(--accent, var(--blue)));
+    outline-offset: -2px;
+  }
+
+  .desktop-rail-shortcut-avatar { position: relative; display: flex; flex: none; }
+  .desktop-rail-shortcut-name {
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10.5px;
+    line-height: 13px;
+    text-align: center;
+  }
+
+  .desktop-rail-shortcut-scroll {
+    position: absolute;
+    z-index: 2;
+    left: 50%;
+    transform: translateX(-50%);
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--modern-rail-ink);
+    opacity: 0;
+    pointer-events: none;
+    cursor: pointer;
+  }
+  .desktop-rail-shortcuts:hover .desktop-rail-shortcut-scroll,
+  .desktop-rail-shortcut-scroll:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .desktop-rail-shortcut-scroll.is-up { top: 0; }
+  .desktop-rail-shortcut-scroll.is-down { bottom: 0; }
+  .desktop-rail-shortcut-scroll > i {
+    width: 7px;
+    height: 4px;
+    background: currentColor;
+    clip-path: polygon(0 100%, 50% 0, 100% 100%);
+  }
+  .desktop-rail-shortcut-scroll.is-down > i { transform: rotate(180deg); }
+
   /* Bottom of the rail: User avatar + online dot (Workspace menu) and Settings gear */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-nav-rail > .sidebar-footer.desktop-rail-footer {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: flex-end;
-    gap: 10px;
+    gap: 4px;
     width: var(--desktop-rail-open-width);
     height: auto;
     margin: 0;

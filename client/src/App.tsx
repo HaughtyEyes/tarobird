@@ -51,6 +51,8 @@ import { isActiveTranscriptionMessage, isTranscriptionMessage } from "../../src/
 import { Cpu, Hourglass, Layers, ListOrdered, Workflow } from "lucide-react";
 import { TeamworkEntryBadge, TeamworkFlowGlyph } from "./teamwork/TeamworkEntryIcon.js";
 import { DesktopNavRail } from "./DesktopNavRail.js";
+import { DesktopConversationShortcutList } from "./DesktopConversationShortcutList.js";
+import { DesktopConversationShortcutsContext, useDesktopConversationShortcuts } from "./desktop-conversation-shortcuts.js";
 import { DesktopViewTitleMenu } from "./DesktopViewTitleMenu.js";
 import { DesktopUpdateSidebarStatus } from "./DesktopUpdates.js";
 import { isDesktopDevice, normalizeDesktopLayout } from "./desktop-layout.js";
@@ -2971,6 +2973,16 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const sidebarEffectivelyCollapsed = wideSidebarCollapsed || detailsHideSidebar || panelHidesSidebar;
   const modernDesktop = desktopDevice && !pane && !phone && normalizeDesktopLayout(preferences.desktopLayout) === "modern";
   const railCollapsed = modernDesktop && preferences.desktopRailCollapsed === true;
+  const railShortcutDropTarget = useRef<HTMLDivElement>(null);
+  const railShortcutEnabled = modernDesktop && visible && !sidebarEffectivelyCollapsed;
+  const railShortcuts = useDesktopConversationShortcuts(railShortcutEnabled,
+    !railShortcutEnabled ? [] : shell?.desktopShortcutHosts?.({ conversations, activity, pins, bots: navigationBots })
+      ?? [{ id: "local", name: hostName, connection, conversations, activity, bots: navigationBots, open: selectStandaloneChat }]);
+  const railShortcutActions = railShortcutEnabled ? {
+    pinState: railShortcuts.pinState,
+    setPinned: railShortcuts.setPinned,
+    dropTarget: () => railCollapsed ? null : railShortcutDropTarget.current,
+  } : undefined;
   const [railAnim, setRailAnim] = useState<"collapsing" | "expanding" | null>(null);
   const railAnimTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(railAnimTimer.current), []);
@@ -3108,7 +3120,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     openWorkMessage={(conversationId, messageId) => setFocusTarget({ conversationId, messageId })}
     openWorkQueue={(id, botId) => { setTicketQueueRequest({ conversationId: id, botId, id: Date.now() }); selectChat(id); }}/>
     : null;
-  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} data-side-window={sideWindowLayout} data-dock-mode={dockMode} data-widget-owner={widgetOwner} className={`app-shell ${desktopDock || rightPanelVisible ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
+  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} data-side-window={sideWindowLayout} data-dock-mode={dockMode} data-widget-owner={widgetOwner} className={`app-shell ${desktopDock || rightPanelVisible ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <DesktopConversationShortcutsContext.Provider value={railShortcutActions}><Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
     <DesktopNavRail
       collapsed={railCollapsed}
       onCollapse={() => setRailCollapsed(true)}
@@ -3116,6 +3128,13 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       changeLayout={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })}
       adhd={sidebarAdhdConfig}
       teamwork={shell?.openAgentBus ? { open: shell.openAgentBus, disabled: paneBusy || shell.adhdBlocked } : undefined}
+      shortcuts={<DesktopConversationShortcutList shortcuts={railShortcuts.shortcuts} currentHostId={shell?.host.id ?? "local"}
+        currentConversationId={usageOverviewOpen ? "" : selected} showHostName={!!shell?.multiHost}
+        dropTarget={railShortcutDropTarget} collapsed={railCollapsed} inboxAvatars={preferences.sidebarLayout !== "bots"}
+        unpin={item => railShortcuts.setPinned(item.host.connection, item.conversation.id, false).catch(err => {
+          setError(t("无法保存固定对话，请重试。"));
+          throw err;
+        })}/>}
       hostName={hostName}
       status={state.status}
       userId={state.user?.id}
@@ -3153,7 +3172,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       {sidebarSearchAndList}
       {railCollapsed ? <WorkspaceFooter hostName={hostName} status={state.status} userId={state.user?.id} archivedCount={archivedChats.length} menuId={`${menuId}-workspace`} menuOpen={menu === "workspace"} trigger={workspaceTrigger} toggleMenu={() => toggleMenu("workspace")} closeMenu={closeMenu} hosts={workspaceHostEntries} selectHost={selectWorkspaceHost} resourcesAvailable={desktopResourcesAvailable} usageAvailable={!!openUsageOverview} open={openWorkspaceTool} updateStatusVisible={updateFooterVisible}/> : (updateFooterVisible && <DesktopUpdateSidebarStatus onOpenSettings={() => openWorkspaceTool("settings")}/>)}
     </div>
-  </Sidebar> : <Sidebar shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}><div className={compactDesktopTitle ? "brand desktop-chat-brand" : "brand"}>
+  </Sidebar></DesktopConversationShortcutsContext.Provider> : <Sidebar shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}><div className={compactDesktopTitle ? "brand desktop-chat-brand" : "brand"}>
     <BrandName/>
     {compactDesktopTitle && collapseSidebarButton}
     {shell?.openMobileTeamworkList && <button type="button" className="icon-button mobile-teamwork-entry" aria-label={t("工作流")} title={t("工作流")} onClick={shell.openMobileTeamworkList}><Workflow size={18}/></button>}

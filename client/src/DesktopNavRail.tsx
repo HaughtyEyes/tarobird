@@ -1,4 +1,4 @@
-import { useContext, type RefObject } from "react";
+import { useContext, type ReactNode, type RefObject } from "react";
 import { Bot, ChevronLeft, History, LayoutGrid, MessageSquare, PanelsTopLeft, Settings, User } from "lucide-react";
 import { Avatar } from "./Avatar.js";
 import { DesktopMenuPortalContext } from "./DesktopMenu.js";
@@ -17,6 +17,7 @@ type Props = {
   changeLayout: (value: SidebarLayout) => void;
   adhd?: { active?: boolean; disabled?: boolean; reason?: string; open: () => void };
   teamwork?: { disabled?: boolean; open: () => void };
+  shortcuts?: ReactNode;
   hostName: string;
   status: string;
   userId?: string;
@@ -37,7 +38,7 @@ type Props = {
  * Keeps the top 48px clear as a native drag strip for macOS traffic lights and
  * collapses cleanly into the compact C1 view-title header via its mid-seam toggle. */
 export function DesktopNavRail({
-  collapsed, onCollapse, layout, changeLayout, adhd, teamwork,
+  collapsed, onCollapse, layout, changeLayout, adhd, teamwork, shortcuts,
   hostName, status, userId, archivedCount, menuId, menuOpen, trigger,
   toggleMenu, closeMenu, openTool, resourcesAvailable, usageAvailable, hosts, selectHost,
 }: Props) {
@@ -139,6 +140,8 @@ export function DesktopNavRail({
             </button>
           )}
         </div>
+
+        {shortcuts}
 
         <div className="sidebar-footer desktop-rail-footer">
           <button

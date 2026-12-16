@@ -145,7 +145,7 @@ test("conversation menu pins durably, confirms recoverable deletion and keeps hi
     await pair(page,hub);await pair(observer,hub);
     await row(workspace(page),"当前草稿对话").click();await workspace(page).getByLabel("消息",{exact:true}).fill("不要丢失草稿");
     await row(workspace(page),"待整理对话").locator("strong").click({button:"right"});
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["多选","全局置顶","分组置顶","移至分组","重命名F2","删除对话"]);
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["多选","固定到侧边栏","全局置顶","分组置顶","移至分组","重命名F2","删除对话"]);
     await page.screenshot({path:info.outputPath("conversation-menu.png")});await menu(page).getByRole("menuitem",{name:"全局置顶",exact:true}).click();
     await expect(row(pinned(workspace(page)),"待整理对话")).toBeVisible();await expect(row(workspace(page),"待整理对话")).toBeFocused();await expect(workspace(page).getByLabel("消息",{exact:true})).toHaveValue("不要丢失草稿");
     await page.reload();await expect(row(pinned(workspace(page)),"待整理对话")).toBeVisible();

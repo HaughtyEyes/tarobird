@@ -1,3 +1,4 @@
+import { isShortcutConversation, type SavedConversationShortcut } from "./desktop-conversation-shortcut-model.js";
 import { workbenchHostCopyLinkSchema, type WorkbenchHostCopyLink } from "../../src/client-protocol/workbench-host-copy.js";
 import { createDesignBackup, type DesignBackupContent } from "./workbench-design-backup.js";
 import { isRecordedVoiceFile, markRecordedVoiceFile } from "./voice-recording-marker.js";
@@ -213,6 +214,13 @@ function messageInvalidation(value: unknown): { conversationId?: string } | unde
 }
 const workbenchHostCopyPrefix = (scope: string) => "workbench-host-copy:[" + JSON.stringify(scope) + ",";
 const workbenchHostCopyKey = (scope: string, id: string) => workbenchHostCopyPrefix(scope) + JSON.stringify(id) + "]";
+function parseDesktopConversationShortcuts(raw: unknown): SavedConversationShortcut[] {
+  if (typeof raw !== "string") return [];
+  try {
+    const items: unknown = JSON.parse(raw);
+    return Array.isArray(items) ? items.filter(item => typeof item?.id === "string" && Number.isSafeInteger(item.addedAt)) : [];
+  } catch { return []; }
+}
 function parseRecentTabs(raw: unknown): Array<{ id: string; at: number }> {
   if (typeof raw !== "string") return [];
   try {
@@ -226,6 +234,27 @@ function parseWorkbenchHostCopyLink(raw: unknown): WorkbenchHostCopyLink | undef
 }
 
 export class ClientCache {
+  private desktopShortcutListeners = new Set<() => void>();
+  private desktopShortcutChannel?: BroadcastChannel;
+  subscribeDesktopConversationShortcuts(listener: () => void): () => void {
+    this.desktopShortcutListeners.add(listener);
+    if (!this.closed && !this.desktopShortcutChannel && typeof BroadcastChannel === "function") {
+      this.desktopShortcutChannel = new BroadcastChannel(`tarobird-desktop-shortcuts:${this.databaseName}`);
+      this.desktopShortcutChannel.onmessage = () => this.desktopShortcutListeners.forEach(notify => notify());
+    }
+    return () => {
+      this.desktopShortcutListeners.delete(listener);
+      if (!this.desktopShortcutListeners.size) { this.desktopShortcutChannel?.close(); this.desktopShortcutChannel = undefined; }
+    };
+  }
+  private desktopConversationShortcutsChanged(): void {
+    this.desktopShortcutListeners.forEach(notify => notify());
+    if (typeof BroadcastChannel === "function") {
+      const channel = this.desktopShortcutChannel ?? new BroadcastChannel(`tarobird-desktop-shortcuts:${this.databaseName}`);
+      channel.postMessage(null);
+      if (channel !== this.desktopShortcutChannel) channel.close();
+    }
+  }
   private draftListeners = new Set<() => void>();
   subscribeDrafts(listener: () => void): () => void { this.draftListeners.add(listener); return () => { this.draftListeners.delete(listener); }; }
   private draftsChanged(): void { for (const listener of this.draftListeners) listener(); }
@@ -433,7 +462,7 @@ export class ClientCache {
     // depend on mounting its ShareInbox. A closed app cleans up on next open.
     void this.identity().then(identity => identity ? this.pruneExpiredShareDrafts(identity) : undefined).catch(() => undefined);
   }
-  close(): void { this.closed = true; const siblings = siblingCaches.get(this.databaseName); siblings?.delete(this); if (siblings && !siblings.size) siblingCaches.delete(this.databaseName); this.messageChannel?.close(); this.messageChannel = undefined; this.bumpMessageEpoch(undefined); this.notifyDiffReviews(); this.diffReviewChannel?.close(); this.diffReviewChannel = undefined; this.workbenchChannel?.close(); this.workbenchChannel = undefined; this.designCommentChannel?.close(); this.designCommentChannel = undefined; this.releaseSnapshotLease?.(); void this.db.then((db) => db.close(), () => undefined); }
+  close(): void { this.closed = true; this.desktopShortcutChannel?.close(); this.desktopShortcutChannel = undefined; const siblings = siblingCaches.get(this.databaseName); siblings?.delete(this); if (siblings && !siblings.size) siblingCaches.delete(this.databaseName); this.messageChannel?.close(); this.messageChannel = undefined; this.bumpMessageEpoch(undefined); this.notifyDiffReviews(); this.diffReviewChannel?.close(); this.diffReviewChannel = undefined; this.workbenchChannel?.close(); this.workbenchChannel = undefined; this.designCommentChannel?.close(); this.designCommentChannel = undefined; this.releaseSnapshotLease?.(); void this.db.then((db) => db.close(), () => undefined); }
   private ownSnapshot(): Promise<void> {
     if (this.closed) return Promise.reject(new Error("local_cache_closed"));
     if (!navigator.locks) return Promise.resolve();
@@ -873,6 +902,7 @@ export class ClientCache {
     await tx.done;
     this.notifyMessageMutation(undefined);
     this.diffReviewsChanged();
+    this.desktopConversationShortcutsChanged();
     if (identity) clearNoteRecoveries(identity.deviceId);
     if (identity) this.clearSelectionHint(this.selectionHintKey(identity, await this.generation));
   }
@@ -891,6 +921,7 @@ export class ClientCache {
       await tx.done;
       this.notifyMessageMutation(undefined);
       this.diffReviewsChanged();
+      this.desktopConversationShortcutsChanged();
     } catch (error) { try { tx.abort(); } catch { /* Already aborted. */ } await tx.done.catch(() => undefined); throw error; }
   }
 
@@ -1315,6 +1346,37 @@ export class ClientCache {
       }
       await settings.put(id, "selectedConversation"); await tx.done;
     } finally { if (hintKey) this.clearSelectionHint(hintKey, hint); }
+  }
+  async desktopConversationShortcuts(identity: Identity): Promise<SavedConversationShortcut[]> {
+    const [db, generation] = await Promise.all([this.db, this.generation]);
+    const tx = db.transaction("settings");
+    const [owner, saved, currentGeneration, resetting] = await Promise.all([
+      tx.store.get("identity"), tx.store.get("desktopConversationShortcuts"),
+      tx.store.get("cacheGeneration"), tx.store.get("pendingReset"),
+    ]);
+    await tx.done;
+    if (!owner || draftOwner(owner as Identity) !== draftOwner(identity) || resetting || currentGeneration !== generation) return [];
+    return parseDesktopConversationShortcuts(saved);
+  }
+  async setDesktopConversationShortcut(identity: Identity, id: string, pinned: boolean): Promise<void> {
+    const tx = await this.write(["settings", "conversations"]);
+    const settings = tx.objectStore("settings"), conversations = tx.objectStore("conversations");
+    const owner = await settings.get("identity") as Identity | undefined;
+    if (!owner || draftOwner(owner) !== draftOwner(identity)) { await tx.done; throw new Error("host_cache_identity_mismatch"); }
+    const saved = await settings.get("desktopConversationShortcuts");
+    const shortcuts = parseDesktopConversationShortcuts(saved);
+    const exists = shortcuts.some(item => item.id === id);
+    if (pinned && !exists) {
+      const conversation = await conversations.get(id);
+      const parent = conversation?.parentId ? await conversations.get(conversation.parentId) : undefined;
+      if (isShortcutConversation(conversation, parent)) {
+        await settings.put(JSON.stringify([...shortcuts, { id, addedAt: Date.now() }]), "desktopConversationShortcuts");
+      }
+    } else if (!pinned && exists) {
+      await settings.put(JSON.stringify(shortcuts.filter(item => item.id !== id)), "desktopConversationShortcuts");
+    }
+    await tx.done;
+    if (exists !== pinned) this.desktopConversationShortcutsChanged();
   }
   async preferences(): Promise<Preferences> {
     const saved = await (await this.db).get("settings", "preferences") as Partial<Preferences> | undefined;

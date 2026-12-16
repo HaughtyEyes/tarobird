@@ -422,7 +422,7 @@ test("English narrow desktop menu and phone sheet keep both pin labels readable 
     const labels = await open.getByRole("menuitem").allTextContents();
     // The container-level pin applies to folders and Bot-list sections alike.
     // It must not read as folder pinning or as a group chat (“Groups”).
-    expect(labels.filter(label => /^(Pin|Unpin)/.test(label))).toEqual(["Pin to top", "Pin in section"]);
+    expect(labels.filter(label => /^(Pin|Unpin)/.test(label))).toEqual(["Pin to sidebar", "Pin to top", "Pin in section"]);
     expect(await fits(open, "menuitem")).toEqual([]);
     await page.screenshot({ path: info.outputPath("english-desktop-menu.png") });
     await open.getByRole("menuitem", { name: "Pin to top", exact: true }).click();
@@ -496,4 +496,65 @@ test("local pin lists stay independent, atomic, validated and host-scoped in rea
     expect(result.recovered).toEqual(["fresh"]);
     expect(result.cleared).toEqual({ group: [], global: [], otherHost: ["twice"] });
   } finally { await server.close(); }
+});
+
+
+test("desktop rail shortcuts keep the directory intact through mouse drag, scrolling and reload", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1120, height: 610 });
+  const root = await mkdtemp(path.join(os.tmpdir(), "desktop-shortcuts-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  const title = "A conversation title long enough to need the sidebar tooltip";
+  try {
+    await bot(hub, "bot", "Helper");
+    await direct(hub, "featured", title, 100);
+    for (let i = 0; i < 10; i++) await direct(hub, `shortcut-${i}`, `Conversation ${i}`, 90 - i);
+    await pair(page, hub, "Shortcut host");
+    await mode(page, "按对话").click();
+    const rail = sidebar(page).locator(".desktop-rail-shortcuts");
+    const row = desktopRow(page, hub, "featured");
+    const avatar = row.locator(".profile-avatar");
+    const shortcut = rail.locator('[data-shortcut-conversation-id="featured"]');
+    await expect(avatar).toHaveCSS("width", "32px");
+    await expect(row.locator("[data-shortcut-drag-avatar]")).toBeVisible();
+    const avatarBox = (await avatar.boundingBox())!;
+    const dropBox = (await rail.boundingBox())!;
+    const x = avatarBox.x + avatarBox.width / 2, y = avatarBox.y + avatarBox.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 4, y);
+    await expect(page.locator(".desktop-shortcut-drag-preview .profile-avatar")).toHaveCSS("width", "32px");
+    await page.mouse.move(dropBox.x + dropBox.width / 2, dropBox.y + dropBox.height / 2);
+    await page.mouse.up();
+    await expect(shortcut).toBeVisible();
+    await expect(shortcut).toHaveAttribute("title", title);
+    await expect(shortcut.locator(".profile-avatar")).toHaveCSS("width", "32px");
+    await expect(shortcut.locator(".desktop-rail-shortcut-name")).toHaveCSS("text-overflow", "ellipsis");
+    await expect(row).toBeVisible();
+    await expect(sidebar(page).locator(".global-pin-section")).toHaveCount(0);
+    const down = rail.getByRole("button", { name: "向下滚动固定对话" });
+    await expect(down).toHaveCount(0);
+
+    for (let i = 0; i < 10; i++) await desktopAction(page, desktopRow(page, hub, `shortcut-${i}`), "固定到侧边栏");
+    await expect(rail).toHaveAttribute("data-scroll-down", "true");
+    await expect(down).toHaveCSS("opacity", "0");
+    await shortcut.hover();
+    await expect(down).toHaveCSS("opacity", "1");
+    await expect(down.locator("i")).toHaveCSS("width", "7px");
+    await expect(down.locator("i")).toHaveCSS("height", "4px");
+    await down.click();
+    await expect(rail).toHaveAttribute("data-scroll-up", "true");
+    await expect(sidebar(page).getByRole("button", { name: "设置", exact: true })).toBeInViewport();
+    await expect(mode(page, "按对话")).toBeInViewport();
+
+    await page.reload();
+    await expect(rail.locator(".desktop-rail-shortcut")).toHaveCount(11);
+    await shortcut.click();
+    await expect(shortcut).toHaveAttribute("aria-current", "page");
+    await expect(workspace(page).getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
+    await desktopAction(page, shortcut, "取消固定", true);
+    await expect(shortcut).toHaveCount(0);
+    await expect(row).toBeVisible();
+    await expect(rail.locator(".desktop-rail-shortcut")).toHaveCount(10);
+  } finally { await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
