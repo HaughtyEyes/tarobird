@@ -28,6 +28,8 @@ for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'}: Codex s
     const current = page.getByRole('radio', { name: /^(补充当前|补充)$/ });
     await expect(current).toBeChecked();
     await input.fill('先只看手机布局');
+    await expect(page.locator('.composer-hint')).toBeEmpty();
+    await expect(send).toHaveAttribute('title', '补充到当前任务，不改变待执行顺序');
     if (phone) await send.click(); else await input.press('Enter');
     await expect.poll(() => f.inputs).toEqual(['先只看手机布局']);
     await expect(input).toHaveValue(''); await expect(current).toBeChecked();

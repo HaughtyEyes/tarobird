@@ -4785,7 +4785,6 @@
   "上一条补充结果待确认，请先核对对话中的引导回执。": "The previous input is unconfirmed. Check its receipt in this conversation first.",
   "作为下一轮发送": "Send as next turn",
   "等待当前任务结束后再处理": "Process after the current task finishes",
-  "发送可补充当前任务": "Send to update the current task",
   "补充当前任务，不停止子代理": "Update the current task without stopping subagents",
   "前台子代理": "Foreground subagent",
   "停止当前轮次也会结束 {0} 个后台{1}；可在任务列表单独停止。": "Stopping this turn will also stop {0} background {1}. Use the task list to stop one task.",
