@@ -25,7 +25,8 @@ for (const width of [1360, 390, 320]) test(`manual paths, validation, reset and 
   await page.setViewportSize({ width, height: 960 }); const f = await fixture(page);
   try {
     const row = f.panel.getByRole("region", { name: "Codex", exact: true });
-    await expect(row).toContainText("未检测到 CLI");
+    await expect(row).toContainText(width === 1360 ? "未检测到" : "未检测到 CLI");
+    if (width === 1360) await row.locator(".engine-summary").click();
     await row.getByRole("button", { name: "指定路径", exact: true }).click();
     await row.getByLabel("Codex CLI 程序路径").fill("~/codex");
     await row.getByRole("button", { name: "保存路径", exact: true }).click();
@@ -33,15 +34,16 @@ for (const width of [1360, 390, 320]) test(`manual paths, validation, reset and 
     await row.getByLabel("Codex CLI 程序路径").fill(f.executable);
     await row.getByLabel("Codex CLI 程序路径").press("Enter");
     await expect(f.panel.getByText("已保存并核实。", { exact: true })).toBeVisible();
-    await expect(row).toContainText("已检测到 CLI"); await expect(row).toContainText("手动指定");
+    await expect(row).toContainText(width === 1360 ? "已检测到" : "已检测到 CLI"); await expect(row).toContainText("手动指定");
     await expect(f.panel).toContainText("已运行的 Bot 请在空闲后重启");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await f.panel.scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath(`engine-paths-${width}.png`) });
     await page.reload(); await waitForClientOnline(page); await f.open();
+    if (width === 1360) await row.locator(".engine-summary").click();
     await expect(row).toContainText(f.executable);
     await row.getByRole("button", { name: "清除手动路径", exact: true }).click();
     await expect(f.panel.getByText("已保存并核实。", { exact: true })).toBeVisible();
-    await expect(row).toContainText("未检测到 CLI");
+    await expect(row).toContainText(width === 1360 ? "未检测到" : "未检测到 CLI");
     expect(f.hub.engineSettings.status().engines.find(e => e.id === "codex")?.override).toBeNull();
     // Localization and the default theme share existing settings controls.
     if (width < 760) await page.getByRole("button", { name: "返回设置分类", exact: true }).click();
@@ -49,7 +51,7 @@ for (const width of [1360, 390, 320]) test(`manual paths, validation, reset and 
     await page.locator("#theme").selectOption("dark"); await page.locator("#language").selectOption("en");
     if (width < 760) await page.getByRole("button", { name: "Back to settings categories", exact: true }).click();
     await page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: /^Engine programs/ }).click();
-    await expect(row).toContainText("CLI not detected"); await expect(f.panel).toContainText("Paths belong to the host");
+    await expect(row).toContainText(width === 1360 ? "Not detected" : "CLI not detected"); await expect(f.panel).toContainText("Paths belong to the host");
     await f.panel.scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath(`engine-paths-en-dark-${width}.png`) });
   } finally { await f.dispose(); }
 });
@@ -57,6 +59,7 @@ test("stale and lost save responses require read-back without repeating the writ
   const f = await fixture(page);
   try {
     const row = f.panel.getByRole("region", { name: "Codex", exact: true });
+    await row.locator(".engine-summary").click();
     await row.getByRole("button", { name: "指定路径", exact: true }).click(); await row.getByLabel("Codex CLI 程序路径").fill(f.executable);
     await f.hub.engineSettings.update({ engine: "kimi", path: f.executable, revision: "default", requestId: "other-device" }, apply => apply());
     await row.getByRole("button", { name: "保存路径", exact: true }).click();
@@ -70,7 +73,7 @@ test("stale and lost save responses require read-back without repeating the writ
     await expect(f.panel.getByRole("alert")).toContainText("保存结果未确认"); expect(writes).toBe(1);
     expect(f.hub.engineSettings.status().engines.find(e => e.id === "codex")?.override).toBe(f.executable);
     await f.panel.getByRole("button", { name: "放弃修改并重新读取", exact: true }).click();
-    await expect(row).toContainText("已检测到 CLI"); expect(writes).toBe(1);
+    await expect(row).toContainText("已检测到"); expect(writes).toBe(1);
   } finally { await f.dispose(); }
 });
 test("members cannot read private executable paths", async ({ page }) => {
@@ -238,7 +241,7 @@ test("damaged host settings offer actionable recovery without silently changing 
     await writeFile(path.join(f.root, "engine-settings.json"), JSON.stringify({ format: 1, revision: "repaired", paths: {}, receipts: [] }));
     await f.panel.getByRole("button", { name: "重新读取", exact: true }).click();
     await expect(f.panel.getByRole("alert")).toHaveCount(0);
-    await expect(f.panel.getByRole("region", { name: "Codex", exact: true })).toContainText("未检测到 CLI");
+    await expect(f.panel.getByRole("region", { name: "Codex", exact: true })).toContainText("未检测到");
   } finally { await f.dispose(); }
 });
 
@@ -246,6 +249,7 @@ test("revoking ownership clears the private path draft and its unsaved guard", a
   const f = await fixture(page);
   try {
     const row = f.panel.getByRole("region", { name: "Codex", exact: true });
+    await row.locator(".engine-summary").click();
     await row.getByRole("button", { name: "指定路径", exact: true }).click();
     await row.getByLabel("Codex CLI 程序路径").fill("   ");
     await expect(f.panel.getByRole("button", { name: "重新检测", exact: true })).toBeEnabled();
@@ -411,6 +415,7 @@ for (const context of ["settings", "new Bot"] as const) for (const width of [390
     if (context === "settings") await f.open();
     else { await openNewBot(page); await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click(); }
     const row = f.panel.getByRole("region", { name: "DeepSeek", exact: true }), edit = row.getByRole("button", { name: "指定路径", exact: true });
+    if (context === "settings" && width === 1360) await row.locator(".engine-summary").click();
     let failWrite = true, failRead = false, writes = 0;
     await page.route("**/api/settings/engines*", route => {
       if (route.request().method() === "PUT") { writes++; if (failWrite) return route.abort("failed"); }
@@ -435,7 +440,7 @@ for (const context of ["settings", "new Bot"] as const) for (const width of [390
     await clear.focus(); await clear.press("Enter"); await expect(edit).toBeFocused();
     await expect(row.getByRole("status")).toContainText("已保存并核实");
     expect(f.hub.engineSettings.status().engines.find(e => e.id === "deepseek")?.override).toBeNull();
-    // A bottom re-detect error keeps recovery at that end of the list.
+    // A re-detect error keeps recovery beside the original control.
     const redetect = f.panel.getByRole("button", { name: "重新检测", exact: true });
     failRead = true; await redetect.focus(); await redetect.press("Enter");
     const reload = f.panel.getByRole("button", { name: "重新读取", exact: true });
@@ -516,10 +521,13 @@ test("explains dangling symlinks, version/rule metadata, and offers confirmed on
 
     await f.open();
     const codexRow = f.panel.getByRole("region", { name: "Codex", exact: true });
+    await expect(codexRow.locator(".engine-summary .engine-version")).toHaveText("1.4.2");
+    await codexRow.locator(".engine-summary").click();
     await expect(codexRow).toContainText("自动检测 · 包管理器全局目录");
     await expect(codexRow).toContainText("版本：codex 1.4.2");
 
     const piRow = f.panel.getByRole("region", { name: "Pi", exact: true });
+    await piRow.locator(".engine-summary").click();
     await expect(piRow).toContainText("自动检测 · 常见安装目录");
     await expect(piRow).not.toContainText("手动指定");
 
@@ -533,8 +541,57 @@ test("explains dangling symlinks, version/rule metadata, and offers confirmed on
     await expect(dshRow).toContainText("确认采用终端路径");
     await dshRow.getByRole("button", { name: "确认采用", exact: true }).click();
     await expect(f.panel.getByText("已保存并核实。", { exact: true })).toBeVisible();
-    await expect(dshRow).toContainText("已检测到 CLI");
+    await expect(dshRow.locator(".engine-status")).toHaveText("已检测到");
     await expect(dshRow).toContainText("手动指定");
     expect(f.hub.engineSettings.status().engines.find(e => e.id === "deepseek")?.override).toBe(realDsh);
+  } finally { await f.dispose(); }
+});
+
+test("desktop engine overview keeps missing installations closed and repairs a lost override only after confirmation", async ({ page }) => {
+  const f = await fixture(page, false);
+  try {
+    const saved = path.join(f.root, "old manual path");
+    await writeFile(saved, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+    await f.hub.engineSettings.update({ engine: "kimi", path: saved, requestId: "seed", revision: "default" }, apply => apply());
+    await rm(saved);
+    let writes = 0, scans = 0;
+    await page.route("**/api/settings/engines*", async route => {
+      if (route.request().method() === "PUT") { writes++; return route.continue(); }
+      if (new URL(route.request().url()).searchParams.has("refresh")) scans++;
+      const response = await route.fetch();
+      const body = await response.json();
+      const kimi = body.engines.find((row: { id: string }) => row.id === "kimi");
+      if (kimi.override === saved) kimi.terminalExecutable = f.executable;
+      await route.fulfill({ response, json: body });
+    });
+    await f.open();
+    const panel = f.panel, row = panel.getByRole("region", { name: "Kimi", exact: true });
+    await expect(panel.locator(".engine-summary")).toHaveCount(8);
+    await expect(panel.locator(".engine-name .bot-brand-icon").first()).toHaveCSS("width", "20px");
+    await expect(panel.locator(".engine-summary").last()).toHaveCSS("min-height", "44px");
+    await expect(panel.locator(".engine-summary[aria-expanded=true]")).toHaveCount(1);
+    await expect(panel.locator(".engine-path-card").first()).toHaveAccessibleName("Kimi");
+    await expect(panel.locator(".engine-toolbar")).toContainText("Example host");
+    await expect(row.locator(".engine-problem")).toHaveText("手动路径失效");
+    await expect(row.locator(".engine-path-value")).toHaveText([saved, f.executable]);
+    expect(scans).toBe(0);
+    await row.locator(".engine-summary").press("Enter");
+    await expect(row.locator(".engine-path-details")).toBeHidden();
+    await panel.getByRole("button", { name: "重新检测", exact: true }).click();
+    await expect(row.locator(".engine-path-details")).toBeVisible();
+    expect(scans).toBe(1);
+    const adopt = row.getByRole("button", { name: "采用终端路径", exact: true });
+    await adopt.click();
+    await row.getByRole("button", { name: "取消", exact: true }).click();
+    expect(writes).toBe(0);
+    expect(f.hub.engineSettings.status().engines.find(e => e.id === "kimi")?.override).toBe(saved);
+    await adopt.click();
+    await row.getByRole("button", { name: "确认采用", exact: true }).click();
+    await expect(row.getByRole("status")).toContainText("已保存并核实");
+    await expect(row.getByRole("button", { name: "指定路径", exact: true })).toBeFocused();
+    await expect(row.locator(".engine-status")).toHaveText("已检测到");
+    await expect(panel.locator(".engine-attention")).toHaveCount(0);
+    expect(writes).toBe(1);
+    expect(f.hub.engineSettings.status().engines.find(e => e.id === "kimi")?.override).toBe(f.executable);
   } finally { await f.dispose(); }
 });

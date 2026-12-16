@@ -919,3 +919,32 @@ it.runIf(process.platform !== "win32" && !!resolveEngineExecutable("/bin/zsh"))(
     expect(env.PWD).toBe(caller);
   },
 );
+
+it.runIf(process.platform !== "win32")("suggests a terminal alternative for a missing manual path without executing or adopting it", async () => {
+  const root = await fixture();
+  const manual = await file(root, "external/bin/codex");
+  const candidate = await file(root, "terminal/bin/codex");
+  const settings = new HubEngineSettings(root, () => ({ HOME: root, PATH: root, SHELL: "/bin/sh" }));
+  const probes: string[] = [];
+  const runner: CommandRunner = async (cmd, args) => {
+    if (args[0] === "-ilc") return {
+      stdout: `__TAROBIRD_SHELL_PATH_BEGIN__\n${path.dirname(candidate)}\n__TAROBIRD_SHELL_PATH_END__\n__TAROBIRD_CMD__:codex=${candidate}\n`,
+      stderr: "",
+    };
+    probes.push(cmd);
+    return { stdout: "1.0.0", stderr: "" };
+  };
+  const read = async () => (await settings.statusAsync(undefined, { runner, forceRefresh: true })).engines.find(e => e.id === "codex")!;
+  try {
+    await settings.update({ engine: "codex", revision: "default", path: manual, requestId: "manual" }, apply => apply());
+    expect((await read()).terminalExecutable).toBeUndefined();
+    await rm(manual);
+    const missing = await read();
+    expect(missing).toMatchObject({ available: false, override: manual, executable: null, terminalExecutable: candidate });
+    expect(settings.environment().CODEX_EXECUTABLE).toBe(manual);
+    expect(probes).not.toContain(candidate);
+    await rm(candidate);
+    expect((await read()).terminalExecutable).toBeUndefined();
+    expect(settings.environment().CODEX_EXECUTABLE).toBe(manual);
+  } finally { await settings.close(); }
+});
