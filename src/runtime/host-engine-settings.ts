@@ -475,7 +475,11 @@ export function resolveDiscoveredEngines(options: {
       : undefined;
     if (cacheablePath) discoveredPaths[id] = cacheablePath;
 
-    const showTerminalDiff = support.supported && !hasManual && !explicit && !!terminalExecutable && hostBaselineExecutable !== terminalExecutable;
+    // A missing manual path stays authoritative until the owner accepts a replacement.
+    // Surface the shell candidate for diagnostics only, never for launch or caching.
+    const showTerminalDiff = support.supported && !!terminalExecutable && (hasManual
+      ? !executable && terminalExecutable !== command
+      : !explicit && hostBaselineExecutable !== terminalExecutable);
 
     return {
       id,

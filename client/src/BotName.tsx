@@ -12,6 +12,10 @@ import omp from "./assets/model-brands/omp.svg";
 import opencode from "./assets/model-brands/opencode.svg";
 const icons: Record<ModelBrand, string> = { openai, claude, gemini: antigravity, deepseek, kimi, pi, omp, opencode };
 
+export function BrandIcon({ brand }: { brand: ModelBrand }) {
+  return <span className="bot-brand-icon" aria-hidden="true" style={{ "--brand-icon": `url("${icons[brand]}")` } as CSSProperties}/>;
+}
+
 export function describeModelBrand(identity?: ModelIdentity, match = resolveModelBrand(identity)): string | undefined {
   if (!match) return undefined;
   const configuredModel = configuredModelLabel(identity?.model);
@@ -37,6 +41,6 @@ export function BotName({ id, name, bot, compact = false }: { id: string; name: 
   const description = describeModelBrand(identity, match);
   return <span className={`bot-name${compact ? " bot-name-compact" : ""}`} data-bot-name={id} data-model-brand={match?.brand} data-brand-source={match?.source} title={description} aria-label={formatBotNameAriaLabel(name, description, locale)}>
     <span className="bot-name-label">{name}</span>
-    {match && <span className="bot-brand-icon" aria-hidden="true" style={{ "--brand-icon": `url("${icons[match.brand]}")` } as CSSProperties}/>}
+    {match && <BrandIcon brand={match.brand}/>}
   </span>;
 }

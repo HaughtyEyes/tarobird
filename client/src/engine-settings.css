@@ -58,3 +58,62 @@
 @media (max-width: 760px) {
   .engine-settings input { font-size: 16px; }
 }
+
+/* Compact, expandable desktop settings. The phone and New Bot keep their card layout. */
+.engine-overview { container-type: inline-size; }
+.engine-settings .engine-toolbar { display: flex; align-items: center; gap: 12px; }
+.engine-settings .engine-toolbar h3 { flex: none; margin: 0; font-size: 18px; color: var(--text); letter-spacing: -.01em; }
+.engine-host { display: flex; gap: 6px; align-items: center; min-width: 0; padding-left: 12px; border-left: 1px solid var(--border); }
+.engine-host svg { flex: none; }
+.engine-host span, .engine-summary .engine-version { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.settings-content .engine-toolbar button.engine-refresh.secondary {
+  display: inline-flex; align-items: center; gap: 7px; margin-left: auto; flex: none;
+  background: transparent; border: 1px solid var(--border); color: var(--text);
+}
+.engine-overview .engine-count { display: flex; flex-wrap: wrap; column-gap: .35em; }
+.engine-overview .engine-path-list { gap: 0; grid-template-columns: minmax(0, 1fr); }
+.engine-overview .engine-path-card { border: 0; border-radius: 0; padding: 0; border-bottom: 1px solid var(--border); }
+.engine-overview .engine-grid {
+  display: grid; grid-template-columns: minmax(138px, 1.35fr) minmax(96px, 1fr) minmax(90px, 1fr) minmax(93px, .92fr) 16px;
+  gap: 8px; align-items: center; width: 100%; box-sizing: border-box; padding: 6px 12px;
+  font-size: 13px; line-height: 1.45; font-weight: 400; text-align: left; overflow-wrap: anywhere;
+}
+.engine-overview .engine-columns { min-height: 34px; background: var(--surface-alt); border-radius: var(--radius-sm); font-size: 12.5px; color: var(--grey); }
+.settings-content .engine-overview .engine-path-list .engine-path-card button.engine-summary { min-height: 44px; background: transparent; color: var(--text); border: 0; border-radius: 6px; }
+.settings-content .engine-overview .engine-path-list .engine-path-card button.engine-summary:hover { background: var(--selected-row); }
+.engine-overview .engine-summary:focus-visible { outline-offset: -2px; }
+.engine-overview .engine-summary[aria-disabled=true] { cursor: default; }
+.engine-summary .engine-name, .engine-status, .engine-problem { display: flex; align-items: center; gap: 9px; }
+.engine-summary .engine-name { font-size: 14px; font-weight: 600; }
+.engine-overview .engine-summary .engine-name .bot-brand-icon { flex-basis: 20px; width: 20px; height: 20px; }
+.engine-summary .engine-version { font: 12.5px/1.5 var(--font-mono, monospace); color: var(--grey); }
+.engine-status, .engine-source, .engine-chevron { color: var(--grey); }
+.engine-status::before { content: ""; flex: none; width: 8px; height: 8px; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 50%; }
+.engine-status.detected::before { background: var(--green); border-color: var(--green); }
+.engine-summary[aria-expanded=true] .engine-chevron { transform: rotate(-90deg); }
+.engine-overview .engine-attention { margin-bottom: 14px; border: 1px solid var(--border); border-radius: 12px; }
+.engine-overview .engine-attention .engine-summary { grid-template-columns: auto 1fr 16px; padding: 10px 14px; }
+.engine-problem { color: var(--orange); justify-content: flex-end; font-weight: 550; }
+.engine-problem svg { flex: none; }
+.engine-overview .engine-path-details { margin: 0 14px; border-top: 1px solid var(--border); padding: 12px 0 14px; }
+.engine-overview .engine-path-source { margin-top: 0; overflow-wrap: anywhere; }
+.engine-overview .engine-location { display: flex; align-items: baseline; gap: 8px; }
+.engine-location + .engine-location { margin-top: 5px; }
+.engine-location > .muted { flex: 0 0 6em; font-size: 12.5px; }
+.engine-overview .engine-path-details .settings-note { overflow-wrap: anywhere; }
+.engine-overview .engine-path-actions button { font-size: 13px; }
+.settings-content .engine-overview .engine-path-actions button.primary:not(:disabled) { background: var(--primary-bg); color: var(--on-primary); }
+.settings-content .engine-overview .engine-path-actions button.primary:hover:not(:disabled) { background: var(--primary-hover); }
+.engine-overview .engine-path-diagnostics > summary { width: fit-content; font-weight: 500; font-size: 13px; }
+:root:not([data-palette=cli]) .settings-content .engine-settings.engine-overview .engine-path-diagnostics > summary::before { display: none; }
+.engine-overview .engine-path-diagnostics[open] > summary svg:last-child { transform: rotate(90deg); }
+@container (max-width: 535px) {
+  .engine-overview .engine-grid { grid-template-columns: minmax(128px, 1.3fr) 1fr 1fr 16px; }
+  .engine-grid .engine-source { display: none; }
+}
+@container (max-width: 430px) {
+  .engine-overview .engine-grid { grid-template-columns: 1fr 1fr 16px; }
+  .engine-grid .engine-version { display: none; }
+  .engine-overview .engine-toolbar { flex-wrap: wrap; }
+  .engine-overview .engine-host { flex: 1; min-width: 68px; }
+}
