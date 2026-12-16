@@ -360,10 +360,6 @@
     padding: 5.25px 0;
   }
 
-  :root[data-window-chrome=windows-overlay][data-desktop-layout=modern]:lang(zh) .desktop-rail-item:not(.desktop-rail-teamwork) {
-    font-size: 12px;
-  }
-
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item > svg {
     flex: none;
   }
