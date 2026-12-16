@@ -336,7 +336,7 @@
     width: 100%;
     max-width: 56px;
     min-width: 0;
-    padding: 6.5px 2px;
+    padding: 5px 2px;
     border: 0;
     border-radius: 10px;
     background: transparent;
@@ -362,7 +362,7 @@
   :root:is([data-window-chrome=mac-overlay],[data-window-chrome=windows-overlay])[data-desktop-layout=modern] .desktop-rail-item:not(.desktop-rail-teamwork) {
     font-size: 11px;
     line-height: 14px;
-    padding: 5.25px 0;
+    padding: 3.75px 0;
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item > svg {

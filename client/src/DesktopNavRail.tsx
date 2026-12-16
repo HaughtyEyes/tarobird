@@ -10,6 +10,8 @@ import type { SidebarLayout } from "./storage.js";
 import { TeamworkFlowGlyph } from "./teamwork/TeamworkEntryIcon.js";
 import { WorkspaceMenu, workspaceStatusLabel, type WorkspaceHostEntry, type WorkspaceTool } from "./WorkspaceFooter.js";
 
+const NAV_ICON_SIZE = 18;
+
 type Props = {
   collapsed: boolean;
   onCollapse: React.MouseEventHandler<HTMLButtonElement>;
@@ -71,7 +73,7 @@ export function DesktopNavRail({
             aria-pressed={listed("conversations")}
             onClick={() => choose("conversations")}
           >
-            <MessageSquare size={15} strokeWidth={1.85} aria-hidden="true"/>
+            <MessageSquare size={NAV_ICON_SIZE} strokeWidth={1.85} aria-hidden="true"/>
             <span>{t("按对话")}</span>
           </button>
           <button
@@ -82,7 +84,7 @@ export function DesktopNavRail({
             aria-pressed={listed("bots")}
             onClick={() => choose("bots")}
           >
-            <Bot size={15} strokeWidth={1.85} aria-hidden="true"/>
+            <Bot size={NAV_ICON_SIZE} strokeWidth={1.85} aria-hidden="true"/>
             <span>{t("按 Bot")}</span>
           </button>
           <button
@@ -93,7 +95,7 @@ export function DesktopNavRail({
             aria-pressed={listed("recent")}
             onClick={() => choose("recent")}
           >
-            <History size={15} strokeWidth={1.85} aria-hidden="true"/>
+            <History size={NAV_ICON_SIZE} strokeWidth={1.85} aria-hidden="true"/>
             <span>{t("最近")}</span>
           </button>
 
@@ -108,7 +110,7 @@ export function DesktopNavRail({
               title={adhd?.active && adhd.disabled ? adhd.reason : t("对话全览")}
               onClick={overview.open}
             >
-              <LayoutGrid size={15} strokeWidth={1.85} aria-hidden="true"/>
+              <LayoutGrid size={NAV_ICON_SIZE} strokeWidth={1.85} aria-hidden="true"/>
               <span>{t("全览")}</span>
             </button>
           )}
@@ -122,7 +124,7 @@ export function DesktopNavRail({
               title={adhd.reason ?? "ADHD"}
               onClick={adhd.open}
             >
-              <PanelsTopLeft size={15} strokeWidth={1.85} aria-hidden="true"/>
+              <PanelsTopLeft size={NAV_ICON_SIZE} strokeWidth={1.85} aria-hidden="true"/>
               <span>ADHD</span>
             </button>
           )}
@@ -135,7 +137,7 @@ export function DesktopNavRail({
               disabled={teamwork.disabled}
               onClick={teamwork.open}
             >
-              <TeamworkFlowGlyph size={15}/>
+              <TeamworkFlowGlyph size={NAV_ICON_SIZE}/>
               <span>TeamWork</span>
             </button>
           )}
