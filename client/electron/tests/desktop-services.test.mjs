@@ -349,3 +349,27 @@ test('only Windows accepts compact and theme hints for the native caption', asyn
   }
   assert.deepEqual(calls, [{ symbolColor: '#f2f2f2', height: 32 }, { symbolColor: '#252525', height: 48 }]);
 });
+
+test('Mac notification clicks use the window lifecycle reveal path and still deliver the action once', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  for (const platform of ['darwin', 'win32']) {
+    const events = [];
+    let pending = true;
+    const addon = {
+      initializeNotifications() {}, retireNotifications() {},
+      notificationActivity() { const active = pending; pending = false; return active; },
+    };
+    const window = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false, isMinimized: () => true, restore: () => events.push('restore'),
+      show: () => events.push('show'), focus: () => events.push('focus'),
+      webContents: { send: (_channel, { name }) => events.push(name) },
+    });
+    const service = new DesktopServices(window, {}, { platform, addon, reveal: async () => { events.push('reveal'); } });
+    try {
+      t.mock.timers.tick(500);
+      assert.deepEqual(events, platform === 'darwin'
+        ? ['reveal', 'tarocub-notification-action']
+        : ['restore', 'show', 'focus', 'tarocub-notification-action']);
+    } finally { service.dispose(); }
+  }
+});

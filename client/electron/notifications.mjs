@@ -37,7 +37,7 @@ export class DesktopNotifications {
   #linuxDocumentId = randomUUID();
   #linuxPendingAction = null;
   #linuxActive = new Set();
-  constructor(window, addon, emit, { platform = process.platform, shell, execPath = process.execPath, release = os.release, exists = existsSync, Notification, icon } = {}) {
+  constructor(window, addon, emit, { platform = process.platform, reveal, shell, execPath = process.execPath, release = os.release, exists = existsSync, Notification, icon } = {}) {
     this.window = window; this.addon = addon; this.emit = emit;
     this.platform = platform; this.shell = shell; this.execPath = execPath; this.release = release; this.exists = exists;
     // Only use Electron.Notification on Linux (Freedesktop D-Bus); macOS and
@@ -46,10 +46,17 @@ export class DesktopNotifications {
     this.icon = icon;
     if (this.platform === 'linux' || !addon) return;
     addon.initializeNotifications();
-    this.timer = setInterval(() => {
-      if (window.isDestroyed() || !addon.notificationActivity()) return;
+    const showWindow = () => {
+      if (window.isDestroyed()) return;
       if (window.isMinimized()) window.restore();
       window.show(); window.focus();
+    };
+    this.timer = setInterval(() => {
+      if (window.isDestroyed() || !addon.notificationActivity()) return;
+      // On macOS a notification click, like a Dock click, supersedes a close
+      // that is still waiting for the native fullscreen transition to finish.
+      if (platform === 'darwin' && reveal) void reveal().catch(showWindow);
+      else showWindow();
       emit('tarocub-notification-action', null);
     }, 250);
     this.timer.unref();

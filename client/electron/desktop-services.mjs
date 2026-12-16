@@ -111,7 +111,7 @@ export class DesktopServices {
       version: electron.app.getVersion(), quit: () => electron.app.quit(), relaunch: () => { if (!restart) throw new Error('restart_unavailable'); restart(); },
     });
     this.notifications = new DesktopNotifications(window, addon, (name, payload) => this.emit(name, payload), {
-      platform,
+      platform, reveal,
       shell: electron.shell,
       ...(platform === 'linux' ? { Notification: electron.Notification, icon } : {}),
     });
