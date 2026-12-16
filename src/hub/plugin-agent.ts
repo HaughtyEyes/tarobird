@@ -48,13 +48,16 @@ export type PluginAgentEventSink = {
 type ClientSession = {
   key: string;
   grant: PluginAgentGrant;
+  // The last token acknowledged on this socket. A renewal response may
+  // still be in transit (or lost), so these two grants can differ briefly.
+  attached: PluginAgentGrant;
   sink: PluginAgentEventSink;
   focusOrder: number;
 };
 
 type PendingToolCall = {
-  sessionKey: string;
-  tokenHash: string;
+  session: ClientSession;
+  issuedWith: PluginAgentGrant;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -101,23 +104,25 @@ export class PluginAgentBroker {
     }
   }
 
+  private matchesAttached(session: ClientSession | undefined, hash: string): boolean {
+    return session?.attached.tokenHash === hash && session.attached.expiresAt > Date.now();
+  }
+
   private pruneExpired(): void {
     const now = Date.now();
     for (const [hash, grant] of this.grants) {
-      if (grant.expiresAt <= now) {
-        this.grants.delete(hash);
-        const key = sessionKey(grant);
-        const session = this.sessions.get(key);
-        if (session?.grant.tokenHash === hash) {
-          this.dropSession(key, "PLUGIN_AGENT_TOKEN_EXPIRED");
-        }
+      if (grant.expiresAt <= now) this.grants.delete(hash);
+    }
+    for (const [key, session] of this.sessions) {
+      if (session.grant.expiresAt <= now || session.attached.expiresAt <= now) {
+        this.dropSession(key, "PLUGIN_AGENT_TOKEN_EXPIRED");
       }
     }
   }
 
   private rejectPendingForSession(key: string, reason: string): void {
     for (const [reqId, req] of this.pending) {
-      if (req.sessionKey === key) {
+      if (req.session.key === key) {
         this.pending.delete(reqId);
         clearTimeout(req.timer);
         req.reject(new Error(reason));
@@ -153,20 +158,16 @@ export class PluginAgentBroker {
     this.pruneExpired();
     const targetKey = sessionKey(input);
     const prior = [...this.grants.values()].find((grant) => sessionKey(grant) === targetKey);
+    const current = this.sessions.get(targetKey);
     if (renewToken) {
-      if (!prior || prior.tokenHash !== hashToken(renewToken)) throw new HubError("plugin_agent_unauthorized", 401);
-      // Renewal normally runs minutes early. Let already admitted calls finish
-      // with their original credential before rotating it on the client's retry.
-      if ([...this.pending.values()].some(call => call.tokenHash === prior.tokenHash)) {
-        throw new HubError("plugin_agent_renewal_busy", 409);
+      const hash = hashToken(renewToken);
+      if (!prior || (prior.tokenHash !== hash && !this.matchesAttached(current, hash))) {
+        throw new HubError("plugin_agent_unauthorized", 401);
       }
     } else if (prior) {
       throw new HubError("plugin_agent_client_in_use", 409);
     }
-    if (prior) {
-      this.grants.delete(prior.tokenHash);
-      if (this.sessions.get(targetKey)?.grant === prior) this.dropSession(targetKey, "PLUGIN_AGENT_TOKEN_REPLACED");
-    }
+    if (prior) this.grants.delete(prior.tokenHash);
 
     while (this.grants.size >= this.maxTokens) {
       const oldest = this.grants.entries().next().value;
@@ -182,7 +183,7 @@ export class PluginAgentBroker {
     const token = `pa_${randomBytes(32).toString("base64url")}`;
     const tokenHash = hashToken(token);
     const expiresAt = Date.now() + this.ttlMs;
-    this.grants.set(tokenHash, {
+    const grant: PluginAgentGrant = {
       tokenHash,
       userId: input.userId,
       deviceId: input.deviceId,
@@ -195,7 +196,14 @@ export class PluginAgentBroker {
       tools: validatedTools,
       expiresAt,
       state: validatedState ?? prior?.state ?? null,
-    });
+    };
+    this.grants.set(tokenHash, grant);
+    // An authenticated renewal of this exact tab does not disconnect its
+    // socket. Reattaching on a different owner still drops all pending calls.
+    if (current && current.grant === prior) {
+      if (current.sink.isOpen()) current.grant = grant;
+      else this.dropSession(targetKey, "PLUGIN_AGENT_DISCONNECTED");
+    }
 
     return {
       token,
@@ -243,13 +251,14 @@ export class PluginAgentBroker {
   revoke(input: { userId: string; deviceId: string; conversationId?: string; pluginId?: string; clientId?: string; token?: string }): void {
     const tokenHash = input.token && hashToken(input.token);
     for (const [hash, grant] of this.grants) {
-      if (grant.userId !== input.userId || grant.deviceId !== input.deviceId || tokenHash && tokenHash !== hash) continue;
+      if (grant.userId !== input.userId || grant.deviceId !== input.deviceId) continue;
       if (input.conversationId && grant.conversationId !== input.conversationId) continue;
       if (input.pluginId && grant.pluginId !== input.pluginId) continue;
       if (input.clientId && grant.clientId !== input.clientId) continue;
-      this.grants.delete(hash);
       const key = sessionKey(grant);
       const session = this.sessions.get(key);
+      if (tokenHash && tokenHash !== hash && !this.matchesAttached(session, tokenHash)) continue;
+      this.grants.delete(hash);
       if (session?.grant.tokenHash === hash) {
         this.dropSession(key, "PLUGIN_AGENT_DISCONNECTED");
       }
@@ -277,7 +286,8 @@ export class PluginAgentBroker {
     const tokenHash = token && hashToken(token);
     for (const [key, session] of [...this.sessions.entries()]) {
       if (session.sink.ownerKey !== ownerKey) continue;
-      if (clientId && session.grant.clientId !== clientId || tokenHash && tokenHash !== session.grant.tokenHash) continue;
+      if (clientId && session.grant.clientId !== clientId) continue;
+      if (tokenHash && tokenHash !== session.grant.tokenHash && !this.matchesAttached(session, tokenHash)) continue;
       this.dropSession(key, "PLUGIN_AGENT_DISCONNECTED");
     }
   }
@@ -291,7 +301,9 @@ export class PluginAgentBroker {
     const current = this.sessions.get(key);
     if (current?.grant !== grant || current.sink.ownerKey !== sink.ownerKey || !current.sink.isOpen()) {
       this.dropSession(key, "PLUGIN_AGENT_DISCONNECTED");
-      this.sessions.set(key, { key, grant, sink, focusOrder: ++this.focusSeq });
+      this.sessions.set(key, { key, grant, attached: grant, sink, focusOrder: ++this.focusSeq });
+    } else {
+      current.attached = grant;
     }
     sink.send("hello", {
       protocolVersion: PLUGIN_AGENT_PROTOCOL_VERSION,
@@ -321,11 +333,22 @@ export class PluginAgentBroker {
     session.focusOrder = ++this.focusSeq;
   }
 
-  resolveResult(grant: PluginAgentGrant, rawBody: unknown): boolean {
-    this.requireCurrentGrant(grant);
+  async resolveResult(rawToken: string, clientId: string, rawBody: unknown): Promise<boolean> {
+    this.pruneExpired();
+    const hash = hashToken(rawToken);
+    const requestId = z.object({ requestId: z.string() }).safeParse(rawBody).data?.requestId;
+    const pending = requestId ? this.pending.get(requestId) : undefined;
+    // An HTTP reply may already be on the wire when a token rotates. Only
+    // that request may finish with its original, still unexpired credential.
+    // Never expose it via verifyToken or grant it access to later calls.
+    const grant = this.grants.get(hash) ?? (pending?.issuedWith.tokenHash === hash ? pending.issuedWith : undefined);
+    if (!grant || grant.expiresAt <= Date.now()) throw new HubError("plugin_agent_unauthorized", 401);
+    if (grant.clientId !== clientId) throw new HubError("plugin_agent_forbidden", 403);
+    await this.store.db.serial(() => this.validateScopeInQueue(grant));
+    if (grant.expiresAt <= Date.now()) throw new HubError("plugin_agent_unauthorized", 401);
     const body = pluginAgentResultPayloadSchema.parse(rawBody);
-    const pending = this.pending.get(body.requestId);
-    if (!pending || pending.sessionKey !== sessionKey(grant) || pending.tokenHash !== grant.tokenHash) return false;
+    if (!pending || this.pending.get(body.requestId) !== pending || this.sessions.get(sessionKey(grant)) !== pending.session) return false;
+    this.requireCurrentGrant(pending.session.grant);
     this.pending.delete(body.requestId);
     clearTimeout(pending.timer);
     if (body.error) pending.reject(new Error(body.error.code));
@@ -481,7 +504,7 @@ export class PluginAgentBroker {
     await input.actor.validate();
     const { session, tool } = this.resolveTargetSession(input.actor, input.tool, input.pluginId, input.tabId);
     if (this.pending.size >= MAX_PENDING_CALLS
-      || [...this.pending.values()].filter((call) => call.sessionKey === session.key).length >= MAX_CALLS_PER_SESSION) {
+      || [...this.pending.values()].filter((call) => call.session.key === session.key).length >= MAX_CALLS_PER_SESSION) {
       throw new HubError("plugin_agent_busy", 429);
     }
     const result = await this.dispatchToolCall(session, tool.name, parsedArgs, input.signal);
@@ -513,8 +536,8 @@ export class PluginAgentBroker {
       const timer = setTimeout(() => cancel("timeout"), TOOL_TIMEOUT_MS);
       signal?.addEventListener("abort", onAbort, { once: true });
       this.pending.set(requestId, {
-        sessionKey: session.key,
-        tokenHash: session.grant.tokenHash,
+        session,
+        issuedWith: session.attached,
         timer,
         resolve: (value) => { cleanup(); resolve(value); },
         reject: (err) => { cleanup(); reject(err); },

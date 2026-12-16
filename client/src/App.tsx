@@ -2991,7 +2991,16 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     railAnimTimer.current = undefined;
     setRailAnim(null);
   }, []);
-  const setRailCollapsed = useCallback((collapsed: boolean) => {
+  const railKeyboardTarget = useRef<boolean | null>(null);
+  useLayoutEffect(() => {
+    if (railKeyboardTarget.current !== railCollapsed) return;
+    railKeyboardTarget.current = null;
+    // The triggering button is now either unmounted or inside the inert rail.
+    const selector = railCollapsed ? ".desktop-rail-edge-restore" : ".desktop-rail-seam-toggle";
+    backRoot.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
+  }, [railCollapsed]);
+  const setRailCollapsed = useCallback((collapsed: boolean, event: React.MouseEvent<HTMLButtonElement>) => {
+    railKeyboardTarget.current = event.detail === 0 ? collapsed : null;
     if (menu === "workspace") closeMenu();
     if (collapsed !== railCollapsed) {
       window.clearTimeout(railAnimTimer.current);
@@ -3123,7 +3132,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} data-side-window={sideWindowLayout} data-dock-mode={dockMode} data-widget-owner={widgetOwner} className={`app-shell ${desktopDock || rightPanelVisible ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <DesktopConversationShortcutsContext.Provider value={railShortcutActions}><Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
     <DesktopNavRail
       collapsed={railCollapsed}
-      onCollapse={() => setRailCollapsed(true)}
+      onCollapse={event => setRailCollapsed(true, event)}
       layout={preferences.sidebarLayout}
       changeLayout={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })}
       adhd={sidebarAdhdConfig}
@@ -3151,11 +3160,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       selectHost={selectWorkspaceHost}
     />
     <div className="sidebar-list-column">
-      {railCollapsed && <button type="button" className="desktop-rail-edge-restore" aria-label={t("展开左侧导航栏")} title={t("展开左侧导航栏")} onClick={() => setRailCollapsed(false)}><ChevronRight size={8} strokeWidth={2.3} aria-hidden="true"/></button>}
+      {railCollapsed && <button type="button" className="desktop-rail-edge-restore" aria-label={t("展开左侧导航栏")} title={t("展开左侧导航栏")} onClick={event => setRailCollapsed(false, event)}><ChevronRight size={8} strokeWidth={2.3} aria-hidden="true"/></button>}
       <div className={compactDesktopTitle ? "brand desktop-chat-brand" : "brand"}>
         {railAnim === "collapsing" && <span className="modern-brand-ghost modern-brand-ghost-expanded" aria-hidden="true"><BrandName mascot/></span>}
         {railAnim === "expanding" && <span className="modern-brand-ghost modern-brand-ghost-c1" aria-hidden="true">{currentViewTitle}</span>}
-        {railCollapsed ? <DesktopViewTitleMenu layout={preferences.sidebarLayout} changeLayout={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })} adhd={sidebarAdhdConfig} onExpandRail={() => setRailCollapsed(false)}/> : <BrandName mascot/>}
+        {railCollapsed ? <DesktopViewTitleMenu layout={preferences.sidebarLayout} changeLayout={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })} adhd={sidebarAdhdConfig} onExpandRail={event => setRailCollapsed(false, event)}/> : <BrandName mascot/>}
         {!railCollapsed && compactDesktopTitle && collapseSidebarButton}
         {railCollapsed && <div className="desktop-c1-actions">
           {collapseSidebarButton}

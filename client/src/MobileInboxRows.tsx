@@ -32,12 +32,24 @@ export function MobileInboxRows({ rows, renderRow, list, pinTargets }: {
   const start = windowed ? Math.min(range.start, count - 1) : 0;
   const end = windowed ? Math.min(range.end, count) : count;
 
+  // Keep an offscreen pin destination mounted for scrollIntoView. Tab
+  // chooses its destination before focus capture can expand the list, so
+  // retain both real endpoints in DOM order as well.
+  const pin = windowed && pinTargets.size ? rows.findIndex(row => pinTargets.get(row.hostId) === row.conversation.id) : -1;
+  const indices: number[] = [];
+  if (start > 0) indices.push(0);
+  if (pin > 0 && pin < start) indices.push(pin);
+  const firstInFlow = indices.length;
+  for (let i = start; i < end; i++) indices.push(i);
+  if (pin >= end && pin < count - 1) indices.push(pin);
+  if (end < count) indices.push(count - 1);
+
   useLayoutEffect(() => {
     const container = root.current;
     const body = container?.closest<HTMLElement>('.mh-body');
     if (!windowed || !container || !body) return;
     const measure = () => {
-      const height = container.firstElementChild?.getBoundingClientRect().height;
+      const height = container.children[firstInFlow]?.getBoundingClientRect().height;
       if (!height || !body.clientHeight) return;
       // Density, font scaling and platform can change the actual row height.
       // If rows wrap, retain the normal flow rather than misplacing content.
@@ -66,14 +78,9 @@ export function MobileInboxRows({ rows, renderRow, list, pinTargets }: {
       body.removeEventListener('scroll', measure);
       resize.disconnect();
     };
-  }, [windowed, count, start, end, range.height, rows]);
+  }, [windowed, count, start, end, firstInFlow, range.height, rows]);
 
   const Row = list ? 'li' : 'div';
-  // A pin or unpin can move the focused row far outside this range. Retain
-  // that one destination in the same coordinate space for scrollIntoView.
-  const pin = windowed && pinTargets.size ? rows.findIndex(row => pinTargets.get(row.hostId) === row.conversation.id) : -1;
-  const indices = Array.from({ length: end - start }, (_, i) => start + i);
-  if (pin >= 0 && (pin < start || pin >= end)) indices.push(pin);
   const content = indices.map(index => (
     <Row key={rows[index].key} aria-setsize={list ? count : undefined} aria-posinset={list ? index + 1 : undefined}
       style={index < start || index >= end ? { position: 'absolute', insetInline: 0, top: index * range.height } : undefined}>

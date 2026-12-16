@@ -303,6 +303,77 @@ describe("Host PluginAgentBroker end-to-end handshake, auth, security & Gateway 
     });
   }
 
+  it("rotates a live plugin token during overlapping calls without losing or replaying results", async () => {
+    const { hub, chat } = await startHub();
+    const owner = await app(hub, "owner_dev");
+    const scope = { pluginId: "tarobird.arcade", conversationId: chat.id, windowId: "win", tabId: "tab", clientId: "arc", tools: ARCADE_TOOLS };
+    const first = await attachPlugin(hub, owner, scope);
+    const actor = { userId: "owner", conversationId: chat.id, validate: async () => {} };
+    const call = async () => {
+      const done = hub.pluginAgent.callToolForBot({ actor, tool: "arcade.live_state", args: {} });
+      // If an assertion fails, shutdown still rejects any outstanding calls.
+      void done.catch(() => undefined);
+      const event = await owner.next("plugin.agent.event", f => f.event === "tool_call");
+      return { done, requestId: event.data.requestId };
+    };
+    const renew = async (token: string) => {
+      const reply = await owner.request("/api/plugin-agent/token", { ...scope, renewToken: token });
+      expect(reply.status).toBe(200);
+      const next = await reply.json() as { token: string; clientId: string };
+      expect(next.token).not.toBe(token);
+      owner.send({ type: "plugin.agent.attach", token: next.token, clientId: next.clientId });
+      await owner.next("plugin.agent.event", f => f.event === "hello");
+      return next;
+    };
+    const original = await hub.pluginAgent.verifyToken(first.token, first.clientId);
+    const a = await call();
+    const b = await call();
+    const second = await renew(first.token);
+    const c = await call();
+    const result = (grant: typeof second, requestId: string) =>
+      pluginPost(hub, "result", grant, { requestId, result: { frame: 42 } });
+    expect((await pluginPost(hub, "activate", first)).status).toBe(401);
+    expect((await result(first, c.requestId)).status).toBe(401);
+    expect((await result(first, a.requestId)).status).toBe(200);
+    await expect(a.done).resolves.toEqual({ frame: 42 });
+    expect((await result(first, a.requestId)).status).toBe(401);
+    original.expiresAt = Date.now() - 1;
+    expect((await result(first, b.requestId)).status).toBe(401);
+    const third = await renew(second.token);
+    expect((await result(third, b.requestId)).status).toBe(200);
+    await expect(b.done).resolves.toEqual({ frame: 42 });
+    expect((await result(third, b.requestId)).status).toBe(409);
+    expect((await owner.request("/api/plugin-agent/revoke", { clientId: third.clientId, token: third.token })).status).toBe(200);
+    await expect(c.done).rejects.toThrow();
+    expect((await result(second, c.requestId)).status).toBe(401);
+    expect((await result(third, c.requestId)).status).toBe(401);
+  });
+
+  it("keeps the attached plugin usable across a lost renewal response, until the next attach", async () => {
+    const { hub, chat } = await startHub();
+    const owner = await app(hub, "plugin_owner");
+    const scope = { pluginId: "tarobird.arcade", conversationId: chat.id, windowId: "win", tabId: "tab", clientId: "arc", tools: ARCADE_TOOLS };
+    const first = await attachPlugin(hub, owner, scope);
+    const renew = () => owner.request("/api/plugin-agent/token", { ...scope, renewToken: first.token });
+    const actor = { userId: "owner", conversationId: chat.id, validate: async () => {} };
+    expect((await renew()).status).toBe(200); // discard the first response
+    const done = hub.pluginAgent.callToolForBot({ actor, tool: "arcade.live_state", args: {} });
+    void done.catch(() => undefined);
+    const event = await owner.next("plugin.agent.event", f => f.event === "tool_call");
+    const result = { requestId: event.data.requestId, result: { frame: 5 } };
+    expect((await pluginPost(hub, "result", first, result)).status).toBe(200);
+    await expect(done).resolves.toEqual(result.result);
+    const retry = await renew();
+    expect(retry.status).toBe(200);
+    const next = await retry.json() as { token: string };
+    owner.send({ type: "plugin.agent.attach", token: next.token, clientId: first.clientId });
+    await owner.next("plugin.agent.event", f => f.event === "hello");
+    expect((await renew()).status).toBe(401);
+    expect((await pluginPost(hub, "result", first, {})).status).toBe(401);
+    expect((await pluginPost(hub, "result", { ...first, token: next.token }, {})).status).toBe(400);
+    expect(hub.pluginAgent.connectedPluginsForConversation(actor)).toHaveLength(1);
+  });
+
   it("blocks null origins, cross-device attaches, and ambiguous multi-tab calls while serving MCP & disambiguated calls", async () => {
     const { hub, chat } = await startHub();
     const owner = await app(hub, "owner_dev");

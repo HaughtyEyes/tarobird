@@ -881,7 +881,7 @@ describe("delegated turn outcomes & Antigravity runtime policy end-to-end (#371)
     });
   }, 30_000);
 
-  it("handles terminal card-update failures without hanging wait, preserves scoped background waits, and classifies file-workflow capacity rejection accurately (#371 R2 P2-1 & P2-2)", async () => {
+  it("handles terminal card-update failures without hanging wait, preserves scoped background waits, and passes ordinary ZIPs through to the engine (#371 R2 P2-1 & P2-2)", async () => {
     await setupBot("sender", "codex");
     const { secret: staleSecret, stateDir: staleDir, configPath: staleConfig } = await setupBot("stalebot", "antigravity");
     const { secret: zipSecret, stateDir: zipDir } = await setupBot("zipbot", "antigravity");
@@ -1028,9 +1028,9 @@ describe("delegated turn outcomes & Antigravity runtime policy end-to-end (#371)
       turnOutcome: "pending",
     });
 
-    // R2 P2-2: 4 synthetic ZIPs in the same conversation -> first 3 await /continue (`incomplete`),
-    // 4th rejected at file-task capacity (`failed`) with 0 engine calls, keeping legacy status="completed" and reply text.
-    let zipBridgeCalls = 0;
+    // Ordinary ZIP attachments must reach the engine with their prompt, even
+    // beyond the capacity of the old interactive file-task flow.
+    const zipInputs: Array<{ text: string; files: string[] }> = [];
     const zipGw = await attachGateway({
       stateDir: zipDir,
       url: hub!.instanceUrl.replace("http", "ws") + "/instance",
@@ -1039,9 +1039,9 @@ describe("delegated turn outcomes & Antigravity runtime policy end-to-end (#371)
       engine: "antigravity",
       runtime: createCoreServiceRuntime(),
       bridge: {
-        handleAuthorizedMessage: async () => {
-          zipBridgeCalls += 1;
-          return { text: "unexpected engine call" };
+        handleAuthorizedMessage: async input => {
+          zipInputs.push({ text: input.text ?? "", files: input.files });
+          return { text: "Archive inspected " + zipInputs.length };
         },
       },
     });
@@ -1073,14 +1073,14 @@ describe("delegated turn outcomes & Antigravity runtime policy end-to-end (#371)
       });
       zipWaits.push(waited);
     }
-    expect(zipBridgeCalls).toBe(0);
-    // First 3 unpacked & awaiting /continue -> incomplete (not completed engine task).
-    for (let i = 0; i < 3; i++) {
-      expect(zipWaits[i]).toMatchObject({ status: "completed", replyReceived: true, turnOutcome: "incomplete" });
+    expect(zipInputs).toHaveLength(4);
+    for (const [index, input] of zipInputs.entries()) {
+      expect(input.text).toContain("Inspect archive");
+      expect(input.files).toHaveLength(1);
+      expect(input.files[0]).toMatch(/\.zip$/i);
+      expect(zipWaits[index]).toMatchObject({ status: "completed", replyReceived: true, turnOutcome: "completed" });
+      expect(zipWaits[index].text).toContain("Archive inspected " + (index + 1));
     }
-    // 4th rejected at capacity -> failed (NEVER completed), preserving legacy status="completed" and reply text.
-    expect(zipWaits[3]).toMatchObject({ status: "completed", replyReceived: true, turnOutcome: "failed" });
-    expect(zipWaits[3].text).toContain("Too many active file tasks");
   }, 30_000);
 
   it("preserves published progress under Hub 503, emits only unpublished delta without duplicating prefix, guards non-delivery minimal overwrite, honors ACK incomplete, and keeps nativeRunPlan coherent (#371 R3 & R4)", async () => {

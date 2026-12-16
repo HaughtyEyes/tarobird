@@ -376,6 +376,11 @@ rl.on("line", async (line) => {
       const notifyUpdate = update => send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: s.sessionId, update } });
       const say = text => notifyUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
       const endPrompt = () => send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      if (text === "[RESUME_RECEIPT]") {
+        notifyUpdate({ sessionUpdate: "tool_call_update", toolCallId: "resume", name: "subagent",
+          status: "completed", rawOutput: { metadata: { sessionID: "ses_det_1", status: "running" } } });
+        say("resumed"); endPrompt(); return;
+      }
       if (text === "[LATE_DELEGATE]" || text === "[REUSE_CHILD]") {
         const late = text === "[LATE_DELEGATE]";
         const update = { sessionUpdate: "tool_call_update", toolCallId: late ? "tc_det" : "tc_new", name: "subagent",
@@ -1362,6 +1367,42 @@ describe("buildOpenCodeConfigContent", () => {
       expect(await status()).toBe("stopped");
       wake("resume", "completed");
       expect(await status()).toBe("running");
+    } finally { await adapter.destroy(); }
+  });
+
+  it.each(["wake", "turn", "legacy turn"])("retains parallel OpenCode resumes across a stop and %s completion", async route => {
+    const dir = await makeTempDir("oc-parallel-resume-");
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [] });
+    try {
+      const first = await adapter.sendUserMessage((await adapter.createSession(1)).sessionId, { files: [], text: "seed" });
+      const id = first.sessionId!, worker = adapter["workers"].get(id)!;
+      adapter["handleUpdate"](worker, { sessionId: id, update: { sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "started" },
+        _meta: { "opencode/child-session": { id: "ses_det_1", parentID: id, depth: 1 } } } });
+      const task = (await adapter.listTasks(id)).tasks[0]!;
+      const stop = async () => expect(await adapter.stopTask(id, { taskId: task.id })).toEqual({ outcome: "accepted" });
+      const status = async () => (await adapter.listTasks(id)).tasks[0]?.status;
+      const wake = (toolCallId: string, status: string) =>
+        adapter["trackWake"](worker, "tool_call_update", { toolCallId, name: "subagent", status,
+          ...(status === "in_progress" ? { rawInput: { sessionID: "ses_det_1" } }
+            : { rawOutput: { metadata: { sessionID: "ses_det_1", status: "running" } } }) });
+      await stop();
+      wake("first", "in_progress");
+      wake("first", "completed");
+      if (route === "legacy turn") {
+        adapter["trackWake"](worker, "tool_call_update", { toolCallId: "resume", name: "subagent",
+          status: "in_progress", rawInput: { task_id: "ses_det_1" } });
+      } else wake("resume", "in_progress");
+      if (route === "wake") wake("parallel", "in_progress");
+      await stop();
+      wake("unobserved", "completed");
+      expect(await status()).toBe("stopped");
+      if (route === "wake") wake("resume", "completed");
+      else await adapter.sendUserMessage(id, { files: [], text: "[RESUME_RECEIPT]" });
+      expect(await status()).toBe("running");
+      await stop();
+      wake("resume", "completed");
+      expect(await status()).toBe("stopped");
     } finally { await adapter.destroy(); }
   });
 
