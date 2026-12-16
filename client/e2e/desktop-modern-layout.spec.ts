@@ -111,11 +111,12 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       return { image: style.backgroundImage, size: [style.width, style.height], hit: style.pointerEvents };
     });
     expect(mark.image).toContain("url(");
-    expect(mark.size).toEqual(["22px", "22px"]);
+    expect(mark.size).toEqual(["30px", "30px"]);
     expect(mark.hit).toBe("none");
     await expect(dragArea).toHaveCSS("justify-items", "center");
     await expect(dragArea).toHaveCSS("align-items", "center");
     const strip = (await dragArea.boundingBox())!;
+    expect([strip.width, strip.height]).toEqual([68, 48]);
     const first = (await rail.getByRole("button", { name: "按对话", exact: true }).boundingBox())!;
     expect(Math.abs(strip.x + strip.width / 2 - first.x - first.width / 2)).toBeLessThan(1);
     const title = (await wordmark.locator(".wordmark-text").boundingBox())!;

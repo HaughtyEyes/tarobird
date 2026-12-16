@@ -295,9 +295,9 @@
     }
     & .desktop-nav-rail-drag::before {
       content: "";
-      width: 22px;
-      height: 22px;
-      border-radius: 6px;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
       background: url("./brand/apple-touch-icon.png") center / cover no-repeat;
       pointer-events: none;
     }
