@@ -149,3 +149,22 @@ test('Teamwork Linux notification click yields only the exact scoped workflow an
     assert.equal(await notifications.request('desktop_notification_peek', {}), null);
   } finally { notifications.dispose(); }
 });
+
+test('a failed Mac notification reveal falls back only while the window is alive', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  for (const destroyed of [false, true]) {
+    const events = [];
+    let closed = false;
+    const target = { ...window, isDestroyed: () => closed, show: () => events.push('show'), focus: () => events.push('focus') };
+    const native = addon({ notificationActivity: () => true });
+    const notifications = new DesktopNotifications(target, native, name => events.push(name), {
+      platform: 'darwin', reveal: async () => { throw new Error('window_unavailable'); },
+    });
+    try {
+      t.mock.timers.tick(250);
+      closed = destroyed;
+      await Promise.resolve();
+      assert.deepEqual(events, destroyed ? ['tarocub-notification-action'] : ['tarocub-notification-action', 'show', 'focus']);
+    } finally { notifications.dispose(); }
+  }
+});
