@@ -339,11 +339,15 @@ test('mobile host switching keeps same-ID chats and drafts separate; search and 
     await home(page).getByRole('button',{name:'设备与网络',exact:true}).click();
     await page.getByRole('dialog',{name:'设备与网络',exact:true}).getByRole('button',{name:/^此设备连接另一台主机/}).click();
     await pair(page,b,'笔记本');
-    await home(page).locator('.mh-row[data-conversation-id="same"]').filter({hasText:'笔记本'}).click();
+    // The host badge belongs to the folder, not to each conversation inside it.
+    const sameChat = (name: string) => home(page).locator('.conversation-folder[data-folder-id=""]')
+      .filter({has:page.locator('.folder-heading .host-source-badge', {hasText:name})})
+      .locator('.mh-row[data-conversation-id="same"]');
+    await sameChat('笔记本').click();
     await expect(page.locator('.host-workspace:not([hidden]) .message-blocks')).toContainText('主机 B 内容');
     await page.getByRole('textbox',{name:'消息',exact:true}).fill('B 的私人草稿');
     await page.getByRole('button',{name:'打开会话列表',exact:true}).click();
-    await home(page).locator('.mh-row[data-conversation-id="same"]').filter({hasText:'Mac mini'}).click();
+    await sameChat('Mac mini').click();
     await expect(page.getByRole('textbox',{name:'消息',exact:true})).toHaveValue('A 的私人草稿');
     await page.getByRole('button',{name:'打开会话列表',exact:true}).click();
     await openMobileSearch(page); await home(page).getByLabel('查找会话或 Bot',{exact:true}).fill('不存在');
@@ -352,7 +356,7 @@ test('mobile host switching keeps same-ID chats and drafts separate; search and 
     await b.store.publishBotMessage('alpha',{conversationId:'same',blocks:[{type:'text',text:'主机 B 内容'}],status:'complete'});
     await openMobileSearch(page); await home(page).getByLabel('查找会话或 Bot',{exact:true}).fill('同名');
     await home(page).getByRole('button',{name:'未读',exact:true}).click();
-    await home(page).locator('.mh-row[data-conversation-id="same"]').filter({hasText:'笔记本'}).click();
+    await sameChat('笔记本').click();
     await page.getByRole('button',{name:'打开会话列表',exact:true}).click();
     await expect(home(page).getByLabel('查找会话或 Bot',{exact:true})).toHaveValue('同名');
     await expect(home(page).getByRole('button',{name:'未读',exact:true})).toHaveAttribute('aria-pressed','true');
@@ -385,7 +389,7 @@ test('mobile host switching keeps same-ID chats and drafts separate; search and 
     const more = home(page).getByRole('button', {name:'List options',exact:true});
     const firstFilter = home(page).getByRole('button', {name:'All',exact:true});
     expect(Math.abs((await more.boundingBox())!.y - (await firstFilter.boundingBox())!.y)).toBeLessThan(2);
-    await home(page).getByRole('button', {name:'Groups',exact:true}).click(); // scrolls inside the filter strip if needed
+    await home(page).getByRole('button', {name:'Working',exact:true}).click(); // scrolls inside the filter strip if needed
     await expect(more).toBeInViewport();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await more.click();
@@ -393,20 +397,20 @@ test('mobile host switching keeps same-ID chats and drafts separate; search and 
     await page.screenshot({path:info.outputPath('phone-list-options-320-english.png'),animations:'disabled'});
     await page.getByRole('button',{name:'Close list options',exact:true}).click();
     await firstFilter.click();
-    await home(page).locator('.mh-row[data-conversation-id="same"]').filter({hasText:'笔记本'}).click();
+    await sameChat('笔记本').click();
     await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('B 的私人草稿');
     await page.screenshot({path:info.outputPath('phone-320-chat.png')});
     // Clear the verified drafts before checking last-message preview authors.
     await page.getByRole('textbox',{name:'Message',exact:true}).fill('');
     await page.getByRole('button',{name:'Open conversation list',exact:true}).click();
-    await home(page).locator('.mh-row[data-conversation-id="same"]').filter({hasText:'Mac mini'}).click();
+    await sameChat('Mac mini').click();
     await page.getByRole('textbox',{name:'Message',exact:true}).fill('');
     // A managed ID can exist on both hosts with different names. The unified
     // inbox must resolve every preview against its own host, not the open chat.
     for (const hub of [a,b]) await hub.store.publishBotMessage('alpha',{conversationId:'same',blocks:[{type:'text',text:`请交给 ${sharedBotId} 继续`}],status:'complete'});
     await page.getByRole('button',{name:'Open conversation list',exact:true}).click();
-    await expect(home(page).locator('.mh-row').filter({hasText:'Mac mini'}).locator('.mh-row-preview')).toHaveText('请交给 A 的专属助手 继续');
-    await expect(home(page).locator('.mh-row').filter({hasText:'笔记本'}).locator('.mh-row-preview')).toHaveText('请交给 B 的专属助手 继续');
+    await expect(sameChat('Mac mini').locator('.mh-row-preview')).toHaveText('请交给 A 的专属助手 继续');
+    await expect(sameChat('笔记本').locator('.mh-row-preview')).toHaveText('请交给 B 的专属助手 继续');
   }finally{await page.close();await a.close();await b.close();await rm(root,{recursive:true,force:true});}
 });
 
