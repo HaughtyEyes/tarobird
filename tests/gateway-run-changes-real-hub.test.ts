@@ -67,12 +67,13 @@ it("records Antigravity-style unified diffs identically in a non-Git directory a
   gateway = await attachGateway({ stateDir, botId: "alpha", secret, engine: "antigravity", url: hub.instanceUrl.replace("http", "ws") + "/instance", runtime: createCoreServiceRuntime(), bridge: {
     handleAuthorizedMessage: async input => {
       if (input.text === "edit-worktree-conv-a") {
+        // Keep the active revision stable until the Hub finishes reading it.
+        await activeGate;
         const before = "export const version = 1;\nexport const mode = 'old';\n";
         const after = "export const version = 2;\nexport const mode = 'new';\nexport const ready = true;\n";
         await writeFile(worktreeFeature, after);
         await input.onEngineEvent?.({ type: "tool_use", toolName: "edit_file", toolUseId: "ag_wt_1", toolInput: { Path: worktreeFeature } });
         await input.onEngineEvent?.({ type: "tool_result", toolName: "edit_file", toolUseId: "ag_wt_1", changes: [{ path: worktreeFeature, diff: unifiedPatchFromTexts(before, after)! }] });
-        await activeGate;
         return { text: "Updated feature.ts in isolated worktree." };
       }
       if (input.text === "edit-worktree-conv-b") {
@@ -114,12 +115,14 @@ it("records Antigravity-style unified diffs identically in a non-Git directory a
   await hub.store.sendMessage("owner", { conversationId: convA.id, clientMsgId: "m_wt_a", text: "edit-worktree-conv-a", attachments: [] });
 
   // While active: extra.runChanges is withheld and HubRunChanges reports state="active" (not "not_recorded").
-  const activeA = await waitForBotRun(convA.id, active => active);
-  expect(activeA.card.extra?.runChanges).toBeUndefined();
-  const activeEvidence = runChangesSchema.parse(await hub.runChanges.read("owner", activeA.message.id, { conversationId: convA.id, botId: "alpha", runId: activeA.run.id }, new AbortController().signal, async () => {}));
-  expect(activeEvidence.state).toBe("active");
-
-  releaseActiveTurn();
+  try {
+    const activeA = await waitForBotRun(convA.id, active => active);
+    expect(activeA.card.extra?.runChanges).toBeUndefined();
+    const activeEvidence = runChangesSchema.parse(await hub.runChanges.read("owner", activeA.message.id, { conversationId: convA.id, botId: "alpha", runId: activeA.run.id }, new AbortController().signal, async () => {}));
+    expect(activeEvidence.state).toBe("active");
+  } finally {
+    releaseActiveTurn();
+  }
   const doneA = await waitForBotRun(convA.id, active => !active);
   const summaryA = runChangesSummarySchema.parse(doneA.card.extra?.runChanges);
   expect(summaryA).toMatchObject({ runId: doneA.run.id, revision: doneA.run.revision, files: 1, edits: 1, additions: 3, deletions: 2, unavailable: 0, childEdits: 0 });

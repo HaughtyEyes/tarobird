@@ -325,7 +325,8 @@ it("keeps POSIX manifests and artifacts private and shares ownership through sta
 it("escapes XML, systemd percent/dollar expansion and Windows trailing backslashes", async () => {
   const f = await fixture("linux"); const installed = await installManagedService(f.directory, f.entrypoint, f.options);
   const content = await readFile(path.join(f.home, ".config/systemd/user", `${installed.label}.service`), "utf8");
-  expect(content).toContain('/usr/bin:/a dir/$custom/%%bin"');
+  // Linuxbrew or Snap discovery can append directories after the inherited PATH.
+  expect(content).toMatch(/Environment="PATH=[^"\n]*:\/usr\/bin:\/a dir\/\$custom\/%%bin(?=:|")/);
   expect(content).toContain('"host" "run" "--state-dir"'); expect(content).not.toContain("never-save-me");
   expect(content).toContain(`WorkingDirectory=${f.home}/.\n`);
   expect(content).toContain(`StandardOutput=append:${await realpath(f.directory)}/hub.log\n`);
