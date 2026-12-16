@@ -6,6 +6,7 @@ import type { Conversation } from "../../src/client-protocol/index.js";
 import type { ConversationFoldersState, FolderEdit } from "../../src/client-protocol/conversation-folders.js";
 import { ConversationBulkProvider, useConversationBulk } from "../src/ConversationBulkSelection.js";
 import { FolderListOptions, FolderSections, type FolderHost } from "../src/ConversationFolders.js";
+import { DesktopConversationShortcutsContext, type ShortcutActions } from "../src/desktop-conversation-shortcuts.js";
 import { FOLDER_DRAG_HOLD_MS } from "../src/conversation-folder-drag.js";
 import type { HubConnection } from "../src/connection.js";
 import type { InboxRow } from "../src/conversation-inbox.js";
@@ -227,12 +228,14 @@ function renderSidebar({
   conversationDrag = true,
   bulkActive = false,
   combined = false,
+  shortcuts,
 }: {
   hosts: (Omit<FolderHost, "conversations"> & { conversations: Conversation[]; rows: InboxRow[] })[];
   onSelect?: (conversationId: string) => void;
   conversationDrag?: boolean;
   bulkActive?: boolean;
   combined?: boolean;
+  shortcuts?: ShortcutActions;
 }) {
   function BulkStarter() {
     const bulk = useConversationBulk();
@@ -244,7 +247,7 @@ function renderSidebar({
 
   return act(async () => {
     root.render(
-      <ConversationBulkProvider hosts={hosts} visible scopeKey="test">
+      <DesktopConversationShortcutsContext.Provider value={shortcuts}><ConversationBulkProvider hosts={hosts} visible scopeKey="test">
         <BulkStarter />
         <FolderListOptions
           hosts={hosts}
@@ -274,7 +277,7 @@ function renderSidebar({
                       data-host-id={host.id}
                       onClick={() => onSelect?.(c.id)}
                     >
-                      <span className="avatar direct" data-folder-drag-avatar={canDrag ? "true" : undefined}>A</span>
+                      <span className="avatar direct" data-folder-drag-avatar={canDrag ? "true" : undefined} data-shortcut-drag-avatar={shortcuts ? "true" : undefined}>A</span>
                       <span className="row-text"><strong>{c.title}</strong></span>
                     </button>
                   );
@@ -283,7 +286,7 @@ function renderSidebar({
             </section>
           ))}
         </FolderListOptions>
-      </ConversationBulkProvider>,
+      </ConversationBulkProvider></DesktopConversationShortcutsContext.Provider>,
     );
   });
 }
@@ -1258,4 +1261,59 @@ describe("desktop long-press avatar drag to folders", () => {
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("c1");
     expect(conn.changeMock).not.toHaveBeenCalled();
   });
+});
+
+
+it("pins the dragged Host's exact conversation after 4px without waiting or moving folders", async () => {
+  const chat = makeConversation("shared-id", "主机 A 的对话");
+  const peerChat = makeConversation(chat.id, "主机 B 的对话");
+  const folders = { revision: 1, folders: [{ id: "work", name: "工作" }], assignments: [] };
+  const first = makeConnection("hub_a", folders);
+  const peer = makeConnection("hub_b", folders);
+  const nav = document.createElement("nav");
+  nav.className = "desktop-nav-rail";
+  const rail = document.createElement("div");
+  nav.appendChild(rail);
+  document.body.appendChild(nav);
+  Object.defineProperty(document, "elementFromPoint", { value: (x: number) => x < 68 ? rail : null, configurable: true });
+  const setPinned = vi.fn(async () => {});
+  const onSelect = vi.fn();
+  await renderSidebar({
+    hosts: [
+      { id: "host_a", name: "主机 A", connection: first, conversations: [chat], rows: [makeInboxRow("host_a", "主机 A", chat)] },
+      { id: "host_b", name: "主机 B", connection: peer, conversations: [peerChat], rows: [makeInboxRow("host_b", "主机 B", peerChat)] },
+    ],
+    shortcuts: { dropTarget: () => rail, pinState: () => false, setPinned },
+    onSelect,
+  });
+  const row = container.querySelector<HTMLElement>('.conversation-row[data-host-id="host_b"]')!;
+  const avatar = row.querySelector<HTMLElement>(".avatar")!;
+  setRect(row, 68, 100, 240, 56);
+
+  await act(async () => {
+    dispatchPointer(avatar, "pointerdown", { clientX: 100, clientY: 120, pointerType: "touch" });
+    dispatchPointer(document, "pointermove", { clientX: 30, clientY: 120, pointerType: "touch" });
+    dispatchPointer(document, "pointerup", { clientX: 30, clientY: 120, pointerType: "touch" });
+  });
+  expect(setPinned).not.toHaveBeenCalled();
+
+  await act(async () => {
+    dispatchPointer(avatar, "pointerdown", { clientX: 100, clientY: 120 });
+    dispatchPointer(document, "pointermove", { clientX: 97, clientY: 120 });
+  });
+  expect(document.querySelector(".folder-drag-preview")).toBeNull();
+  await act(async () => { dispatchPointer(document, "pointermove", { clientX: 96, clientY: 120 }); });
+  expect(document.querySelector(".folder-drag-preview")).not.toBeNull();
+  await act(async () => { dispatchPointer(document, "pointermove", { clientX: 30, clientY: 120 }); });
+  expect(rail.dataset.shortcutDropOver).toBe("true");
+  await act(async () => {
+    dispatchPointer(document, "pointerup", { clientX: 30, clientY: 120 });
+    dispatchClick(avatar);
+  });
+  expect(setPinned).toHaveBeenCalledExactlyOnceWith(peer, chat.id, true);
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(first.changeMock).not.toHaveBeenCalled();
+  expect(peer.changeMock).not.toHaveBeenCalled();
+  expect(rail.dataset.shortcutDropOver).toBeUndefined();
+  expect(rail.dataset.shortcutDropEligible).toBeUndefined();
 });

@@ -7,6 +7,9 @@ const minimum = 200;
 
 /** Enables slightly smaller list avatars (32px inbox / 34px Bot tree) inside the modern W1 desktop sidebar only. */
 export const CompactSidebarAvatarContext = createContext(false);
+export function sidebarConversationAvatarSize(compact: boolean, inbox: boolean): number {
+  return inbox ? (compact ? 32 : 36) : (compact ? 34 : 40);
+}
 
 /** Width belongs to this window, not a host or persisted preference. The root
  * custom property shares it across mounted hosts and resets on a fresh launch. */

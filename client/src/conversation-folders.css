@@ -88,3 +88,6 @@
   .folder-drag-status[data-status="valid"]{background:Highlight;color:HighlightText;forced-color-adjust:none}
   .folder-drag-status[data-status="cross-host"]{border:1px solid CanvasText;background:Canvas;color:CanvasText;forced-color-adjust:none}
 }
+
+.folder-drag-preview.desktop-shortcut-drag-preview{display:grid;place-items:center;min-width:0;padding:4px;border-radius:11px}
+:root[data-desktop-layout=modern] [data-shortcut-drag-avatar]{cursor:grab}

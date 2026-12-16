@@ -5,9 +5,11 @@ import { conversationFolderLookup } from "./conversation-folder-visibility.js";
 import { dragSelectLock } from "./drag-select-lock.js";
 import { addGlobalListener, subscribeMediaQuery } from "./global-event-hub.js";
 import { t } from "./i18n.js";
+import type { ShortcutActions } from "./desktop-conversation-shortcuts.js";
 
 export const FOLDER_DRAG_HOLD_MS = 280;
 export const FOLDER_DRAG_MOVE_CANCEL_PX = 6;
+const SHORTCUT_DRAG_START_PX = 4;
 const AUTO_SCROLL_EDGE_PX = 36;
 const AUTO_SCROLL_SPEED_PX_PER_MS = 0.4;
 const PREVIEW_OFFSET_X = 14;
@@ -44,6 +46,11 @@ export type ActiveFolderDrag = {
   showTempUnfiled: boolean;
   initialX: number;
   initialY: number;
+  avatarSize?: number;
+  shortcut: boolean;
+  overRail: boolean;
+  quickStart: boolean;
+  folderDrag: boolean;
 };
 
 export function isDesktopFolderDragViewport(): boolean {
@@ -210,6 +217,10 @@ type PendingHold = {
   hostId: string;
   conversationId: string;
   buttonsReliable: boolean;
+  connection: HubConnection;
+  folderDrag: boolean;
+  quickMouse: boolean;
+  avatarSize?: number;
 };
 
 type ActiveSession = {
@@ -231,6 +242,12 @@ type ActiveSession = {
   folders: HubConnection["state"]["conversationFolders"];
   target: FolderDropTarget | undefined;
   unsubscribeHost?: () => void;
+  connection: HubConnection;
+  folderDrag: boolean;
+  avatarSize?: number;
+  shortcut: boolean;
+  rail: HTMLElement | null;
+  railOver: HTMLElement | null;
 };
 
 function clearDropAttributes(root: HTMLElement | null) {
@@ -249,14 +266,18 @@ export function useConversationFolderDrag({
   hosts,
   enabled,
   scope,
+  folderDrag = true,
+  shortcuts,
 }: {
   root: RefObject<HTMLDivElement | null>;
   hosts: readonly FolderDragHost[];
   enabled: boolean;
   scope: string;
+  folderDrag?: boolean;
+  shortcuts?: ShortcutActions;
 }) {
-  const latest = useRef({ hosts, enabled });
-  latest.current = { hosts, enabled };
+  const latest = useRef({ hosts, enabled, folderDrag, shortcuts });
+  latest.current = { hosts, enabled, folderDrag, shortcuts };
   const previewRef = useRef<HTMLDivElement | null>(null);
   const aliveRef = useRef(true);
   const savingRef = useRef(false);
@@ -343,7 +364,7 @@ export function useConversationFolderDrag({
         if (target.status === "valid") target.element.dataset.folderDropOver = "true";
         else if (target.status === "cross-host") target.element.dataset.folderDropInvalid = "true";
       }
-      document.documentElement.dataset.folderDragStatus = target?.status ?? "none";
+      document.documentElement.dataset.folderDragStatus = active.railOver ? "rail" : target?.status ?? "none";
     };
 
     const computeClipRect = (session: ActiveSession): DOMRect | null => {
@@ -355,9 +376,18 @@ export function useConversationFolderDrag({
     const sameTarget = (a: FolderDropTarget | undefined, b: FolderDropTarget | undefined): boolean =>
       a?.element === b?.element && a?.hostId === b?.hostId && a?.folderId === b?.folderId && a?.status === b?.status && a?.folderName === b?.folderName;
 
+    const railTarget = (session: ActiveSession) => {
+      if (!session.shortcut || latest.current.shortcuts?.pinState(session.connection, session.conversationId) === undefined) return null;
+      const element = latest.current.shortcuts.dropTarget();
+      if (!element?.isConnected || element.closest("[hidden],[inert]")) return null;
+      const hit = document.elementFromPoint(session.x, session.y);
+      return hit && element.closest(".desktop-nav-rail")?.contains(hit) && !hit.closest(".desktop-nav-rail-drag,.desktop-rail-footer") ? element : null;
+    };
+
     const updateTarget = () => {
-      if (!active) return;
-      const next = resolveFolderDropTarget(
+      if (!active) return false;
+      const rail = railTarget(active);
+      const next = active.folderDrag && !rail ? resolveFolderDropTarget(
         container,
         active.x,
         active.y,
@@ -365,12 +395,21 @@ export function useConversationFolderDrag({
         active.currentFolderId,
         latest.current.hosts,
         computeClipRect(active),
-      );
-      if (sameTarget(active.target, next)) return;
+      ) : undefined;
+      if (sameTarget(active.target, next) && active.railOver === rail) return false;
+      if (active.railOver) delete active.railOver.dataset.shortcutDropOver;
+      active.railOver = rail;
+      if (rail) rail.dataset.shortcutDropOver = "true";
       active.target = next;
       syncHighlights();
-      const snapshot = active;
-      setActiveDrag(old => old ? { ...old, target: snapshot.target } : old);
+      return true;
+    };
+
+    const refreshTarget = () => {
+      if (active && updateTarget()) {
+        const { target, railOver } = active;
+        setActiveDrag(old => old ? { ...old, target, overRail: !!railOver } : old);
+      }
     };
 
     const stopActive = (mode: "commit" | "cancel" | "cancel-held" | "escape" | "teardown") => {
@@ -383,6 +422,8 @@ export function useConversationFolderDrag({
       }
       lastTick = 0;
       previous.unsubscribeHost?.();
+      if (previous.rail) delete previous.rail.dataset.shortcutDropEligible;
+      if (previous.railOver) delete previous.railOver.dataset.shortcutDropOver;
       clearDropAttributes(container);
       delete document.documentElement.dataset.folderDragStatus;
       dragSelectLock("folder", false);
@@ -411,10 +452,15 @@ export function useConversationFolderDrag({
       if (!container.isConnected || container.closest("[hidden],[inert]")) return undefined;
       if (!session.row.isConnected || !container.contains(session.row) || session.row.closest("[hidden],[inert]")) return undefined;
       const host = latest.current.hosts.find(item => item.id === session.hostId);
-      if (!host || host.connection.state.status !== "online" || !host.connection.state.foldersAvailable) return undefined;
+      if (!host || host.connection !== session.connection) return undefined;
       const conversation = host.conversations.find(item => item.id === session.conversationId);
-      if (!conversation || conversation.parentId || conversation.archived) return undefined;
-      if (conversationFolderLookup(host.connection.state.conversationFolders)(conversation) !== session.currentFolderId) return undefined;
+      if (!conversation || conversation.archived) return undefined;
+      const folderValid = session.folderDrag && latest.current.folderDrag
+        && host.connection.state.status === "online" && host.connection.state.foldersAvailable
+        && conversationFolderLookup(host.connection.state.conversationFolders)(conversation) === session.currentFolderId;
+      const shortcutValid = session.shortcut && latest.current.shortcuts?.dropTarget()
+        && latest.current.shortcuts.pinState(host.connection, session.conversationId) !== undefined;
+      if (session.folderDrag ? !folderValid : !shortcutValid) return undefined;
       return host;
     };
 
@@ -424,28 +470,14 @@ export function useConversationFolderDrag({
         stopActive("cancel-held");
         return;
       }
-      const nextShowTempUnfiled = active.currentFolderId !== null
+      const nextShowTempUnfiled = active.folderDrag && active.currentFolderId !== null
         && !hasVisibleUnfiledSection(container, active.hostId, latest.current.hosts);
       let stateChanged = false;
       if (nextShowTempUnfiled !== active.showTempUnfiled) {
         active.showTempUnfiled = nextShowTempUnfiled;
         stateChanged = true;
       }
-      if (active.hasMoved) {
-        const nextTarget = resolveFolderDropTarget(
-          container,
-          active.x,
-          active.y,
-          active.hostId,
-          active.currentFolderId,
-          latest.current.hosts,
-          computeClipRect(active),
-        );
-        if (!sameTarget(active.target, nextTarget)) {
-          active.target = nextTarget;
-          stateChanged = true;
-        }
-      }
+      if (active.hasMoved && updateTarget()) stateChanged = true;
       syncHighlights();
       positionPreview();
       if (stateChanged && aliveRef.current) {
@@ -454,6 +486,7 @@ export function useConversationFolderDrag({
           ...old,
           showTempUnfiled: snapshot.showTempUnfiled,
           target: snapshot.target,
+          overRail: !!snapshot.railOver,
         } : old);
       }
     };
@@ -480,14 +513,14 @@ export function useConversationFolderDrag({
           if (direction !== 0) {
             const before = scroller.scrollTop;
             scroller.scrollTop += direction * elapsed * AUTO_SCROLL_SPEED_PX_PER_MS;
-            if (scroller.scrollTop !== before) updateTarget();
+            if (scroller.scrollTop !== before) refreshTarget();
           }
         }
       }
       frame = requestAnimationFrame(tick);
     };
 
-    const activate = () => {
+    const activate = (moved = false) => {
       const held = pending;
       cancelPending();
       if (!held || active || savingRef.current || !latest.current.enabled) return;
@@ -497,12 +530,17 @@ export function useConversationFolderDrag({
       if (Math.abs(held.row.getBoundingClientRect().top - held.rowTop) > FOLDER_DRAG_MOVE_CANCEL_PX) return;
 
       const host = latest.current.hosts.find(item => item.id === held.hostId);
-      if (!host || host.connection.state.status !== "online" || !host.connection.state.foldersAvailable) return;
+      if (!host || host.connection !== held.connection) return;
       const conversation = host.conversations.find(item => item.id === held.conversationId);
-      if (!conversation || conversation.parentId || conversation.archived) return;
+      if (!conversation || conversation.archived) return;
+      const folderDrag = held.folderDrag && latest.current.folderDrag
+        && host.connection.state.status === "online" && !!host.connection.state.foldersAvailable;
+      const rail = held.quickMouse && latest.current.shortcuts?.pinState(host.connection, conversation.id) !== undefined
+        ? latest.current.shortcuts?.dropTarget() ?? null : null;
+      if (!folderDrag && !rail) return;
 
       const currentFolderId = conversationFolderLookup(host.connection.state.conversationFolders)(conversation);
-      const showTempUnfiled = currentFolderId !== null && !hasVisibleUnfiledSection(container, host.id, latest.current.hosts);
+      const showTempUnfiled = folderDrag && currentFolderId !== null && !hasVisibleUnfiledSection(container, host.id, latest.current.hosts);
       const scroller = findFolderScrollContainer(container, held.row);
 
       const session: ActiveSession = {
@@ -518,21 +556,18 @@ export function useConversationFolderDrag({
         initialY: held.y,
         x: held.x,
         y: held.y,
-        hasMoved: false,
+        hasMoved: moved,
         buttonsReliable: held.buttonsReliable,
         showTempUnfiled,
         folders: host.connection.state.conversationFolders,
         target: undefined,
+        connection: host.connection,
+        folderDrag,
+        avatarSize: held.avatarSize,
+        shortcut: !!rail,
+        rail,
+        railOver: null,
       };
-      session.target = resolveFolderDropTarget(
-        container,
-        session.x,
-        session.y,
-        session.hostId,
-        session.currentFolderId,
-        latest.current.hosts,
-        computeClipRect(session),
-      );
       session.unsubscribeHost = host.connection.subscribe(() => {
         if (active !== session) return;
         if (!validateActiveHost(session)) {
@@ -546,6 +581,8 @@ export function useConversationFolderDrag({
       });
 
       active = session;
+      if (rail) rail.dataset.shortcutDropEligible = "true";
+      if (folderDrag || moved) updateTarget();
       suppressClickPointer = undefined;
       suppressClickUntil = Infinity;
       dragSelectLock("folder", true);
@@ -560,6 +597,11 @@ export function useConversationFolderDrag({
         currentFolderId: session.currentFolderId,
         target: session.target,
         showTempUnfiled: session.showTempUnfiled,
+        avatarSize: session.avatarSize,
+        shortcut: session.shortcut,
+        quickStart: moved,
+        overRail: !!session.railOver,
+        folderDrag: session.folderDrag,
         initialX: session.x,
         initialY: session.y,
       });
@@ -579,7 +621,7 @@ export function useConversationFolderDrag({
       if (target.hostId !== session.hostId || target.folderId === session.currentFolderId) return;
       if (savingRef.current) return;
       const host = latest.current.hosts.find(item => item.id === session.hostId);
-      if (!host || host.connection.state.status !== "online" || !host.connection.state.foldersAvailable) return;
+      if (!host || host.connection !== session.connection || host.connection.state.status !== "online" || !host.connection.state.foldersAvailable) return;
 
       savingRef.current = true;
       if (aliveRef.current) setError("");
@@ -622,7 +664,7 @@ export function useConversationFolderDrag({
       if (!isDesktopFolderDragViewport() || hasOpenModalDialog()) return;
       if (!(event.target instanceof Element)) return;
 
-      const avatar = event.target.closest<HTMLElement>("[data-folder-drag-avatar]");
+      const avatar = event.target.closest<HTMLElement>("[data-folder-drag-avatar],[data-shortcut-drag-avatar]");
       if (!avatar || !container.contains(avatar)) return;
       const row = avatar.closest<HTMLElement>(".conversation-row[data-conversation-id]");
       if (!row || !container.contains(row) || row.closest("[hidden],[inert]") || (row as HTMLButtonElement).disabled) return;
@@ -631,9 +673,15 @@ export function useConversationFolderDrag({
       const hostId = resolveElementHostId(row, latest.current.hosts);
       if (!hostId) return;
       const host = latest.current.hosts.find(item => item.id === hostId);
-      if (!host || host.connection.state.status !== "online" || !host.connection.state.foldersAvailable) return;
+      if (!host) return;
       const conversation = host.conversations.find(item => item.id === conversationId);
-      if (!conversation || conversation.parentId || conversation.archived) return;
+      if (!conversation || conversation.archived) return;
+      const folderDrag = latest.current.folderDrag && avatar.hasAttribute("data-folder-drag-avatar")
+        && !conversation.parentId && host.connection.state.status === "online" && !!host.connection.state.foldersAvailable;
+      const shortcut = latest.current.shortcuts;
+      const quickMouse = event.pointerType === "mouse" && !!shortcut
+        && (folderDrag || !!shortcut.dropTarget() && shortcut.pinState(host.connection, conversation.id) !== undefined);
+      if (!folderDrag && !quickMouse) return;
 
       pending = {
         pointerId: event.pointerId,
@@ -646,8 +694,12 @@ export function useConversationFolderDrag({
         hostId: host.id,
         conversationId: conversation.id,
         buttonsReliable: !!(event.buttons & 1),
+        connection: host.connection,
+        folderDrag,
+        quickMouse,
+        avatarSize: quickMouse ? avatar.querySelector<HTMLElement>(":scope > .profile-avatar")?.offsetWidth : undefined,
       };
-      timer = setTimeout(activate, FOLDER_DRAG_HOLD_MS);
+      if (folderDrag) timer = setTimeout(activate, FOLDER_DRAG_HOLD_MS);
     };
 
     const onPointerMove = (event: PointerEvent) => {
@@ -659,9 +711,9 @@ export function useConversationFolderDrag({
           return;
         }
         pending.buttonsReliable ||= !!(event.buttons & 1);
-        if (Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY) > FOLDER_DRAG_MOVE_CANCEL_PX) {
-          cancelPending();
-        }
+        const distance = Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY);
+        if (pending.quickMouse && distance >= SHORTCUT_DRAG_START_PX) activate(true);
+        else if (distance > FOLDER_DRAG_MOVE_CANCEL_PX) cancelPending();
         return;
       }
       if (!active || event.pointerId !== active.pointerId) return;
@@ -680,7 +732,7 @@ export function useConversationFolderDrag({
         active.hasMoved = true;
       }
       positionPreview();
-      if (active.hasMoved) updateTarget();
+      if (active.hasMoved) refreshTarget();
     };
 
     const onPointerUp = (event: PointerEvent) => {
@@ -698,7 +750,8 @@ export function useConversationFolderDrag({
       session.x = event.clientX;
       session.y = event.clientY;
       const shouldCommit = event.type === "pointerup" && session.hasMoved && !!validateActiveHost(session);
-      const finalTarget = shouldCommit
+      const pinShortcut = shouldCommit && railTarget(session) && latest.current.shortcuts;
+      const finalTarget = shouldCommit && !pinShortcut && session.folderDrag
         ? resolveFolderDropTarget(
           container,
           session.x,
@@ -710,7 +763,11 @@ export function useConversationFolderDrag({
         )
         : undefined;
       stopActive(event.type === "pointerup" ? "commit" : "cancel");
-      if (shouldCommit) commitDrop(session, finalTarget);
+      if (pinShortcut) {
+        void pinShortcut.setPinned(session.connection, session.conversationId, true).catch(() => {
+          if (aliveRef.current) setError(t("无法保存固定对话，请重试。"));
+        });
+      } else if (shouldCommit) commitDrop(session, finalTarget);
     };
 
     const onScroll = (event: Event) => {
@@ -720,7 +777,7 @@ export function useConversationFolderDrag({
           cancelPending();
         }
       }
-      if (active && active.hasMoved) updateTarget();
+      if (active && active.hasMoved) refreshTarget();
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -732,8 +789,9 @@ export function useConversationFolderDrag({
       if (active) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        const folderDrag = active.folderDrag;
         stopActive("escape");
-        if (aliveRef.current) setAnnouncement(t("已取消移动对话"));
+        if (aliveRef.current) setAnnouncement(folderDrag ? t("已取消移动对话") : "");
       }
     };
 

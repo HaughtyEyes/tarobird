@@ -1,3 +1,5 @@
+import { AvatarProvider, ConversationAvatar } from "./Avatar.js";
+import { DesktopConversationShortcutsContext } from "./desktop-conversation-shortcuts.js";
 import { useConversationBulk } from './ConversationBulkSelection.js';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpToLine, Check, ChevronDown, ChevronRight, Folder, FolderInput, Pencil, Pin, PinOff, Plus, X } from 'lucide-react';
@@ -108,6 +110,7 @@ export function FolderListOptions({ children, options, hosts, defaultConnection,
   const bulk = useConversationBulk();
   const trigger = useRef<HTMLElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const shortcuts = useContext(DesktopConversationShortcutsContext);
   const [manager, setManager] = useState<{ mode: 'single'; host: FolderHost } | { mode: 'cross'; defaultHostId?: string }>();
   const current = manager?.mode === 'single' ? hosts.find(host => host.connection === manager.host.connection) : undefined;
   const resolveHostId = useMemo(() => {
@@ -117,7 +120,9 @@ export function FolderListOptions({ children, options, hosts, defaultConnection,
   const { activeDrag, previewRef, error: dragError, clearError: clearDragError, announcement } = useConversationFolderDrag({
     root: listContainerRef,
     hosts,
-    enabled: visible && conversationDrag && !bulk?.active,
+    enabled: visible && (conversationDrag || !!shortcuts) && !bulk?.active,
+    folderDrag: conversationDrag,
+    shortcuts,
     scope: `${scope}:${combined}`,
   });
   useEffect(() => { setManager(undefined); }, [visible, scope, bulk?.active, combined]);
@@ -142,7 +147,17 @@ export function FolderListOptions({ children, options, hosts, defaultConnection,
     if (!host) return;
     setManager({ mode: 'single', host });
   } : undefined;
-  const dragHint = activeDrag ? folderDropHint(activeDrag.target) : undefined;
+  const dragHint = activeDrag?.overRail ? { status: "valid", label: t("固定到侧边栏") }
+    : activeDrag ? folderDropHint(activeDrag.target) : undefined;
+  const dragHost = activeDrag?.avatarSize ? hosts.find(host => host.id === activeDrag.hostId) : undefined;
+  const dragConversation = dragHost?.conversations.find(item => item.id === activeDrag?.conversationId);
+  const dragAvatar = dragHost && dragConversation && <AvatarProvider connection={dragHost.connection} conversations={dragHost.conversations}>
+    <ConversationAvatar conversation={dragConversation} size={activeDrag?.avatarSize}/>
+  </AvatarProvider>;
+  // Moving toward the rail starts over the source folder. Avoid flashing a
+  // large folder card there, but retain the long-press folder affordance.
+  const compactPreview = !!dragAvatar && !!activeDrag?.shortcut
+    && (!activeDrag.target || (activeDrag.quickStart && activeDrag.target.status === "same-folder"));
   const previewInitialPos = activeDrag ? clampDragPreviewPosition(activeDrag.initialX, activeDrag.initialY) : undefined;
   return <FolderHostIdContext.Provider value={resolveHostId}><UnfiledRenameProvider hosts={hosts} visible={visible} scope={scope}><SidebarListOptions containerRef={listContainerRef} options={options} visible={visible} disabled={bulk?.active} scope={scope} manageFolders={manageFolders}>
     {children}
@@ -152,9 +167,11 @@ export function FolderListOptions({ children, options, hosts, defaultConnection,
     {dragError && <div className="folder-drag-error" role="alert"><span>{dragError}</span><button type="button" className="icon-button" aria-label={t('关闭提示')} onClick={clearDragError}><X size={14}/></button></div>}
     <div className="folder-order-announcement" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
   </SidebarListOptions>
-    {activeDrag && dragHint && previewInitialPos && createPortal(<div ref={previewRef} className="folder-drag-preview" data-status={dragHint.status} aria-hidden="true" style={{ transform: `translate3d(${previewInitialPos.left}px, ${previewInitialPos.top}px, 0)` }}>
-      <div className="folder-drag-preview-title"><FolderInput size={14} aria-hidden="true"/><strong>{activeDrag.title}</strong></div>
-      <span className="folder-drag-status" data-status={dragHint.status}>{dragHint.label}</span>
+    {activeDrag && dragHint && previewInitialPos && createPortal(<div ref={previewRef} className={compactPreview ? "folder-drag-preview desktop-shortcut-drag-preview" : "folder-drag-preview"} data-status={dragHint.status} aria-hidden="true" style={{ transform: `translate3d(${previewInitialPos.left}px, ${previewInitialPos.top}px, 0)` }}>
+      {compactPreview ? dragAvatar : <>
+        <div className="folder-drag-preview-title">{dragAvatar ?? <FolderInput size={14} aria-hidden="true"/>}<strong>{activeDrag.title}</strong></div>
+        <span className="folder-drag-status" data-status={dragHint.status}>{dragHint.label}</span>
+      </>}
     </div>, document.body)}
     {visible && !bulk?.active && manager?.mode === 'single' && current && createPortal(<RuntimeHostContext.Provider value={current.name}><FolderManager connection={current.connection} conversations={current.conversations} initialView="manage" returnFocus={trigger} close={() => setManager(undefined)}/></RuntimeHostContext.Provider>, document.body)}
     {visible && !bulk?.active && manager?.mode === 'cross' && hosts.length > 0 && createPortal(<CrossHostFolderManager hosts={hosts} defaultHostId={manager.defaultHostId} returnFocus={trigger} close={() => setManager(undefined)}/>, document.body)}
