@@ -329,6 +329,7 @@ export const HOST_EN = {
   "Antigravity 旧版普通审批模式不支持 {0}。": "Legacy Antigravity Normal mode does not support {0}.",
   "/compact 仅支持 Claude、Kimi 与 DeepSeek 引擎。当前引擎不会执行本地上下文压缩；如需清空当前会话，请使用 /reset。": "/compact is only supported with the Claude, Kimi, and DeepSeek engines. The current engine does not run local context compaction; use /reset to clear this conversation.",
   "正在压缩会话上下文...": "Compacting session context...",
+  "这次没有压缩上下文。DeepSeek 没能生成有效的摘要，原有内容已保留。可以继续对话，有新内容后再试。": "DeepSeek couldn't produce a useful summary. Your context is unchanged. Keep chatting and try again after adding more content.",
   "上下文已压缩。": "Context compacted.",
   "这次没能压缩上下文，会话保持不变。如果想清空、重新开始，请发送 /reset。": "Couldn't compact the context this time; your conversation is unchanged. Send /reset if you want to start fresh.",
   "/ultrareview 仅支持 Claude 引擎（Opus 4.7+）。": "/ultrareview is only supported with the Claude engine (Opus 4.7+).",
