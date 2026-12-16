@@ -23,7 +23,7 @@ import { normalizeReplyColors, replyColorOptions } from "./reply-colors.js";
 import { LayoutDensityPicker } from "./LayoutDensityPicker.js";
 import { useBackAction } from "./back-navigation.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { AudioLines, Bell, Database, FolderOpen, Check, ChevronLeft, ChevronRight, Globe, Info, Keyboard, Link, Monitor, MonitorCog, Plus, Puzzle, QrCode, ScanLine, Settings2, ShieldCheck, Gauge, X } from "lucide-react";
+import { ArrowLeft, AudioLines, Bell, Database, FolderOpen, Check, ChevronLeft, ChevronRight, Globe, Info, Keyboard, Link, Monitor, MonitorCog, Plus, Puzzle, QrCode, ScanLine, Settings2, ShieldCheck, Gauge, X } from "lucide-react";
 import { KeyboardShortcutsSettings } from "./KeyboardShortcutsSettings.js";
 import { PluginsView } from "./PluginsPanel.js";
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from "./plugin-registry.js";
@@ -51,6 +51,7 @@ import { localeIntlTag, SUPPORTED_LANGUAGES, t, useLocale } from "./i18n.js";
 import type { Preferences } from "./storage.js";
 import { ambiguousDeviceName, deviceDisplayName, deviceRevokeScope } from "./device-presentation.js";
 import "./device-settings.css";
+import "./desktop-preferences.css";
 import { BotMessageGrants } from "./BotMessageGrants.js";
 import { AboutSettings, type AboutNavigationState } from "./AboutSettings.js";
 import { LoadBalancingSettings } from "./LoadBalancingSettings.js";
@@ -126,9 +127,11 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   const intentionalClose = useRef(false);
   const pluginsBackRef = useRef<(() => boolean) | null>(null);
   const dialog = useRef<HTMLDialogElement>(null), content = useRef<HTMLDivElement>(null), heading = useRef<HTMLHeadingElement>(null), header = useRef<HTMLElement>(null);
-  useDialogDrag(dialog, header, true);
   const phone = useSyncExternalStore(subscribePhone, phoneLayout);
-  const engineOverview = !singleSection && !phone && isDesktopDevice(nativePlatform());
+  // Keep one modal focus boundary and the mounted conversation behind it.
+  // A category opened on its own still uses the original secondary dialog.
+  const desktopPage = !singleSection && !phone && isDesktopDevice(nativePlatform());
+  useDialogDrag(dialog, header, !desktopPage);
   // A request for a category this build hides (Model quotas) opens the default one.
   const startSection: Section = startingSettingsSection(initialSection);
   const [section, setSection] = useState<Section>(startSection), [overview, setOverview] = useState(startSection === "general");
@@ -325,7 +328,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
     // Phone pages are titled in the header; returning to categories focuses the
     // row just left. Desktop pages are titled by their first h3 only: nested
     // sections (app lock, updates) keep their own h3.
-    const target = page ? heading.current : overview && phone ? dialog.current?.querySelector<HTMLElement>(`.settings-navigation [data-section="${section}"]`) : content.current?.querySelector<HTMLElement>(":scope > section:not([hidden]) > h3, :scope > section:not([hidden]) .engine-toolbar > h3");
+    const target = page ? heading.current : overview && phone ? dialog.current?.querySelector<HTMLElement>(`.settings-navigation [data-section="${section}"]`) : content.current?.querySelector<HTMLElement>(":scope > section:not([hidden]) > h3, :scope > section:not([hidden]) .engine-toolbar > h3, :scope > section:not([hidden]) .quota-toolbar > h3");
     if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); if (target.tagName === "BUTTON") target.removeAttribute("tabindex"); }
   }, [overview, section]);
   const feedbackNode = useRef<HTMLParagraphElement>(null);
@@ -425,7 +428,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
       <div><dt>{t("设备 ID")}</dt><dd><code>…{idTail(device.id)}</code></dd></div>
     </dl>;
   };
-  return <>{initialPairingStep === undefined && <dialog ref={dialog} className={`preferences-dialog is-movable ${overview ? "settings-overview" : "settings-detail"}${singleSection ? " preferences-single-section" : ""}`} aria-label={backLabel && !overview ? pageTitle : t("设置")} onClose={(event) => {
+  return <>{initialPairingStep === undefined && <dialog ref={dialog} className={`preferences-dialog ${desktopPage ? "desktop-preferences" : "is-movable"} ${overview ? "settings-overview" : "settings-detail"}${singleSection ? " preferences-single-section" : ""}`} aria-label={backLabel && !overview ? pageTitle : t("设置")} onClose={(event) => {
     if (event.target !== event.currentTarget || intentionalClose.current || event.currentTarget.open) return;
     // A repeated Escape can close a dialog without firing cancel; unwind sub-views first.
     if (aboutActive && aboutBackRef.current?.()) {
@@ -440,8 +443,14 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
     if (event.target !== event.currentTarget) return;
     event.preventDefault(); if (scan) setScan(false); else goBack();
   }}>
-    {/* Keep one button mounted across rotation; CSS places desktop Close last. */}
-    <header ref={header} className="preferences-header"><button className={`icon-button${phone ? " settings-back" : ""}`} aria-label={headerBackLabel} disabled={busy || settingsBusy} onClick={phone ? goBack : requestClose}>{phone || backLabel ? <ChevronLeft size={24}/> : <X size={20}/>}</button><h2 ref={heading}>{headerTitle}</h2></header>
+    {desktopPage && <div className="settings-titlebar" aria-hidden="true" data-tauri-drag-region=""/>}
+    <header ref={header} className="preferences-header">
+      <button type="button" className={desktopPage ? "settings-return" : phone ? "icon-button settings-back" : "icon-button"}
+        aria-label={headerBackLabel} disabled={busy || settingsBusy} onClick={phone ? goBack : requestClose}>
+        {desktopPage ? <><ArrowLeft size={17} aria-hidden="true"/>{backLabel ?? t("返回应用")}</> : phone || backLabel ? <ChevronLeft size={24}/> : <X size={20}/>}
+      </button>
+      {!desktopPage && <h2 ref={heading}>{headerTitle}</h2>}
+    </header>
     <div className="preferences-body">
       {!singleSection && <nav className="settings-navigation" aria-label={t("设置分类")}>
         {sections.map(({ id, title, detail, icon: Icon }) => <button key={id} type="button" data-section={id} disabled={busy || settingsBusy} aria-current={!phone && section === id ? "page" : undefined} onClick={() => select(id)}><Icon size={20}/><span><strong>{title}</strong><small>{detail}</small></span>{((id === "notifications" && notificationDirty) || (id === "devices" && deviceDirty) || (id === "botMessages" && messageGrantsDirty) || (id === "voice" && voiceDirty) || (id === "backups" && backupDirty) || (id === "engines" && engineDirty)) && <span role="img" className="settings-unsaved-dot" aria-label={t("有未保存的修改")}/>}<ChevronRight className="settings-chevron" size={17}/></button>)}
@@ -477,9 +486,9 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
           <details className="network-settings-help"><summary>{t("第一次连接，应该从哪里开始？")}</summary><p>{t("新手机或电脑：点击「添加设备」展示二维码，让新设备扫码，再输入新设备上的 8 位配对码确认。")}</p><p>{t("外出时需要访问主机：到「连接状态与线路」配置可用的 VPS 中转或 Tailscale。填写地址不会自动部署服务器和隧道。")}</p></details>
           <LoadBalancingSettings value={preferences.loadBalancing} onChange={loadBalancing => update({ ...preferences, loadBalancing })} active={section === "network" && (!phone || !overview)}/>
         </section>
-        <section hidden={section !== "engines"} aria-label={t("引擎程序")}>{!engineOverview && <h3>{t("引擎程序")}</h3>}<EngineSettings overview={engineOverview} key={connection.identity.hubPublicKey} connection={connection} active={section === "engines" && (!phone || !overview)} onDirty={setEngineDirty} onBusy={setEngineBusy}/></section>
+        <section hidden={section !== "engines"} aria-label={t("引擎程序")}>{!desktopPage && <h3>{t("引擎程序")}</h3>}<EngineSettings overview={desktopPage} key={connection.identity.hubPublicKey} connection={connection} active={section === "engines" && (!phone || !overview)} onDirty={setEngineDirty} onBusy={setEngineBusy}/></section>
         {!phone && <section hidden={section !== "shortcuts"} aria-label={t("快捷键")}><h3>{t("快捷键")}</h3><KeyboardShortcutsSettings active={section === "shortcuts" && !overview}/></section>}
-        {quotaPage && <section hidden={section !== "quota"} aria-label={t("模型额度")}><h3>{t("模型额度")}</h3><EngineQuota key={connection.identity.hubPublicKey} connection={connection} active={section === "quota" && (!phone || !overview)}/></section>}
+        {quotaPage && <section hidden={section !== "quota"} aria-label={t("模型额度")}>{!desktopPage && <h3>{t("模型额度")}</h3>}<EngineQuota desktopPage={desktopPage} key={connection.identity.hubPublicKey} connection={connection} active={section === "quota" && (!phone || !overview)}/></section>}
         <section hidden={section !== "workbench"} aria-label={t("工作台文件")}><h3>{t("工作台文件")}</h3><WorkbenchLibrary connection={connection} active={section === "workbench" && (!phone || !overview)} onBusy={setLibraryBusy} onOpened={close} openLocalFile={openWorkbenchFile}/></section>
         <section hidden={section !== "plugins"} aria-label={t("插件市场")}><h3>{t("插件市场")}</h3><PluginsView platform={phone ? "phone" : "desktop"} registry={getPluginRegistry(DEVICE_PLUGIN_SCOPE)} connection={connection} backActionRef={pluginsBackRef} onOpenContribution={onOpenPluginContribution ? (pluginId, contributionId, kind, title) => { close(); onOpenPluginContribution(pluginId, contributionId, kind, title); } : undefined}/></section>
         <section hidden={section !== "backups"} aria-label={t("数据与备份")}><h3>{t("数据与备份")}</h3><BackupSettings key={connection.identity.hubPublicKey} connection={connection} active={section === "backups" && (!phone || !overview)} onDirty={setBackupDirty} onBusy={setBackupBusy}/></section>

@@ -602,7 +602,13 @@ test("upgraded App negotiates currency balances for DeepSeek and displays Pi pro
     await expect(dsh).toContainText("赠送余额");
     await expect(dsh).toContainText("5.25 CNY");
     const overview = panel.getByRole("region", { name: "全部 Bot 的额度" });
-    await expect(overview).toContainText("DeepSeek Bot 没有百分比窗口");
+    const balance = overview.locator(".quota-group").filter({ hasText: "无百分比额度" });
+    await balance.getByRole("button", { name: /^无百分比额度/ }).click();
+    const wallet = balance.locator(".quota-group-item");
+    await expect(wallet).toContainText("DeepSeek Bot");
+    await expect(overview.locator(".quota-overview-pct")).toHaveCount(0);
+    await wallet.click();
+    await expect(dsh).toBeInViewport();
     await expect(overview.getByRole("button", { name: "读取", exact: true })).toHaveCount(0);
 
     const pi = panel.getByRole("region", { name: "Pi Bot · Pi", exact: true });
@@ -742,7 +748,7 @@ test("offline Bot with cached reading keeps Refresh disabled and cached cards ap
   } finally { await f.close(); }
 });
 
-test("overview: every Bot on one table, least left first, numbers only, unreadable Bots named in one row", async ({ page }, info) => {
+test("overview lists tightest quotas first and separates Bots without percentages", async ({ page }, info) => {
   const f = await fixture(page);
   try {
     await f.open(); const panel = page.locator(".engine-quota:visible");
@@ -758,7 +764,11 @@ test("overview: every Bot on one table, least left first, numbers only, unreadab
     expect([...values].sort((a, b) => a - b)).toEqual(values);
     await expect(overview.getByRole("button", { name: /^Codex（Coding Bot、Review Bot）：.*剩余 0%$/ })).toBeVisible();
     // Bots without a percent reading are named together, not given empty rows.
-    await expect(overview.locator(".quota-overview-row.is-other")).toContainText("Research Bot");
+    const unsupported = overview.locator(".quota-group").filter({ hasText: "暂不支持" });
+    await expect(unsupported.getByRole("button", { name: /^暂不支持/ })).toHaveAttribute("aria-expanded", "false");
+    await unsupported.getByRole("button", { name: /^暂不支持/ }).click();
+    await expect(unsupported.locator(".quota-group-item")).toContainText("Research Bot");
+    await expect(unsupported.locator(".quota-overview-pct")).toHaveCount(0);
     // The row opens the account card of the Bot whose reading it shows: Review Bot (0%), not Coding Bot, which sorts first.
     await page.evaluate(() => { const w = window as unknown as { jumps: string[] }; w.jumps = []; const scroll = Element.prototype.scrollIntoView;
       Element.prototype.scrollIntoView = function (this: Element, ...args: Parameters<Element["scrollIntoView"]>) { w.jumps.push(this.getAttribute("aria-label") ?? ""); return scroll.apply(this, args); }; });
@@ -797,7 +807,7 @@ test("overview keeps one row per model: every Bot of an engine shares it and sho
     await f.open();
     const overview = page.locator(".engine-quota:visible").getByRole("region", { name: "全部 Bot 的额度", exact: true });
     const rows = overview.locator("button.quota-overview-row");
-    await expect(overview.locator(".quota-overview-cols span").first()).toHaveText("模型");
+    await expect(overview.locator(".quota-overview-cols span")).toHaveText(["引擎与 Bot", "剩余额度", "重置时间"]);
     // Review Bot is over its limit, so the Codex row says 0%.
     await expect(overview.getByRole("button", { name: /^Codex（Coding Bot、Night Bot、Ops Bot、Review Bot）：.*剩余 0%$/ })).toBeVisible();
     await expect(overview.getByRole("button", { name: /^Claude Code（Opus Bot）：.*剩余 30%$/ })).toBeVisible();
@@ -855,5 +865,32 @@ test("quota overview marks the last reading after a refresh failure", async ({ p
     await expect(row).toHaveAttribute("data-stale", "true");
     await expect(row).toHaveAccessibleName(/上次读数/);
     await expect(row.locator(".quota-overview-pct")).toContainText("62%");
+  } finally { await f.close(); }
+});
+
+test("desktop settings keep the original navigation and fill the window without loading quotas early", async ({ page }) => {
+  const f = await fixture(page);
+  try {
+    await f.openSettings();
+    const panel = page.locator("dialog.desktop-preferences[open]");
+    const navigation = panel.getByRole("navigation", { name: "设置分类" });
+    await expect(panel.locator(".settings-return")).toHaveText("返回应用");
+    await expect(navigation.getByRole("searchbox")).toHaveCount(0);
+    const ids = await navigation.locator("button[data-section]").evaluateAll(buttons => buttons.map(b => b.getAttribute("data-section")));
+    expect(ids.filter(id => id !== "cloudAccount")).toEqual(["general", "shortcuts", "engines", "quota", "network",
+      "workbench", "plugins", "backups", "voice", "notifications", "devices", "botMessages", "about"]);
+    expect(f.requests()).toBe(0);
+    await navigation.locator('[data-section="quota"]').click();
+    await expect(panel.locator(".quota-toolbar h3")).toBeFocused();
+    await expect(panel.locator(".quota-overview-pct").first()).toBeVisible();
+    expect(f.requests()).toBeGreaterThan(0);
+    for (const width of [1360, 920, 761]) {
+      await page.setViewportSize({ width, height: 700 });
+      await expect.poll(() => panel.boundingBox()).toEqual({ x: 0, y: 0, width, height: 700 });
+      const columns = panel.locator(".quota-overview-bot strong, .quota-overview-window, .quota-overview-age, .quota-overview-reset, .settings-content");
+      expect(await columns.evaluateAll(items => items.every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+    }
+    await panel.locator(".settings-return").click();
+    await expect(panel).toHaveCount(0);
   } finally { await f.close(); }
 });

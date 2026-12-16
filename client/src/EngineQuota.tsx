@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { Info, LoaderCircle, RefreshCw } from "lucide-react";
+import { ChevronRight, Info, LoaderCircle, Monitor, RefreshCw } from "lucide-react";
 import { quotaReadingExpired, type QuotaAuthMode, type QuotaConstraint, type QuotaEngine, type QuotaPool, type QuotaReason, type QuotaScope, type QuotaSnapshot, type QuotaWindow } from "../../src/client-protocol/engine-quota.js";
 import type { HubConnection } from "./connection.js";
 import { RuntimeHostContext } from "./RuntimeHost.js";
@@ -8,6 +8,8 @@ import { MAX_CONCURRENT_QUOTA_REFRESH, useEngineQuota } from "./use-engine-quota
 import { formatQuotaWindowLabel, formatResetCountdown, groupQuotaScopesByAccount, quotaRefreshAfter, quotaScopeCanRead, shouldShowQuotaPoolHeading } from "./quota-ui.js";
 import { QUOTA_SHOWN_FOR_MS, quotaReadingAgeLabel, usageTone } from "./usage-readings.js";
 import { localeIntlTag, t, useLocale } from "./i18n.js";
+import { BrandIcon } from "./BotName.js";
+import { resolveModelBrand } from "./model-brand.js";
 import "./engine-quota.css";
 
 const engines: Record<QuotaEngine, string> = {
@@ -153,7 +155,7 @@ function claudePools(scope: QuotaScope, model: string): { fable: boolean; pools:
  *  reset and age, so it never says more is left than any of its Bots has. Rows with the least left come first; Bots
  *  without a percent window are only named. */
 function overviewRows(scopes: readonly QuotaScope[], labels: ReadonlyMap<string, string>, models: ReadonlyMap<string, string>) {
-  const rows = new Map<string, OverviewRow>(), unread: { scope: QuotaScope; names: string[] }[] = [], login: string[] = [], unsupported: string[] = [], nonPercent: string[] = [];
+  const rows = new Map<string, OverviewRow>(), unread: { scope: QuotaScope; names: string[] }[] = [], login: QuotaScope[] = [], unsupported: QuotaScope[] = [], nonPercent: QuotaScope[] = [];
   for (const scope of scopes) {
     let best: { left: number; window: string; resetsAt?: string } | undefined;
     const claude = scope.engine === "claude" ? claudePools(scope, models.get(scope.id) ?? "") : undefined;
@@ -167,9 +169,9 @@ function overviewRows(scopes: readonly QuotaScope[], labels: ReadonlyMap<string,
     // The Host sends one scope per Bot. botIds also contains every verified account peer.
     const name = labels.get(scope.id) ?? scope.label;
     if (!best) {
-      if (scope.state === "login_required") login.push(name);
-      else if (scope.state === "unsupported" || scope.capability.mode === "unsupported") unsupported.push(name);
-      else if (scope.state === "ready" || scope.state === "stale") nonPercent.push(name);
+      if (scope.state === "login_required") login.push(scope);
+      else if (scope.state === "unsupported" || scope.capability.mode === "unsupported") unsupported.push(scope);
+      else if (scope.state === "ready" || scope.state === "stale") nonPercent.push(scope);
       else unread.push({ scope, names: [name] });
       continue;
     }
@@ -188,7 +190,45 @@ function overviewRows(scopes: readonly QuotaScope[], labels: ReadonlyMap<string,
   return { rows: list, unread, login, unsupported, nonPercent };
 }
 
-export function EngineQuota({ connection, active }: { connection: HubConnection; active: boolean }) {
+function QuotaMark({ engine }: { engine: QuotaEngine }) {
+  const brand = resolveModelBrand({ engine })?.brand;
+  return brand ? <span className="quota-mark" data-model-brand={brand}><BrandIcon brand={brand}/></span> : null;
+}
+
+type OtherGroup = { id: string; title: string; scopes: QuotaScope[] };
+
+function OtherQuotaGroup({ group, botName, jumpTo, read }: {
+  group: OtherGroup; botName: (scope: QuotaScope) => string; jumpTo: (scope: QuotaScope) => void;
+  read?: { disabled: boolean; run: () => void };
+}) {
+  const [open, setOpen] = useState(group.id === "unread");
+  const [all, setAll] = useState(false);
+  const more = group.scopes.length - 1;
+  return <div className="quota-group">
+    <div className="quota-group-heading">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRight aria-hidden="true" size={15}/>{group.title}<span>{group.scopes.length}</span>
+      </button>
+      {read && <button type="button" className="quota-group-read" disabled={read.disabled} onClick={read.run}>{t("读取")}</button>}
+    </div>
+    {open && <div className="quota-group-items">
+      {(all ? group.scopes : group.scopes.slice(0, 1)).map(scope => {
+        const label = botName(scope);
+        const reason = scope.reason ?? scope.capability.reason;
+        return <button className="quota-group-item" type="button" key={scope.id} onClick={() => jumpTo(scope)}>
+          <QuotaMark engine={scope.engine}/><strong>{engines[scope.engine]}</strong>
+          <span className="quota-group-name">{label}</span><ChevronRight size={15} aria-hidden="true"/>
+          {reason && <small>{reason === "scope_unverifiable" ? t("无法核实账号，已隐藏未确认的额度。") : reasonText(reason, scope.engine, scope.authMode)}</small>}
+        </button>;
+      })}
+      {more > 0 && <button type="button" className="quota-group-more" aria-expanded={all} onClick={() => setAll(!all)}>
+        {all ? t("收起列表") : t("查看其余 {0} 个 Bot", more)}<ChevronRight size={14} aria-hidden="true"/>
+      </button>}
+    </div>}
+  </div>;
+}
+
+export function EngineQuota({ connection, active, desktopPage = false }: { connection: HubConnection; active: boolean; desktopPage?: boolean }) {
   const locale = useLocale(), host = useContext(RuntimeHostContext);
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
   const owner = state.user?.role === "owner" && !connection.isReadOnly, online = state.status === "online", supported = state.engineQuotaAvailable === true, unsupported = state.engineQuotaAvailable === false;
@@ -208,8 +248,15 @@ export function EngineQuota({ connection, active }: { connection: HubConnection;
   if (!owner) return null;
 
   const botLabels = new Map(state.bots.map(bot => [bot.id, bot.name]));
+  const botName = (scope: QuotaScope) => botLabels.get(scope.id) ?? scope.label;
   const cards = quota.directory ? groupQuotaScopesByAccount(quota.directory.scopes, { now, botLabels }) : [];
   const overview = quota.directory ? overviewRows(quota.directory.scopes, botLabels, new Map(state.bots.map(bot => [bot.id, bot.model]))) : undefined;
+  const groups: OtherGroup[] = desktopPage && overview ? [
+    { id: "unread", title: t("暂无读数"), scopes: overview.unread.map(item => item.scope) },
+    { id: "login", title: t("需要登录"), scopes: overview.login },
+    { id: "balance", title: t("无百分比额度"), scopes: overview.nonPercent },
+    { id: "unsupported", title: t("暂不支持"), scopes: overview.unsupported },
+  ].filter(group => group.scopes.length > 0) : [];
   const cardOf = new Map(cards.flatMap((card, index) => card.scopes.map(item => [item.id, index] as const)));
   const jumpTo = (scope: QuotaScope) => { const index = cardOf.get(scope.id); if (index !== undefined) document.getElementById(`quota-card-${index}`)?.scrollIntoView({ block: "start", behavior: "smooth" }); };
   const cardScopes = (scope: QuotaScope) => cards[cardOf.get(scope.id) ?? -1]?.scopes ?? [scope];
@@ -239,24 +286,37 @@ export function EngineQuota({ connection, active }: { connection: HubConnection;
     }
   };
 
+  const readDisabled = !online || !supported || quota.loading || quota.busy.length > 0;
+  const refresh = <button type="button" className="secondary" title={t("读取每张卡片的最新额度；不会发送模型消息。")} disabled={readDisabled} onClick={() => void quota.readDirectory(undefined, true)}>
+    <RefreshCw size={14} aria-hidden="true"/>{t("刷新全部")}
+  </button>;
   return <div className="engine-quota">
+    {desktopPage ? <>
+      <div className="quota-toolbar">
+        <h3>{t("模型额度")}</h3>
+        {host && <span className="engine-host muted"><Monitor size={15} aria-hidden="true"/><span title={host}>{host}</span></span>}
+        {refresh}
+      </div>
+      <p className="quota-intro muted">{t("按引擎显示剩余比例最低的额度，点击查看对应账号。")}</p>
+    </> : <>
     <SettingsGroupHeading scope="host" host={host}>{t("原生模型额度")}</SettingsGroupHeading>
     <p className="settings-note muted">{t("按账号展示原生额度；确认同一账号的多个 Bot 会合并展示，无法确认时分开显示。这里不是消息用量统计。")}</p>
+    </>}
     {!online && <p className="quota-notice" role="status">{t("连接已断开，仅保留上次读数。恢复后重新核对。")}</p>}
     {unsupported ? <p role="status">{t("请更新主机以查看模型额度。")}</p> : <>
-      <div className="quota-toolbar">
-        <button type="button" className="secondary" title={t("读取每张卡片的最新额度；不会发送模型消息。")} disabled={!online || !supported || quota.loading || quota.busy.length > 0} onClick={() => void quota.readDirectory(undefined, true)}>
-          <RefreshCw size={14} aria-hidden="true"/>{t("刷新全部")}
-        </button>
+      {!desktopPage && <div className="quota-toolbar">
+        {refresh}
         <small>{oldest ? t("上次读数 · {0}", quotaReadingAgeLabel(oldest, now, locale)) : t("显示上次读数；点「刷新全部」读取最新额度。")}</small>
-      </div>
+      </div>}
       {quota.loading && <p role="status"><LoaderCircle size={14} className="spin" aria-hidden="true"/> {t("正在读取…")}</p>}
       {quota.error && <p className="quota-notice" role="alert">{quota.error === "permission" ? t("额度查看权限已变化，旧数据已清除。请重新连接后核对。") : quota.error === "upgrade" ? t("请更新主机以查看模型额度。") : t("未能读取额度列表，请重新读取。保留的读数不代表当前余额。")}</p>}
       {quota.notice === "changed" && <p className="quota-notice" role="status">{t("Bot 或授权配置已变化，已重新读取列表。请核对后再刷新。")}</p>}
       {quota.directory?.truncated && <p className="quota-notice" role="status">{t("主机只返回了部分 Bot 的额度状态。")}</p>}
       {quota.directory && !cards.length && <p role="status">{t("当前主机还没有可展示额度的 Bot。")}</p>}
       {overview && (overview.rows.length > 0 || overview.unread.length + overview.login.length + overview.unsupported.length + overview.nonPercent.length > 0) && <section className="quota-overview" aria-label={t("全部 Bot 的额度")}>
-        <div className="quota-overview-cols" aria-hidden="true"><span>{t("模型")}</span><span>{t("最紧的窗口")}</span><span/><span>{t("剩余")}</span><span>{t("重置")}</span></div>
+        {desktopPage ? overview.rows.length > 0 && <div className="quota-overview-cols" aria-hidden="true">
+          <span>{t("引擎与 Bot")}</span><span>{t("剩余额度")}</span><span>{t("重置时间")}</span>
+        </div> : <div className="quota-overview-cols" aria-hidden="true"><span>{t("模型")}</span><span>{t("最紧的窗口")}</span><span/><span>{t("剩余")}</span><span>{t("重置")}</span></div>}
         {overview.rows.map(row => {
           const old = rowStale(row.source), tone = old ? undefined : usageTone(row.left), names = row.names.join("、");
           const title = row.fable ? `${engines[row.engine]} · Fable` : engines[row.engine];
@@ -264,23 +324,38 @@ export function EngineQuota({ connection, active }: { connection: HubConnection;
           // Opens the account card of the Bot whose reading the row shows.
           return <button type="button" key={row.key} className="quota-overview-row" data-stale={old || undefined} onClick={() => jumpTo(row.source)}
             aria-label={old ? t("上次读数：{0}", label) : label}>
+            {desktopPage && <QuotaMark engine={row.engine}/>}
             <span className="quota-overview-bot"><strong>{title}</strong><small title={names}>{names}</small></span>
-            <span className="quota-overview-window">{old && <>{rowAge([row.source]) ?? t("待更新")} · </>}{row.window}</span>
+            {desktopPage ? <span className="quota-overview-value">
+              <span className="quota-overview-pct" data-tone={tone}>{formatNumber(row.left)}%</span>
+              <span className="quota-overview-window">{row.window}</span>
+            </span> : <span className="quota-overview-window">{old && <>{rowAge([row.source]) ?? t("待更新")} · </>}{row.window}</span>}
             <span className="quota-meter" aria-hidden="true"><span data-tone={tone} style={{ width: `${row.left}%` }}/></span>
-            <span className="quota-overview-pct" data-tone={tone}>{formatNumber(row.left)}%</span>
-            <span className="quota-overview-reset">{row.resetsAt ? formatResetCountdown(row.resetsAt, now).text : ""}</span>
+            {!desktopPage && <span className="quota-overview-pct" data-tone={tone}>{formatNumber(row.left)}%</span>}
+            <span className="quota-overview-reset">{row.resetsAt ? formatResetCountdown(row.resetsAt, now).text : desktopPage ? "—" : ""}</span>
+            {desktopPage && <>
+              <small className="quota-overview-age">{row.source.observedAt
+                ? t("上次读取 · {0}", quotaReadingAgeLabel(row.source.observedAt, now, locale))
+                : t("尚无数据")}</small>
+              <ChevronRight className="quota-open" size={16} aria-hidden="true"/>
+            </>}
           </button>;
         })}
-        {overview.unread.length + overview.login.length + overview.unsupported.length + overview.nonPercent.length > 0 && <div className="quota-overview-row is-other">
+        {desktopPage ? groups.length > 0 && <div className="quota-other">
+          <h4>{t("其他 Bot")}</h4>
+          {groups.map(group => <OtherQuotaGroup key={group.id} group={group} botName={botName} jumpTo={jumpTo}
+            read={group.id === "unread" && unreadTargets.length > 0 ? { disabled: readDisabled, run: () => void readUnread() } : undefined}/>)}
+        </div> : overview.unread.length + overview.login.length + overview.unsupported.length + overview.nonPercent.length > 0 && <div className="quota-overview-row is-other">
           <span>{[
-            overview.nonPercent.length ? t("{0} 没有百分比窗口", overview.nonPercent.join("、")) : "",
+            overview.nonPercent.length ? t("{0} 没有百分比窗口", overview.nonPercent.map(botName).join("、")) : "",
             overview.unread.length ? t("{0} 还没读到", overview.unread.flatMap(item => item.names).join("、")) : "",
-            overview.login.length ? t("{0} 需要登录", overview.login.join("、")) : "",
-            overview.unsupported.length ? t("{0} 不支持", overview.unsupported.join("、")) : "",
+            overview.login.length ? t("{0} 需要登录", overview.login.map(botName).join("、")) : "",
+            overview.unsupported.length ? t("{0} 不支持", overview.unsupported.map(botName).join("、")) : "",
           ].filter(Boolean).join(" · ")}</span>
-          {unreadTargets.length > 0 && <button type="button" className="secondary" disabled={!online || !supported || quota.loading || quota.busy.length > 0} onClick={() => void readUnread()}>{t("读取")}</button>}
+          {unreadTargets.length > 0 && <button type="button" className="secondary" disabled={readDisabled} onClick={() => void readUnread()}>{t("读取")}</button>}
         </div>}
       </section>}
+      {desktopPage && cards.length > 0 && <h4 className="quota-detail-title">{t("账号明细")}</h4>}
       <div className="quota-list">{cards.map((card, cardIndex) => {
         const scope = card.primary;
         const cardError = card.scopes.some(item => !!quota.errors[item.id]);

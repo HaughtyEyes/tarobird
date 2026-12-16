@@ -225,11 +225,16 @@ export function quotaViewNextChangeAt(view: QuotaView): number {
 export function quotaReadingAgeLabel(observedAt: string, now: number, locale: Locale): string {
   const ageMs = Math.max(0, now - Date.parse(observedAt));
   const mins = Math.floor(ageMs / 60_000);
+  const hours = Math.floor(mins / 60), days = Math.floor(hours / 24);
+  if (locale === "ja") {
+    if (mins < 1) return "たった今";
+    if (mins < 60) return `${mins} 分前`;
+    if (hours < 24) return `${hours} 時間前`;
+    return `${days} 日前`;
+  }
   if (mins < 1) return locale === "zh" ? "刚刚" : "just now";
   if (mins < 60) return locale === "zh" ? `${mins} 分钟前` : `${mins} min ago`;
-  const hours = Math.floor(mins / 60);
   if (hours < 24) return locale === "zh" ? `${hours} 小时前` : `${hours} hr ago`;
-  const days = Math.floor(hours / 24);
   return locale === "zh" ? `${days} 天前` : days === 1 ? "1 day ago" : `${days} days ago`;
 }
 
