@@ -552,7 +552,12 @@ test("desktop rail shortcuts keep the directory intact through mouse drag, scrol
     await shortcut.click();
     await expect(shortcut).toHaveAttribute("aria-current", "page");
     await expect(workspace(page).getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
-    await desktopAction(page, shortcut, "取消固定", true);
+    await shortcut.press("Shift+F10");
+    const unpin = menu(page).getByRole("menuitem", { name: "取消固定", exact: true });
+    await expect(unpin).toBeVisible();
+    await expect(unpin.locator("svg")).toHaveCount(0);
+    await unpin.press("Enter");
+    await expect(menu(page)).toHaveCount(0);
     await expect(shortcut).toHaveCount(0);
     await expect(row).toBeVisible();
     await expect(rail.locator(".desktop-rail-shortcut")).toHaveCount(10);

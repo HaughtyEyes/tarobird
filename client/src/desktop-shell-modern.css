@@ -352,6 +352,18 @@
     font-size: 9.7px;
   }
 
+  /* Leave the long TeamWork label at its original size. Keep the button height
+     stable so larger labels do not take space away from pinned conversations. */
+  :root:is([data-window-chrome=mac-overlay],[data-window-chrome=windows-overlay])[data-desktop-layout=modern] .desktop-rail-item:not(.desktop-rail-teamwork) {
+    font-size: 11px;
+    line-height: 14px;
+    padding: 5.25px 0;
+  }
+
+  :root[data-window-chrome=windows-overlay][data-desktop-layout=modern]:lang(zh) .desktop-rail-item:not(.desktop-rail-teamwork) {
+    font-size: 12px;
+  }
+
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item > svg {
     flex: none;
   }

@@ -1,5 +1,4 @@
 import { useContext, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { PanelLeftClose } from "lucide-react";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { AvatarProvider, ConversationAvatar } from "./Avatar.js";
 import { DesktopMenu } from "./DesktopMenu.js";
@@ -103,7 +102,7 @@ export function DesktopConversationShortcutList({ shortcuts, currentHostId, curr
           if (next instanceof HTMLElement && next.isConnected) next.focus({ preventScroll: true });
           else nav?.querySelector<HTMLElement>(".desktop-rail-item[aria-pressed=true], .desktop-rail-settings")?.focus({ preventScroll: true });
         }).catch(() => undefined);
-      }}><PanelLeftClose size={16}/>{t("取消固定")}</button>
+      }}>{t("取消固定")}</button>
     </DesktopMenu>}
   </div>;
 }
