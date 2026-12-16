@@ -2100,6 +2100,42 @@
           "fingerprint": "bd2f50cdb07ee625d3fea02ab6b9962b829ac4a4a09f2dbd6015601e796fa100"
         }
       ]
+    },
+    {
+      "path": "README.md",
+      "sha256": "15c37eaddea57c0ad4c18c63a1c2cf8b7de2ba4415095b4949cd6080b0f1f71f",
+      "reviewer": "codex",
+      "note": "Owner-designated public TaroBird contact, verified against the public project contact in the GitHub profile.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.ja.md",
+      "sha256": "02636cbecce1439205d1c33b18f52c105cb9b16e3a9a2c14e436b04d3d11297d",
+      "reviewer": "codex",
+      "note": "Owner-designated public TaroBird contact, verified against the public project contact in the GitHub profile.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.zh-CN.md",
+      "sha256": "3f9b1afd10eddb8462142509b27593404099fd42b057c42967a73bc6931e40fd",
+      "reviewer": "codex",
+      "note": "Owner-designated public TaroBird contact, verified against the public project contact in the GitHub profile.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
     }
   ]
 }
