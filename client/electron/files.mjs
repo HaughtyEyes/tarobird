@@ -33,7 +33,20 @@ export class DesktopFiles {
     const checked = schemas[command]?.safeParse(input);
     if (!checked?.success) throw new Error('invalid_desktop_file_args');
     if (!active()) throw new Error('native_document_retired');
-    const args = checked.data;
+    // Only a short error message crosses native IPC. Normalize filesystem codes
+    // here, before the OS code is lost and a path could enter the renderer.
+    try { return await this.#perform(command, checked.data, active); }
+    catch (error) {
+      if (!command.startsWith('desktop_save_') || !error?.code) throw error;
+      switch (error.code) {
+        case 'ENOSPC': case 'EDQUOT': throw new Error('saved_file_no_space');
+        case 'EACCES': case 'EROFS': case 'EPERM': throw new Error('saved_file_permission');
+        case 'EBUSY': case 'ETXTBSY': throw new Error('saved_file_in_use');
+        default: throw new Error('saved_file_write_failed');
+      }
+    }
+  }
+  async #perform(command, args, active) {
     if (command === 'desktop_pick_workspace') {
       // No renderer-supplied starting path or file grant. Only return the folder the user chose.
       if (this.#choosing) throw new Error('saved_file_busy');
@@ -59,6 +72,7 @@ export class DesktopFiles {
         if (!path.isAbsolute(result.filePath)) throw new Error('saved_file_not_granted');
         const parent = await realpath(path.dirname(result.filePath)), target = path.join(parent, path.basename(result.filePath));
         const before = await exists(target);
+        if (before?.isDirectory()) throw new Error('saved_file_name_conflict');
         if (before && (!before.isFile() || before.isSymbolicLink())) throw new Error('saved_file_not_granted');
         const id = randomUUID(), temporary = path.join(parent, `.tarobot-save-${id}`);
         const handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
@@ -116,8 +130,16 @@ export class DesktopFiles {
       // downloads retain the private default until explicitly shared.
       if (entry.before && this.platform !== 'win32') await entry.handle.chmod(entry.before.mode & 0o777);
       await entry.handle.sync(); await entry.handle.close();
-      if (!active() || !sameFile(entry.before, await exists(entry.target))) throw new Error('saved_file_destination_changed');
-      await rename(entry.temporary, entry.target);
+      const current = await exists(entry.target);
+      if (!active()) throw new Error('native_document_retired');
+      if (!entry.before && current) throw new Error('saved_file_name_conflict');
+      if (!sameFile(entry.before, current)) throw new Error('saved_file_destination_changed');
+      try { await rename(entry.temporary, entry.target); }
+      catch (error) {
+        // EEXIST for the temporary sibling would not imply a destination conflict.
+        if (['EEXIST', 'EISDIR', 'ENOTEMPTY'].includes(error?.code)) throw new Error('saved_file_name_conflict');
+        throw error;
+      }
       const saved = await lstat(entry.target);
       this.#pending.delete(args.token); this.#grants.delete(entry.target); this.#grants.set(entry.target, true);
       // Keep a bounded set of the most recent user-selected save capabilities.

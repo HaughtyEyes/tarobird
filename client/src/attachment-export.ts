@@ -61,6 +61,26 @@ export async function revealSavedAttachment(path: string): Promise<void> {
     throw new Error(t("无法打开文件位置，请确认文件未被移动或删除；也可以重新另存为。"), { cause: error });
   }
 }
+/** The desktop bridge sends stable codes, never a filename for display. */
+export class DesktopSaveError extends Error {
+  constructor(cause: unknown) {
+    const code = cause instanceof Error ? cause.message : String(cause);
+    const messages: Record<string, string> = {
+      saved_file_name_conflict: t("保存位置已有同名文件或文件夹，请换个名称后重试。"),
+      saved_file_destination_changed: t("保存期间目标文件已变化。请检查原文件，或换个名称保存。"),
+      saved_file_no_space: t("保存位置的可用空间不足，请释放空间或选择其他位置。"),
+      saved_file_permission: t("无法写入所选位置，请检查写入权限或选择其他文件夹。"),
+      saved_file_in_use: t("目标文件正被占用，请关闭使用它的程序或换个名称保存。"),
+      saved_file_busy: t("另一个保存操作正在进行，请稍后重试。"),
+      saved_file_not_granted: t("无法在此位置安全保存附件，请选择其他文件夹后重试。"),
+      saved_file_quarantine_failed: t("无法在此位置安全保存附件，请选择其他文件夹后重试。"),
+      saved_file_quarantine_unavailable: t("无法在此位置安全保存附件，请选择其他文件夹后重试。"),
+      saved_file_incomplete: t("文件未完整写入，请重新保存。"),
+    };
+    super(Object.hasOwn(messages, code) ? messages[code] : t("保存失败，请重新选择保存位置后重试。"), { cause });
+  }
+}
+
 /** Resolves true once the platform accepted the file, false when the user
  * dismissed the save dialog or share sheet. The first stage is reported
  * synchronously, before any await. */
@@ -68,21 +88,22 @@ export async function exportAttachment(blob: Blob, rawName: string, report: Expo
   const name = attachmentFilename(rawName);
   if (isElectron()) {
     report.stage?.("choosing");
-    const save = await invoke<{ token: string } | null>("desktop_save_begin", { name, size: blob.size });
-    if (!save) return false;
+    let save: { token: string } | null = null;
     try {
+      save = await invoke<{ token: string } | null>("desktop_save_begin", { name, size: blob.size });
+      if (!save) return false;
       report.stage?.("saving");
       for (let offset = 0; offset < blob.size; offset += CHUNK) {
         const bytes = new Uint8Array(await blob.slice(offset, offset + CHUNK).arrayBuffer());
         const receipt = await invoke<{ written: number }>("desktop_save_write", { token: save.token, data: encodeDesktopBytes(bytes) });
-        if (receipt.written !== bytes.length) throw new Error(t("文件未完整写入，请重新保存。"));
+        if (receipt.written !== bytes.length) throw new Error("saved_file_incomplete");
       }
       const receipt = await invoke<{ path: string; size: number }>("desktop_save_commit", { token: save.token });
-      if (receipt.size !== blob.size || !receipt.path) throw new Error(t("文件未完整写入，请重新保存。"));
+      if (receipt.size !== blob.size || !receipt.path) throw new Error("saved_file_incomplete");
       report.delivered?.("saved", receipt.path); return true;
     } catch (error) {
-      await invoke("desktop_save_cancel", { token: save.token }).catch(() => undefined);
-      throw new Error(t("保存失败，请检查剩余空间和文件权限后重试。"), { cause: error });
+      if (save) await invoke("desktop_save_cancel", { token: save.token }).catch(() => undefined);
+      throw new DesktopSaveError(error);
     }
   }
   if (isDesktop()) {

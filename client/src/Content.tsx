@@ -45,7 +45,7 @@ import { Check, ChevronDown, Download, FileText, FolderOpen, LoaderCircle } from
 import type { Block, CardElement, Json, Message } from "../../src/client-protocol/index.js";
 import type { HubConnection } from "./connection.js";
 import "katex/dist/katex.min.css";
-import { exportAttachment, shareAttachment, attachmentSaveLabel, openAttachmentExternally, canOpenAttachmentExternally, openSavedAttachment, revealSavedAttachment, canRevealSavedAttachment, isAndroidApk, previewAttachment, type AttachmentPreview, type ExportDelivery, type ExportStage } from "./attachment-export.js";
+import { DesktopSaveError, exportAttachment, shareAttachment, attachmentSaveLabel, openAttachmentExternally, canOpenAttachmentExternally, openSavedAttachment, revealSavedAttachment, canRevealSavedAttachment, isAndroidApk, previewAttachment, type AttachmentPreview, type ExportDelivery, type ExportStage } from "./attachment-export.js";
 import { formatFileLimit } from "./files.js";
 import type { AttachmentSource } from "./download-buffer.js";
 import "./message-media.css";
@@ -87,7 +87,7 @@ function Audio({ connection, id }: { connection: HubConnection; id: string }) {
     try {
       const accepted = await exportAttachment(blob, `audio-${id.slice(-8)}.${extension}`, { delivered: delivery => show(delivery === "saved" ? t("已保存") : t("已交给浏览器下载")) });
       if (!accepted) show(t("已取消保存"));
-    } catch { show(t("保存失败，请检查剩余空间和文件权限后重试。")); }
+    } catch (error) { show(error instanceof DesktopSaveError ? error.message : t("保存失败，请检查剩余空间和文件权限后重试。")); }
     finally { if (attempt === epoch.current) { savingRef.current = false; setSaving(false); } }
   };
   return <div className="attachment-audio">{failed ? <div role="alert"><span>{t("此设备无法预览该文件，请另存为后打开。")}</span><button disabled={saving} onClick={() => { void save(); }}>{attachmentSaveLabel()}</button></div>
@@ -244,8 +244,8 @@ export function AttachmentFile({ connection, block, list = false }: { connection
       show(!accepted ? { kind: "cancelled", step: seen.stage === "sharing" ? "share" : seen.stage === "handoff" ? "download" : "save" } : seen.delivery ? { kind: "done", delivery: seen.delivery, location: seen.location } : { kind: "idle" });
     } catch (error) {
       const message = error instanceof Error ? error.message : t("附件不可用");
-      // Desktop writes are not atomic: a failure after the file was chosen can leave part of it behind.
-      show({ kind: "error", message: seen.stage === "saving" ? t("{0}所选位置可能留下不完整的文件。", message) : message, retry: action });
+      // Electron stages a separate file. Only direct writers can leave a partial destination.
+      show({ kind: "error", message: seen.stage === "saving" && !(error instanceof DesktopSaveError) ? t("{0}所选位置可能留下不完整的文件。", message) : message, retry: action });
     } finally { await acquired?.dispose(); running.current = false; opening.current = false; }
   };
   const accessSaved = async (action: "open" | "reveal") => {
