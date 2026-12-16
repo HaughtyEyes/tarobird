@@ -346,3 +346,25 @@ for (const platform of ["ios", "android"]) test(`wide ${platform} keeps the mobi
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("keyboard rail collapse and both restore actions keep focus on the visible control", async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "rail-focus-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  try {
+    await setupPairedDesktop(page, hub);
+    const collapse = sidebar(page).locator(".desktop-rail-seam-toggle");
+    const restore = sidebar(page).locator(".desktop-rail-edge-restore");
+    await collapse.press("Enter");
+    await expect(restore).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(collapse).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(restore).toBeFocused();
+    await sidebar(page).locator(".desktop-view-title-trigger").press("Enter");
+    await sidebar(page).getByRole("button", { name: "显示左侧导航栏" }).press("Enter");
+    await expect(collapse).toBeFocused();
+  } finally {
+    await hub.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

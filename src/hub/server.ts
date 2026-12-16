@@ -3087,8 +3087,10 @@ export class HubServer {
       }
       if (route === "/api/plugin-agent/result" && req.method === "POST") {
         const body = await this.jsonBody(req, 1024 * 1024);
-        const grant = await verifyGrant();
-        const ok = this.pluginAgent.resolveResult(grant, body);
+        const ok = await this.pluginAgent.resolveResult(paToken, clientId, body).catch(error => {
+          if (error instanceof HubError && (error.status === 401 || error.status === 403)) this.auth.pluginBridgeRejected(source);
+          throw error;
+        });
         this.json(res, ok ? 200 : 409, { ok }); return;
       }
       throw new HubError("method_not_allowed", 405);

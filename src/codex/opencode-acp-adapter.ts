@@ -193,7 +193,7 @@ type OpenCodeSubagent = {
   userStopped: boolean;
   stoppedLaunches?: Set<string>;
   stoppedWithoutParent?: boolean;
-  pendingResumeId?: string;
+  pendingResumeIds?: Set<string>;
   stopping: boolean;
   activation: number;
   startedAt: number;
@@ -2336,7 +2336,20 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     if (!id || sub.stoppedLaunches.has(id)) return true;
     // With no original call ID, a lone terminal update is not evidence
     // of a new launch. An observed start can legitimately reuse the child.
-    return !!sub.stoppedWithoutParent && id !== sub.parentToolCallId && !observed;
+    return !!sub.stoppedWithoutParent && id !== sub.parentToolCallId && !observed && !sub.pendingResumeIds?.has(id);
+  }
+
+  // A resume may start while a prior activation is still live, and finish
+  // after a stop, a quiet wake or a change of turn. Track each child separately.
+  private trackResume(sub: OpenCodeSubagent, id: string | undefined, finished: boolean): void {
+    if (!id) return;
+    if (finished) {
+      sub.pendingResumeIds?.delete(id);
+    } else if (id !== sub.parentToolCallId) {
+      const pending = sub.pendingResumeIds ??= new Set<string>();
+      pending.add(id);
+      if (pending.size > MAX_PENDING_SUBAGENT_TOOLS) pending.delete(pending.values().next().value!);
+    }
   }
 
   private ensureSubagent(
@@ -2804,7 +2817,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         if (id) worker.pendingSubagentTools.delete(id);
         const child = worker.subagents.get(wakeChildId);
         const started = kind === "tool_call" || update.status === "in_progress" || !!pendingTool
-          || (!!id && (wake.openTools.has(id) || child?.pendingResumeId === id));
+          || (!!id && wake.openTools.has(id));
         wake.launchedSubagents.add(wakeChildId);
         if (!this.stoppedLaunch(child, id, started)) {
           const sub = this.ensureSubagent(worker, wakeChildId, {
@@ -2814,10 +2827,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
             owner: wake.owner ?? worker.lastTurnHandler,
             reopen: update.status !== "failed",
           });
-          // A resume can start while the previous activation is still live.
-          // Keep its ID across a stop even if the wake timer fires first.
-          if (id && !finished && id !== sub.parentToolCallId) sub.pendingResumeId = id;
-          if (finished && sub.pendingResumeId === id) sub.pendingResumeId = undefined;
+          this.trackResume(sub, id, finished);
           if (update.status === "failed" && !sub.closed) void this.finishSubagent(worker, sub, "error");
         }
       }
@@ -2965,11 +2975,14 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       });
     }
 
-    const stopped = childSessionId && this.stoppedLaunch(worker.subagents.get(childSessionId), id, started);
+    // Legacy launches report task_id first and supply the authoritative
+    // child session ID only in the receipt, sometimes in a different turn.
+    const stopped = childSessionId && this.stoppedLaunch(worker.subagents.get(childSessionId), id,
+      started || asRecord(worker.pendingSubagentTools.get(id)?.rawInput)?.task_id === childSessionId);
     if (isDelegate && !stopped && tool.status !== "pending") {
       if (childSessionId) {
         worker.pendingSubagentTools.delete(id);
-        this.ensureSubagent(worker, childSessionId, {
+        const sub = this.ensureSubagent(worker, childSessionId, {
           parentToolCallId: id,
           label: delegateLabel,
           background: delegateBg,
@@ -2977,6 +2990,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
           owner: turn.onEngineEvent,
           reopen: tool.status === "in_progress" || (tool.status === "completed" && delegateBg),
         });
+        this.trackResume(sub, id, tool.status === "completed" || tool.status === "failed");
       } else if (tool.status === "in_progress" && !worker.subagentByParentToolId.has(id)) {
         worker.pendingSubagentTools.set(id, {
           toolCallId: id,

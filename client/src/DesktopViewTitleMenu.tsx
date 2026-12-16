@@ -9,7 +9,7 @@ type Props = {
   layout: SidebarLayout;
   changeLayout: (value: SidebarLayout) => void;
   adhd?: { active?: boolean; disabled?: boolean; reason?: string; open: () => void };
-  onExpandRail: () => void;
+  onExpandRail: React.MouseEventHandler<HTMLButtonElement>;
 };
 
 /** Borderless typographic view-title dropdown shown in the compact C1 header when the leftmost nav rail is collapsed. */
@@ -82,7 +82,7 @@ export function DesktopViewTitleMenu({ layout, changeLayout, adhd, onExpandRail 
           </button>
         )}
         <hr/>
-        <button type="button" onClick={() => { setOpen(false); onExpandRail(); }}>
+        <button type="button" onClick={event => { setOpen(false); onExpandRail(event); }}>
           <PanelLeftOpen size={15} aria-hidden="true"/>
           <span className="desktop-menu-label">{t("显示左侧导航栏")}</span>
         </button>

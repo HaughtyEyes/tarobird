@@ -68,19 +68,23 @@ test('long phone inbox windows the rows and keeps filters and scroll positions i
     const expectWindow = async () => {
       await expect.poll(() => rows.count()).toBeLessThan(conversationCount / 2);
       // The virtual spacers must leave the mounted rows flush with each other.
-      const gap = await rows.evaluateAll(elements =>
-        elements[1].getBoundingClientRect().top - elements[0].getBoundingClientRect().bottom);
+      const gap = await rows.evaluateAll(elements => {
+        const mounted = elements.filter(node => node.parentElement!.style.position !== 'absolute');
+        return mounted[1].getBoundingClientRect().top - mounted[0].getBoundingClientRect().bottom;
+      });
       expect(Math.abs(gap)).toBeLessThanOrEqual(2);
     };
 
     await expect(all).toHaveAttribute('aria-pressed', 'true');
     await expect(unread).toHaveAccessibleDescription(`${conversationCount / 4} 条未读`);
     await expectTop(newest);
-    await expect(row(0)).toHaveCount(0);
+    await expect(row(0)).not.toBeInViewport();
+    await expect(row(1)).toHaveCount(0);
     await expectWindow();
 
     await scrollToEnd(0);
-    await expect(row(newest)).toHaveCount(0);
+    await expect(row(newest)).not.toBeInViewport();
+    await expect(row(newest - 1)).toHaveCount(0);
     await expectWindow();
     await body.evaluate(node => { node.scrollTop = 0; });
     await expectTop(newest);
@@ -118,6 +122,27 @@ test('long phone inbox windows the rows and keeps filters and scroll positions i
     await recent.tap();
     await expect(recent).toHaveAttribute('aria-pressed', 'true');
     await expectTop(newest);
+
+    // Start outside a scrolled section, in both directions. A keyboard user
+    // should reach the same first and last buttons as in a non-windowed list.
+    await recent.tap();
+    await expect(all).toHaveAttribute('aria-pressed', 'true');
+    for (const backwards of [false, true]) {
+      await body.evaluate(node => { node.scrollTop = node.scrollHeight / 2; });
+      await expect.poll(() => rows.first().evaluate(node => node.closest('[aria-posinset]')?.parentElement?.style.paddingBlockStart
+        ?? node.parentElement?.parentElement?.style.paddingBlockStart)).toMatch(/^[1-9]/);
+      await rows.first().evaluate((node, reverse) => {
+        const boundary = document.createElement('button');
+        boundary.id = 'keyboard-entry';
+        node.parentElement!.parentElement!.insertAdjacentElement(reverse ? 'afterend' : 'beforebegin', boundary);
+        boundary.focus({ preventScroll: true });
+      }, backwards);
+      await page.keyboard.press(backwards ? 'Shift+Tab' : 'Tab');
+      await expect(row(backwards ? 0 : newest)).toBeFocused();
+      await expect(row(backwards ? 0 : newest)).toBeInViewport();
+      await page.locator('#keyboard-entry').evaluate(node => { (document.activeElement as HTMLElement).blur(); node.remove(); });
+      await expectWindow();
+    }
   } finally {
     await page.close();
     await hub.close();

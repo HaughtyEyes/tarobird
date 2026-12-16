@@ -12,7 +12,7 @@ import { WorkspaceMenu, workspaceStatusLabel, type WorkspaceHostEntry, type Work
 
 type Props = {
   collapsed: boolean;
-  onCollapse: () => void;
+  onCollapse: React.MouseEventHandler<HTMLButtonElement>;
   layout: SidebarLayout;
   changeLayout: (value: SidebarLayout) => void;
   adhd?: { active?: boolean; disabled?: boolean; reason?: string; open: () => void };

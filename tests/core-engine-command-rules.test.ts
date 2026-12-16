@@ -14,7 +14,10 @@ import { handleCoreMessage } from "../src/core/message-handler.js";
 import { stableCoreNumericId } from "../src/core/message-normalizer.js";
 import { createCoreServiceRuntime } from "../src/core/runtime.js";
 import { discoverDeepSeekModels } from "../src/runtime/deepseek-model-discovery.js";
-vi.mock("../src/runtime/deepseek-model-discovery.js", () => ({ discoverDeepSeekModels: vi.fn() }));
+vi.mock("../src/runtime/deepseek-model-discovery.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/runtime/deepseek-model-discovery.js")>(),
+  discoverDeepSeekModels: vi.fn(),
+}));
 import { SessionStore } from "../src/state/session-store.js";
 import { fakeChannel, fakeLarkMessage, type FakeLarkChannel } from "./helpers/core-compat-fixtures.js";
 
