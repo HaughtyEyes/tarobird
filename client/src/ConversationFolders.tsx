@@ -205,8 +205,8 @@ function setFolderCollapsed(host: string, key: string, folded: boolean): void {
 const subscribeCollapsedFolders = (notify: () => void) => { collapseListeners.add(notify); return () => { collapseListeners.delete(notify); }; };
 /** Both layouts share membership/order. Collapsing affects presentation only;
  * active search and unread/attention filters always reveal matching rows. */
-export function FolderSections({ connection, hostId, conversations, rows, renderRow, filtered = false, holdActions = false, visible, hostName, showHostBadge = false, folderFilter, crossHost }: {
-  connection: HubConnection; hostId?: string; conversations?: readonly Conversation[]; rows: InboxRow[]; renderRow: (row: InboxRow) => ReactNode; filtered?: boolean; holdActions?: boolean; visible: boolean; hostName?: string; showHostBadge?: boolean; folderFilter?: string | null; crossHost?: CrossHostFolderActionsContext;
+export function FolderSections({ connection, hostId, conversations, rows, renderRow, renderRows, filtered = false, holdActions = false, visible, hostName, showHostBadge = false, folderFilter, crossHost }: {
+  connection: HubConnection; hostId?: string; conversations?: readonly Conversation[]; rows: InboxRow[]; renderRow: (row: InboxRow) => ReactNode; renderRows?: (rows: InboxRow[], renderRow: (row: InboxRow) => ReactNode) => ReactNode; filtered?: boolean; holdActions?: boolean; visible: boolean; hostName?: string; showHostBadge?: boolean; folderFilter?: string | null; crossHost?: CrossHostFolderActionsContext;
 }) {
   useLocale(); const bulk = useConversationBulk(); const state = useFolders(connection), prefix = useId();
   const resolveHostId = useContext(FolderHostIdContext);
@@ -236,7 +236,10 @@ export function FolderSections({ connection, hostId, conversations, rows, render
     if (!visible || bulk?.active) return;
     trigger.current = heading; setAction({ id, point: holdActions ? undefined : point });
   };
-  if (!state.foldersAvailable && !folders.length && !showHostBadge && folderFilter === undefined) return <>{rows.map(row => <div key={row.key}>{renderRow(row)}</div>)}</>;
+  const renderSection = (items: InboxRow[]) => renderRows
+    ? renderRows(items, renderRow)
+    : items.map(row => <div key={row.key}>{renderRow(row)}</div>);
+  if (!state.foldersAvailable && !folders.length && !showHostBadge && folderFilter === undefined) return <>{renderSection(rows)}</>;
   const folderFor = conversationFolderLookup(state.conversationFolders);
   const archivedOnly = conversations && archivedOnlyFolderIds(state.conversationFolders?.assignments, conversations);
   const ids = folderFilter !== undefined
@@ -259,7 +262,7 @@ export function FolderSections({ connection, hostId, conversations, rows, render
         onKeyDown={event => { if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) { event.preventDefault(); event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); openActions(event.currentTarget, id, { x: rect.left, y: rect.bottom }); } }}>
         {folded ? <ChevronRight size={14}/> : <ChevronDown size={14}/>}<span className="folder-label"><span className="folder-name">{folder.name}</span><span className="folder-count">{children.length}</span>{pinned && <Pin size={12} className="folder-pin" role="img" aria-label={t('已置顶')}/>}</span>{showHostBadge && hostName && <HostSourceBadge name={hostName} platform={state.hostPlatform}/>}{folded && unread > 0 && <b className="unread-badge" role="img" aria-label={t("{0} 条新消息", unread)} title={t("{0} 条新消息", unread)}>{unread}</b>}{folded && attention && <span className="folder-attention" role="img" aria-label={t('需要处理')}/>}
       </button>
-      <div id={`${prefix}_${collapseKey}`} hidden={folded}>{children.length ? children.map(row => <div key={row.key}>{renderRow(row)}</div>) : <p className="folder-empty">{t('暂无对话')}</p>}</div>
+      <div id={`${prefix}_${collapseKey}`} hidden={folded}>{children.length ? renderSection(children) : <p className="folder-empty">{t('暂无对话')}</p>}</div>
     </section>;
   })}{visible && action && <RuntimeHostContext.Provider value={hostName}><FolderActions key={action.id ?? "unfiled"} connection={connection} folderId={action.id} hostName={hostName} showHostBadge={showHostBadge} crossHost={crossHost} point={action.point} returnFocus={trigger} close={() => setAction(undefined)} rename={folder => {
     setAction(undefined);

@@ -4,6 +4,11 @@ type PinFocus = {
 };
 const pending = new Map<string, PinFocus>();
 
+/** Keep an offscreen destination mounted until restorePinFocus can find it. */
+export function pendingPinId(owner: string): string | undefined {
+  return pending.get(owner)?.id;
+}
+
 /** A pin can move a row between independently mounted list slices. The new
  * owner restores focus only after its accepted data and DOM have committed. */
 export function beginPinFocus(owner: string | undefined, id: string, value: boolean, scope: PinFocus["scope"], trigger: HTMLElement | null): PinFocus | undefined {

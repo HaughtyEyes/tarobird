@@ -32,7 +32,16 @@ test('hidden phone inbox does no list-render work while typing and refreshes whe
     await preparePairing(page, hub); await page.getByRole('button', { name: '配对此设备', exact: true }).click();
     await hub.auth.approve(await page.getByLabel('配对码', { exact: true }).innerText(), 'local-owner');
     await page.getByLabel('配对码', { exact: true }).waitFor({ state: 'hidden' });
-    await showDisconnectedBots(page); await selectConversation(page, chat.title);
+    await showDisconnectedBots(page);
+    // The active conversation predates all 200 fixture threads. Bring it
+    // into the viewport before selecting it, as a user would.
+    const body = mobileHome(page).locator('.mh-body');
+    const openOldest = async () => {
+      await expect(mobileHome(page).getByText('历史项目 199', { exact: true })).toBeAttached();
+      await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await selectConversation(page, chat.title);
+    };
+    await openOldest();
     await expect(mobileHome(page)).toBeHidden();
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     const initial = await page.evaluate(() => (window as any).__inboxRenders);
@@ -44,8 +53,9 @@ test('hidden phone inbox does no list-render work while typing and refreshes whe
     const typingRenders = await page.evaluate(() => (window as any).__inboxRenders) - initial;
     await hub.store.publishBotMessage('bot', { conversationId: other.id, blocks: [{ type: 'text', text: '后台会话新内容' }], status: 'complete' });
     await openMobileHome(page);
+    await body.evaluate(el => { el.scrollTop = 0; });
     await expect(mobileHome(page).getByText('后台会话新内容', { exact: true })).toBeVisible();
-    await selectConversation(page, chat.title);
+    await openOldest();
     await expect(field).toHaveValue('Draft stays responsive with 202 conversations');
     await info.attach('inbox-typing-work', { body: JSON.stringify({ conversations: 202, typingRenders, inputMs, scope: 'WebKit/Chromium desktop engine at phone width; synthetic Hub data; not physical iPhone latency' }, null, 2), contentType: 'application/json' });
     console.log('Inbox typing work', JSON.stringify({ typingRenders, inputMs }));

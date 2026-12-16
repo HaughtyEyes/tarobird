@@ -68,7 +68,8 @@ import { WorkspaceFooter } from "./WorkspaceFooter.js";
 import { HostSourceBadge } from "./HostSourceBadge.js";
 import { BotName } from "./BotName.js";
 import { RichMessagePreview } from "./RichMessagePreview.js";
-import type { MobileTab, MobileInboxState, MobileScrollPositions } from "./MobileHome.js";
+import type { MobileTab, MobileScrollPositions } from "./MobileHome.js";
+import { createMobileInboxStore } from "./mobile-inbox-store.js";
 import { ScheduledTasks } from "./ScheduledTasks.js";
 import { CreationDialog } from "./CreationDialog.js";
 import { RuntimeHostActiveContext, RuntimeHostContext } from "./RuntimeHost.js";
@@ -390,10 +391,9 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   useLayoutEffect(() => {
     if (phone && visible && mobileTab === "teamwork") setSidebar(true);
   }, [phone, visible, mobileTab]);
-  const [localMobileInbox, setLocalMobileInbox] = useState<MobileInboxState>({ query: "", filter: "all" });
+  const [localMobileInboxStore] = useState(createMobileInboxStore);
   const localMobileScroll = useRef<MobileScrollPositions>({ messages: 0, bots: 0, teamwork: 0, me: 0, overview: 0, recent: 0 });
-  const mobileInbox = shell?.mobileInbox ?? localMobileInbox;
-  const updateMobileInbox = shell?.updateMobileInbox ?? setLocalMobileInbox;
+  const mobileInboxStore = shell?.mobileInboxStore ?? localMobileInboxStore;
   const mobileScroll = shell?.mobileScrollPositions ?? localMobileScroll;
   const chatMoreTrigger = useRef<HTMLButtonElement>(null);
   const [settingsFromMenu, setSettingsFromMenu] = useState(false);
@@ -1887,7 +1887,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   };
   const browseBotConversations = (botId: string) => {
     mobileScroll.current.messages = 0;
-    updateMobileInbox({ ...mobileInbox, overview: false, recent: false, query: "", filter: "all", botScope: { hostId: shell?.host.id ?? "local", botId } });
+    mobileInboxStore.update(current => ({ ...current, overview: false, recent: false, query: "", filter: "all", botScope: { hostId: shell?.host.id ?? "local", botId } }));
     setChatActions(false); setDetails(false); openMobileHome();
   };
   useBackAction(backRoot, () => {
@@ -3180,7 +3180,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     <button ref={createTrigger} className="icon-button sidebar-create-trigger" aria-label={t("新建")} title={t("新建")} aria-expanded={menu === "create"} aria-controls={menu === "create" ? `${menuId}-create` : undefined} onClick={() => toggleMenu("create")}><Plus size={20}/></button>
     {!compactDesktopTitle && collapseSidebarButton}
     {createMenuNode}</div>{sidebarSearchAndList}<WorkspaceFooter hostName={hostName} status={state.status} userId={state.user?.id} archivedCount={archivedChats.length} menuId={`${menuId}-workspace`} menuOpen={menu === "workspace"} trigger={workspaceTrigger} toggleMenu={() => toggleMenu("workspace")} closeMenu={closeMenu} hosts={workspaceHostEntries} selectHost={selectWorkspaceHost} resourcesAvailable={desktopResourcesAvailable} usageAvailable={!!openUsageOverview} open={openWorkspaceTool} updateStatusVisible={updateFooterVisible}/></Sidebar>}{sidebar && <button className="sidebar-backdrop" aria-label={t("关闭会话列表")} onClick={() => setSidebar(false)}/>}</>}
-  {phone && <Suspense fallback={<div className="mobile-home loading-screen" role="status">{t("正在打开 TaroBird…")}</div>}><MobileHome showDisconnectedBots={preferences.showDisconnectedBots} changeShowDisconnectedBots={showDisconnectedBots => setPreferences({ ...preferences, showDisconnectedBots })} density={preferences.layoutDensity} groupByHost={preferences.sidebarGroupByHost} changeGroupByHost={sidebarGroupByHost => setPreferences({ ...preferences, sidebarGroupByHost })} notice={visible && sidebar && (shell?.networkNotice || share.entry) ? <>{shell?.networkNotice}{share.entry}</> : undefined} hosts={shell?.mobileHosts({ conversations, bots: navigationBots, activity, pins, globalPins }) ?? [{ id: "local", name: t("我的主机"), connection, conversations, bots: navigationBots, activity, pins, globalPins }]} registeredHostCount={shell?.registeredHostCount} hostFilter={shell?.hostFilter} hostFilterOptions={shell?.hostFilterOptions} changeHostFilter={shell?.changeMobileHostFilter} activeHostId={shell?.host.id ?? "local"} activeConversation={shell?.activeConversation ?? { hostId: "local", conversationId: selected }} visible={visible && sidebar} scrollPositions={mobileScroll} inbox={mobileInbox} updateInbox={updateMobileInbox} tab={mobileTab} setTab={setMobileTab} teamwork={shell?.mobileTeamwork}
+  {phone && <Suspense fallback={<div className="mobile-home loading-screen" role="status">{t("正在打开 TaroBird…")}</div>}><MobileHome showDisconnectedBots={preferences.showDisconnectedBots} changeShowDisconnectedBots={showDisconnectedBots => setPreferences({ ...preferences, showDisconnectedBots })} density={preferences.layoutDensity} groupByHost={preferences.sidebarGroupByHost} changeGroupByHost={sidebarGroupByHost => setPreferences({ ...preferences, sidebarGroupByHost })} notice={visible && sidebar && (shell?.networkNotice || share.entry) ? <>{shell?.networkNotice}{share.entry}</> : undefined} hosts={shell?.mobileHosts({ conversations, bots: navigationBots, activity, pins, globalPins }) ?? [{ id: "local", name: t("我的主机"), connection, conversations, bots: navigationBots, activity, pins, globalPins }]} registeredHostCount={shell?.registeredHostCount} hostFilter={shell?.hostFilter} hostFilterOptions={shell?.hostFilterOptions} changeHostFilter={shell?.changeMobileHostFilter} activeHostId={shell?.host.id ?? "local"} activeConversation={shell?.activeConversation ?? { hostId: "local", conversationId: selected }} visible={visible && sidebar} scrollPositions={mobileScroll} inboxStore={mobileInboxStore} tab={mobileTab} setTab={setMobileTab} teamwork={shell?.mobileTeamwork}
     archived={(hostId, ids) => { if (shell) shell.conversationsArchived(hostId, ids); else { const next = selectionAfterArchive(selected, ids, conversations, navigationItems({ connection, bots: state.bots, conversations }, preferences.showDisconnectedBots).conversations, activity); if (next !== undefined) { setSelected(next); setFocusTarget(undefined); closeSearch(); } } }}
     select={(hostId, id, messageId) => { if (shell) shell.mobileSelect(hostId, { kind: "select", conversationId: id, messageId }); else { setFocusTarget(messageId ? { conversationId: id, messageId } : undefined); setSelected(id); closeSearch(); setSidebar(false); } }}
     newChat={(hostId, botId) => { if (shell) shell.mobileSelect(hostId, { kind: "direct", botId }); else setNewChat({ kind: "direct", botId }); }}

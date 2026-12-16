@@ -2,7 +2,8 @@ import { hasScreenViewer } from './mobile-screen-viewer-transport.js';
 import { pairingState, pairingStateLabel } from './pairing-state.js';
 import { AgentAvatar } from "./AgentAvatar.js";
 import { isDispatcher, useTicketConversationsVisible } from "./dispatcher.js";
-import { restorePinFocus } from "./conversation-pin-focus.js";
+import { pendingPinId, restorePinFocus } from "./conversation-pin-focus.js";
+import { MobileInboxRows } from "./MobileInboxRows.js";
 import { GlobalPinSection } from "./GlobalPinSection.js";
 import { ConversationBulkProvider, ConversationBulkToolbar, ConversationBulkActions, ConversationBulkCheck, useConversationBulk } from './ConversationBulkSelection.js';
 import { useSceneMotion } from "./use-scene-motion.js";
@@ -46,6 +47,7 @@ import { useBackAction } from './back-navigation.js';
 import { useConversationHold } from './useConversationHold.js';
 import { MobileFilterSwipeViewport } from './MobileFilterSwipeViewport.js';
 import { MOBILE_INBOX_FILTERS, type MobileInboxFilter } from './mobile-filter-swipe.js';
+import type { BotScope, MobileInboxState, MobileInboxStore } from './mobile-inbox-store.js';
 import { MobileConversationActions } from './MobileConversationActions.js';
 import { mobileListAvatarSizes, type LayoutDensity } from './layout-density.js';
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from './plugin-registry.js';
@@ -60,9 +62,6 @@ const ListAvatarSize = createContext(48);
 
 export type MobileTab = 'messages' | 'bots' | 'teamwork' | 'me';
 export type MobileFilter = MobileInboxFilter;
-type BotScope = { hostId: string; botId: string };
-/** recent: 最近, the desktop sidebar's one list of every conversation by time (#744, #862). */
-export type MobileInboxState = { query: string; filter: MobileFilter; botScope?: BotScope; botQuery?: string; overview?: boolean; recent?: boolean };
 type MobileScrollKey = MobileTab | 'overview' | 'recent';
 export type MobileScrollPositions = Record<MobileScrollKey, number> & { messageListConditions?: string };
 export type MobileCreateKind = 'bot' | 'group' | 'direct' | 'schedule';
@@ -100,8 +99,7 @@ export type MobileHomeProps = {
   usageOverviewAvailable?: boolean;
   openPluginContribution?: (pluginId: string, contributionId: string, kind: "workbench-item" | "side-panel", title: string) => void;
   searchHistory: (query: string, hostId?: string) => void;
-  inbox?: MobileInboxState;
-  updateInbox?: (value: MobileInboxState) => void;
+  inboxStore: MobileInboxStore;
   scrollPositions?: RefObject<MobileScrollPositions>;
   visible?: boolean;
 };
@@ -163,22 +161,28 @@ function titleOf(conversation: Conversation): string {
   return conversation.title.trim() || t('未命名会话');
 }
 
+const ignoreInboxUpdates = () => () => {};
+
 // Keep local search/menu state while the chat covers the inbox, but do not
 // reconcile every conversation for each composer keystroke or stream update.
 // The visible transition always renders with the latest host data and callbacks.
 export const MobileHome = memo(function MobileHome(props: MobileHomeProps) {
+  const visible = props.visible !== false;
+  const { getSnapshot, subscribe } = props.inboxStore;
+  const inbox = useSyncExternalStore(visible ? subscribe : ignoreInboxUpdates, getSnapshot);
   const hostFilterOptions = (props.hostFilterOptions?.length ?? 0) > 1 ? props.hostFilterOptions! : [];
   const activeHostFilter = props.hostFilter && hostFilterOptions.some(option => option.id === props.hostFilter) ? props.hostFilter : '';
-  const bulkHosts = props.inbox?.botScope
-    ? props.hosts.filter(host => host.id === props.inbox!.botScope!.hostId)
+  const { botScope } = inbox;
+  const bulkHosts = botScope
+    ? props.hosts.filter(host => host.id === botScope.hostId)
     : activeHostFilter
       ? props.hosts.filter(host => host.id === activeHostFilter)
       : props.hosts;
-  return <ConversationBulkProvider hosts={bulkHosts} visible={props.visible !== false && props.tab === 'messages' && !props.inbox?.overview} scopeKey={`${props.tab}:${activeHostFilter}:${props.inbox?.botScope?.hostId ?? ''}:${props.inbox?.botScope?.botId ?? ''}:${!!props.inbox?.recent}`} archived={(host, ids) => props.archived?.(host.id, ids)}><MobileHomeContent {...props}/></ConversationBulkProvider>;
+  return <ConversationBulkProvider hosts={bulkHosts} visible={visible && props.tab === 'messages' && !inbox.overview} scopeKey={`${props.tab}:${activeHostFilter}:${botScope?.hostId ?? ''}:${botScope?.botId ?? ''}:${!!inbox.recent}`} archived={(host, ids) => props.archived?.(host.id, ids)}><MobileHomeContent {...props} inbox={inbox}/></ConversationBulkProvider>;
 }, (previous, next) => previous.visible === false && next.visible === false);
 
-const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
-  const { hosts, registeredHostCount, activeHostId, tab, setTab, create, changeHostFilter } = props;
+const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { inbox: MobileInboxState }) {
+  const { hosts, registeredHostCount, activeHostId, tab, setTab, create, changeHostFilter, inbox, inboxStore } = props;
   const totalHosts = Math.max(hosts.length, registeredHostCount ?? 0);
   const hostFilterOptions = (props.hostFilterOptions?.length ?? 0) > 1 ? props.hostFilterOptions! : [];
   const activeHostFilter = props.hostFilter && hostFilterOptions.some(option => option.id === props.hostFilter) ? props.hostFilter : '';
@@ -186,10 +190,6 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
   const selectedFilterHost = activeHostFilter ? hosts.find(host => host.id === activeHostFilter) : undefined;
   const messageHosts = activeHostFilter ? (selectedFilterHost ? [selectedFilterHost] : []) : hosts;
   const locale = useLocale();
-  const [localInbox, setLocalInbox] = useState<MobileInboxState>({ query: '', filter: 'all' });
-  // The inbox lists every host, so its filters belong to the device shell,
-  // not the currently visible host's cached Workspace.
-  const inbox = props.inbox ?? localInbox;
   const { filter, botScope } = inbox;
   const overview = tab === 'messages' && !!inbox.overview;
   const recent = tab === 'messages' && !overview && !!inbox.recent;
@@ -197,7 +197,6 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
   const scrollKey: MobileScrollKey = overview ? 'overview' : recent ? 'recent' : tab;
   const messageListConditions = JSON.stringify([inbox.query, filter, activeHostFilter]);
   const query = tab === 'bots' ? inbox.botQuery ?? '' : inbox.query;
-  const updateInbox = props.updateInbox ?? setLocalInbox;
   const localScroll = useRef<MobileScrollPositions>({ messages: 0, bots: 0, teamwork: 0, me: 0, overview: 0, recent: 0 });
   const positions = props.scrollPositions ?? localScroll;
   const body = useRef<HTMLDivElement>(null);
@@ -240,15 +239,15 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
   const setQuery = (query: string) => {
     setSearchTab(tab);
     if (tab === 'bots') positions.current.bots = 0;
-    updateInbox(tab === 'bots' ? { ...inbox, botQuery: query } : { ...inbox, query });
+    inboxStore.update(current => tab === 'bots' ? { ...current, botQuery: query } : { ...current, query });
   };
   const setFilter = (nextFilter: MobileFilter) => {
-    if (nextFilter === filter) {
+    if (nextFilter === inboxStore.getSnapshot().filter) {
       positions.current[scrollKey] = 0;
       if (body.current) body.current.scrollTop = 0;
       return;
     }
-    updateInbox({ ...inbox, filter: nextFilter });
+    inboxStore.update(current => ({ ...current, filter: nextFilter }));
   };
   const closeSearch = () => {
     setQuery(''); setSearchTab(undefined);
@@ -257,18 +256,18 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps) {
   useLayoutEffect(() => {
     if (searching && focusSearch.current) { focusSearch.current = false; searchInput.current?.focus(); }
   }, [searching]);
-  const setScope = (botScope?: BotScope) => { positions.current.messages = 0; updateInbox({ ...inbox, botScope }); };
+  const setScope = (botScope?: BotScope) => { positions.current.messages = 0; inboxStore.update(current => ({ ...current, botScope })); };
   const setOverview = (next: boolean) => {
     if (next) setSearchTab(undefined);
-    updateInbox({ ...inbox, overview: next, ...(next ? { botScope: undefined, recent: false } : {}) });
+    inboxStore.update(current => ({ ...current, overview: next, ...(next ? { botScope: undefined, recent: false } : {}) }));
   };
   const setRecent = (next: boolean) => {
-    updateInbox({ ...inbox, recent: next, ...(next ? { botScope: undefined, overview: false } : {}) });
+    inboxStore.update(current => ({ ...current, recent: next, ...(next ? { botScope: undefined, overview: false } : {}) }));
   };
   const browseBot = (hostId: string, botId: string) => {
     setSearchTab(undefined);
     positions.current.messages = 0;
-    updateInbox({ ...inbox, overview: false, recent: false, query: '', filter: 'all', botScope: { hostId, botId } });
+    inboxStore.update(current => ({ ...current, overview: false, recent: false, query: '', filter: 'all', botScope: { hostId, botId } }));
     setTab('messages');
   };
   useBackAction(body, () => {
@@ -549,8 +548,17 @@ function MessagesPane({
     const dispatcherBotIds = row.conversation.botIds.filter(id => isDispatcher(host.bots.find(bot => bot.id === id)));
     return <AvatarProvider connection={host.connection} conversations={host.conversations} directory={host.bots}><BotReferences bots={host.bots}><ConversationRow row={row} connection={host.connection} conversations={host.conversations} dispatcher={row.conversation.type === 'direct' && !row.conversation.parentId && dispatcherBotIds.length > 0} dispatcherBotIds={dispatcherBotIds} multiHost={showHost} locale={locale} attentionOnly={filter === 'attention'} recent={recent} preview={preview} onSelect={select} onActions={openActions}/></BotReferences></AvatarProvider>;
   };
-  const renderFolders = (host: MobileHost, showHostBadge: boolean) => <FolderSections connection={host.connection} hostId={host.id} conversations={host.conversations} hostName={host.name} showHostBadge={showHostBadge} visible={paneVisible} holdActions={!preview} rows={ordinary.filter(row => row.hostId === host.id)} filtered={!!needle || filter !== 'all' || !!botScope} renderRow={row => renderRow(row, false)}/>;
-  const renderList = (items: MobileConversationRow[], showHost: boolean) => <ul className="mh-list">{items.map(row => <li key={row.key}>{renderRow(row, showHost)}</li>)}</ul>;
+  const pinTargets = new Map<string, string>();
+  if (!preview) for (const host of hosts) {
+    const { hubPublicKey, publicKey } = host.connection.identity;
+    const id = hubPublicKey && pendingPinId(JSON.stringify([hubPublicKey, publicKey]));
+    if (id) pinTargets.set(host.id, id);
+  }
+  const renderRows = (items: MobileConversationRow[], show: (row: MobileConversationRow) => ReactNode, list = false) => (
+    <MobileInboxRows rows={items} renderRow={show} list={list} pinTargets={pinTargets}/>
+  );
+  const renderFolders = (host: MobileHost, showHostBadge: boolean) => <FolderSections renderRows={renderRows} connection={host.connection} hostId={host.id} conversations={host.conversations} hostName={host.name} showHostBadge={showHostBadge} visible={paneVisible} holdActions={!preview} rows={ordinary.filter(row => row.hostId === host.id)} filtered={!!needle || filter !== 'all' || !!botScope} renderRow={row => renderRow(row, false)}/>;
+  const renderList = (items: MobileConversationRow[], showHost: boolean) => renderRows(items, row => renderRow(row, showHost), true);
   const emptyText = rows.length === 0
     ? hiddenConversations ? t('未连接的 Bot 已隐藏，勾选「显示未连接 Bot」即可查看。') : !scopeAvailable ? t('此 Bot 已不可用，请选择其他 Bot') : botScope ? t('还没有与此 Bot 的会话') : t('还没有会话')
     : needle
@@ -625,6 +633,7 @@ function MessagesPane({
         if (!host) return null;
         return <section key={item.key} className="mh-folder-host" data-folder-host={preview ? undefined : host.id} data-pin-scope={!preview && host.connection.identity.hubPublicKey ? JSON.stringify([host.connection.identity.hubPublicKey, host.connection.identity.publicKey]) : undefined}>
           <FolderSections
+            renderRows={renderRows}
             connection={host.connection}
             hostId={host.id}
             hostName={host.name}
