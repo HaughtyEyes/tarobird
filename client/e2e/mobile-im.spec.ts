@@ -1,4 +1,4 @@
-import { setListOption } from './fixtures/mobile.js';
+import { setListOption, showDisconnectedBots } from './fixtures/mobile.js';
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
 import { openMobileSearch } from "./fixtures/mobile.js";
@@ -22,7 +22,7 @@ async function pair(page: Page, hub: HubServer, name='Mac mini', savedName=name)
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
   await expect(home(page)).toBeVisible();
   // These journeys include cached/offline history; opt into the full directory.
-  await setListOption(page, '显示未连接 Bot', true);
+  await showDisconnectedBots(page);
 }
 async function openRow(page: Page, title: string) {
   await home(page).getByRole('button').filter({has:page.getByText(title,{exact:true})}).click();
