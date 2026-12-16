@@ -93,3 +93,51 @@ test('the Windows workspace dialog keeps drive roots, spaces, non-Latin names an
     assert.equal(await files.request('desktop_pick_workspace', {}, () => true), folder);
   }
 });
+
+test('a file appearing after the dialog blocks commit with a name conflict and keeps the new occupant', async t => {
+  const f = await fixture(t);
+  const { token } = await f.call('desktop_save_begin', { name: 'test.md', size: 3 });
+  await f.call('desktop_save_write', { token, data: Buffer.from('new').toString('base64') });
+  await writeFile(f.file, 'other download');
+  await assert.rejects(f.call('desktop_save_commit', { token }), { message: 'saved_file_name_conflict' });
+  assert.equal(await readFile(f.file, 'utf8'), 'other download');
+  assert.deepEqual(await readdir(f.root), [path.basename(f.file)]);
+});
+
+test('a directory with the selected name is a conflict and does not create a temporary file', async t => {
+  const f = await fixture(t);
+  await mkdir(f.file);
+  await assert.rejects(f.call('desktop_save_begin', { name: 'test.md', size: 1 }), { message: 'saved_file_name_conflict' });
+  assert.deepEqual(await readdir(f.root), [path.basename(f.file)]);
+});
+
+test('cancel preserves the old file and an accepted replacement commits only the new bytes', async t => {
+  const f = await fixture(t);
+  await writeFile(f.file, 'previous, longer content');
+  let canceled = true;
+  f.port.dialog.showSaveDialog = async (_window, options) => {
+    assert.ok(options.properties.includes('showOverwriteConfirmation'));
+    return { filePath: f.file, canceled };
+  };
+  const begin = () => f.call('desktop_save_begin', { name: 'test.md', size: 3 });
+  assert.equal(await begin(), null);
+  assert.equal(await readFile(f.file, 'utf8'), 'previous, longer content');
+  canceled = false;
+  const { token } = await begin();
+  await f.call('desktop_save_write', { token, data: Buffer.from('new').toString('base64') });
+  assert.equal(await readFile(f.file, 'utf8'), 'previous, longer content');
+  assert.equal((await f.call('desktop_save_commit', { token })).size, 3);
+  assert.equal(await readFile(f.file, 'utf8'), 'new');
+});
+
+test('native save failures distinguish disk capacity, open files and permissions without returning local paths', async t => {
+  const f = await fixture(t);
+  await writeFile(f.file, 'unchanged');
+  for (const [code, expected] of [['ENOSPC', 'saved_file_no_space'], ['EDQUOT', 'saved_file_no_space'],
+    ['EBUSY', 'saved_file_in_use'], ['EACCES', 'saved_file_permission'], ['EROFS', 'saved_file_permission']]) {
+    f.port.mark = async file => { throw Object.assign(new Error(file), { code }); };
+    await assert.rejects(f.call('desktop_save_begin', { name: 'test.md', size: 3 }), { message: expected });
+    assert.equal(await readFile(f.file, 'utf8'), 'unchanged');
+    assert.deepEqual(await readdir(f.root), [path.basename(f.file)]);
+  }
+});

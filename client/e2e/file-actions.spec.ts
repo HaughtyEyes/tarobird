@@ -251,7 +251,11 @@ test("saved file opens and reveals from preview or chat, preserves save success 
     await expect(card(page).getByRole("alert")).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).fileActions.revealed)).toEqual(Array(3).fill("/fixture/用户选的名字.txt"));
     await page.screenshot({ path: info.outputPath("saved-reveal-chat.png") });
-    await page.setViewportSize({ width: 320, height: 844 }); await expectStatusFits(page);
+    await page.setViewportSize({ width: 320, height: 844 });
+    // At the breakpoint the narrow card replaces the desktop toolbar. Measure the
+    // new receipt, not a detached toolbar captured just before the layout change.
+    await expect(card(page).locator(".file-status").getByRole("status")).toHaveText("已保存");
+    await expectStatusFits(page);
     expect(await card(page).getByRole("status").evaluate(node => node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight) + 1)).toBe(true);
     await page.screenshot({ path: info.outputPath("saved-reveal-narrow.png") });
     await page.evaluate(() => { (window as any).fileActions.mode = "choose"; });
@@ -403,4 +407,43 @@ for (const width of [390, 320]) test(`phone save and share are separate, with tr
     await expect(card(page).getByRole("status")).toContainText(english ? /cancel/i : /取消保存/);
     await expectStatusFits(page);
   });
+});
+
+test("Electron file cards differentiate a name conflict, destination changes, locks, permissions and storage", async ({ page }) => {
+  const server = await createServer({ server: { port: 0, host: "127.0.0.1" } });
+  await server.listen();
+  try {
+    await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/saved-file-layout.html");
+    const attachment = page.locator(".file-card");
+    for (const [stage, code, expected] of [
+      ["begin", "saved_file_name_conflict", "已有同名文件或文件夹"],
+      ["write", "saved_file_no_space", "可用空间不足"],
+      ["commit", "saved_file_replace_blocked", "无法替换同名文件。文件可能正被占用，或你没有写入权限"],
+      ["commit", "saved_file_permission", "写入权限"],
+      ["commit", "saved_file_in_use", "正被占用"],
+      ["commit", "saved_file_destination_changed", "目标文件已变化"],
+      ["commit", "saved_file_name_conflict", "已有同名文件或文件夹"],
+      ["begin", "private path in an unknown native error", "重新选择保存位置"],
+    ] as const) {
+      await page.evaluate(({ stage, code }) => {
+        const state = (window as any).savedLayout;
+        state.calls = [];
+        Object.assign(window, { tarobotDesktop: {
+          version: 1, engine: "electron", platform: "win32", openSocket() {}, on() {},
+          async invoke(command: string, args: { data: string }) {
+            state.calls.push(command);
+            if (command === "desktop_save_" + stage) throw new Error(code);
+            if (command === "desktop_save_begin") return { token: "test" };
+            if (command === "desktop_save_write") return { written: atob(args.data).length };
+          },
+        } });
+      }, { stage, code });
+      await attachment.getByRole("button", { name: /^另存为 / }).click();
+      await expect(attachment.getByRole("alert")).toContainText(expected);
+      await expect(attachment.getByRole("alert")).not.toContainText(/不完整|private path|saved_file_/);
+      if (code !== "saved_file_no_space") await expect(attachment.getByRole("alert")).not.toContainText("空间");
+      await expect(attachment.getByRole("button", { name: "打开文件", exact: true })).toHaveCount(0);
+      expect(await page.evaluate(() => (window as any).savedLayout.calls.at(-1))).toBe(stage === "begin" ? "desktop_save_begin" : "desktop_save_cancel");
+    }
+  } finally { await page.close(); await server.close(); }
 });
