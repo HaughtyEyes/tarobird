@@ -12,7 +12,7 @@ import { WorkspaceMenu, workspaceStatusLabel, type WorkspaceHostEntry, type Work
 
 const NAV_ICON_SIZE = 18;
 
-type Props = {
+type RailProps = {
   collapsed: boolean;
   onCollapse: React.MouseEventHandler<HTMLButtonElement>;
   layout: SidebarLayout;
@@ -20,6 +20,10 @@ type Props = {
   adhd?: { active?: boolean; disabled?: boolean; reason?: string; open: () => void };
   teamwork?: { disabled?: boolean; open: () => void };
   shortcuts?: ReactNode;
+};
+
+type FooterProps = {
+  collapsed: boolean;
   hostName: string;
   status: string;
   userId?: string;
@@ -39,16 +43,15 @@ type Props = {
 /** Leftmost vertical navigation rail for the redesigned desktop shell (State 1 / E0).
  * Keeps the top 48px clear as a native drag strip for macOS traffic lights and
  * collapses cleanly into the compact C1 view-title header via its mid-seam toggle. */
-export function DesktopNavRail({
-  collapsed, onCollapse, layout, changeLayout, adhd, teamwork, shortcuts,
-  hostName, status, userId, archivedCount, menuId, menuOpen, trigger,
-  toggleMenu, closeMenu, openTool, resourcesAvailable, usageAvailable, hosts, selectHost,
-}: Props) {
+export function DesktopNavRail(props: RailProps & FooterProps) {
+  return <DesktopRailFrame {...props}><DesktopRailFooter {...props}/></DesktopRailFrame>;
+}
+
+export function DesktopRailFrame({
+  collapsed, onCollapse, layout, changeLayout, adhd, teamwork, shortcuts, navRef, children,
+}: RailProps & { navRef?: React.Ref<HTMLElement>; children?: ReactNode }) {
   useLocale();
   const overview = useContext(SidebarOverviewContext);
-  const updateState = useDesktopUpdateState();
-  const updateReady = isDesktop() && updateState.phase === "ready";
-  const statusLabel = workspaceStatusLabel(status);
   const choose = (next: SidebarLayout) => { changeLayout(next); overview?.close(); };
   const listed = (candidate: SidebarLayout) => !adhd?.active && !overview?.active && layout === candidate;
   const hasSecondary = !!(overview || adhd || teamwork);
@@ -56,6 +59,7 @@ export function DesktopNavRail({
   return (
     <div className={`desktop-nav-rail-wrap${collapsed ? " is-collapsed" : ""}`}>
       <nav
+        ref={navRef}
         className="desktop-nav-rail"
         aria-label={t("导航栏")}
         aria-hidden={collapsed || undefined}
@@ -145,58 +149,7 @@ export function DesktopNavRail({
 
         {shortcuts}
 
-        <div className="sidebar-footer desktop-rail-footer">
-          <button
-            ref={collapsed ? undefined : trigger}
-            type="button"
-            className="workspace-trigger desktop-rail-account"
-            aria-label={t("工作台：{0}，{1}", hostName, statusLabel)}
-            title={`${t("工作台")} · ${hostName}`}
-            aria-expanded={menuOpen}
-            aria-controls={menuOpen ? menuId : undefined}
-            onClick={toggleMenu}
-          >
-            <span className="desktop-rail-avatar-box">
-              {userId ? <Avatar kind="user" id={userId} name={t("我")} size={30}/> : <span className="desktop-rail-avatar-fallback" aria-hidden="true"><User size={16}/></span>}
-              <i className={`status-dot ${status}`} aria-hidden="true"/>
-            </span>
-            <span className="screen-reader-only">{hostName}</span>
-          </button>
-          {/* The rail clips its animated contents. Anchor the menu outside the clip,
-              but keep it inside the host so a host switch still hides it. */}
-          {!collapsed && menuOpen && (
-            <DesktopMenuPortalContext.Provider value>
-              <WorkspaceMenu
-                hostName={hostName}
-                status={status}
-                archivedCount={archivedCount}
-                menuId={menuId}
-                menuOpen={menuOpen}
-                trigger={trigger}
-                closeMenu={closeMenu}
-                open={openTool}
-                resourcesAvailable={resourcesAvailable}
-                usageAvailable={usageAvailable}
-                hosts={hosts}
-                selectHost={selectHost}
-                placement="up-start"
-                portalTarget={trigger.current?.closest(".host-workspace")}
-              />
-            </DesktopMenuPortalContext.Provider>
-          )}
-          <button
-            type="button"
-            className={`icon-button desktop-rail-settings${updateReady ? " has-update-ready" : ""}`}
-            data-settings-entry="settings"
-            data-update-ready={updateReady ? "true" : undefined}
-            aria-label={t("设置")}
-            title={updateReady ? t("设置（TaroBird {0} 已下载）", updateState.nextVersion ?? "") : t("设置")}
-            onClick={event => { event.currentTarget.focus(); openTool("settings"); }}
-          >
-            <Settings size={16} strokeWidth={1.75}/>
-            {updateReady && <i className="update-ready-dot" aria-hidden="true"/>}
-          </button>
-        </div>
+        {children}
       </nav>
 
       <button
@@ -210,6 +163,70 @@ export function DesktopNavRail({
         onClick={onCollapse}
       >
         <ChevronLeft size={8} strokeWidth={2.3} aria-hidden="true"/>
+      </button>
+    </div>
+  );
+}
+
+export function DesktopRailFooter({
+  collapsed, hostName, status, userId, archivedCount, menuId, menuOpen, trigger,
+  toggleMenu, closeMenu, openTool, resourcesAvailable, usageAvailable, hosts, selectHost,
+}: FooterProps) {
+  useLocale();
+  const updateState = useDesktopUpdateState();
+  const updateReady = isDesktop() && updateState.phase === "ready";
+  const statusLabel = workspaceStatusLabel(status);
+  return (
+    <div className="sidebar-footer desktop-rail-footer">
+      <button
+        ref={collapsed ? undefined : trigger}
+        type="button"
+        className="workspace-trigger desktop-rail-account"
+        aria-label={t("工作台：{0}，{1}", hostName, statusLabel)}
+        title={`${t("工作台")} · ${hostName}`}
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? menuId : undefined}
+        onClick={toggleMenu}
+      >
+        <span className="desktop-rail-avatar-box">
+          {userId ? <Avatar kind="user" id={userId} name={t("我")} size={30}/> : <span className="desktop-rail-avatar-fallback" aria-hidden="true"><User size={16}/></span>}
+          <i className={`status-dot ${status}`} aria-hidden="true"/>
+        </span>
+        <span className="screen-reader-only">{hostName}</span>
+      </button>
+      {/* The rail clips its animated contents. Anchor the menu outside the clip,
+          but keep it inside the host so a host switch still hides it. */}
+      {!collapsed && menuOpen && (
+        <DesktopMenuPortalContext.Provider value>
+          <WorkspaceMenu
+            hostName={hostName}
+            status={status}
+            archivedCount={archivedCount}
+            menuId={menuId}
+            menuOpen={menuOpen}
+            trigger={trigger}
+            closeMenu={closeMenu}
+            open={openTool}
+            resourcesAvailable={resourcesAvailable}
+            usageAvailable={usageAvailable}
+            hosts={hosts}
+            selectHost={selectHost}
+            placement="up-start"
+            portalTarget={trigger.current?.closest(".host-workspace, .adhd-shell")}
+          />
+        </DesktopMenuPortalContext.Provider>
+      )}
+      <button
+        type="button"
+        className={`icon-button desktop-rail-settings${updateReady ? " has-update-ready" : ""}`}
+        data-settings-entry="settings"
+        data-update-ready={updateReady ? "true" : undefined}
+        aria-label={t("设置")}
+        title={updateReady ? t("设置（TaroBird {0} 已下载）", updateState.nextVersion ?? "") : t("设置")}
+        onClick={event => { event.currentTarget.focus(); openTool("settings"); }}
+      >
+        <Settings size={16} strokeWidth={1.75}/>
+        {updateReady && <i className="update-ready-dot" aria-hidden="true"/>}
       </button>
     </div>
   );

@@ -851,7 +851,7 @@ test("ADHD keeps workspace tools and the last composer reachable without outer s
     await hub.store.updateConversation("owner", archived.id, { archived: true });
     await page.goto(hub.url); await pair(page, hub, "Mac mini");
     await page.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
-    const footer = page.locator(".adhd-shell>.sidebar>.sidebar-footer"), grid = page.locator(".adhd-grid");
+    const footer = page.locator(".adhd-shell>.sidebar .sidebar-footer"), grid = page.locator(".adhd-grid");
     await expect(footer.getByRole("button", { name: "设置", exact: true })).toBeInViewport();
     await footer.getByRole("button", { name: "设置", exact: true }).click();
     await expect(page.getByRole("navigation", { name: "设置分类", exact: true })).toBeVisible();
@@ -911,7 +911,7 @@ test("ADHD keeps workspace tools and the last composer reachable without outer s
     await expect.poll(() => grid.evaluate(node => node.scrollTop > 0)).toBe(true);
     await expect(pane(page, chats[4]!.id).locator(".send-button")).toBeInViewport();
     const dimensions = await page.evaluate(() => {
-      const grid = document.querySelector<HTMLElement>(".adhd-grid")!, footer = document.querySelector(".adhd-shell>.sidebar>.sidebar-footer")!;
+      const grid = document.querySelector<HTMLElement>(".adhd-grid")!, footer = document.querySelector(".adhd-shell>.sidebar .sidebar-footer")!;
       const rect = footer.getBoundingClientRect(), root = document.documentElement;
       return { excessX: Math.max(root.scrollWidth, document.body.scrollWidth) - root.clientWidth, excessY: Math.max(root.scrollHeight, document.body.scrollHeight) - root.clientHeight, gridBar: getComputedStyle(grid).scrollbarWidth, gridBarDisplay: getComputedStyle(grid, "::-webkit-scrollbar").display, footerBottom: rect.bottom };
     });
@@ -1123,7 +1123,7 @@ test("ADHD sidebar resizes like ordinary chat, keeps Bot labels and scrolls with
     await page.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
     const board = page.locator(".adhd-shell"), sidebar = board.locator(":scope > .sidebar");
     const handle = sidebar.getByRole("separator", { name: "调整侧栏宽度" });
-    await expect(sidebar).toHaveCSS("width", "272px");
+    await expect(sidebar).toHaveCSS("width", "330px");
     const row = sidebar.locator(`[data-conversation-id="${targetId}"]`);
     await expect(row.locator(".bot-name-label")).toBeVisible();
     await expect(row.locator(".bot-name-label")).toHaveText("研究助手");
@@ -1135,7 +1135,7 @@ test("ADHD sidebar resizes like ordinary chat, keeps Bot labels and scrolls with
     expect(Math.abs(divider.x + divider.width / 2 - ((await sidebar.boundingBox())!.x + (await sidebar.boundingBox())!.width))).toBeLessThan(2);
     await page.mouse.move(divider.x + divider.width / 2, divider.y + 250);
     await page.mouse.down(); await page.mouse.move(divider.x + divider.width / 2 + 100, divider.y + 250, { steps: 8 }); await page.mouse.up();
-    await expect(sidebar).toHaveCSS("width", "372px");
+    await expect(sidebar).toHaveCSS("width", "430px");
     const after = (await board.locator(".adhd-workbench").boundingBox())!;
     expect(after.width).toBeCloseTo(before.width - 100, 0);
     await expect(composer).toHaveValue("宽度变化也要保留草稿");
@@ -1145,21 +1145,22 @@ test("ADHD sidebar resizes like ordinary chat, keeps Bot labels and scrolls with
     await scroller.hover(); await page.mouse.wheel(0, 900);
     await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
     await scroller.evaluate(node => { node.scrollTop = 0; });
-    await handle.focus(); await page.keyboard.press("Home"); await expect(sidebar).toHaveCSS("width", "200px");
+    await handle.focus(); await page.keyboard.press("Home"); await expect(sidebar).toHaveCSS("width", "268px");
+    await expect(sidebar.locator(".sidebar-list-column")).toHaveCSS("width", "200px");
     // The splitter deliberately extends four pixels outside the sidebar.
     expect(await scroller.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
-    await page.keyboard.press("End"); await expect(sidebar).toHaveCSS("width", "480px");
+    await page.keyboard.press("End"); await expect(sidebar).toHaveCSS("width", "548px");
     await page.setViewportSize({ width: 800, height: 820 }); await expect(sidebar).toHaveCSS("width", "440px");
     await page.setViewportSize({ width: 1600, height: 900 });
-    await handle.dblclick(); await expect(sidebar).toHaveCSS("width", "288px");
+    await handle.dblclick(); await expect(sidebar).toHaveCSS("width", "346px");
     await page.screenshot({ path: info.outputPath("adhd-sidebar-restored.png") });
-    await handle.focus(); await page.keyboard.press("Shift+ArrowRight"); await expect(sidebar).toHaveCSS("width", "320px");
+    await handle.focus(); await page.keyboard.press("Shift+ArrowRight"); await expect(sidebar).toHaveCSS("width", "378px");
     await sidebar.getByRole("button", { name: "按对话", exact: true }).click();
     const normal = page.locator(".host-workspace:not([hidden])");
-    await expect(normal.locator(".sidebar")).toHaveCSS("width", "320px");
-    await page.reload(); await expect(normal.locator(".sidebar")).toHaveCSS("width", "288px");
+    await expect(normal.locator(".sidebar")).toHaveCSS("width", "378px");
+    await page.reload(); await expect(normal.locator(".sidebar")).toHaveCSS("width", "346px");
     await page.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
-    await expect(sidebar).toHaveCSS("width", "288px"); await expect(composer).toHaveValue("宽度变化也要保留草稿");
+    await expect(sidebar).toHaveCSS("width", "346px"); await expect(composer).toHaveValue("宽度变化也要保留草稿");
     expect(errors).toEqual([]);
   } finally { await page.close(); await gateway.disconnect(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
@@ -1184,7 +1185,7 @@ test("same-ID conversations on two hosts keep drafts, files and sends isolated",
     // The shared footer follows the focused pane, including same-ID chats.
     for (const [card, name, origin] of [[pa, "主机 A", a.url], [pb, "主机 B", b.url]] as const) {
       await card.locator(".composer textarea").focus();
-      const footer = page.locator(".adhd-shell>.sidebar>.sidebar-footer");
+      const footer = page.locator(".adhd-shell>.sidebar .sidebar-footer");
       await footer.getByRole("button", { name: new RegExp(`^工作台：${name}`) }).click();
       const request = page.waitForRequest(request => request.url().startsWith(origin) && new URL(request.url()).pathname === "/api/files");
       await page.getByRole("group", { name: "工作台", exact: true }).getByRole("button", { name: "文件中心", exact: true }).click();
@@ -2227,5 +2228,58 @@ test("ADHD separates gray chrome from white chats and marks focus with the selec
     await page.evaluate(() => { document.documentElement.dataset.palette = "cli"; document.documentElement.dataset.theme = "light"; });
     await expect.poll(async () => (await edge(pane(page, first.id))).shadow).toMatch(/0px 0px 0px 2px/);
     await expect(pane(page, first.id).locator('.conversation-main')).toHaveCSS('border-left-width', '1px');
+  } finally { await page.close(); await gateway.disconnect(); await hub.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("modern ADHD remembers the rail, handles narrow widths and keeps the pane and draft while folding", async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "adhd-rail-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  const gateway = await bot(hub, root, "alpha", "助手", []);
+  try {
+    const chat = await hub.store.createConversation("owner", ["alpha"], "排版", "layout");
+    await page.goto(hub.url); await pair(page, hub, "测试主机");
+    const normal = page.locator(".host-workspace:not([hidden])");
+    const board = page.locator(".adhd-shell");
+    const sidebar = board.locator(":scope > .sidebar");
+    const collapse = sidebar.locator(".desktop-rail-seam-toggle"), restore = sidebar.locator(".desktop-rail-edge-restore");
+    await normal.getByRole("button", { name: "打开 ADHD 模式" }).click();
+    await expect(sidebar.locator(".desktop-rail-item[aria-pressed=true]")).toHaveText("ADHD");
+    await expect(sidebar.locator(".sidebar-layout-switch")).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "加入面板：测试主机 · 排版" }).check();
+    const input = pane(page, chat.id).locator(".composer textarea");
+    await input.fill("面板草稿");
+    const original = await input.elementHandle();
+    const check = async () => {
+      await expect(input).toHaveValue("面板草稿");
+      expect(await original!.evaluate(el => el.isConnected)).toBe(true);
+      await expect(sidebar.locator(".workspace-trigger")).toBeInViewport();
+      await expect(board.locator(".adhd-exit")).toBeInViewport({ ratio: 1 });
+      await expect(board.locator(".adhd-toolbar")).toBeInViewport({ ratio: 1 });
+      // A closed Agent Bus dock is translated off the right edge inside the clipped shell.
+      await expect.poll(() => board.evaluate(el => [document.documentElement, ...el.querySelectorAll<HTMLElement>(".adhd-toolbar, .adhd-toolbar-actions, .sidebar-list-column")].map(node => node.scrollWidth - node.clientWidth))).toEqual([0, 0, 0, 0]);
+    };
+    for (const width of [1280, 761]) {
+      await page.setViewportSize({ width, height: 640 });
+      await check();
+      await collapse.press("Enter");
+      await expect(restore).toBeFocused();
+      await expect(sidebar.getByRole("navigation", { name: "导航栏" })).toHaveCount(0);
+      await expect(sidebar.locator(".desktop-view-title-label")).toHaveText("ADHD");
+      await check();
+      await restore.press("Enter");
+      await expect(collapse).toBeFocused();
+      await check();
+    }
+    await collapse.click();
+    await board.locator(".adhd-exit").click();
+    await expect(normal.locator(".desktop-rail-edge-restore")).toBeVisible();
+    await normal.locator(".desktop-view-title-trigger").click();
+    await page.getByRole("button", { name: "打开 ADHD 模式" }).click();
+    await expect(restore).toBeVisible();
+    await expect(input).toHaveValue("面板草稿");
+    await sidebar.locator(".desktop-view-title-trigger").click();
+    await page.getByRole("button", { name: "按 Bot", exact: true }).click();
+    await expect(board).toHaveCount(0);
+    await expect(normal.locator(".desktop-view-title-label")).toHaveText("按 Bot");
   } finally { await page.close(); await gateway.disconnect(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });

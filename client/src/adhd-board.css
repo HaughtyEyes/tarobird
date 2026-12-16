@@ -246,3 +246,24 @@
   .adhd-card .header-heading-row:has(.adhd-attention){gap:3px}
 }
 :root .adhd-card .conversation-search-trigger:focus-visible{outline:none;box-shadow:inset 0 -2px 0 var(--focus);background:var(--hover)}
+
+/* The desktop board keeps the same list width and window chrome as chat.
+   Wrap controls against the actual space left by the picker and docks. */
+@media (min-width:761px) {
+  .adhd-shell.is-modern-adhd > .adhd-workbench {
+    margin: 8px 8px 8px 2px;
+    border: 1px solid var(--modern-board-border);
+    border-radius: var(--modern-board-radius);
+    box-shadow: var(--modern-board-shadow);
+    container-type: inline-size;
+  }
+  .is-modern-adhd .adhd-picker-list { padding-inline: 0; }
+  .is-modern-adhd .adhd-toolbar, .is-modern-adhd .adhd-toolbar-actions { flex-wrap: wrap; }
+  .is-modern-adhd .adhd-toolbar-actions { min-width: 0; max-width: 100%; margin-left: auto; }
+  .is-modern-adhd .adhd-selection-count { flex: none; white-space: nowrap; }
+  @container (max-width: 540px) {
+    .is-modern-adhd .adhd-toolbar { padding: 6px 8px; gap: 4px; }
+    .is-modern-adhd .adhd-mode-title > span, .is-modern-adhd .adhd-display-control > span { display: none; }
+    .is-modern-adhd .adhd-toolbar-actions { gap: 4px; }
+  }
+}

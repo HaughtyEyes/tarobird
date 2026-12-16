@@ -50,6 +50,7 @@ import { isAgentBusRecord } from "./agent-bus-record.js";
 import { isActiveTranscriptionMessage, isTranscriptionMessage } from "../../src/client-protocol/voice-presentation.js";
 import { Cpu, Hourglass, Layers, ListOrdered, Workflow } from "lucide-react";
 import { TeamworkEntryBadge, TeamworkFlowGlyph } from "./teamwork/TeamworkEntryIcon.js";
+import { useDesktopRail } from "./use-desktop-rail.js";
 import { DesktopNavRail } from "./DesktopNavRail.js";
 import { DesktopConversationShortcutList } from "./DesktopConversationShortcutList.js";
 import { DesktopConversationShortcutsContext, useDesktopConversationShortcuts } from "./desktop-conversation-shortcuts.js";
@@ -2985,35 +2986,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     setPinned: railShortcuts.setPinned,
     dropTarget: () => railCollapsed ? null : railShortcutDropTarget.current,
   } : undefined;
-  const [railAnim, setRailAnim] = useState<"collapsing" | "expanding" | null>(null);
-  const railAnimTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(railAnimTimer.current), []);
-  const cancelRailAnim = useCallback(() => {
-    window.clearTimeout(railAnimTimer.current);
-    railAnimTimer.current = undefined;
-    setRailAnim(null);
-  }, []);
-  const railKeyboardTarget = useRef<boolean | null>(null);
-  useLayoutEffect(() => {
-    if (railKeyboardTarget.current !== railCollapsed) return;
-    railKeyboardTarget.current = null;
-    // The triggering button is now either unmounted or inside the inert rail.
-    const selector = railCollapsed ? ".desktop-rail-edge-restore" : ".desktop-rail-seam-toggle";
-    backRoot.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
-  }, [railCollapsed]);
-  const setRailCollapsed = useCallback((collapsed: boolean, event: React.MouseEvent<HTMLButtonElement>) => {
-    railKeyboardTarget.current = event.detail === 0 ? collapsed : null;
-    if (menu === "workspace") closeMenu();
-    if (collapsed !== railCollapsed) {
-      window.clearTimeout(railAnimTimer.current);
-      setRailAnim(collapsed ? "collapsing" : "expanding");
-      railAnimTimer.current = window.setTimeout(() => {
-        railAnimTimer.current = undefined;
-        setRailAnim(null);
-      }, 250);
-    }
-    setPreferences({ ...preferences, desktopRailCollapsed: collapsed });
-  }, [menu, closeMenu, railCollapsed, preferences, setPreferences]);
+  const { railAnim, cancelRailAnim, setRailCollapsed } = useDesktopRail(backRoot, railCollapsed,
+    collapsed => setPreferences({ ...preferences, desktopRailCollapsed: collapsed }), menu === "workspace" ? closeMenu : undefined);
   const currentViewTitle = preferences.sidebarLayout === "conversations"
     ? t("按对话")
     : preferences.sidebarLayout === "recent"

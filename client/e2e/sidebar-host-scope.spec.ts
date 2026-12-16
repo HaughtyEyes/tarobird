@@ -169,3 +169,33 @@ test("desktop navigation keeps the selected host for an in-scope link and widens
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("the host selector icon keeps its size while resizing and folding the modern ADHD rail", async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "sidebar-host-icon-"));
+  const a = await HubServer.start({ stateDir: path.join(root, "a"), clientDir: path.resolve("dist") });
+  const b = await HubServer.start({ stateDir: path.join(root, "b"), origins: [a.url] });
+  try {
+    await pair(page, a, "Studio");
+    await pair(page, b, "A long host name for the narrow sidebar", true);
+    for (const enterBoard of [false, true]) {
+      if (enterBoard) await sidebar(page).getByRole("button", { name: "打开 ADHD 模式" }).click();
+      const scope = enterBoard ? page.locator(".adhd-shell") : workspace(page);
+      const icon = scope.locator(".host-controls label > svg");
+      const handle = scope.locator(".sidebar-resize-handle");
+      await expect(icon).toBeVisible();
+      for (const key of ["Home", "End", "Enter"]) {
+        await handle.press(key);
+        await expect.poll(() => icon.evaluate(node => {
+          const { width, height } = node.getBoundingClientRect();
+          return [width, height];
+        })).toEqual([15, 15]);
+      }
+      await scope.locator(".desktop-rail-seam-toggle").click();
+      await expect(scope.locator(".desktop-rail-edge-restore")).toBeVisible();
+      await expect(icon).toHaveCSS("width", "15px");
+      await scope.locator(".desktop-rail-edge-restore").click();
+      await expect(scope.locator(".desktop-nav-rail")).toBeVisible();
+      await expect(icon).toHaveCSS("width", "15px");
+    }
+  } finally { await page.close(); await b.close(); await a.close(); await rm(root, { recursive: true, force: true }); }
+});

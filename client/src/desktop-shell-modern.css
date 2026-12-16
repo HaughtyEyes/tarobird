@@ -2,7 +2,7 @@
    TaroBird Modern Desktop Shell (owner-approved E0 + D1-L1 + W1 + C1)
    Strictly scoped to wide non-mobile viewports and [data-desktop-layout="modern"].
    Classic layout ([data-desktop-layout="classic"]), mobile phones/iOS/Android,
-   ADHD board, and sub-panes remain untouched.
+   and sub-panes remain untouched.
    ========================================================================== */
 
 @media (min-width: 761px) {
@@ -190,7 +190,7 @@
   }
 
   /* ---------- 2. Outer shell canvas & modern two-column sidebar geometry ---------- */
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd) {
     --desktop-sidebar-default: 330px;
     /* Outer board insets (2 + 8) also count while the native frame is moving. */
     --side-frame-insets: 10px;
@@ -199,16 +199,16 @@
 
   /* Resolve width on the shell so side panels and the splitter use the same
      value. Neither mode overwrites the other mode's window-local override. */
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane):has(> .sidebar.is-modern-sidebar[data-rail-collapsed="true"]) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd):has(> .sidebar.is-modern-sidebar[data-rail-collapsed="true"]) {
     --desktop-sidebar-default: 264px;
     --desktop-sidebar-width: var(--desktop-compact-sidebar-width, var(--desktop-sidebar-default));
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar[hidden] {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd) > .sidebar.is-modern-sidebar[hidden] {
     display: none;
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd) > .sidebar.is-modern-sidebar:not([hidden]) {
     --desktop-rail-open-width: 68px;
     --desktop-rail-width: 68px;
     --modern-list-pad-left: 9px;
@@ -225,20 +225,20 @@
   }
 
   /* Smoothly glide outer sidebar & floating board ONLY during rail collapse/expand (splitter drag stays 0ms instant). */
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-animating] {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-animating] {
     transition: width var(--modern-motion);
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd) > .sidebar.is-modern-sidebar:not([hidden]) {
     --desktop-rail-open-width: 78px;
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden]):not([data-rail-collapsed="true"]) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern][data-window-chrome=mac-overlay]:not([data-window-fullscreen]) :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd) > .sidebar.is-modern-sidebar:not([hidden]):not([data-rail-collapsed="true"]) {
     /* Symmetrically frames native macOS traffic lights (x = 9..69, 9px left / 9px right) inside the 78px rail. */
     --desktop-rail-width: 78px;
   }
 
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-collapsed="true"] {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd) > .sidebar.is-modern-sidebar:not([hidden])[data-rail-collapsed="true"] {
     --desktop-rail-width: 0px;
     --modern-list-pad-left: 16px;
   }
@@ -1110,7 +1110,7 @@
   }
 
   /* Keep the floating board edge clear when adjusting the sidebar */
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell > .sidebar.is-modern-sidebar > .sidebar-resize-handle::before {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell, .adhd-shell.is-modern-adhd) > .sidebar.is-modern-sidebar > .sidebar-resize-handle::before {
     background: transparent;
   }
 
@@ -1298,10 +1298,10 @@
 }
 
 @media (min-width: 1500px) {
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd) {
     --desktop-sidebar-default: 346px;
   }
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane):has(> .sidebar.is-modern-sidebar[data-rail-collapsed="true"]) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd):has(> .sidebar.is-modern-sidebar[data-rail-collapsed="true"]) {
     --desktop-sidebar-default: 280px;
   }
 }

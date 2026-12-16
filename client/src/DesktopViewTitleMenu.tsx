@@ -21,7 +21,7 @@ export function DesktopViewTitleMenu({ layout, changeLayout, adhd, onExpandRail 
   const menuId = useId();
   const choose = (next: SidebarLayout) => { changeLayout(next); overview?.close(); setOpen(false); };
   const listed = (candidate: SidebarLayout) => !adhd?.active && !overview?.active && layout === candidate;
-  const currentLabel = overview?.active
+  const currentLabel = adhd?.active ? "ADHD" : overview?.active
     ? t("全览")
     : layout === "conversations"
       ? t("按对话")
