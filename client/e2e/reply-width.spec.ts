@@ -281,6 +281,8 @@ test("toggling keeps the reader's place in history and at the tail, through a st
 
 test("the control follows actual main-pane room across desktop, iPad, large phone and ADHD panes", async ({ page }, info) => {
   const f = await start();
+  // Multiple full app reloads share this test. Keep the per-control expectations unchanged.
+  test.setTimeout(150_000);
   // One paired page plays every device: the choice survives a reload in window.name.
   await page.addInitScript(() => {
     const device = JSON.parse(window.name || "null") as { userAgent?: string; platform?: string; maxTouchPoints?: number; appPlatform?: string } | null;
@@ -485,7 +487,8 @@ test("the control follows actual main-pane room across desktop, iPad, large phon
         scroll: { left: 59, right: 59 },
         composer: { left: 59, right: 59 },
       });
-      await page.locator(".conversation-workspace-rail").getByRole("button", { name: /关闭|收起/ }).first().click();
+      await workspaceTrigger.click();
+      await expect(page.locator(".conversation-workspace-rail")).toBeHidden();
       await expect(page.locator(".app-shell > .sidebar")).toBeVisible();
       await page.evaluate(() => {
         document.documentElement.style.removeProperty("--app-safe-left");
