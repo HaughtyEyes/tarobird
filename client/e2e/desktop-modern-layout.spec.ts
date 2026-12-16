@@ -94,6 +94,14 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       document.documentElement.dataset.desktopEngine = "electron";
       document.documentElement.dataset.windowChrome = "windows-overlay";
     });
+    const checkRailLabels = async (size: string, teamworkSize: string) => {
+      const labels = rail.locator(".desktop-rail-item:not(.desktop-rail-teamwork) > span");
+      await expect(labels).toHaveCount(5);
+      expect(await labels.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fontSize))).toEqual(Array(5).fill(size));
+      await expect(rail.locator(".desktop-rail-teamwork > span")).toHaveCSS("font-size", teamworkSize);
+      expect(await labels.evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.textContent))).toEqual([]);
+    };
+    await checkRailLabels("12px", "10px");
     const dragArea = rail.locator(".desktop-nav-rail-drag");
     const wordmark = sidebar(page).locator(".sidebar-list-column > .brand .wordmark");
     await expect(wordmark.locator(".wordmark-icon-sidebar")).toBeHidden();
@@ -130,6 +138,7 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       delete document.documentElement.dataset.desktopEngine;
       document.documentElement.dataset.windowChrome = "mac-overlay";
     });
+    await checkRailLabels("11px", "10px");
     await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(78);
     await expect(wordmark.locator(".wordmark-icon-sidebar")).toBeVisible();
     expect(await dragArea.evaluate(el => getComputedStyle(el, "::before").backgroundImage)).toBe("none");
