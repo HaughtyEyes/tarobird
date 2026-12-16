@@ -39,7 +39,7 @@ test('collapsed ADHD groups surface live topic attention and retire it without o
     await tree.screenshot({ path: info.outputPath('collapsed-topic-attention.png') });
     const resize = page.locator('.adhd-shell > .sidebar .sidebar-resize-handle');
     await resize.focus(); await page.keyboard.press('Home');
-    await expect(page.locator('.adhd-shell > .sidebar')).toHaveCSS('width', '200px');
+    await expect(page.locator('.adhd-shell > .sidebar .sidebar-list-column')).toHaveCSS('width', '200px');
     for (const mode of ['light', 'dark']) {
       await page.evaluate(mode => { document.documentElement.dataset.theme = mode; }, mode);
       // Pending attention must not consume the title/preview column at minimum width.

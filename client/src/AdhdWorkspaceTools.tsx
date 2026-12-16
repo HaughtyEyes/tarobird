@@ -9,6 +9,7 @@ import { AvatarProvider } from "./Avatar.js";
 import { BotReferences } from "./BotReferences.js";
 import { RuntimeHostContext } from "./RuntimeHost.js";
 import { DesktopMenuPortalContext } from "./DesktopMenu.js";
+import { DesktopRailFooter } from "./DesktopNavRail.js";
 import { WorkspaceFooter, type WorkspaceTool } from "./WorkspaceFooter.js";
 import { PreferencesPanel } from "./PreferencesPanel.js";
 import { FileCenter } from "./FileCenter.js";
@@ -23,12 +24,13 @@ import { useLocale } from "./i18n.js";
 export type AdhdToolActions = { manageHosts: OpenNetwork; manageConnections: OpenNetwork; addHost: () => void; createBot: (hostId: string) => void };
 type Props = {
   host: AdhdHost; hosts?: readonly AdhdHost[]; connection: HubConnection; preferences: Preferences; updatePreferences: (value: Preferences) => void;
+  footerTarget?: HTMLElement | null; rail?: boolean;
   actions: AdhdToolActions; navigate: (id: string, createdTitle?: string) => void;
 };
 
 /** Reuses host tools without mounting a hidden chat or leaving the board. The
  * caller keys this scope by registration, so a tool can never change hosts. */
-export function AdhdWorkspaceTools({ host, hosts, connection, preferences, updatePreferences, actions, navigate }: Props) {
+export function AdhdWorkspaceTools({ footerTarget, rail, host, hosts, connection, preferences, updatePreferences, actions, navigate }: Props) {
   useLocale();
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
   const [menu, setMenu] = useState(false), [view, setView] = useState<WorkspaceTool>();
@@ -42,8 +44,17 @@ export function AdhdWorkspaceTools({ host, hosts, connection, preferences, updat
   const resourcesAvailable = useAnyHostResourcesAvailable(resourceHosts);
   const close = () => setView(undefined);
   const openConversation = (id: string, title?: string) => { close(); setHelp(undefined); navigate(id, title); };
+  // Only move the trigger. Dialogs and draft state stay mounted on the owning
+  // host when the layout changes from inside Settings.
+  const controls = {
+    hostName: host.host.name, status: state.status, userId: state.user?.id, archivedCount: archived.length,
+    menuId, menuOpen: menu, trigger, toggleMenu: () => setMenu(value => !value), closeMenu: () => setMenu(false), resourcesAvailable,
+  };
+  const footer = rail
+    ? <DesktopRailFooter {...controls} collapsed={false} openTool={setView}/>
+    : <WorkspaceFooter {...controls} open={setView}/>;
   return <DesktopMenuPortalContext.Provider value><RuntimeHostContext.Provider value={host.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={host.directory?.bots}><BotReferences bots={bots}>
-    <WorkspaceFooter hostName={host.host.name} status={state.status} userId={state.user?.id} archivedCount={archived.length} menuId={menuId} menuOpen={menu} trigger={trigger} toggleMenu={() => setMenu(value => !value)} closeMenu={() => setMenu(false)} open={setView} resourcesAvailable={resourcesAvailable}/>
+    {footerTarget ? createPortal(footer, footerTarget) : footerTarget === undefined ? footer : null}
     {createPortal(<>{(view === "settings" || view === "profile") && <PreferencesPanel connection={connection} preferences={preferences} update={updatePreferences} close={close} manageNetwork={(beforeLeave, hostKey, options) => actions.manageHosts(beforeLeave, hostKey ?? connection.identity.hubPublicKey, options)} manageConnections={actions.manageConnections} forget={async () => { close(); actions.manageHosts(); }}/>}
     {view === "files" && <FileCenter connection={connection} bots={bots} close={close}/>}
     {view === "capabilities" && <CapabilitiesPanel connection={connection} bots={bots} close={close} help={request => { const bot = bots.find(item => item.id === request.botId); if (bot) setHelp({ request, bot }); }}/>}
