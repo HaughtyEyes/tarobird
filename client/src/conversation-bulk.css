@@ -59,6 +59,10 @@
 .conversation-bulk-review small{color:var(--red);font-size:11px}
 
 /* Selection-dependent guidance must not move a row under a repeated tap. */
+.conversation-bulk-info{display:flex;align-items:center;gap:8px;height:24px;margin-bottom:4px}
+.conversation-bulk-info>.conversation-bulk-scope{margin:0}
+.conversation-bulk-info>.conversation-bulk-scope:not(:only-child){max-width:32%}
+.conversation-bulk-info>.conversation-bulk-status{flex:1;min-width:0;margin:0}
 .conversation-bulk-stable-status{display:flex;align-items:center;gap:6px;height:24px;line-height:20px}
 .conversation-bulk-stable-status>span{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .conversation-bulk-stable-status>button{flex:none;white-space:nowrap}

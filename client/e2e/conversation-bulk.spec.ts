@@ -64,6 +64,13 @@ test('desktop multi-select does not navigate, cancel preserves drafts, and movin
     await pair(page, f.hub);
     await row(page, 'same').click(); await workspace(page).getByRole('textbox', { name: '消息', exact: true }).fill('保留这一份草稿');
     await selectMultiple(page, 'same'); await addSecond(page);
+    await expect(toolbar(page).getByRole('button', { name: '查看', exact: true })).toHaveCount(0);
+    await expect(toolbar(page)).not.toContainText('点击对话可增减选择');
+    await expect(toolbar(page)).toContainText('整理测试主机 · 仅此主机');
+    await toolbar(page).getByRole('button', { name: '已选 2 项', exact: true }).click();
+    const review = dialog(page, '已选 2 个对话');
+    await expect(review.locator('.conversation-bulk-review li')).toHaveCount(2);
+    await review.getByRole('button', { name: '取消', exact: true }).click();
     await row(page, 'same').click(); await expect(row(page, 'same')).not.toHaveClass(/\bselected\b/);
     await expect(row(page, 'same')).toHaveAttribute('aria-checked', 'false'); await row(page, 'same').click();
     await expect(workspace(page).getByRole('heading', { name: '旅行计划', exact: true })).toBeVisible();
