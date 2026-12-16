@@ -52,7 +52,8 @@ export function useInPlaceChatWidth(root: RefObject<HTMLElement | null>, split: 
     let active = true, ordinary = false, revision = 0;
     const record = () => {
       if (ordinary && chat.clientWidth && !shell.classList.contains("workbench-expanded")) {
-        measure.current = { scope, width: chat.clientWidth };
+        const content = chat.querySelector(":scope > .message-scroll");
+        measure.current = { scope, width: content?.getBoundingClientRect().width || chat.clientWidth };
       }
     };
     const checkMode = () => {
@@ -84,7 +85,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
   const resetLiveAllocation = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
     const shell = root.current;
-    const clear = () => { for (const key of ["base-width", "panel-width", "sidebar-width"]) shell?.style.removeProperty(`--side-window-${key}`); };
+    const clear = () => { for (const key of ["base-width", "panel-width", "sidebar-width", "panel-min"]) shell?.style.removeProperty(`--side-window-${key}`); };
     if (!native || !visible || !shell) {
       const restoration = closing.current; closing.current = undefined;
       if (native && shell && restoration) {
@@ -129,7 +130,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
     const protect = () => {
       if (!active || !expanded || trackingWidth === undefined || resizing || modeRestricted) return;
       stableBase = readBase() ?? stableBase;
-      if (stableBase !== undefined) expansion.protect(owner.current, stableBase + 320);
+      if (stableBase !== undefined) expansion.protect(owner.current, stableBase + Math.min(320, openingPanel));
     };
     resetLiveAllocation.current = () => {
       shell.style.removeProperty(SIDE_PANEL_WIDTH_PROPERTY);
@@ -181,6 +182,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
       // Keep the reset default tied to the original viewport, even when the
       // opening plan uses a different width or crosses the wide breakpoint.
       shell.style.setProperty("--side-window-panel-width", `${sideWindowOpeningPanelWidth(base)}px`);
+      shell.style.setProperty("--side-window-panel-min", `${Math.min(320, openingPanel)}px`);
       shell.style.setProperty("--side-window-sidebar-width", `${sidebarWidth}px`);
     };
     publishGeometry(sidebar);
@@ -191,7 +193,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
       if (expanded && trackingWidth !== undefined && stableBase !== undefined && !resizing && !modeRestricted) {
         // Keep the current main allocation during a normal-window resize.
         // The live width belongs to this shell and never writes the user's choice.
-        const width = sideWindowLivePanelWidth(innerWidth, stableBase);
+        const width = sideWindowLivePanelWidth(innerWidth, stableBase, Math.min(320, openingPanel));
         fits = width !== undefined;
         if (width !== undefined && innerWidth !== trackingWidth) shell.style.setProperty(SIDE_PANEL_WIDTH_PROPERTY, `${width}px`);
       }

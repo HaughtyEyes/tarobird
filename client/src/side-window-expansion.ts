@@ -17,15 +17,20 @@ export type SideWindowRequest = {
 export const SIDE_PANEL_WIDTH_PROPERTY = "--side-panel-width";
 export const SIDE_DIVIDER_COMMITTED = "side-divider-committed";
 const MINIMUM_EXPANDED_PANEL = 320;
+const MINIMUM_DOCK_PANEL = 280;
+
+function openingMinimum(request: SideWindowRequest) {
+  return Math.min(MINIMUM_EXPANDED_PANEL, sideWindowOpeningPanelWidth(request.viewport, request.panel));
+}
 
 export function sideWindowOpeningPanelWidth(viewport: number, preferred?: number): number {
   const defaultWidth = viewport >= 1500 ? 440 : 400;
-  return preferred === undefined ? defaultWidth : Math.max(MINIMUM_EXPANDED_PANEL, preferred);
+  return preferred === undefined ? defaultWidth : Math.max(MINIMUM_DOCK_PANEL, preferred);
 }
 
-export function sideWindowLivePanelWidth(viewport: number, mainAndSidebar: number): number | undefined {
+export function sideWindowLivePanelWidth(viewport: number, mainAndSidebar: number, minimum = MINIMUM_EXPANDED_PANEL): number | undefined {
   const available = viewport - mainAndSidebar;
-  return available >= MINIMUM_EXPANDED_PANEL - 1 ? Math.max(MINIMUM_EXPANDED_PANEL, available) : undefined;
+  return available >= minimum - 1 ? Math.max(minimum, available) : undefined;
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) <= 2;
@@ -43,11 +48,16 @@ function sameSideWindowMode(a: SideWindowFrame, b: SideWindowFrame): boolean {
 function restorableSideWindow(a: SideWindowFrame, b: SideWindowFrame): boolean {
   return sameSideWindow({ ...a, x: b.x, y: b.y }, b) && sameSideWindowMode(a, b);
 }
-export function planSideWindow(frame: SideWindowFrame, panel: number, viewport: number): SideWindowFrame | undefined {
+export function planSideWindow(frame: SideWindowFrame, panel: number, viewport: number, previousWidth?: number): SideWindowFrame | undefined {
   const work = frame.work, ratio = frame.width / viewport;
   if (frame.maximized || frame.fullscreen || !frame.resizable || !work || !Number.isFinite(ratio) || ratio <= 0
     || !Number.isFinite(panel) || panel < 280 || panel > 4000) return;
-  const extra = Math.round(panel * ratio), outerWidth = frame.outerWidth + extra;
+  // CSS and native sizes can both be fractional at non-default zoom.
+  // Reuse the last measured extent only for a rounding difference, so
+  // repeated close/reopen cannot add a device pixel on each cycle.
+  const expected = frame.width + Math.round(panel * ratio);
+  const width = previousWidth !== undefined && near(expected, previousWidth) ? previousWidth : expected;
+  const extra = width - frame.width, outerWidth = frame.outerWidth + extra;
   if (extra <= 0 || outerWidth > work.width || frame.x < work.x - 2 || frame.x + frame.outerWidth > work.x + work.width + 2) return;
   // Prefer extending right. If necessary, shift just enough left to stay on
   // this monitor; never span displays or alter height/fullscreen state.
@@ -69,6 +79,7 @@ export function createSideWindowExpansion(load: () => Promise<SideWindowPort>) {
     before: SideWindowFrame;
     original: SideWindowRequest;
     previousViewport: number;
+    previousWidth: number;
     next?: SideWindowRequest;
   } | undefined;
   const clearMinimum = async (owned: NonNullable<typeof lease>) => {
@@ -77,7 +88,7 @@ export function createSideWindowExpansion(load: () => Promise<SideWindowPort>) {
   };
   const protect = async (owned: NonNullable<typeof lease>, request: SideWindowRequest) => {
     if (!owned.port.minimum) return;
-    const width = Math.round((request.minimumViewport ?? owned.request.viewport + MINIMUM_EXPANDED_PANEL) * owned.before.width / owned.request.viewport);
+    const width = Math.round((request.minimumViewport ?? owned.request.viewport + openingMinimum(owned.request)) * owned.before.width / owned.request.viewport);
     if (owned.minimum === width) return;
     owned.minimum = width; // also clear after an uncertain/rejected native write
     await owned.port.minimum(width);
@@ -118,6 +129,7 @@ export function createSideWindowExpansion(load: () => Promise<SideWindowPort>) {
       if (closing && sizeRestored) restored = {
         before: restoredFrame,
         original: { ...owned.request, viewport },
+        previousWidth: current.width,
         previousViewport: current.width * owned.request.viewport / owned.before.width,
         next: desired,
       };
@@ -143,8 +155,9 @@ export function createSideWindowExpansion(load: () => Promise<SideWindowPort>) {
           || near(request.viewport, restored.previousViewport)
           || near(request.viewport, restored.original.viewport + sideWindowOpeningPanelWidth(restored.original.viewport, restored.original.panel)))
         ? { ...request, viewport: restored.original.viewport, sidebar: restored.original.sidebar } : request;
+      const previousWidth = original !== request ? restored?.previousWidth : undefined;
       restored = undefined;
-      const target = planSideWindow(before, sideWindowOpeningPanelWidth(original.viewport, original.panel), original.viewport);
+      const target = planSideWindow(before, sideWindowOpeningPanelWidth(original.viewport, original.panel), original.viewport, previousWidth);
       if (!target) { publish(request, false, original); continue; }
       try {
         // Native reads can race a manual move while the module is loading.

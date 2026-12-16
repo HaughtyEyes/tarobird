@@ -248,3 +248,15 @@ describe("closing after an internal divider drag", () => {
     expect(f.calls).toEqual([["size", 1400, 700]]);
   });
 });
+
+it("does not grow by one screen pixel when reopening at fractional zoom", () => {
+  const atZoom = { ...frame(), width: 1514, outerWidth: 1514, scale: 2, work: { x: 0, y: 0, width: 2240, height: 1248 } };
+  expect(planSideWindow(atZoom, 434, 1009, 2164)?.width).toBe(2164);
+  expect(planSideWindow(atZoom, 400, 1009, 2164)?.width).toBe(2114);
+});
+it("respects a smaller width chosen in the workspace when opening the sidebar", async () => {
+  const f = fixture(), request = { ...f.request(), panel: 296 };
+  f.controller.acquire(request); await f.controller.settled();
+  expect(f.current().width).toBe(1296);
+  expect(sideWindowLivePanelWidth(1296, 1000, 296)).toBe(296);
+});

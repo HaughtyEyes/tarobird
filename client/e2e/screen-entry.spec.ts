@@ -35,6 +35,7 @@ async function dragDivider(page: Page, label: string, delta: number, yOffset = 2
   await page.mouse.move(hit.x, hit.y);
   await page.mouse.down();
   await page.mouse.move(hit.x + delta, hit.y, { steps: 4 });
+  expect(await divider.evaluate(element => getComputedStyle(element, "::after").opacity)).toBe("0");
   await page.mouse.up();
   await expect.poll(async () => (await chatRect(page))[1]! - before[1]!).toBeCloseTo(delta, 0);
 }

@@ -28,6 +28,7 @@ async function drag(page: Page, delta: number, release = true) {
   const rect = (await separator(page).boundingBox())!;
   await page.mouse.move(rect.x + rect.width / 2, rect.y + 260);
   await page.mouse.down(); await page.mouse.move(rect.x + rect.width / 2 + delta, rect.y + 260, { steps: 8 });
+  expect(await separator(page).evaluate(element => getComputedStyle(element, "::after").opacity)).toBe("0");
   if (release) await page.mouse.up();
 }
 async function seed(hub: HubServer, title: string) {

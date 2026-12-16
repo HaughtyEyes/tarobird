@@ -73,9 +73,9 @@
   /* The visible seam is the panel's border. Include the seam itself
      and the adjacent two pixels in the grab area, even on clipped boards.
      The grip follows the title row so it can subtract its native drag area. */
-  :root[data-desktop-engine=electron] .app-shell[data-dock-mode]>:is(.conversation-side-panel,.conversation-workspace-rail):has(>.side-resize-handle) {
+  :root[data-desktop-engine=electron][data-desktop-layout] .app-shell[data-dock-mode]:not(.conversation-pane)>:is(.conversation-side-panel,.conversation-workspace-rail):not([hidden]):has(>.side-resize-handle) {
     overflow: clip;
-    overflow-clip-margin: border-box 2px;
+    overflow-clip-margin: 3px;
   }
   :root[data-desktop-engine=electron] .app-shell[data-dock-mode]>:is(.conversation-side-panel,.conversation-workspace-rail)>.side-resize-handle {
     left: -3px;
