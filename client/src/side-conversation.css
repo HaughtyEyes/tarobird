@@ -118,7 +118,12 @@
   .app-shell[data-keep-chat-width=restore-list]:not(.has-side-panel)>.sidebar{
     max-width:max(calc(200px + var(--desktop-rail-width,0px)),calc(100% - var(--closed-chat-width) - var(--side-frame-insets,0px) - 2px))
   }
-  .app-shell[data-keep-chat-width]:not(.has-side-panel)>.conversation-main>:is(.message-scroll,.composer-wrap){
+  /* Return the scroller to both pane edges so reply-width measurement sees
+     the available space. A widened reply can still override the normal cap. */
+  :where(.app-shell[data-keep-chat-width]:not(.has-side-panel)>.conversation-main>.message-scroll)>.virtual-messages>.message.bot{
+    max-width:min(760px,var(--closed-reply-width,760px))
+  }
+  .app-shell[data-keep-chat-width]:not(.has-side-panel)>.conversation-main>.composer-wrap{
     width:min(100%,var(--closed-chat-width));align-self:center
   }
 }

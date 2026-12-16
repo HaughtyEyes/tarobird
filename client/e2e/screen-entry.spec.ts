@@ -357,7 +357,45 @@ test("a wide iOS workspace keeps the screen viewer with the conversation that op
   await expect(viewer).toBeHidden();
 });
 
-const readingWidths = (page: Page) => page.locator(".conversation-main > :is(.message-scroll, .composer-wrap)").evaluateAll(elements =>
+for (const platform of ["mac", "windows"]) test(`closing workspace and side tabs keeps the bot left and the reply width control usable on ${platform}`, async ({ page }) => {
+  await page.setViewportSize({ width: 1350, height: 800 });
+  await page.goto(server.resolvedUrls!.local[0] + `e2e/fixtures/screen-entry.html?files&resizable&reply&chrome&${platform}`);
+  const row = page.locator(".message.bot[data-message-id=reply]");
+  const toggle = row.locator(".native-run-width");
+  const bounds = () => row.evaluate(el => {
+    const { left, width } = el.getBoundingClientRect();
+    return { left, width, avatar: el.querySelector(".message-avatar")!.getBoundingClientRect().left };
+  });
+  await expect(toggle).toBeVisible();
+  const initial = await bounds();
+  for (const widened of [false, true]) {
+    if (widened) await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", String(widened));
+    const before = await bounds();
+    if (widened) expect(before.width).toBeGreaterThan(initial.width);
+    await workspaceButton(page).click();
+    await expect(toggle).toBeHidden();
+    const split = await bounds();
+    await sidePanelToggle(page).click();
+    await expect(sidePanelToggle(page)).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(bounds).toEqual(split);
+    await sidePanelToggle(page).click();
+    await expect(workspaceButton(page)).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(bounds).toEqual(split);
+    await workspaceButton(page).click();
+    await expect(workspaceButton(page)).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(bounds).toEqual(widened ? before : { ...split, left: initial.left, avatar: initial.avatar });
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", String(widened));
+  }
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(async () => (await bounds()).width).toBeLessThan(initial.width);
+});
+
+// Keep the visible reading measure and input stable, while the scroller
+// itself must be able to reclaim the pane for explicitly widened replies.
+const readingWidths = (page: Page) => page.locator(".conversation-main > .message-scroll .message.bot[data-message-id=reply], .conversation-main > .composer-wrap").evaluateAll(elements =>
   elements.map(element => element.getBoundingClientRect().width));
 
 for (const platform of ["windows", "mac"]) test(`closing a resized side panel keeps chat width and can reopen on ${platform}`, async ({ page }) => {
@@ -392,7 +430,7 @@ for (const platform of ["windows", "mac"]) test(`closing a resized side panel ke
 
 for (const mode of ["normal", "maximized", "fullscreen"]) test(`closing the last inline workspace respects a ${mode} window`, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files&chrome&" + (mode === "normal" ? "resizable" : mode));
+  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?reply&files&chrome&" + (mode === "normal" ? "resizable" : mode));
   await workspaceButton(page).click();
   await dragDivider(page, "调整工作区宽度", -60);
   const before = await readingWidths(page);
@@ -411,7 +449,7 @@ for (const mode of ["normal", "maximized", "fullscreen"]) test(`closing the last
 
 test("a narrow workspace restores the list without squeezing the conversation or locking its divider", async ({ page }) => {
   await page.setViewportSize({ width: 930, height: 800 });
-  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files&chrome&windows&resizable");
+  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?reply&files&chrome&windows&resizable");
   const list = page.locator(".app-shell > .sidebar");
   await workspaceButton(page).click();
   await expect(list).toBeHidden();

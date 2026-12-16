@@ -29,7 +29,7 @@ const expansion = createSideWindowExpansion(nativeWindow);
  * Preserve its reading measure only until the next explicit layout change.
  * Maximized and fullscreen windows always reclaim all available space. */
 export function useInPlaceChatWidth(root: RefObject<HTMLElement | null>, split: boolean, scope?: string) {
-  const measure = useRef<{ scope?: string; width: number; hiddenList: boolean } | undefined>(undefined);
+  const measure = useRef<{ scope?: string; width: number; replyWidth?: number; hiddenList: boolean } | undefined>(undefined);
   useLayoutEffect(() => {
     const shell = root.current;
     if (!shell || !isDesktop()) return;
@@ -37,6 +37,7 @@ export function useInPlaceChatWidth(root: RefObject<HTMLElement | null>, split: 
     if (!chat) return;
     const clear = () => {
       shell.style.removeProperty("--closed-chat-width");
+      shell.style.removeProperty("--closed-reply-width");
       delete shell.dataset.keepChatWidth;
     };
     clear();
@@ -45,6 +46,7 @@ export function useInPlaceChatWidth(root: RefObject<HTMLElement | null>, split: 
     if (!split) {
       if (!previous || previous.scope !== scope || shell.dataset.dockMode) return;
       shell.style.setProperty("--closed-chat-width", `${previous.width}px`);
+      if (previous.replyWidth) shell.style.setProperty("--closed-reply-width", `${previous.replyWidth}px`);
       shell.dataset.keepChatWidth = previous.hiddenList ? "restore-list" : "true";
       window.addEventListener("resize", clear, { once: true });
       return () => { window.removeEventListener("resize", clear); clear(); };
@@ -53,7 +55,13 @@ export function useInPlaceChatWidth(root: RefObject<HTMLElement | null>, split: 
     const record = () => {
       if (ordinary && chat.clientWidth && !shell.classList.contains("workbench-expanded")) {
         const content = chat.querySelector(":scope > .message-scroll");
-        measure.current = { scope, width: content?.getBoundingClientRect().width || chat.clientWidth, hiddenList: !!shell.querySelector(":scope > .sidebar[hidden]") };
+        // The list excludes the scroll gutter and the current horizontal padding.
+        // Retain the bubble's measure, never a narrowed viewport for all messages.
+        measure.current = {
+          scope, width: content?.getBoundingClientRect().width || chat.clientWidth,
+          replyWidth: content?.querySelector(":scope > .virtual-messages")?.getBoundingClientRect().width,
+          hiddenList: !!shell.querySelector(":scope > .sidebar[hidden]"),
+        };
       }
     };
     const checkMode = () => {
