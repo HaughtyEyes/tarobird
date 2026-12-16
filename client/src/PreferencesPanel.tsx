@@ -605,19 +605,6 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
             </div>)}
           </fieldset>
           <DesktopPreferences/><DesktopUpdates visible={section === "general" && (!phone || !overview)}/><AndroidUpdates/>
-          <SettingsGroupHeading scope="device">{t("扩展与插件")}</SettingsGroupHeading>
-          <div className="settings-group">
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <label>{t("插件市场")}</label>
-                <small>{t("探索、安装与管理隔离沙箱插件")}</small>
-              </div>
-              <button type="button" className="secondary" onClick={() => select("plugins")}>
-                <Puzzle size={15} aria-hidden="true"/>
-                {t("打开插件市场")}
-              </button>
-            </div>
-          </div>
         </section>
         <section hidden={section !== "notifications"} aria-label={t("通知")}><NotificationSettings connection={connection} dirtyChange={setNotificationDirty} busyChange={setNotificationBusy}/></section>
         <section hidden={section !== "devices"} aria-label={t("设备与安全")}>

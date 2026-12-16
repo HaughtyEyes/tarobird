@@ -8,6 +8,7 @@ import { setLocale } from "../../src/i18n.js";
 import { ResourcesManagerDialog, ResourcesTriggerButton } from "../../src/ResourcesPanel.js";
 import { WorkspaceRailFooter } from "../../src/WorkspaceRailFooter.js";
 import "../../src/styles.css";
+import "../../src/bot-name.css";
 import "../../src/conversation-workspace.css";
 
 const options = new URLSearchParams(location.search);

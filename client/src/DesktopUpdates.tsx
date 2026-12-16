@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Channel } from "@tauri-apps/api/core";
 import { ChevronRight, Download, X } from "lucide-react";
+import { bytes } from "./file-size.js";
 import { t, useLocale } from "./i18n.js";
 import { githubUpdateError, UpdateController, type UpdateEvent, type UpdateState } from "./update-controller.js";
 import { createDesktopUpdateBackend, GitHubUpdateLoginController } from "./github-update-backend.js";
@@ -33,12 +34,16 @@ function registerSettingsPanel() {
 function updateProgressPercent(state: UpdateState): number | undefined {
   return state.total && state.total > 0 ? Math.min(100, Math.round(((state.bytes ?? 0) / state.total) * 100)) : undefined;
 }
-function installingStatusText(state: UpdateState): string {
+function downloadProgress(state: UpdateState): string {
   const percent = updateProgressPercent(state);
+  if (percent !== undefined) return ` ${percent}%`;
+  return state.bytes ? ` ${bytes(state.bytes)}` : "";
+}
+function installingStatusText(state: UpdateState): string {
   if (state.installStage === "waiting") return t("正在等待 Bot 任务结束，未开始的消息会保留…");
   if (state.installStage === "replacing") return t("正在安装更新，聊天记录和配对会保留…");
   if (state.installStage === "restarting") return t("正在恢复本机主机并核对数据…");
-  return `${t("正在下载并验证签名…")}${percent !== undefined ? ` ${percent}%` : ""}`;
+  return `${t("正在下载并验证签名…")}${downloadProgress(state)}`;
 }
 
 export function updateErrorMessage(error: string) {
@@ -63,7 +68,7 @@ export function updateErrorMessage(error: string) {
     case "github_update_permissions": return t("无法写入应用所在目录，请将 TaroBird 安装到你有写入权限的位置后重试。");
     case "github_update_recovery": return t("更新恢复未完成，旧版应用备份已保留。请联系支持，不要清理应用数据。");
     case "github_update_install": return t("未能完成更新安装，请重试。");
-    case "github_update_busy": return t("另一个 GitHub 更新操作正在进行，请稍后重试。");
+    case "github_update_busy": return t("更新程序仍在忙，请稍后再试。");
     case "github_update_failed": return t("GitHub 更新操作失败，请重试。");
     default: return error;
   }
@@ -88,7 +93,7 @@ export function DesktopUpdateSidebarStatus({ onOpenSettings }: { onOpenSettings:
     <button type="button" className="desktop-update-sidebar-main" onClick={onOpenSettings}>
       <span className="desktop-update-sidebar-row">
         <Download size={13} aria-hidden="true"/>
-        <span>{percent !== undefined ? t("更新下载中 {0}%", String(percent)) : t("正在下载更新…")}</span>
+        <span>{percent !== undefined ? t("更新下载中 {0}%", String(percent)) : t("正在下载更新…") + downloadProgress(state)}</span>
       </span>
       <span className="desktop-update-progress-track" aria-hidden="true">
         <span className={`desktop-update-progress-fill${percent === undefined ? " is-indeterminate" : ""}`} style={percent !== undefined ? { width: `${percent}%` } : undefined}/>
@@ -162,7 +167,7 @@ export function DesktopUpdateNotice({ hasSidebarFooter = true, onOpenSettings }:
   if (state.phase === "downloading" && !hasSidebarFooter) {
     const percent = updateProgressPercent(state);
     return <div className="desktop-update-toast" role="status" aria-live="polite">
-      <span className="desktop-update-toast-text">{percent !== undefined ? t("正在下载 TaroBird {0} · {1}%", state.nextVersion ?? "", String(percent)) : t("正在下载 TaroBird {0}…", state.nextVersion ?? "")}</span>
+      <span className="desktop-update-toast-text">{percent !== undefined ? t("正在下载 TaroBird {0} · {1}%", state.nextVersion ?? "", String(percent)) : t("正在下载 TaroBird {0}…", state.nextVersion ?? "") + downloadProgress(state)}</span>
       <div className="desktop-update-toast-actions">
         {onOpenSettings && <button type="button" onClick={onOpenSettings}>{t("查看")}</button>}
         <button type="button" onClick={() => { void updater.cancelDownload(); }}>{t("取消下载")}</button>
@@ -191,7 +196,8 @@ export function DesktopUpdateNotice({ hasSidebarFooter = true, onOpenSettings }:
     </div>;
   }
   if (state.actionErrorId !== undefined && state.actionErrorId !== dismissedErrorId && state.error) {
-    return <div className="desktop-update-toast is-error" role="alert">
+    const busy = state.error === "github_update_busy";
+    return <div className={busy ? "desktop-update-toast" : "desktop-update-toast is-error"} role={busy ? "status" : "alert"}>
       <span className="desktop-update-toast-text">{updateErrorMessage(state.error)}</span>
       <div className="desktop-update-toast-actions">
         {state.phase === "ready" && <button type="button" className="primary" onClick={() => { setDismissedErrorId(state.actionErrorId); void updater.install(); }}>{t("立即重启更新")}</button>}
@@ -201,6 +207,12 @@ export function DesktopUpdateNotice({ hasSidebarFooter = true, onOpenSettings }:
   }
   return null;
 }
+function UpdateProblem({ code }: { code: string }) {
+  return code === "github_update_busy"
+    ? <p className="muted" role="status">{updateErrorMessage(code)}</p>
+    : <p className="error-text" role="alert">{updateErrorMessage(code)}</p>;
+}
+
 export function DesktopUpdates({ visible = true }: { visible?: boolean } = {}) {
   useLocale(); const state = useDesktopUpdateState();
   const [login] = useState(() => new GitHubUpdateLoginController({ invoke, open: openDesktopUrl, authorized: () => updater.check() }));
@@ -238,10 +250,10 @@ export function DesktopUpdates({ visible = true }: { visible?: boolean } = {}) {
             <p role="status">{t("等待 GitHub 授权…")}</p>
           </div>}
           {signingIn && <button onClick={() => { void login.cancel(); }}>{t("取消 GitHub 登录")}</button>}
-          {loginState.error && <p className="error-text" role="alert">{updateErrorMessage(loginState.error)}</p>}
+          {loginState.error && <UpdateProblem code={loginState.error}/>}
         </>}
       </>}
-      {!(state.provider === "github" && !state.authenticated && !state.public) && <button disabled={busy || updateBlocked} onClick={() => { void updater.check(); }}>{state.phase === "checking" ? t("检查中…") : t("检查更新")}</button>}
+      {!(state.provider === "github" && !state.authenticated && !state.public) && <button disabled={busy || updateBlocked} onClick={() => { void updater.check(); }}>{state.phase === "checking" ? t("正在检查更新…") : t("检查更新")}</button>}
       {state.phase === "current" && <p>{t("已是最新版本")}</p>}
       {state.nextVersion && <p>{t("新版本 {0}", state.nextVersion)}</p>}
       {state.notes && <pre className="update-notes">{state.notes}</pre>}
@@ -259,12 +271,12 @@ export function DesktopUpdates({ visible = true }: { visible?: boolean } = {}) {
         <footer><button onClick={() => setConfirmInstall(false)}>{t("稍后再说")}</button><button className="primary" onClick={() => { setConfirmInstall(false); void updater.install(); }}>{t("开始更新")}</button></footer>
       </CreationDialog>}
       {state.phase === "downloading" && <>
-        <p role="status">{t("正在后台下载并验证签名…")}{percent !== undefined ? ` ${percent}%` : ""}</p>
+        <p role="status">{t("正在后台下载并验证签名…")}{downloadProgress(state)}</p>
         <div className="desktop-update-progress-track" aria-hidden="true"><div className={`desktop-update-progress-fill${percent === undefined ? " is-indeterminate" : ""}`} style={percent !== undefined ? { width: `${percent}%` } : undefined}/></div>
         <button onClick={() => { void updater.cancelDownload(); }}>{t("取消下载")}</button>
       </>}
       {state.phase === "ready" && <>
-        <p role="status">{t("TaroBird {0} 已下载，可随时重启更新。", state.nextVersion ?? "")}</p>
+        <p role="status">{state.error === "github_update_busy" ? t("TaroBird {0} 已下载", state.nextVersion ?? "") : t("TaroBird {0} 已下载，可随时重启更新。", state.nextVersion ?? "")}</p>
         <button className="primary" disabled={busy || updateBlocked} onClick={() => { void updater.install(); }}>{t("立即重启更新")}</button>
       </>}
       {state.phase === "installing" && <p role="status">{installingStatusText(state)}</p>}
@@ -272,7 +284,7 @@ export function DesktopUpdates({ visible = true }: { visible?: boolean } = {}) {
       {state.phase === "installing" && state.provider === "github" && state.installStage === "downloading" && <button onClick={() => { void updater.cancelInstall(); }}>{t("取消下载")}</button>}
       {state.phase === "installed" && <p>{t("更新已安装，重新启动后生效。")}</p>}
       {restartRequired && <button className="primary" onClick={() => { void updater.restart(); }}>{t("重新启动 TaroBird")}</button>}
-      {state.error && <p className="error-text" role="alert">{updateErrorMessage(state.error)}</p>}
-      {accountError && <p className="error-text" role="alert">{updateErrorMessage(accountError)}</p>}
+      {state.error && <UpdateProblem code={state.error}/>}
+      {accountError && <UpdateProblem code={accountError}/>}
     </>}</section>;
 }
