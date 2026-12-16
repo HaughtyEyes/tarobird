@@ -288,6 +288,11 @@
   /* Windows has no traffic lights. Keep the mark in the existing drag
      strip and use the same horizontal center as the view buttons. */
   :root[data-window-chrome=windows-overlay][data-desktop-layout=modern]:not([data-palette=cli]) {
+    /* With 42.5px buttons and a 1px divider, centers are 48px apart
+       within each group and 60px apart across the divider. */
+    --desktop-rail-nav-gap: 5.5px;
+    --desktop-rail-divider-margin: 2.75px;
+
     & .desktop-nav-rail-drag {
       display: grid;
       place-items: center;
@@ -310,7 +315,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 3.5px;
+    gap: var(--desktop-rail-nav-gap, 3.5px);
     width: var(--desktop-rail-open-width);
     padding: 2px 5px 0;
     flex: 0 1 auto;
@@ -403,7 +408,7 @@
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-divider {
     width: 28px;
     height: 1px;
-    margin: 7px auto;
+    margin: var(--desktop-rail-divider-margin, 7px) auto;
     background: var(--modern-rail-divider);
     flex: none;
   }
