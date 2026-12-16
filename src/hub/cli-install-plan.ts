@@ -4,10 +4,11 @@ import path from "node:path";
 import { cliVersionSchema } from "../client-protocol/cli-updates.js";
 import type { HostEngine } from "../client-protocol/engine-settings.js";
 import { lookupEnvCaseInsensitive } from "../host-cli/engine-discovery.js";
+import { resolveEngineExecutable } from "../runtime/engine-process.js";
 import { ENGINE_COMMANDS } from "../runtime/host-engine-settings.js";
 import { newerRelease } from "./cli-updates.js";
 
-export type CliInstallPlan = { file: string; args: string[]; kind: string };
+export type CliInstallPlan = { file: string; args: string[]; kind: string; verifyTarget?: () => Promise<boolean> };
 
 const packages: Partial<Record<HostEngine, string>> = {
   codex: "@openai/codex",
@@ -118,7 +119,53 @@ function envPath(env: NodeJS.ProcessEnv, key: string): string | undefined {
   return localAbsolute(file) ? path.normalize(file) : undefined;
 }
 
-async function npmRuntime(prefix: string, env: NodeJS.ProcessEnv): Promise<{ node: string; npm: string; npmVersion: string } | undefined> {
+// Versioned Homebrew Node can link npm (or its individual files) back into
+// the same keg. Only trust the manifest and CLI together under that exact Node.
+async function npmForNode(root: string, realNode: string, windows: boolean, requireKeg: boolean) {
+  const modules = path.join(root, ...(windows ? [] : ["lib"]), "node_modules", "npm");
+  const local = path.join(modules, "package.json");
+  const manifest = await realpath(local);
+  if (!requireKeg && samePath(manifest, local)) return binEntry(modules, "npm", "npm");
+  if (windows || !["/opt/homebrew", "/usr/local"].includes(root) || !realNode.startsWith(path.join(root, "Cellar") + path.sep)) return;
+  const keg = path.dirname(path.dirname(realNode));
+  for (const lib of ["lib", "libexec/lib"]) {
+    const npm = path.join(keg, lib, "node_modules", "npm");
+    const cli = path.join(modules, "bin", "npm-cli.js");
+    if (manifest === local) {
+      // Some Homebrew installations copy both files. Use the keg's own
+      // npm only after confirming that these are matching copies.
+      if (await realpath(cli) !== cli) return;
+      const metadata = await readLocal(path.join(npm, "package.json"), 128 * 1024);
+      const script = await readLocal(path.join(npm, "bin", "npm-cli.js"), 16 * 1024);
+      if (!metadata || !script || !(await readLocal(local, 128 * 1024))?.equals(metadata)
+        || !(await readLocal(cli, 16 * 1024))?.equals(script)) continue;
+    } else {
+      if (manifest !== path.join(npm, "package.json")) continue;
+      if (await realpath(cli) !== path.join(npm, "bin", "npm-cli.js")) return;
+    }
+    const bin = await binEntry(npm, "npm", "npm");
+    if (bin?.entry === path.join(npm, "bin", "npm-cli.js")) return bin;
+  }
+}
+
+/** Recognize only a literal two-line forwarder to a known Node + npm prefix.
+ * Do not evaluate shell, follow arbitrary wrapper paths or guess from PATH. */
+async function deepSeekForwarder(file: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const home = envPath(env, "HOME");
+  if (!home || file !== path.join(home, ".local", "bin", "dsh") || await realpath(file) !== file) return;
+  await access(file, constants.X_OK);
+  const text = (await readLocal(file, 2048))?.toString("utf8").replace(/\n$/, "");
+  if (!text) return;
+  for (const root of [path.join(home, ".local", "share", "tarobird", "dsh"), "/opt/homebrew", "/usr/local"]) {
+    if (/[$`"\\:]/.test(root)) continue;
+    const node = path.join(root, "bin", "node"), dsh = path.join(root, "bin", "dsh");
+    if (text !== `#!/bin/sh\nexec "${node}" "${dsh}" "$@"`
+      && (!/^[\w./-]+$/.test(root) || text !== `#!/bin/sh\nexec ${node} ${dsh} "$@"`)) continue;
+    if (await realpath(path.dirname(dsh)) === path.dirname(dsh)) return dsh;
+  }
+}
+
+async function npmRuntime(prefix: string, env: NodeJS.ProcessEnv, exactRuntime = false): Promise<{ node: string; npm: string; npmVersion: string } | undefined> {
   const windows = process.platform === "win32";
   const home = envPath(env, windows ? "USERPROFILE" : "HOME");
   const standard = windows
@@ -138,25 +185,30 @@ async function npmRuntime(prefix: string, env: NodeJS.ProcessEnv): Promise<{ nod
     || (fnm && path.dirname(path.dirname(prefix)) === fnm && /^v\d+\.\d+\.\d+$/.test(path.basename(path.dirname(prefix)))
       && path.basename(prefix) === "installation"))) standard.unshift(prefix);
 
-  for (const root of [...new Set(standard)].sort((a, b) => Number(samePath(b, prefix)) - Number(samePath(a, prefix)))) {
+  const roots = exactRuntime ? [prefix] : [...new Set(standard)].sort((a, b) => Number(samePath(b, prefix)) - Number(samePath(a, prefix)));
+  for (const root of roots) {
     try {
       if (!samePath(await realpath(root), root)) continue;
       const node = path.join(root, ...(windows ? ["node.exe"] : ["bin", "node"]));
       const realNode = await realpath(node);
       const cellar = path.relative(path.join(root, "Cellar"), realNode).split(path.sep).join("/");
-      if (!samePath(node, realNode) && (windows || !/^node(?:@\d+)?\/[\w.-]+\/bin\/node$/.test(cellar))) continue;
+      const linked = !samePath(node, realNode);
+      if (linked && (windows || (exactRuntime && !standard.includes(root)) || !/^node(?:@\d+)?\/[\w.-]+\/bin\/node$/.test(cellar))) continue;
       if (!await nativeFile(realNode)) continue;
-      const npm = await binEntry(path.join(root, ...(windows ? [] : ["lib"]), "node_modules", "npm"), "npm", "npm");
-      if (npm && path.basename(npm.entry) === "npm-cli.js") return { node, npm: npm.entry, npmVersion: npm.version };
+      const npm = await npmForNode(root, realNode, windows, exactRuntime && linked);
+      if (npm && path.basename(npm.entry) === "npm-cli.js") return { node: realNode, npm: npm.entry, npmVersion: npm.version };
     } catch { /* Try the other standard Node installations. */ }
   }
 }
 
-async function npmPlan(engine: HostEngine, executable: string, current: string, latest: string, env: NodeJS.ProcessEnv) {
+async function npmPlan(engine: HostEngine, executable: string, current: string, latest: string, env: NodeJS.ProcessEnv): Promise<CliInstallPlan | undefined> {
   const windows = process.platform === "win32";
   const name = engine === "opencode" && !current.startsWith("1.") ? "@opencode/cli" : packages[engine];
   if (!name) return;
   const command = ENGINE_COMMANDS[engine];
+  const launcher = executable;
+  const forward = process.platform === "darwin" && engine === "deepseek" ? await deepSeekForwarder(executable, env) : undefined;
+  if (forward) executable = forward;
   const dir = await realpath(path.dirname(executable));
   if (!localAbsolute(dir) || (!windows && path.basename(dir) !== "bin")) return;
   const prefix = windows ? dir : path.dirname(dir);
@@ -169,21 +221,41 @@ async function npmPlan(engine: HostEngine, executable: string, current: string, 
     const body = await readLocal(executable, 16 * 1024);
     if (!body || !npmShim(body.toString("utf8"), path.extname(executable).toLowerCase(), path.relative(dir, entry))) return;
   } else if (!samePath(await realpath(executable), entry)) return;
-  const runtime = await npmRuntime(prefix, env);
+  const runtime = await npmRuntime(prefix, env, !!forward);
   if (!runtime) return;
   // These official packages ship a postinstall step. Claude and OpenCode use it
   // to replace a stub with their platform binary.
   // npm 12 blocks postinstall by default. Permit just this publisher package,
   // without changing the user's policy or authorizing dependency scripts.
   const needsScripts = engine === "claude" || engine === "kimi" || engine === "opencode";
-  const scripts = !needsScripts ? ["--ignore-scripts"]
+  // A Windows shim may use the Host runtime, and an env shebang can use
+  // a different Node than npm. Only attribute a version to a known match.
+  let checkNode = !!forward;
+  if (!checkNode && engine === "deepseek" && !windows) {
+    const node = resolveEngineExecutable("node", env);
+    checkNode = !!node && localAbsolute(node) && await realpath(node).catch(() => "") === runtime.node
+      && /^#!\/usr\/bin\/env node\r?\n/.test((await readLocal(entry, 32, true))?.toString("utf8") ?? "");
+  }
+  const scripts = checkNode ? ["--ignore-scripts", "--engine-strict"]
+    : !needsScripts ? ["--ignore-scripts"]
     : Number(runtime.npmVersion.split(".")[0]) >= 12 ? ["--allow-scripts=" + name + "@" + latest] : [];
   // npm resolves these against the updater's fresh temporary working directory.
-  return { file: runtime.node, kind: "npm", args: [
+  const plan: CliInstallPlan = { file: runtime.node, kind: "npm", args: [
     runtime.npm, "install", "--global", "--prefix", prefix, "--registry", "https://registry.npmjs.org/",
     "--userconfig", ".tarobird-user-npmrc", "--globalconfig", ".tarobird-global-npmrc", "--strict-ssl", "--no-force",
     "--no-audit", "--no-fund", ...scripts, name + "@" + latest,
   ] };
+  if (forward) {
+    // The outer script can keep its path while the installation changes.
+    // Re-resolve the expected manifest and runtime after npm has finished.
+    plan.verifyTarget = async () => {
+      if (await deepSeekForwarder(launcher, env) !== forward) return false;
+      const after = await npmRuntime(prefix, env, true);
+      return after?.node === runtime.node && after.npm === runtime.npm
+        && (await binEntry(root, name, command, latest))?.entry === await realpath(forward);
+    };
+  }
+  return plan;
 }
 
 async function brewClaude(executable: string, resolved: string, current: string): Promise<CliInstallPlan | undefined> {

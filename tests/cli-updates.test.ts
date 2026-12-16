@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { CAPABILITIES, SERVER_CAPABILITIES } from "../src/client-protocol/index.js";
 import { cliUpdatesSchema } from "../src/client-protocol/cli-updates.js";
 import type { EngineSettingsState, HostEngine } from "../src/client-protocol/engine-settings.js";
-import { CliUpdateChecker, installedVersion, newerRelease, publishedVersion, releaseTarget } from "../src/hub/cli-updates.js";
+import { CliUpdateChecker, deepSeekNodeUpgrade, installedVersion, newerRelease, publishedVersion, releaseTarget } from "../src/hub/cli-updates.js";
 
 it("only advertises the read on the Host, preserving older hello payloads", () => {
   expect(SERVER_CAPABILITIES).toContain("engines.updates.v1");
@@ -189,4 +189,22 @@ it("checks the standalone Codex channel separately from npm and parses only stab
     async () => Response.json({ tag_name, version: "9.9.9" }));
   await expect(lookup("rust-v0.177.4")).resolves.toBe("0.177.4");
   for (const tag of ["rust-v0.177.4-beta", "v0.177.4", "rust-v0.177.4 extra"]) await expect(lookup(tag)).rejects.toThrow();
+});
+
+it("uses the exact DeepSeek release's Node requirement, including the gap between major branches", async () => {
+  const version = "0.3.0-rc.3", signal = new AbortController().signal;
+  const check = (current: string, node = "^24.22.3 || >=26.13.1", published = version) =>
+    deepSeekNodeUpgrade(version, current, signal, (async (url: string) => {
+      expect(url).toBe("https://registry.npmjs.org/@deepseek-ai%2fdsh/0.3.0-rc.3");
+      return Response.json({ name: "@deepseek-ai/dsh", version: published, engines: { node } });
+    }) as typeof fetch);
+  for (const installed of ["22.0.0", "24.20.0", "24.22.2"]) {
+    expect(await check(installed)).toEqual({ installed, minimum: "24.22.3", alternative: "26.13.1" });
+  }
+  for (const installed of ["25.8.0", "26.13.0"]) expect(await check(installed)).toEqual({ installed, minimum: "26.13.1" });
+  for (const installed of ["24.22.3", "24.24.0", "26.13.1", "27.0.0"]) expect(await check(installed)).toBeUndefined();
+  expect(await check("24.20.0", ">=24.24.0")).toEqual({ installed:"24.20.0", minimum:"24.24.0" });
+  expect(await check("24.20.0", ">=24.24.0", "0.3.0-rc.1")).toBeUndefined();
+  expect(await check("24.20.0", ">=24.24.0 https://example.invalid")).toBeUndefined();
+  expect(await check("24.20.0", ">=99999999999.0.0")).toBeUndefined();
 });

@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cliInstallPlan } from "../src/hub/cli-install-plan.js";
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
@@ -12,12 +12,26 @@ pe.writeUInt32LE(64, 60);
 pe.writeUInt32LE(0x4550, 64);
 pe.writeUInt16LE(0x8664, 68);
 let temp: string;
+let virtualBrew: ((file: string) => string) | undefined;
+vi.mock("node:fs/promises", async original => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  const map = (file: string) => virtualBrew?.(file) ?? file;
+  return { ...fs,
+    open: (file: string, flags: number) => fs.open(map(file), flags),
+    access: (file: string, mode: number) => fs.access(map(file), mode),
+    realpath: async (file: string) => {
+      const resolved = await fs.realpath(map(file));
+      return virtualBrew ? resolved.replace(map("/opt/homebrew"), "/opt/homebrew") : resolved;
+    },
+  };
+});
 
 beforeEach(async () => {
   temp = await mkdtemp(path.join(await realpath(os.tmpdir()), "cli-plan-"));
 });
 
 afterEach(async () => {
+  virtualBrew = undefined;
   Object.defineProperty(process, "platform", platform);
   await rm(temp, { recursive: true, force: true });
 });
@@ -61,6 +75,115 @@ describe.skipIf(platform.value === "win32")("npm packages bound to the selected 
       "--userconfig", ".tarobird-user-npmrc", "--globalconfig", ".tarobird-global-npmrc",
       "--strict-ssl", "--no-force", "--no-audit", "--no-fund", "--ignore-scripts", "@openai/codex@1.3.1",
     ] });
+  });
+
+  it.each(["lib", "libexec/lib"])("binds the Homebrew forwarder to Node's own %s npm, never a split or other keg", async lib => {
+    const { env, prefix: original } = await npmFixture("dsh", "@deepseek-ai/dsh", "lib/bin.js", "0.2.2-rc.5");
+    // Expose only the fixture through the virtual Homebrew prefix.
+    const brew = "/opt/homebrew", disk = path.join(temp, "brew");
+    await rename(original, disk);
+    const real = (file: string) => file.replace(/^\/opt\/homebrew(?=\/|$)/, disk);
+    const node = path.join(disk, "bin", "node");
+    const keg = path.join(disk, "Cellar", "node@24", "24.24.0");
+    const kegNode = path.join(keg, "bin", "node"), pkg = path.join(disk, "lib", "node_modules", "npm");
+    const kegPkg = path.join(keg, lib, "node_modules", "npm");
+    const npm = path.join(pkg, "bin", "npm-cli.js"), manifest = path.join(pkg, "package.json");
+    const file = path.join(temp, ".local", "bin", "dsh");
+    const selected = () => cliInstallPlan("deepseek", file, "0.2.2-rc.5", "0.3.0-rc.3", env);
+    await write(file, '#!/bin/sh\nexec /opt/homebrew/bin/node /opt/homebrew/bin/dsh "$@"\n');
+    await rm(path.join(disk, "bin", "dsh"));
+    await link(path.join(disk, "bin", "dsh"), "../lib/node_modules/@deepseek-ai/dsh/lib/bin.js");
+    await rm(node);
+    await write(kegNode, macho);
+    await link(node, kegNode);
+    virtualBrew = real;
+    await expect(selected()).resolves.toBeUndefined();
+    await mkdir(path.dirname(kegPkg), { recursive: true });
+    await rename(pkg, kegPkg);
+    await link(pkg, kegPkg);
+    const plan = await selected();
+    expect(plan?.file).toBe(kegNode.replace(disk, brew));
+    expect(plan?.args.slice(0, 5)).toEqual([path.join(kegPkg, "bin", "npm-cli.js").replace(disk, brew), "install", "--global", "--prefix", brew]);
+    await rm(pkg);
+    await mkdir(path.dirname(npm), {recursive:true});
+    await copyFile(path.join(kegPkg, "package.json"), manifest);
+    await copyFile(path.join(kegPkg, "bin", "npm-cli.js"), npm);
+    expect((await selected())?.args[0]).toBe(plan?.args[0]);
+    await write(npm, "unexpected");
+    await expect(selected()).resolves.toBeUndefined();
+    await rm(pkg, { recursive: true });
+    await link(manifest, path.join(kegPkg, "package.json"));
+    await link(npm, path.join(kegPkg, "bin", "npm-cli.js"));
+    expect((await selected())?.file).toBe(plan?.file);
+    const other = path.join(disk, "Cellar", "node@24", "24.23.0", lib, "node_modules", "npm");
+    await write(path.join(other, "bin", "npm-cli.js"), "#!/usr/bin/env node\n");
+    await rm(npm);
+    await link(npm, path.join(other, "bin", "npm-cli.js"));
+    await expect(selected()).resolves.toBeUndefined();
+    await write(path.join(other, "package.json"), JSON.stringify({ name: "npm", version: "11.1.0", bin: { npm: "bin/npm-cli.js" } }));
+    await rm(pkg, { recursive: true });
+    await link(pkg, other);
+    await expect(selected()).resolves.toBeUndefined();
+  });
+
+  it("only diagnoses env-based DeepSeek when npm uses the same Node", async () => {
+    const { env, launcher, prefix } = await npmFixture("dsh", "@deepseek-ai/dsh", "lib/bin.js", "0.2.2-rc.5");
+    const plan = (dir: string) => cliInstallPlan("deepseek", launcher, "0.2.2-rc.5", "0.3.0-rc.3", { ...env, PATH: dir });
+    expect((await plan(path.join(prefix, "bin")))?.args).toContain("--engine-strict");
+    await write(path.join(temp, "node"), macho);
+    expect((await plan(temp))?.args).not.toContain("--engine-strict");
+  });
+
+  it("updates a pinned DeepSeek installation without executing the wrapper or falling back to global npm", async () => {
+    const { env, prefix: original } = await npmFixture("dsh", "@deepseek-ai/dsh", "lib/bin.js", "0.3.0-rc.2");
+    const prefix = path.join(temp, ".local", "share", "tarobird", "dsh");
+    await mkdir(path.dirname(prefix), { recursive: true });
+    await rename(original, prefix);
+    const node = path.join(prefix, "bin", "node");
+    const dsh = path.join(prefix, "bin", "dsh");
+    const npm = path.join(prefix, "lib", "node_modules", "npm", "bin", "npm-cli.js");
+    await rm(dsh);
+    await link(dsh, "../lib/node_modules/@deepseek-ai/dsh/lib/bin.js");
+    const file = path.join(temp, ".local", "bin", "dsh");
+    const plan = () => cliInstallPlan("deepseek", file, "0.3.0-rc.2", "0.3.0-rc.3", env);
+    const wrapper = `#!/bin/sh\nexec "${node}" "${dsh}" "$@"\n`;
+    await write(file, wrapper);
+    const selected = await plan();
+    expect(selected?.file).toBe(node);
+    expect(selected?.args.slice(0, 5)).toEqual([npm, "install", "--global", "--prefix", prefix]);
+    expect(selected?.args.at(-1)).toBe("@deepseek-ai/dsh@0.3.0-rc.3");
+    expect(selected?.args).toContain("--ignore-scripts");
+    expect(selected?.args).toContain("--engine-strict");
+    await expect(selected!.verifyTarget!()).resolves.toBe(false);
+    await chmod(file, 0o644);
+    await expect(plan()).resolves.toBeUndefined();
+    await chmod(file, 0o755);
+    const fakeNode = path.join(prefix, "Cellar/node/26.13.1/bin/node");
+    await write(fakeNode, macho);
+    await rm(node);
+    await link(node, fakeNode);
+    await expect(plan()).resolves.toBeUndefined();
+    await rm(node);
+    await write(node, macho);
+    for (const bad of [wrapper + "exit 0\n", wrapper.replace("exec ", ""), wrapper.replace(node, "/tmp/node"),
+      wrapper.replace(dsh, dsh + ".other"), wrapper.replace('"$@"', '"$1"'), wrapper.replace(node, "$HOME/bin/node")]) {
+      await write(file, bad);
+      await expect(plan()).resolves.toBeUndefined();
+    }
+    await write(file, wrapper);
+    await rm(npm);
+    await expect(plan()).resolves.toBeUndefined();
+    await write(npm, "#!/usr/bin/env node\n");
+    const manifest = path.join(prefix, "lib/node_modules/@deepseek-ai/dsh/package.json");
+    await write(manifest, JSON.stringify({name: "@deepseek-ai/dsh", version: "0.3.0-rc.3", bin: {dsh: "lib/bin.js"}}));
+    await expect(selected!.verifyTarget!()).resolves.toBe(true);
+    await write(file, wrapper + "exit 0\n");
+    await expect(selected!.verifyTarget!()).resolves.toBe(false);
+    await write(file, wrapper);
+    await write(manifest, JSON.stringify({name: "@deepseek-ai/dsh", version: "0.3.0-rc.2", bin: {dsh: "lib/bin.js"}}));
+    await rm(dsh);
+    await link(dsh, npm);
+    await expect(plan()).resolves.toBeUndefined();
   });
 
   it("permits Claude's official native-binary postinstall from the npm package", async () => {

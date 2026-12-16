@@ -12,12 +12,13 @@ const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
-async function fixture() {
+async function fixture(engine: "deepseek" | "codex" = "codex") {
   const root = await mkdtemp(path.join(os.tmpdir(), "cli update test "));
   roots.push(root);
-  const file = path.join(root, process.platform === "win32" ? "codex.cmd" : "codex");
+  const command = engine === "deepseek" ? "dsh" : "codex";
+  const file = path.join(root, command + (process.platform === "win32" ? ".cmd" : ""));
   await writeFile(file, "1.0.0");
-  const row = { id: "codex" as const, available: true, executable: file, command: "codex", override: null, source: "auto" as const };
+  const row = { id: engine, available: true, executable: file, command, override: null, source: "auto" as const };
   const state: EngineSettingsState = { revision: "1", receipt: null, platform: process.platform,
     searchPaths: [], engines: [row] };
   const settings = { status: () => state, environment: () => ({...process.env, NODE_OPTIONS: "--bad-flag", TEST_PRIVATE_HOST_VALUE: "private"}), refresh: vi.fn(async () => {}) };
@@ -132,4 +133,38 @@ it("rejects an installation that stops being managed while the owner check yield
     f.plan.mockImplementation(async () => ({ kind: "different", file: process.execPath, args: [] }));
   })).rejects.toThrow("cli_update_changed");
   expect(f.run).not.toHaveBeenCalled();
+});
+
+it("does not accept a version from a different installation behind the same launcher", async () => {
+  const f = await fixture();
+  const check = vi.fn(async () => false);
+  const plan = await f.plan();
+  f.plan.mockResolvedValue({ ...plan, ...{verifyTarget: check} });
+  await expect(f.installer.install(f.request, async () => {})).rejects.toThrow("cli_update_changed");
+  expect(f.run).toHaveBeenCalledOnce();
+  expect(check).toHaveBeenCalledOnce();
+});
+
+it("withholds the action until the selected Node works, handles legacy clients and checks again on POST", async () => {
+  const f = await fixture("deepseek");
+  const incompatible = { installed: process.versions.node, minimum: "99.0.0" };
+  const requirement = vi.fn(async (): Promise<typeof incompatible | undefined> => incompatible);
+  const plan = async () => ({ file: process.execPath, args: ["--engine-strict"], kind: "npm" });
+  const installer = new CliUpdateInstaller(f.settings, f.checker, plan, f.run, requirement);
+  const target = { engine: "deepseek" as const, installed:"1.0.0", latest:"2.0.0" };
+  expect((await installer.list(false)).updates).toEqual([{ ...target, canInstall: false }]);
+  expect((await installer.list(false, true)).updates).toEqual([{ ...target, canInstall: false, nodeUpgrade: incompatible }]);
+  requirement.mockResolvedValueOnce(undefined);
+  const next = (await installer.list(true, true)).updates[0]!;
+  expect(next.canInstall).toBe(true);
+  expect(next.nodeUpgrade).toBeUndefined();
+  await expect(installer.install({ ...target, installId: next.installId! }, async () => {})).rejects.toThrow("cli_update_node_required");
+  expect(f.run).not.toHaveBeenCalled();
+  expect(requirement).toHaveBeenCalledWith("2.0.0", process.versions.node, expect.anything());
+});
+
+it("translates npm engine rejections without publishing stderr", async () => {
+  const command = "console.error('npm error code EBADENGINE');console.error('npm error notsup Required: {\"node\":\">=99.0.0\"}');process.exitCode=1";
+  const plan = { kind: "npm", file: process.execPath, args: ["-e",command,"--","--engine-strict"] };
+  await expect(runCliInstall(plan, process.env, AbortSignal.timeout(5000), os.tmpdir())).rejects.toThrow("cli_update_node_required");
 });

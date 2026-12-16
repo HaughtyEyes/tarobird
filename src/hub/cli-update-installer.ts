@@ -5,9 +5,10 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { CliInstallRequest, CliInstallResult, CliUpdates } from "../client-protocol/cli-updates.js";
+import { probeExecutableVersion } from "../host-cli/engine-discovery.js";
 import { killProcessTree } from "../codex/process-tree.js";
 import { cliInstallPlan, type CliInstallPlan } from "./cli-install-plan.js";
-import { newerRelease, type CliUpdateChecker } from "./cli-updates.js";
+import { deepSeekNodeUpgrade, newerRelease, type CliUpdateChecker } from "./cli-updates.js";
 import type { HubEngineSettings } from "./engine-settings.js";
 import { HubError } from "./errors.js";
 
@@ -47,8 +48,15 @@ function installEnvironment(plan: CliInstallPlan, source: NodeJS.ProcessEnv) {
 
 export async function runCliInstall(plan: CliInstallPlan, env: NodeJS.ProcessEnv, signal: AbortSignal, cwd: string) {
   signal.throwIfAborted();
+  const strict = plan.kind === "npm" && plan.args.includes("--engine-strict");
   const child = spawn(plan.file, plan.args, {
-    cwd, env: installEnvironment(plan, env), stdio: "ignore", windowsHide: true, shell: false,
+    cwd, env: installEnvironment(plan, env), stdio: strict ? ["ignore", "ignore", "pipe"] : "ignore", windowsHide: true, shell: false,
+  });
+  // The release metadata may be unavailable. Keep only a bounded local
+  // diagnostic for npm's engine guard and never expose command output.
+  let diagnostic = "";
+  child.stderr?.on("data", (chunk: Buffer) => {
+    if (diagnostic.length < 4096) diagnostic += chunk.subarray(0, 4096 - diagnostic.length).toString("utf8");
   });
   let stopping: Promise<void> | undefined;
   const abort = () => {
@@ -63,6 +71,9 @@ export async function runCliInstall(plan: CliInstallPlan, env: NodeJS.ProcessEnv
       child.once("close", resolve);
     });
     signal.throwIfAborted();
+    if (code !== 0 && /^npm (?:error|ERR!) code EBADENGINE\s*$/m.test(diagnostic) && /"node"\s*:/.test(diagnostic)) {
+      throw new HubError("cli_update_node_required", 409);
+    }
     if (code !== 0) throw new HubError("cli_update_failed", 502);
   } finally {
     signal.removeEventListener("abort", abort);
@@ -78,7 +89,8 @@ export class CliUpdateInstaller {
   private active?: Promise<CliInstallResult>;
 
   constructor(private readonly settings: Discovery, private readonly checker: Checker,
-    private readonly plan = cliInstallPlan, private readonly run = runCliInstall) {}
+    private readonly plan = cliInstallPlan, private readonly run = runCliInstall,
+    private readonly nodeRequirement = deepSeekNodeUpgrade) {}
 
   private executable(engine: Update["engine"]) {
     const row = this.settings.status().engines.find(item => item.id === engine);
@@ -96,13 +108,27 @@ export class CliUpdateInstaller {
     return { plan, installId, resolved };
   }
 
-  async list(refresh: boolean): Promise<CliUpdates> {
+  private async checkNode(plan: CliInstallPlan, row: Update, env: NodeJS.ProcessEnv) {
+    if (row.engine !== "deepseek" || plan.kind !== "npm" || !plan.args.includes("--engine-strict")) return;
+    const signal = AbortSignal.any([this.stop.signal, AbortSignal.timeout(5000)]);
+    // This is the verified Node that will actually run npm, not the Host's
+    // bundled Node or an unrelated executable on the caller's PATH.
+    const raw = await probeExecutableVersion(plan.file, installEnvironment(plan, env), undefined,
+      { signal, forceRefresh: true, timeoutMs: 1500 });
+    const installed = /^v(\d+\.\d+\.\d+)$/.exec(raw ?? "")?.[1];
+    if (installed) return this.nodeRequirement(row.latest, installed, signal);
+  }
+
+  async list(refresh: boolean, nodeInfo = false): Promise<CliUpdates> {
     const result = await this.checker.check(refresh);
     const env = this.settings.environment();
     const updates = await Promise.all(result.updates.map(async row => {
       const file = this.executable(row.engine);
       const offer = file && await this.offer(row, file, env).catch(() => undefined);
-      return offer ? { ...row, canInstall: true, installId: offer.installId } : { ...row, canInstall: false };
+      if (!offer) return { ...row, canInstall: false };
+      const nodeUpgrade = await this.checkNode(offer.plan, row, env).catch(() => undefined);
+      if (nodeUpgrade) return { ...row, canInstall: false, ...(nodeInfo ? { nodeUpgrade } : {}) };
+      return { ...row, canInstall: true, installId: offer.installId };
     }));
     return { ...result, updates };
   }
@@ -130,6 +156,7 @@ export class CliUpdateInstaller {
       const published = await this.checker.release(engine, file, current, env,
         AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
       if (published !== latest) throw changed();
+      if (await this.checkNode(offer.plan, request, env).catch(() => undefined)) throw new HubError("cli_update_node_required", 409);
       cwd = await mkdtemp(path.join(os.tmpdir(), "cli-install-"));
       await authorize();
       // An owner check can yield. Verify the launcher chain again even if a
@@ -143,6 +170,7 @@ export class CliUpdateInstaller {
       await this.settings.refresh(true);
       if (this.executable(engine) !== file) throw changed();
       const version = await this.checker.probe(engine, file, this.settings.environment(), signal);
+      if (confirmed.plan.verifyTarget && (version !== latest || !await confirmed.plan.verifyTarget().catch(() => false))) throw changed();
       if (!version || newerRelease(latest, version)) throw new HubError("cli_update_failed", 502);
       return { engine, installed: version };
     } catch (error) {

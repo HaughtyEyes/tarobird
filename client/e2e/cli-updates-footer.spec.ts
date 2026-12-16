@@ -6,7 +6,7 @@ import type {} from "./fixtures/cli-updates-footer.js";
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
 const endpoint = "/api/settings/engines/updates";
-const checkRoute = `${endpoint}?actions=1`;
+const checkRoute = `${endpoint}?actions=1&nodeInfo=1`;
 const refreshRoute = `${checkRoute}&refresh=1`;
 const installRoute = `${endpoint}/install`;
 const codex = { engine: "codex", installed: "0.150.0", latest: "0.159.3" } as const;
@@ -340,4 +340,27 @@ test("keeps compact CLI rows aligned during an update and labels manual-only ent
   await page.evaluate(() => { document.documentElement.dataset.modelIcons = "hidden"; });
   await expect(panel.locator(".cli-mark").first()).toBeHidden();
   await expect(manual).toContainText("0.2.2-rc.5 → 0.3.0-rc.3");
+});
+
+test("shows the selected Host Node requirement and makes DeepSeek installable on recheck", async ({ page }) => {
+  await page.goto(base);
+  await expect.poll(() => requests(page)).toHaveLength(1);
+  const row = { engine: "deepseek" as const, installed: "0.2.2-rc.5", latest: "0.3.0-rc.3" };
+  await respond(page, 0, [{ ...row, canInstall: false, nodeUpgrade: {
+    installed: "24.20.0", minimum: "24.22.3", alternative: "26.13.1",
+  } }]);
+  await badge(page).click();
+  const panel = page.locator(".cli-updates-panel");
+  await expect(panel.getByText("请先升级 Node.js", { exact: true })).toBeVisible();
+  await expect(panel.locator(".cli-updates-row-status")).toContainText(/24\.20\.0.*24\.22\.3.*26\.13\.1.*重新检查/);
+  await expect(panel.getByText("手动更新", { exact: true })).toHaveCount(0);
+  await expect(panel.locator(".cli-updates-install")).toHaveCount(0);
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await panel.getByRole("button", { name: "重新检查", exact: true }).click();
+  await expect.poll(() => requests(page).then(rows => rows[1]?.route)).toBe(refreshRoute);
+  const installId = "d".repeat(64);
+  await respond(page, 1, [{ ...row, canInstall: true, installId }]);
+  await expect(panel).not.toContainText("Node.js");
+  await panel.getByRole("button", { name: "更新 DeepSeek", exact: true }).click();
+  await expect.poll(() => requests(page).then(rows => rows[2]?.body)).toEqual({ ...row, installId });
 });
