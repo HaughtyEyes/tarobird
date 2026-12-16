@@ -25,6 +25,59 @@ async function nativeWindow(): Promise<SideWindowPort> {
 }
 const expansion = createSideWindowExpansion(nativeWindow);
 
+/** A workspace opened in place has no extra native width to give back.
+ * Preserve its reading measure only until the next explicit layout change.
+ * Maximized and fullscreen windows always reclaim all available space. */
+export function useInPlaceChatWidth(root: RefObject<HTMLElement | null>, split: boolean, scope?: string) {
+  const measure = useRef<{ scope?: string; width: number; hiddenList: boolean } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const shell = root.current;
+    if (!shell || !isDesktop()) return;
+    const chat = shell.querySelector<HTMLElement>(":scope > .conversation-main");
+    if (!chat) return;
+    const clear = () => {
+      shell.style.removeProperty("--closed-chat-width");
+      delete shell.dataset.keepChatWidth;
+    };
+    clear();
+    const previous = measure.current;
+    measure.current = undefined;
+    if (!split) {
+      if (!previous || previous.scope !== scope || shell.dataset.dockMode) return;
+      shell.style.setProperty("--closed-chat-width", `${previous.width}px`);
+      shell.dataset.keepChatWidth = previous.hiddenList ? "restore-list" : "true";
+      window.addEventListener("resize", clear, { once: true });
+      return () => { window.removeEventListener("resize", clear); clear(); };
+    }
+    let active = true, ordinary = false, revision = 0;
+    const record = () => {
+      if (ordinary && chat.clientWidth && !shell.classList.contains("workbench-expanded")) {
+        const content = chat.querySelector(":scope > .message-scroll");
+        measure.current = { scope, width: content?.getBoundingClientRect().width || chat.clientWidth, hiddenList: !!shell.querySelector(":scope > .sidebar[hidden]") };
+      }
+    };
+    const checkMode = () => {
+      ordinary = false; measure.current = undefined;
+      const current = ++revision;
+      void nativeWindow().then(port => port.read()).then(frame => {
+        if (!active || revision !== current) return;
+        ordinary = frame.resizable && !frame.fullscreen && !frame.maximized;
+        record();
+      }).catch(() => { /* No reliable window mode: leave the normal layout alone. */ });
+    };
+    const observer = new ResizeObserver(record);
+    observer.observe(chat);
+    shell.addEventListener(SIDE_DIVIDER_COMMITTED, record);
+    window.addEventListener("resize", checkMode);
+    checkMode();
+    return () => {
+      active = false; observer.disconnect();
+      window.removeEventListener("resize", checkMode);
+      shell.removeEventListener(SIDE_DIVIDER_COMMITTED, record);
+    };
+  }, [root, split, scope]);
+}
+
 /** Native desktop only. Browser tabs retain their existing in-page split. */
 export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visible: boolean, scope?: string) {
   const native = isDesktop(), owner = useRef({}), [layout, setLayout] = useState<"expanded" | "pending" | "split" | "restoring">("pending");
@@ -32,7 +85,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
   const resetLiveAllocation = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
     const shell = root.current;
-    const clear = () => { for (const key of ["base-width", "panel-width", "sidebar-width"]) shell?.style.removeProperty(`--side-window-${key}`); };
+    const clear = () => { for (const key of ["base-width", "panel-width", "sidebar-width", "panel-min"]) shell?.style.removeProperty(`--side-window-${key}`); };
     if (!native || !visible || !shell) {
       const restoration = closing.current; closing.current = undefined;
       if (native && shell && restoration) {
@@ -77,7 +130,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
     const protect = () => {
       if (!active || !expanded || trackingWidth === undefined || resizing || modeRestricted) return;
       stableBase = readBase() ?? stableBase;
-      if (stableBase !== undefined) expansion.protect(owner.current, stableBase + 320);
+      if (stableBase !== undefined) expansion.protect(owner.current, stableBase + Math.min(320, openingPanel));
     };
     resetLiveAllocation.current = () => {
       shell.style.removeProperty(SIDE_PANEL_WIDTH_PROPERTY);
@@ -87,7 +140,16 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
       stableBase = readBase();
       protect();
     };
-    shell.addEventListener(SIDE_DIVIDER_COMMITTED, protect);
+    // The divider owns the new chat width, not the size of the original
+    // frame. Never feed pending layout, wide views or OS mode changes back.
+    let dividerBase: number | undefined;
+    const commitDivider = () => {
+      protect();
+      if (expanded && presented && !resizing && !modeRestricted && shell.dataset.sideWindow === "expanded") {
+        dividerBase = readBase();
+      }
+    };
+    shell.addEventListener(SIDE_DIVIDER_COMMITTED, commitDivider);
     const observer = new ResizeObserver(protect);
     let observedSide: HTMLElement | undefined;
     const observeSide = () => {
@@ -120,6 +182,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
       // Keep the reset default tied to the original viewport, even when the
       // opening plan uses a different width or crosses the wide breakpoint.
       shell.style.setProperty("--side-window-panel-width", `${sideWindowOpeningPanelWidth(base)}px`);
+      shell.style.setProperty("--side-window-panel-min", `${Math.min(320, openingPanel)}px`);
       shell.style.setProperty("--side-window-sidebar-width", `${sidebarWidth}px`);
     };
     publishGeometry(sidebar);
@@ -130,7 +193,7 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
       if (expanded && trackingWidth !== undefined && stableBase !== undefined && !resizing && !modeRestricted) {
         // Keep the current main allocation during a normal-window resize.
         // The live width belongs to this shell and never writes the user's choice.
-        const width = sideWindowLivePanelWidth(innerWidth, stableBase);
+        const width = sideWindowLivePanelWidth(innerWidth, stableBase, Math.min(320, openingPanel));
         fits = width !== undefined;
         if (width !== undefined && innerWidth !== trackingWidth) shell.style.setProperty(SIDE_PANEL_WIDTH_PROPERTY, `${width}px`);
       }
@@ -203,11 +266,13 @@ export function useSideWindowExpansion(root: RefObject<HTMLElement | null>, visi
     } });
     window.addEventListener("resize", resized);
     return () => {
-      shell.removeEventListener(SIDE_DIVIDER_COMMITTED, protect);
+      shell.removeEventListener(SIDE_DIVIDER_COMMITTED, commitDivider);
       active = false; observer.disconnect(); panelObserver.disconnect(); clearTimeout(revealTimeout); clearTimeout(modeTimeout); clearResizeHold(); window.removeEventListener("resize", resized);
       resetLiveAllocation.current = undefined;
       shell.style.removeProperty(SIDE_PANEL_WIDTH_PROPERTY);
-      closing.current = expansion.release(owner.current);
+      const target = !modeRestricted && dividerBase !== undefined && dividerBase >= 761 ? dividerBase : undefined;
+      if (target !== undefined) shell.style.setProperty("--side-window-base-width", `${target}px`);
+      closing.current = expansion.release(owner.current, target);
     };
   }, [native, visible, root]);
   // Another conversation starts from the shared divider preference. Surface

@@ -14,35 +14,127 @@ const chatRect = (page: Page) => page.locator(".conversation-main").evaluate(el 
 });
 const workspaceButton = (page: Page) => page.getByRole("button", { name: "会话工作区", exact: true });
 
+async function dragDivider(page: Page, label: string, delta: number, yOffset = 200) {
+  const divider = page.getByRole("separator", { name: label, exact: true });
+  await divider.hover({ position: { x: 4, y: yOffset } });
+  const hit = await divider.evaluate((element, offset) => {
+    const { left, top } = element.parentElement!.getBoundingClientRect();
+    const x = left + 5, y = top + offset;
+    let nativeDrag = false;
+    for (const node of document.querySelectorAll("[data-tauri-drag-region], .side-resize-handle")) {
+      const region = getComputedStyle(node).getPropertyValue("app-region");
+      if (region !== "drag" && region !== "no-drag") continue;
+      const { left, top, right, bottom } = node.getBoundingClientRect();
+      if (x >= left && x < right && y >= top && y < bottom) nativeDrag = region === "drag";
+    }
+    return { x, y, matches: [left, x].every(at => document.elementFromPoint(at, y) === element), nativeDrag };
+  }, yOffset);
+  expect(hit.matches).toBe(true);
+  expect(hit.nativeDrag).toBe(false);
+  const before = await chatRect(page);
+  await page.mouse.move(hit.x, hit.y);
+  await page.mouse.down();
+  await page.mouse.move(hit.x + delta, hit.y, { steps: 4 });
+  expect(await divider.evaluate(element => getComputedStyle(element, "::after").opacity)).toBe("0");
+  await page.mouse.up();
+  await expect.poll(async () => (await chatRect(page))[1]! - before[1]!).toBeCloseTo(delta, 0);
+}
+
+for (const layout of ["modern", "classic"]) test(`the Windows ${layout} sidebar divider takes mouse drags and keeps its width across views`, async ({ page }) => {
+  const sizes: number[] = [];
+  await page.exposeFunction("resizeFixture", async (width: number, height: number) => {
+    sizes.push(width);
+    await page.setViewportSize({ width, height });
+  });
+  await page.setViewportSize({ width: 1240, height: 840 });
+  await page.goto(server.resolvedUrls!.local[0] + `e2e/fixtures/screen-entry.html?files&resizable&windows&${layout}`);
+  await expect(page.locator("html")).toHaveAttribute("data-window-chrome", "windows-overlay");
+  await expect(page.locator("html")).toHaveAttribute("data-desktop-layout", layout);
+  await sidePanelToggle(page).click();
+  await expect(page.locator(".side-panel-start:visible")).toBeVisible();
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-side-window", "expanded");
+  await dragDivider(page, "调整工作台宽度", -84, 22);
+  const wider = await chatRect(page);
+  await openFilesTab(page);
+  await expect(page.locator(".workspace-files-panel:visible")).toBeVisible();
+  expect(await chatRect(page)).toEqual(wider);
+  await dragDivider(page, "调整文件面板宽度", 44);
+  const narrower = await chatRect(page);
+  await entry(page).click();
+  await expect(panel(page)).toBeVisible();
+  expect(await chatRect(page)).toEqual(narrower);
+  const screenDivider = panel(page).getByRole("separator", { name: "调整屏幕面板宽度" });
+  expect(await screenDivider.evaluate(el => el.getBoundingClientRect().right <= el.parentElement!.querySelector(".screen-stage")!.getBoundingClientRect().left)).toBe(true);
+  await dragDivider(page, "调整屏幕面板宽度", -24);
+  const screenAdjusted = await chatRect(page);
+  await panel(page).getByRole("button", { name: "展开屏幕", exact: true }).click();
+  await expect(screenDivider).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "返回并排", exact: true }).click();
+  await expect.poll(() => chatRect(page)).toEqual(screenAdjusted);
+  await workspaceButton(page).click();
+  await expect(page.locator(".conversation-workspace-rail")).toBeVisible();
+  expect(await chatRect(page)).toEqual(screenAdjusted);
+  await workspaceButton(page).click();
+  await expect(panel(page)).toBeVisible();
+  expect(await chatRect(page)).toEqual(screenAdjusted);
+  expect(sizes).toEqual([1640]);
+});
+
+test.describe("Windows maximized at 150% scaling", () => {
+  test.use({ deviceScaleFactor: 1.5 });
+  for (const width of [960, 1024, 1080]) test(`the dock can resize both ways at ${width} CSS pixels`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files&windows");
+    await sidePanelToggle(page).click();
+    await expect(page.locator(".side-panel-start:visible")).toBeVisible();
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-side-window", "split");
+    const initial = await chatRect(page);
+    await dragDivider(page, "调整工作台宽度", -12);
+    await dragDivider(page, "调整工作台宽度", 36);
+    await openFilesTab(page);
+    await expect(page.locator(".workspace-files-panel:visible")).toBeVisible();
+    expect((await chatRect(page))[1]! - initial[1]!).toBeCloseTo(24, 0);
+    await page.getByRole("button", { name: "收起侧栏", exact: true }).click();
+    await expect(page.locator(".app-shell > .sidebar")).toBeHidden();
+    await dragDivider(page, "调整文件面板宽度", -92);
+    expect(page.viewportSize()!.width).toBe(width);
+  });
+});
+
 for (const width of [1360, 900]) test(`workspace, side tabs and screen share the chat boundary at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 840 });
   // Give the window room to expand, so an inadvertent request would resize it.
   await page.exposeFunction("resizeFixture", (width: number, height: number) => page.setViewportSize({ width, height }));
-  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files&resizable");
+  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files&resizable&chrome");
   const rail = page.locator(".conversation-workspace-rail");
   await workspaceButton(page).click();
   await expect(rail).toBeVisible();
   const initial = await chatRect(page);
+  expect((await rail.boundingBox())!.width).toBeCloseTo(width === 900 ? 284 : 340, 0);
+  await dragDivider(page, "调整工作区宽度", -42, 22);
+  const workspaceAdjusted = await chatRect(page);
   await expect(page.locator(".app-shell")).not.toHaveAttribute("data-side-window", /.+/);
   await sidePanelToggle(page).click();
   await expect(page.locator(".side-panel-start:visible")).toBeVisible({ timeout: 12_000 });
-  await expect.poll(() => chatRect(page)).toEqual(initial);
+  await expect.poll(() => chatRect(page)).toEqual(workspaceAdjusted);
   await openFilesTab(page);
   const files = page.locator(".workspace-files-panel:visible");
   await expect(files).toBeVisible();
-  expect(await chatRect(page)).toEqual(initial);
+  expect(await chatRect(page)).toEqual(workspaceAdjusted);
   await files.getByRole("separator").first().press("Shift+ArrowLeft");
   const dragged = await chatRect(page);
-  expect(dragged[1]).toBeLessThan(initial[1]!);
+  expect(dragged[1]).toBeLessThan(workspaceAdjusted[1]!);
   await entry(page).click();
   await expect(panel(page)).toBeVisible();
   expect(await chatRect(page)).toEqual(dragged);
   await workspaceButton(page).click();
   await expect(rail).toBeVisible();
   expect(await chatRect(page)).toEqual(dragged);
+  await rail.getByRole("separator", { name: "调整工作区宽度" }).dblclick();
+  await expect.poll(() => chatRect(page)).toEqual(initial);
   await workspaceButton(page).click();
   await expect(panel(page)).toBeVisible();
-  expect(await chatRect(page)).toEqual(dragged);
+  expect(await chatRect(page)).toEqual(initial);
   // Opening Workspace first leaves both the native frame and its minimum width alone.
   expect(await page.evaluate(() => (window as any).screenEntryFixture.calls.filter(
     (command: string) => command === "desktop_window_side_minimum" || command === "desktop_window_size",
@@ -263,4 +355,73 @@ test("a wide iOS workspace keeps the screen viewer with the conversation that op
   await row.press("Enter");
   await expect(page.getByRole("heading", { name: second, exact: true, level: 1 })).toBeVisible();
   await expect(viewer).toBeHidden();
+});
+
+const readingWidths = (page: Page) => page.locator(".conversation-main > :is(.message-scroll, .composer-wrap)").evaluateAll(elements =>
+  elements.map(element => element.getBoundingClientRect().width));
+
+for (const platform of ["windows", "mac"]) test(`closing a resized side panel keeps chat width and can reopen on ${platform}`, async ({ page }) => {
+  const sizes: number[] = [], pending: number[] = [];
+  await page.exposeFunction("resizeFixture", async (width: number, height: number) => {
+    sizes.push(width);
+    if (sizes.length === 3) pending.push((await page.locator(".conversation-main").boundingBox())!.width);
+    await page.setViewportSize({ width, height });
+  });
+  await page.setViewportSize({ width: 1130, height: 800 });
+  await page.goto(server.resolvedUrls!.local[0] + `e2e/fixtures/screen-entry.html?files&resizable&chrome&${platform}`);
+  const shell = page.locator(".app-shell");
+  await sidePanelToggle(page).click();
+  await expect(shell).toHaveAttribute("data-side-window", "expanded");
+  await dragDivider(page, "调整工作台宽度", -76);
+  await workspaceButton(page).click();
+  await dragDivider(page, "调整工作区宽度", 20);
+  const chat = await chatRect(page);
+  await workspaceButton(page).click();
+  await expect(page.locator(".side-panel-start:visible")).toBeVisible();
+  expect(await chatRect(page)).toEqual(chat);
+  await closeSidePanel(page);
+  await expect(shell).not.toHaveAttribute("data-side-window");
+  expect(sizes).toEqual([1530, 1074]);
+  await expect.poll(() => chatRect(page)).toEqual(chat);
+  await sidePanelToggle(page).click();
+  await expect(shell).toHaveAttribute("data-side-window", "expanded");
+  await expect.poll(() => chatRect(page)).toEqual(chat);
+  expect(sizes).toEqual([1530, 1074, 1530]);
+  expect(pending).toEqual([chat[1]! - chat[0]!]);
+});
+
+for (const mode of ["normal", "maximized", "fullscreen"]) test(`closing the last inline workspace respects a ${mode} window`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files&chrome&" + (mode === "normal" ? "resizable" : mode));
+  await workspaceButton(page).click();
+  await dragDivider(page, "调整工作区宽度", -60);
+  const before = await readingWidths(page);
+  expect(before).toHaveLength(2);
+  await workspaceButton(page).click();
+  await expect(page.locator(".conversation-workspace-rail")).toBeHidden();
+  if (mode === "normal") {
+    await expect.poll(() => readingWidths(page)).toEqual(before);
+    await workspaceButton(page).click();
+    await expect.poll(() => readingWidths(page)).toEqual(before);
+    await workspaceButton(page).click();
+    await page.setViewportSize({ width: 1310, height: 800 });
+  }
+  await expect.poll(async () => (await readingWidths(page)).every((w, i) => w > before[i]! + 200)).toBe(true);
+});
+
+test("a narrow workspace restores the list without squeezing the conversation or locking its divider", async ({ page }) => {
+  await page.setViewportSize({ width: 930, height: 800 });
+  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-entry.html?files&chrome&windows&resizable");
+  const list = page.locator(".app-shell > .sidebar");
+  await workspaceButton(page).click();
+  await expect(list).toBeHidden();
+  await dragDivider(page, "调整工作区宽度", -28);
+  const before = await readingWidths(page);
+  expect(before).toHaveLength(2);
+  await workspaceButton(page).click();
+  await expect(list).toBeVisible();
+  await expect.poll(() => readingWidths(page)).toEqual(before);
+  const restored = (await list.boundingBox())!.width;
+  await list.getByRole("separator", { name: "调整侧栏宽度" }).press("ArrowRight");
+  await expect.poll(async () => (await list.boundingBox())!.width).toBeGreaterThan(restored);
 });

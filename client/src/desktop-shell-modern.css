@@ -192,6 +192,8 @@
   /* ---------- 2. Outer shell canvas & modern two-column sidebar geometry ---------- */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) {
     --desktop-sidebar-default: 330px;
+    /* Outer board insets (2 + 8) also count while the native frame is moving. */
+    --side-frame-insets: 10px;
     background: var(--modern-shell-bg);
   }
 
@@ -217,7 +219,7 @@
     background: var(--modern-list-bg, var(--sidebar-plane, var(--bg)));
     width: clamp(
       calc(200px + var(--desktop-rail-width)),
-      var(--desktop-sidebar-width, var(--desktop-sidebar-default)),
+      var(--desktop-sidebar-width, var(--side-window-sidebar-width, var(--desktop-sidebar-default))),
       min(calc(480px + var(--desktop-rail-width)), calc(100% - 360px))
     );
   }
@@ -952,7 +954,7 @@
     color: var(--text);
   }
 
-  /* Keep splitter hairline invisible at rest; accent bar appears only on hover/drag */
+  /* Keep the floating board edge clear when adjusting the sidebar */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell > .sidebar.is-modern-sidebar > .sidebar-resize-handle::before {
     background: transparent;
   }
@@ -969,6 +971,7 @@
 
   /* State 3 (entire left side collapsed via ◧): symmetric 8px inset all around */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).is-sidebar-collapsed > .conversation-main {
+    --side-frame-insets: 16px;
     margin: 8px;
   }
 

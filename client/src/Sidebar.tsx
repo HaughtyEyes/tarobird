@@ -40,6 +40,7 @@ export function Sidebar({ shown, active, collapsed = false, className = "", rail
     const value = `${clamped}px`;
     document.documentElement.style.setProperty(property, value);
     const shell = sidebar.current?.parentElement;
+    if (shell) delete shell.dataset.keepChatWidth;
     if (shell?.dataset.sideWindow === "expanded" || shell?.dataset.sideWindow === "pending") shell.style.setProperty("--side-window-sidebar-width", value);
     return clamped;
   }, [limits, property]);
@@ -71,6 +72,7 @@ export function Sidebar({ shown, active, collapsed = false, className = "", rail
   const reset = () => {
     stop(false);
     const shell = sidebar.current?.parentElement;
+    if (shell) delete shell.dataset.keepChatWidth;
     if (shell?.dataset.sideWindow === "expanded" || shell?.dataset.sideWindow === "pending") {
       setWidth(parseFloat(getComputedStyle(shell).getPropertyValue("--desktop-sidebar-default")) || 272);
     }

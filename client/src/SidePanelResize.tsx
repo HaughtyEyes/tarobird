@@ -2,28 +2,40 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { SIDE_DIVIDER_COMMITTED, SIDE_PANEL_WIDTH_PROPERTY } from "./side-window-expansion.js";
 import "./side-conversation.css";
 
-/** Shared width allocation and keyboard/pointer behavior for both right-hand surfaces. */
+type ResizeBounds = { min: number; max: number };
+
+function horizontalMargins(element?: HTMLElement | null) {
+  if (!element) return 0;
+  const style = getComputedStyle(element);
+  return parseFloat(style.marginLeft) + parseFloat(style.marginRight);
+}
+
+/** Shared width allocation and keyboard/pointer behavior for docked panels. */
 export function SidePanelResize({panel,visible,controls,label}: {panel:RefObject<HTMLElement|null>;visible:boolean;controls:string;label:string}) {
   const splitter = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ pointer: number; x: number; width: number; preferred: string; live: string } | undefined>(undefined);
+  const drag = useRef<{ pointer: number; x: number; width: number; preferred: string; live: string; limits: ResizeBounds } | undefined>(undefined);
   const liveStyle = () => panel.current?.parentElement?.style;
   const restoreDragWidth = (current: NonNullable<typeof drag.current>) => {
     document.documentElement.style.setProperty(SIDE_PANEL_WIDTH_PROPERTY, current.preferred);
     liveStyle()?.setProperty(SIDE_PANEL_WIDTH_PROPERTY, current.live);
   };
   const [size,setSize] = useState({width:400,min:320,max:400});
-  const bounds = useCallback(() => {
+  const bounds = useCallback((): ResizeBounds => {
     const shell = panel.current?.parentElement, width = shell?.clientWidth ?? innerWidth;
     const sidebar = shell?.querySelector<HTMLElement>(":scope > .sidebar")?.getBoundingClientRect().width ?? 0;
     if (shell?.dataset.sideWindow === "pending") return { min: 320, max: Math.max(320, width - sidebar - 24) };
     // Match the CSS allocation; only the other columns limit the maximum width.
-    const min = Math.min(320, Math.max(280, (width - 200) / 2));
+    const defaultMin = Math.min(320, Math.max(280, (width - 200) / 2));
+    const style = getComputedStyle(panel.current!);
+    const min = parseFloat(style.getPropertyValue("--side-panel-min")) || defaultMin;
     const base = shell?.dataset.sideWindow === "expanded" ? parseFloat(shell.style.getPropertyValue("--side-window-base-width")) : NaN;
     const main = Number.isFinite(base) ? Math.min(440, base - sidebar) : Math.min(440, Math.max(280, (width - 200) / 2));
-    return { min, max: Math.max(min, width - sidebar - main) };
-  }, []);
-  const setWidth = (value: number, before?: number) => {
-    const { min, max } = bounds();
+    const dragMain = parseFloat(style.getPropertyValue("--side-drag-main-min"));
+    const chat = shell?.querySelector<HTMLElement>(":scope > .conversation-main");
+    const dragMax = Number.isFinite(dragMain) ? width - sidebar - dragMain - horizontalMargins(chat) - horizontalMargins(panel.current) : 0;
+    return { min, max: Math.max(defaultMin, width - sidebar - main, dragMax) };
+  }, [panel]);
+  const setWidth = (value: number, before?: number, { min, max } = bounds()) => {
     const width = Math.min(max, Math.max(min, value));
     if (width === before) return;
     liveStyle()?.removeProperty(SIDE_PANEL_WIDTH_PROPERTY);
@@ -56,8 +68,9 @@ export function SidePanelResize({panel,visible,controls,label}: {panel:RefObject
     window.addEventListener("blur", stopDrag); window.addEventListener("resize", stopDrag);
     return () => { observer.disconnect(); window.removeEventListener("blur", stopDrag); window.removeEventListener("resize", stopDrag); stopDrag(); };
   }, [visible, bounds, stopDrag]);
+  if (!visible) return null;
   return (
-    <div ref={splitter} className="side-resize-handle" role="separator" aria-orientation="vertical" aria-controls={controls} aria-label={label} aria-valuemin={Math.round(size.min)} aria-valuemax={Math.round(size.max)} aria-valuenow={size.width} tabIndex={visible ? 0 : -1}
+    <div ref={splitter} className="side-resize-handle" role="separator" aria-orientation="vertical" aria-controls={controls} aria-label={label} aria-valuemin={Math.round(size.min)} aria-valuemax={Math.round(size.max)} aria-valuenow={size.width} tabIndex={0}
       onDoubleClick={() => { resetWidth(); commitDivider(); }}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0) return;
@@ -69,6 +82,7 @@ export function SidePanelResize({panel,visible,controls,label}: {panel:RefObject
           width: panel.current!.getBoundingClientRect().width,
           preferred: document.documentElement.style.getPropertyValue(SIDE_PANEL_WIDTH_PROPERTY),
           live: liveStyle()?.getPropertyValue(SIDE_PANEL_WIDTH_PROPERTY) ?? "",
+          limits: bounds(),
         };
         event.currentTarget.setPointerCapture(event.pointerId);
         document.documentElement.dataset.sideResizing = "true";
@@ -77,7 +91,7 @@ export function SidePanelResize({panel,visible,controls,label}: {panel:RefObject
         const current = drag.current;
         if (current?.pointer !== event.pointerId) return;
         if (current.x === event.clientX) restoreDragWidth(current);
-        else setWidth(current.width + current.x - event.clientX);
+        else setWidth(current.width + current.x - event.clientX, undefined, current.limits);
       }}
       onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}
       onKeyDown={event => {
