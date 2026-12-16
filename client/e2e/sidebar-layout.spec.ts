@@ -327,6 +327,7 @@ test('source icons follow each authenticated Host even with identical names', as
     await expect(second).toHaveAttribute('aria-description', 'Windows');
     await expect(first.locator('svg path')).toHaveCSS('fill', 'rgb(89, 99, 115)');
     await expect(second.locator('svg path')).toHaveCSS('fill', 'rgb(50, 135, 216)');
+    for (const badge of [first, second]) await expect(badge.locator('svg')).toHaveCSS('width', '14px');
     await row('测试任务').click();
     const headerBadge = workspace(page).locator('.conversation-header .host-source-badge');
     const collapse = async () => {
@@ -344,7 +345,7 @@ test('source icons follow each authenticated Host even with identical names', as
     system = 'linux';
     await page.reload();
     await expect(second).toHaveAttribute('aria-description', 'Linux');
-    await expect(second.locator('svg')).toHaveCSS('width', '12px');
+    await expect(second.locator('svg')).toHaveCSS('width', '14px');
     await page.setViewportSize({ width: 390, height: 844 });
     await openMobileHome(page);
     const home = workspace(page).locator('.mobile-home');
