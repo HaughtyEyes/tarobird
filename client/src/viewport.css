@@ -311,6 +311,14 @@
     padding-bottom: 18px;
   }
 
+  /* The attachment picker blurs the composer and has no text input. A native
+     keyboard hide report may arrive after it opens. Use the final viewport
+     and safe inset immediately, without moving forms that still need the IME. */
+  html[data-keyboard-resize="overlay"][data-keyboard-open="true"] dialog.creation-dialog.attachment-sheet:modal {
+    --shell-height: 100dvh;
+    padding-bottom: max(18px, var(--app-safe-bottom));
+  }
+
   html[data-keyboard-open="true"] .preferences-dialog .settings-content {
     padding-bottom: 20px;
   }

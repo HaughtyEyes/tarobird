@@ -135,6 +135,29 @@ test("phone plus offers camera, photos and files, preserves cancellation and sen
     await expect(plus).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(plus).toHaveCSS("box-shadow", "none");
     await expect(sheet.getByRole("button", { name: "拍照", exact: true })).toBeFocused();
+    await expect(sheet).toHaveCSS("animation-name", "none");
+    // A native overlay can still report the old keyboard while the composer
+    // blurs. The three buttons should already be at their final positions.
+    const shift = await sheet.evaluate(dialog => {
+      const root = document.documentElement;
+      const keys = ["data-keyboard-resize", "data-keyboard-open", "style"];
+      const saved = keys.map(key => root.getAttribute(key));
+      try {
+        root.dataset.keyboardResize = "overlay";
+        root.style.setProperty("--app-safe-bottom", "34px");
+        const positions = (height: number) => {
+          root.dataset.keyboardOpen = String(height > 0);
+          root.style.setProperty("--app-height", (innerHeight - height) + "px");
+          return Array.from(dialog.querySelectorAll(".attachment-source-list button"), el => el.getBoundingClientRect().top);
+        };
+        const opening = positions(280), settled = positions(0);
+        return opening.map((top, i) => Math.abs(top - settled[i]!));
+      } finally {
+        keys.forEach((key, i) => saved[i] == null ? root.removeAttribute(key) : root.setAttribute(key, saved[i]!));
+      }
+    });
+    expect(shift).toHaveLength(3);
+    expect(Math.max(...shift)).toBeLessThan(1);
     await page.screenshot({ path: info.outputPath("attachment-menu-phone.png") });
     // Native Back consumes the sheet, never the underlying chat or its draft.
     expect(await page.evaluate(() => !window.dispatchEvent(new Event("tarocub-native-back", { cancelable: true })))).toBe(true);
