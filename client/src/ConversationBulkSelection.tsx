@@ -259,12 +259,23 @@ export function ConversationBulkToolbar({ mobile = false }: { mobile?: boolean }
   if (!bulk) return null;
   if (!bulk.active) return bulk.notice ? <p className="conversation-bulk-notice" role="status">{bulk.notice}</p> : null;
   const pendingStatus = bulk.pendingAction === 'archive' ? t('删除结果待确认') : bulk.pendingAction === 'move' ? t('移动结果待确认') : t('上次操作结果待确认');
-  const status = bulk.busy ? t('正在处理…') : bulk.error || bulk.operationProblem || (bulk.pending ? pendingStatus : !bulk.canMove ? t('话题随群组分组；移动时请选择所属群组。') : !bulk.canArchive ? t('含其他人创建的对话，可以移动分组，但不能批量删除。') : t('点击对话可增减选择'));
+  const status = bulk.busy ? t('正在处理…') : bulk.error || bulk.operationProblem || (
+    bulk.pending ? pendingStatus
+      : !bulk.canMove ? t('话题随群组分组；移动时请选择所属群组。')
+      : !bulk.canArchive ? t('含其他人创建的对话，可以移动分组，但不能批量删除。')
+      : mobile ? t('点击对话可增减选择') : ''
+  );
+  const scope = <p className="conversation-bulk-scope" title={bulk.host?.name}>{bulk.host?.name} · {t('仅此主机')}</p>;
+  const guidance = status && <p className="conversation-bulk-status conversation-bulk-stable-status" role="status">
+    <span title={status}>{status}</span>
+    <button type="button" disabled={bulk.busy} onClick={bulk.review}>{bulk.broken ? t('处理记录') : bulk.pending ? t('核对') : t('查看')}</button>
+  </p>;
   return <div ref={root} className={`conversation-bulk-toolbar ${mobile ? 'is-mobile' : ''}`}>
-    <div className="conversation-bulk-heading"><button className="conversation-bulk-count" type="button" disabled={bulk.busy} onClick={bulk.review}><ListChecks size={18}/>{t('已选 {0} 项', bulk.ids.length)}</button><button type="button" disabled={bulk.busy} onClick={bulk.cancel}>{t('取消多选')}</button></div>
-    <p className="conversation-bulk-scope">{bulk.host?.name} · {t('仅此主机')}</p>
-    {!mobile && <ConversationBulkActions/>}
-    <p className="conversation-bulk-status conversation-bulk-stable-status" role="status"><span title={status}>{status}</span><button type="button" disabled={bulk.busy} onClick={bulk.review}>{bulk.broken ? t('处理记录') : bulk.pending ? t('核对') : t('查看')}</button></p>
+    <div className="conversation-bulk-heading"><button className="conversation-bulk-count" type="button" title={t('查看已选对话')} disabled={bulk.busy} onClick={bulk.review}><ListChecks size={18}/>{t('已选 {0} 项', bulk.ids.length)}</button><button type="button" disabled={bulk.busy} onClick={bulk.cancel}>{t('取消多选')}</button></div>
+    {mobile ? <>{scope}{guidance}</> : <>
+      <div className="conversation-bulk-info">{scope}{guidance}</div>
+      <ConversationBulkActions/>
+    </>}
   </div>;
 }
 
