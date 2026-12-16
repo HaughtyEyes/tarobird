@@ -11,7 +11,9 @@ import { DraftPreviewText, useDraftPreviewText } from "./DraftPreview.js";
 import { FolderSections, UnfiledRenameProvider } from "./ConversationFolders.js";
 import { resolveCrossHostFolderOrder, visibleCrossHostFolders } from "./cross-host-folder-order.js";
 import { buildCrossHostFolderSources, buildHostArchivedOnlyFolders, buildHostFolderRowCounts, useCrossHostFolderOrder, useHostFolderUpdates } from "./use-cross-host-folder-order.js";
-import { DisconnectedBotsSwitch, emptyInboxFilterMessage } from "./SidebarLayoutSwitch.js";
+import { formatModelDisplayName } from "./workspace-visuals.js";
+import { mergeAgentSignals, useTicketSignal } from "./dispatcher-signal.js";
+import { emptyInboxFilterMessage } from "./SidebarLayoutSwitch.js";
 import { isWorkingConversation } from './conversation-unread.js';
 import { botAgentSignal, buildConversationRows as buildMobileRows, buildRecentRows, folderSectionHosts, navigationItems, retainsOfflineNavigation, unreadFor, formatRowTime, type InboxHost as MobileHost, type InboxRow as MobileConversationRow } from './conversation-inbox.js';
 export { buildConversationRows as buildMobileRows, unreadFor, formatRowTime, type InboxHost as MobileHost, type InboxRow as MobileConversationRow } from './conversation-inbox.js';
@@ -362,6 +364,10 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
             {overview && selectedFilterOption && <span className="mh-scope-host">{selectedFilterOption.name}</span>}
           </div>
           <div className="mh-title-actions">
+            {tab === 'bots' && props.changeShowDisconnectedBots && <MobileListOptions
+              botsOnly hosts={hosts} visible={visible} disabled={false} groupByHost
+              showDisconnectedBots={props.showDisconnectedBots ?? false} changeShowDisconnectedBots={props.changeShowDisconnectedBots}
+            />}
             {tab === 'messages' && !scoped && <button type="button" className="mh-icon-button mh-recent-trigger" aria-label={t('最近对话')} title={t('所有对话按时间排列')} aria-pressed={recent} onClick={() => setRecent(!recent)}><History size={20}/></button>}
             {tab === 'messages' && !scoped && <button type="button" className="mh-icon-button mh-overview-trigger" aria-label={t('对话全览')} title={t('对话全览')} aria-pressed={overview} onClick={() => setOverview(!overview)}><LayoutGrid size={20}/></button>}
             {browseConversations && !overview && <button ref={searchTrigger} type="button" className="mh-icon-button" aria-label={searching ? t('关闭搜索') : t('搜索会话或 Bot')} aria-expanded={searching} onClick={() => {
@@ -763,11 +769,12 @@ function ConversationRow({ row, connection, conversations, dispatcher, dispatche
   );
 }
 
-function BotRow({ host, bot, count, showHost, preview = false, onBrowse, onNew, onSettings }: {
+function BotRow({ host, bot, count, showHost, directory = false, preview = false, onBrowse, onNew, onSettings }: {
   host: MobileHost;
   bot: Bot;
   count: number;
   showHost: boolean;
+  directory?: boolean;
   preview?: boolean;
   onBrowse: (hostId: string, botId: string) => void;
   onNew: (hostId: string, botId: string) => void;
@@ -775,22 +782,28 @@ function BotRow({ host, bot, count, showHost, preview = false, onBrowse, onNew, 
 }) {
   const avatarSize = useContext(ListAvatarSize);
   const online = isHostConnected(host.connection.state.status) && bot.online > 0;
-  const meta = bot.engine;
+  const dispatcher = isDispatcher(bot);
+  const tickets = useTicketSignal(dispatcher ? host.connection : undefined, dispatcher ? bot.id : undefined);
+  const signal = mergeAgentSignals(botAgentSignal(host, bot.id), tickets);
+  const model = formatModelDisplayName(bot.model, bot.engine);
+  const activity = !online ? t('离线') : signal.state === 'ask' ? t('待处理') : signal.state === 'working' ? t('工作中') : undefined;
   const body = (
     <>
-      <AgentAvatar signal={botAgentSignal(host, bot.id)} size={avatarSize} className="mh-avatar" dispatcher={isDispatcher(bot)} tickets={isDispatcher(bot) ? { connection: host.connection, botId: bot.id } : undefined}>
+      <AgentAvatar signal={signal} size={avatarSize} className="mh-avatar" dispatcher={dispatcher}>
         <Avatar kind="bot" id={bot.id} name={bot.name} size={avatarSize} />
-        {online && <span className="mh-presence" role="img" aria-label={t('在线')} />}
+        {online && !directory && <span className="mh-presence" role="img" aria-label={t('在线')} />}
       </AgentAvatar>
       <span className="mh-row-main">
         <span className="mh-row-top">
           <span className="mh-row-title"><BotName id={bot.id} name={bot.name} bot={bot}/></span>
-          {meta && <span className="mh-row-tag">{meta}</span>}
+          {directory ? activity && <span className="mh-bot-state" data-state={online ? signal.state : 'offline'}>{activity}</span>
+            : bot.engine && <span className="mh-row-tag">{bot.engine}</span>}
         </span>
         <span className="mh-row-bottom">
-          <span className="mh-row-preview">
-            {t('{0} 个会话 · 查看全部', String(count))}
-          </span>
+          {directory ? <span className="mh-bot-meta">
+            {model && <span title={bot.model || model}>{model}</span>}
+            <span>{t('{0} 个会话', count)}</span>
+          </span> : <span className="mh-row-preview">{t('{0} 个会话 · 查看全部', String(count))}</span>}
           {showHost && <HostSourceBadge name={host.name} platform={host.connection.state.hostPlatform}/>}
         </span>
       </span>
@@ -827,7 +840,7 @@ function BotRow({ host, bot, count, showHost, preview = false, onBrowse, onNew, 
   );
 }
 
-function BotsPane({ hosts, activeHostId, needle, browseBot, botCounts, newChat, settingsBot, open, showDisconnectedBots = false, changeShowDisconnectedBots }: PaneProps) {
+function BotsPane({ hosts, needle, browseBot, botCounts, newChat, settingsBot, open, showDisconnectedBots = false }: PaneProps) {
   if (hosts.length === 0) {
     return <EmptyState text={t('还没有可用的主机')} action={{ label: t('主机管理'), onClick: () => open('hosts') }} />;
   }
@@ -841,14 +854,12 @@ function BotsPane({ hosts, activeHostId, needle, browseBot, botCounts, newChat, 
 
   return (
     <>
-      {changeShowDisconnectedBots && <div className="mh-list-options"><DisconnectedBotsSwitch checked={showDisconnectedBots} change={changeShowDisconnectedBots}/></div>}
       {sections.length === 0 && <EmptyState text={hiddenBots && !needle ? t("未连接的 Bot 已隐藏，勾选「显示未连接 Bot」即可查看。") : t("没有匹配的 Bot")}/>}
       {sections.map(({ host, bots }) => {
         const status = hostStatus(host.connection.state.status);
         return (
           <section key={host.id}>
             <SectionHead title={host.name}>
-              {host.id === activeHostId && <span className="mh-current">{t('当前主机')}</span>}
               <span className="mh-status" data-tone={status.tone}>{status.label}</span>
             </SectionHead>
             {bots.length > 0 ? (
@@ -856,7 +867,7 @@ function BotsPane({ hosts, activeHostId, needle, browseBot, botCounts, newChat, 
                 {bots.map((bot) => (
                   <li key={bot.id}>
                     <AvatarProvider connection={host.connection} conversations={host.conversations} directory={host.bots}>
-                      <BotRow host={host} bot={bot} count={botCounts.get(botScopeKey(host.id, bot.id)) ?? 0} showHost={false} onBrowse={browseBot} onNew={newChat} onSettings={settingsBot} />
+                      <BotRow directory host={host} bot={bot} count={botCounts.get(botScopeKey(host.id, bot.id)) ?? 0} showHost={false} onBrowse={browseBot} onNew={newChat} onSettings={settingsBot} />
                     </AvatarProvider>
                   </li>
                 ))}

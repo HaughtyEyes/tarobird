@@ -34,7 +34,9 @@ test("desktop and phone inspect real Bot timelines and Hub audit, filter, page a
   try {
     for (const page of [desktop, phone]) {
       await pair(page, hub);
-      await openWorkspacePage(page, "运行状态"); await page.getByRole("button", { name: "运行记录", exact: true }).click();
+      await openWorkspacePage(page, "运行状态");
+      if (page === phone) await page.locator(".op-toggle").first().click();
+      await page.getByRole("button", { name: "运行记录", exact: true }).click();
       await expect(page.locator(".diagnostic-event")).toHaveCount(30); await expect(page.locator(".diagnostic-count")).toContainText("有效记录 65 条"); await expect(page.locator(".diagnostic-metrics")).toContainText("22");
       await expect(page.locator(".diagnostics-panel")).not.toContainText("fixture-only-secret"); await expect(page.locator(".diagnostics-panel")).not.toContainText("fixture-only-key");
     }
@@ -50,8 +52,9 @@ test("desktop and phone inspect real Bot timelines and Hub audit, filter, page a
     await appendFile(path.join(stateDir, "audit.log.jsonl"), lines([{ ...records[1], type: "command.handled", detail: "双端新记录" }]));
     await phone.getByRole("button", { name: "刷新记录", exact: true }).click(); await expect(phone.locator(".diagnostic-event")).toHaveCount(2); await expect(phone.locator(".diagnostic-event").first()).toContainText("双端新记录");
     await desktop.getByLabel("记录来源", { exact: true }).selectOption("audit"); await desktop.getByLabel("关键词", { exact: true }).fill(""); await desktop.getByRole("button", { name: "应用筛选", exact: true }).click(); await expect(desktop.locator(".diagnostic-event")).toHaveCount(2);
-    await phone.getByRole("button", { name: "返回运行概览", exact: true }).click(); await phone.getByRole("button", { name: "查看 Hub 审计", exact: true }).click(); await expect(phone.locator(".diagnostic-event").filter({ hasText: "pairing.approved" })).toHaveCount(2);
-    await phone.getByText("更多筛选", { exact: true }).click(); await phone.getByLabel("事件类型", { exact: true }).fill("pairing.approved"); await phone.getByRole("button", { name: "应用筛选", exact: true }).click(); await expect(phone.locator(".diagnostic-event")).toHaveCount(2);
+    // The trusted invitation issuer is paired once, alongside the desktop and phone.
+    await phone.getByRole("button", { name: "返回运行概览", exact: true }).click(); await phone.getByRole("button", { name: "查看 Hub 审计", exact: true }).click(); await expect(phone.locator(".diagnostic-event").filter({ hasText: "pairing.approved" })).toHaveCount(3);
+    await phone.getByText("更多筛选", { exact: true }).click(); await phone.getByLabel("事件类型", { exact: true }).fill("pairing.approved"); await phone.getByRole("button", { name: "应用筛选", exact: true }).click(); await expect(phone.locator(".diagnostic-event")).toHaveCount(3);
     await phone.getByLabel("开始时间", { exact: true }).fill("2026-10-23T10:01");
     await phone.getByLabel("结束时间", { exact: true }).fill("2026-10-23T18:35");
     const from = (await phone.getByLabel("开始时间", { exact: true }).boundingBox())!;

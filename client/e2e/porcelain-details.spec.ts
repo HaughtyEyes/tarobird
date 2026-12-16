@@ -256,23 +256,25 @@ test("phone 运行状态 lists the Hub entries, keeps each instance in one card 
       await page.evaluate(() => { document.documentElement.dataset.palette = "mono"; });
       await openWorkspacePage(page, "运行状态");
       const card = page.locator(".operation-bot").first();
+      await expect(card.locator(".quick-actions")).toHaveCount(0);
+      await card.locator(".op-toggle").click();
       await expect(card.getByRole("button", { name: "详细概览", exact: true })).toBeVisible();
       const layout = await card.evaluate(node => {
         const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
-        const avatar = rect(".avatar-setting>.profile-avatar"), header = rect("header"), actions = rect(".quick-actions");
+        const avatar = rect(".avatar-setting>.profile-avatar"), header = rect(".op-identity");
         const tiles = [...node.querySelectorAll(".quick-actions>button")].map(button => button.getBoundingClientRect());
-        return { avatarBesideName: avatar.right <= header.left && Math.abs(avatar.top + avatar.height / 2 - (header.top + header.height / 2)) < 8, twoColumns: Math.abs(tiles[0].top - tiles[1].top) < 1 && tiles[1].left > tiles[0].right, restartFullWidth: Math.abs(tiles[tiles.length - 1].width - actions.width) < 1, shortestTile: Math.min(...tiles.map(tile => tile.height)), repeatedLabel: getComputedStyle(node.querySelector(".avatar-setting strong")!).display };
+        return { avatarBesideName: avatar.right <= header.left && Math.abs(avatar.top + avatar.height / 2 - (header.top + header.height / 2)) < 8, twoColumns: Math.abs(tiles[0].top - tiles[1].top) < 1 && tiles[1].left > tiles[0].right, restartBottomRight: tiles.length === 4 && tiles[3].top === tiles[2].top && tiles[3].top > tiles[1].bottom && tiles[3].left === tiles[1].left, shortestTile: Math.min(...tiles.map(tile => tile.height)), repeatedLabel: getComputedStyle(node.querySelector(".avatar-setting strong")!).display };
       });
-      expect(layout).toMatchObject({ avatarBesideName: true, twoColumns: true, restartFullWidth: true, repeatedLabel: "none" });
+      expect(layout).toMatchObject({ avatarBesideName: true, twoColumns: true, restartBottomRight: true, repeatedLabel: "none" });
       expect(layout.shortestTile).toBeGreaterThanOrEqual(44);
-      // The two Hub entries are one full-width list.
-      const entries = page.locator(".operations-body>.operation-metrics~button");
+      // Both host actions remain within a single row.
+      const entries = page.locator(".operations-body>.op-links>button");
       await expect(entries).toHaveCount(2);
       const [logs, audit] = [(await entries.nth(0).boundingBox())!, (await entries.nth(1).boundingBox())!];
-      expect(Math.abs(logs.y + logs.height - audit.y)).toBeLessThan(1); expect(Math.abs(logs.width - audit.width)).toBeLessThan(1);
-      // Compact pills keep a 44px target through their hit area.
+      expect(Math.abs(logs.x + logs.width - audit.x)).toBeLessThan(1); expect(Math.abs(logs.width - audit.width)).toBeLessThan(1);
+      expect(logs.height).toBeGreaterThanOrEqual(44);
       for (const pill of [page.getByRole("button", { name: "刷新状态", exact: true }), card.getByRole("button", { name: /^设置.*头像$/ })]) {
-        expect(await pill.evaluate(node => { const after = getComputedStyle(node, "::after"); return node.getBoundingClientRect().height - parseFloat(after.top) - parseFloat(after.bottom); })).toBeGreaterThanOrEqual(44);
+        expect(await pill.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
       }
     });
   } finally { await context.close(); }
@@ -528,12 +530,13 @@ for (const width of [320,390,1024]) test(`integrated operations long names fit b
   try { await fixture(page, async (hub) => {
     await openWorkspacePage(page,'运行状态');
     const card=page.locator('.operation-bot').first();
-    await expect(card.locator('header')).toContainText('LongUnbrokenBotName');
+    await expect(card.locator('.op-toggle')).toContainText('LongUnbrokenBotName');
+    await card.locator('.op-toggle').click();
     for (const theme of ['light','dark']) {
       await page.evaluate(theme=>{ document.documentElement.dataset.theme=theme; },theme);
       const geometry=await card.evaluate(node=>{
-        const box=node.getBoundingClientRect(), head=node.querySelector('header')!.getBoundingClientRect(), text=node.querySelector('header strong')!.getBoundingClientRect(), button=node.querySelector('.avatar-setting>button')!.getBoundingClientRect();
-        return {fits:node.scrollWidth<=node.clientWidth,headerContained:head.right<=button.left,textContained:text.right<=button.left,buttonContained:button.right<=box.right};
+        const box=node.getBoundingClientRect(), head=node.querySelector('.op-toggle')!.getBoundingClientRect(), text=node.querySelector('.op-identity strong')!.getBoundingClientRect(), button=node.querySelector('.avatar-setting>button')!.getBoundingClientRect();
+        return {fits:node.scrollWidth<=node.clientWidth,headerContained:head.left>=button.right&&head.right<=box.right,textContained:text.left>=head.left&&text.right<=head.right,buttonContained:button.left>=box.left&&button.right<=box.right};
       });
       expect.soft(geometry).toEqual({fits:true,headerContained:true,textContained:true,buttonContained:true});
       await page.screenshot({path:info.outputPath(`ops-${width}-${theme}.png`),animations:'disabled'});

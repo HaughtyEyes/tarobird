@@ -27,6 +27,7 @@ test("运行状态 has no 协作设置 entry and 详细概览 no 协作流程 ta
     for (const device of [page, phone]) {
       await pair(device);
       const card = device.locator(".operation-bot").filter({ hasText: "协调助手" });
+      if (device === phone) await card.locator(".op-toggle").click();
       // A managed Bot used to show 协作设置 first; the remaining actions are unchanged.
       await expect(card.locator(".quick-actions > button")).toHaveText(["详细概览", "运行记录", "服务详情", "空闲后重启"]);
       await expect(device.getByRole("button", { name: "协作设置", exact: true })).toHaveCount(0);

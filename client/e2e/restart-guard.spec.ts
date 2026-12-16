@@ -37,6 +37,7 @@ test("both devices can inspect a standalone recovery pause and continue sending 
     for (const p of [desktop, phone]) {
       await pair(p, hub);
       await openWorkspacePage(p, "运行状态");
+      if (p === phone) await p.locator(".op-toggle").first().click();
       await p.getByRole("button", { name: "运行记录", exact: true }).click();
       await p.getByLabel("记录来源", { exact: true }).selectOption("audit"); await p.getByRole("button", { name: "应用筛选", exact: true }).click();
       await expect(p.locator(".diagnostic-event")).toHaveCount(1);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Folder, MoreHorizontal } from 'lucide-react';
+import { ChevronRight, Folder, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
 import { CreationDialog } from './CreationDialog.js';
 import { CrossHostFolderManager, FolderManager } from './ConversationFolders.js';
 import { DisconnectedBotsSwitch, HostGroupingSwitch } from './SidebarLayoutSwitch.js';
@@ -10,8 +10,8 @@ import type { InboxHost } from './conversation-inbox.js';
 /** Phone list preferences share the existing device settings. In combined
  * multi-host view, "Manage folders" opens the unified cross-host manager;
  * single-host and grouped-by-host views retain per-host Hub managers. */
-export function MobileListOptions({ hosts, registeredHostCount, activeHostId, scopedHostId, visible, disabled, groupByHost, changeGroupByHost, showDisconnectedBots, changeShowDisconnectedBots }: {
-  hosts: InboxHost[]; registeredHostCount?: number; activeHostId?: string; scopedHostId?: string; visible: boolean; disabled: boolean;
+export function MobileListOptions({ botsOnly = false, hosts, registeredHostCount, activeHostId, scopedHostId, visible, disabled, groupByHost, changeGroupByHost, showDisconnectedBots, changeShowDisconnectedBots }: {
+  botsOnly?: boolean; hosts: InboxHost[]; registeredHostCount?: number; activeHostId?: string; scopedHostId?: string; visible: boolean; disabled: boolean;
   groupByHost: boolean; changeGroupByHost?: (value: boolean) => void;
   showDisconnectedBots: boolean; changeShowDisconnectedBots?: (value: boolean) => void;
 }) {
@@ -36,19 +36,19 @@ export function MobileListOptions({ hosts, registeredHostCount, activeHostId, sc
   const folderHosts = scopedHostId ? hosts.filter(host => host.id === scopedHostId) : hosts;
   return <>
     <button ref={trigger} type="button" className="mh-icon-button mh-list-more" aria-label={t('列表选项')} title={t('列表选项')}
-      aria-haspopup="dialog" aria-expanded={open} disabled={disabled || !hosts.length} onClick={() => setOpen(true)}><MoreHorizontal size={22} aria-hidden="true"/></button>
+      aria-haspopup="dialog" aria-expanded={open} disabled={disabled || !hosts.length} onClick={() => setOpen(true)}>{botsOnly ? <SlidersHorizontal size={21} aria-hidden="true"/> : <MoreHorizontal size={22} aria-hidden="true"/>}</button>
     {visible && open && !managedTarget && <CreationDialog title={t('列表选项')} closeLabel={t('关闭列表选项')} showHost={false} returnFocus={trigger} close={close} className="mh-list-options-dialog">
       <div className="mh-list-preferences">
         {multiHost && !scopedHostId && changeGroupByHost && <HostGroupingSwitch checked={groupByHost} change={changeGroupByHost}/>}
         {changeShowDisconnectedBots && <DisconnectedBotsSwitch checked={showDisconnectedBots} change={changeShowDisconnectedBots}/>}
       </div>
-      <div className="mh-list-folder-actions">
+      {!botsOnly && <div className="mh-list-folder-actions">
         {combinedFolders ? <button type="button" aria-label={t('管理分组')} onClick={() => setManagedTarget('cross')}>
           <Folder size={18} aria-hidden="true"/><span>{t('管理分组')}<small>{t('跨主机排序与管理')}</small></span><ChevronRight size={16} aria-hidden="true"/>
         </button> : folderHosts.map(host => <button key={host.id} type="button" aria-label={folderHosts.length > 1 ? t('管理 {0} 的分组', host.name) : t('管理分组')} onClick={() => setManagedTarget(host.id)}>
           <Folder size={18} aria-hidden="true"/><span>{t('管理分组')}{folderHosts.length > 1 && <small>{host.name}</small>}</span><ChevronRight size={16} aria-hidden="true"/>
         </button>)}
-      </div>
+      </div>}
     </CreationDialog>}
     {visible && open && managedTarget === 'cross' && combinedFolders && <CrossHostFolderManager hosts={hosts} defaultHostId={activeHostId} returnFocus={trigger} close={close}/>}
     {visible && open && managedHost && <RuntimeHostContext.Provider value={managedHost.name}>

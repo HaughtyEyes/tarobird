@@ -51,7 +51,33 @@ test("operations preserves recorded totals and distinguishes unreported tokens a
     await page.screenshot({ path: info.outputPath("operations-desktop.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("dialog", { name: "运行状态" })).toBeInViewport();
+    await expect(page.locator(".op-toggle")).toHaveCount(4);
+    await expect(page.locator(".quick-actions .op-restart")).toHaveCount(0);
+    await bot("kimi").locator(".op-toggle").click();
+    await expect(bot("kimi").locator(".op-usage")).toContainText("60 tokens");
+    await expect(bot("kimi")).toContainText("2 次用量未知");
+    await bot("claude").locator(".op-toggle").click();
+    await expect(bot("kimi").locator(".quick-actions")).toHaveCount(0);
+    await expect(bot("claude").locator(".op-usage")).toContainText("$0.1250");
     await page.screenshot({ path: info.outputPath("operations-phone.png") });
+    const restart = { phase: "waiting", canCancel: true, blockers: [{ type: "queue", count: 1 }], generation: "sample" };
+    await page.route("**/api/ops", route => route.fulfill({ json: {
+      hub: { uptimeSeconds: 60, memoryBytes: 1024, clients: 2 },
+      instances: [
+        { id: "claude", name: "claude Bot", online: 1, status: { activeTurns: 2, queued: 1, approvals: 1, usage: null }, restart },
+        { id: "kimi", name: "kimi Bot", online: 1, status: null },
+        { id: "codex", name: "codex Bot", online: 0 },
+      ],
+    } }));
+    await page.getByRole("button", { name: "刷新状态", exact: true }).click();
+    await expect(page.locator(".op-totals strong")).toHaveText(["2", "1", "1"]);
+    await expect(bot("kimi").locator(".op-activity")).toHaveText("状态未知");
+    await expect(bot("codex").locator(".op-activity")).toHaveText("离线");
+    await expect(bot("claude").locator(".op-toggle")).toHaveAttribute("aria-expanded", "true");
+    await expect(bot("claude").locator(".op-restart")).toHaveText("查看重启状态");
+    await expect(bot("claude").getByText("取消等待并恢复派发")).toBeEnabled();
+    await bot("codex").locator(".op-toggle").click();
+    await expect(bot("codex").locator(".op-restart")).toBeDisabled();
     await page.getByRole("button", { name: "查看 Hub 审计", exact: true }).click();
     await expect(page.getByRole("button", { name: "刷新状态", exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => !window.dispatchEvent(new Event("tarocub-native-back", { cancelable: true })))).toBe(true);

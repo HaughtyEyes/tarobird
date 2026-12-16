@@ -795,17 +795,6 @@
     font-size: 14px;
   }
 
-  .mobile-home .mh-current {
-    flex: none;
-    padding: 0 7px;
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 18px;
-  }
-
   .mobile-home .mh-status {
     display: inline-flex;
     flex: none;
@@ -1063,6 +1052,36 @@
   .mobile-home .mh-new-chat:active {
     background: var(--surface);
   }
+
+  /* Grouped Bot directory only. Search results still identify their host. */
+  .mobile-home[data-tab=bots] .mh-body { background:var(--canvas,var(--bg)); }
+  .mobile-home[data-tab=bots] .mh-section-head {
+    padding:14px max(18px,var(--app-safe-right)) 10px max(18px,var(--app-safe-left));
+  }
+  .mobile-home[data-tab=bots] .mh-section-title { font-size:14px;color:var(--grey); }
+  .mobile-home[data-tab=bots] .mh-list {
+    margin:0 max(12px,var(--app-safe-right)) 10px max(12px,var(--app-safe-left));
+    border-radius:16px;overflow:hidden;background:var(--raised,var(--bg));
+    border:1px solid var(--rule-soft,var(--border));
+  }
+  .mobile-home[data-tab=bots] .mh-bot-row { padding-right:5px; }
+  .mobile-home[data-tab=bots] .mh-bot-main { padding-left:12px;gap:11px;min-height:72px; }
+  .mobile-home[data-tab=bots] .mh-bot-main .mh-row-top { gap:6px;justify-content:flex-start; }
+  .mobile-home[data-tab=bots] .mh-bot-main .mh-row-title { font-size:16px;font-weight:570; }
+  .mobile-home[data-tab=bots] .mh-row-bottom { margin-top:4px; }
+  .mobile-home[data-tab=bots] .mh-list li+li::before {
+    content:"";position:absolute;top:0;right:12px;left:67px;height:1px;background:var(--rule-soft,var(--border));pointer-events:none;
+  }
+  .mobile-home[data-tab=bots] .mh-bot-settings { margin-left:2px; }
+  .mobile-home .mh-bot-state { flex:none;color:var(--muted);font-size:11px;font-weight:500; }
+  .mobile-home .mh-bot-state[data-state=working] { color:#195fca; }
+  .mobile-home .mh-bot-state[data-state=ask] { color:#ac5400; }
+  :root[data-theme=dark] .mh-bot-state[data-state=working] { color:#85b4ff; }
+  :root[data-theme=dark] .mh-bot-state[data-state=ask] { color:#ffb461; }
+  .mobile-home .mh-bot-meta { display:flex;flex:1;min-width:0;color:var(--muted);font-size:12px;white-space:nowrap; }
+  .mobile-home .mh-bot-meta span { overflow:hidden;text-overflow:ellipsis; }
+  .mobile-home .mh-bot-meta span+span { flex-shrink:0;max-width:75%; }
+  .mobile-home .mh-bot-meta span+span::before { content:" · ";white-space:pre; }
 
   /* Me */
 
@@ -1504,4 +1523,14 @@
   font-weight: 400;
   color: var(--muted);
   white-space: normal;
+}
+
+@media(min-width:361px){
+  :root .mobile-home[data-tab=bots] .mh-bot-row button.mh-new-chat {
+    justify-content:center;gap:3px;min-width:74px;height:32px;padding:0 8px;border-radius:10px;
+    box-shadow:none;background:var(--surface);color:var(--text);font-size:12px;font-weight:500;
+  }
+  .mobile-home[data-tab=bots] .mh-bot-row .mh-new-chat svg { color:inherit;width:15px; }
+  .mobile-home[data-tab=bots] .mh-bot-row .mh-new-chat::after { inset:-6px 0; }
+  :root .mobile-home[data-tab=bots] .mh-bot-row button.mh-new-chat:active { background:var(--hover); }
 }

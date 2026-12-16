@@ -41,6 +41,7 @@ test("desktop and phone share activity, cron and UTC usage with truthful unknown
   try {
     for (const page of [desktop, phone]) {
       await pair(page, hub); await openWorkspacePage(page, "运行状态");
+      if (page === phone) await page.locator(".op-toggle").first().click();
       // An unmanaged Bot has no collaboration button and no stray "0" beside its actions.
       await expect(page.getByRole("button", { name: "详细概览", exact: true })).toBeVisible();
       expect(await page.locator(".operation-bot .quick-actions").first().evaluate(node => [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE))).toBe(false);
@@ -119,6 +120,7 @@ test("large task lists stay searchable and paged on both devices while phone sto
       // The phone leaves the running chat through its back control; the dashboard lives on Me.
       if (device === "phone") await openMobileHome(page);
       await openWorkspacePage(page, "运行状态");
+      if (page === phone) await page.locator(".op-toggle").first().click();
       await page.getByRole("button", { name: "详细概览", exact: true }).click();
       await expect(page.getByRole("button", { name: "刷新概览", exact: true })).toBeEnabled();
       await expect(page.locator(".dashboard-metrics")).toBeVisible();

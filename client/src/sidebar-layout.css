@@ -90,7 +90,6 @@
 .sidebar-list-toggle-mark{display:grid;place-items:center;flex:none;width:16px;height:16px;border:1px solid var(--border);border-radius:4px}
 .sidebar-list-menu>[aria-checked=true] .sidebar-list-toggle-mark{background:var(--mono-control-bg,var(--primary-bg));border-color:var(--mono-control-bg,var(--primary-bg));color:var(--mono-control-ink,var(--on-primary))}
 @media(forced-colors:active){.sidebar-list-menu>[aria-checked=true] .sidebar-list-toggle-mark{forced-color-adjust:none;background:Highlight;border-color:Highlight;color:HighlightText}}
-.mh-list-options{display:flex;flex-wrap:wrap;padding:0 12px}
 
 .sidebar-list-context{display:flex;flex-direction:column;min-height:100%;flex:1;min-width:0}
 .sidebar>.sidebar-list-context{min-height:0;overflow:auto}

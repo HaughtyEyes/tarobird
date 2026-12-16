@@ -106,7 +106,7 @@ async function closeListOptions(page: Page) {
 async function listOption(page: Page, name: string) {
   if (!isPhone(page)) return (await openDesktopListOptions(page)).getByRole('checkbox', { name, exact: true });
   const home = mobileHome(page);
-  if (isPhone(page) && await home.getAttribute('data-tab') === 'messages') await openMobileListOptions(page);
+  if (['messages', 'bots'].includes(await home.getAttribute('data-tab') ?? '')) await openMobileListOptions(page);
   return (isPhone(page) ? home : page.locator('.host-workspace:not([hidden]) .sidebar')).getByRole('checkbox', { name, exact: true });
 }
 export async function setListOption(page: Page, name: string, checked: boolean) {

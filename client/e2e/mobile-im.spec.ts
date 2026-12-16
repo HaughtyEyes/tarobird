@@ -121,6 +121,15 @@ test('mobile Bot browsing combines scope, search and filters and survives a chat
     await expect(home(page).getByRole('button', {name:'查看 研究助手 的全部对话', exact:true})).toHaveCount(0);
     const entry = home(page).getByRole('button', {name:'查看 产品助手 的全部对话', exact:true});
     await expect(entry).toContainText('3 个会话');
+    await expect(home(page).getByText('当前主机', { exact: true })).toHaveCount(0);
+    await expect(entry.locator('.mh-bot-state')).toHaveText('离线');
+    await expect(home(page).getByRole('button', { name: '与 产品助手 新建对话' })).toHaveCSS('color', await entry.evaluate(el => getComputedStyle(el).color));
+    await home(page).getByRole('button', { name: '列表选项' }).click();
+    const options = page.getByRole('dialog', { name: '列表选项' });
+    await expect(options.getByRole('checkbox', { name: '显示未连接 Bot' })).toBeChecked();
+    await expect(options.getByText('管理分组')).toHaveCount(0);
+    await options.getByRole('button', { name: '关闭列表选项' }).click();
+    await expect(botSearch).toHaveValue('产品');
     await entry.click();
     await expect(home(page).getByRole('heading', {name:'产品助手 的对话', exact:true})).toBeVisible();
     const unreadChip = home(page).getByRole('button', {name:'未读', exact:true});

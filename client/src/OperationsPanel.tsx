@@ -7,10 +7,15 @@ import { DiagnosticsPanel } from "./DiagnosticsPanel.js";
 import { t, useLocale } from "./i18n.js";
 import { botRestartStatusSchema, type BotRestartStatus, type RestartBlocker } from "../../src/client-protocol/bot-restart.js";
 import { ENGINE_SETTINGS_REPAIR_HINT } from "../../src/client-protocol/engine-settings.js";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, ChartNoAxesColumn, ChevronDown, ChevronRight, FileText, Layers, Monitor, RefreshCw, RotateCw } from "lucide-react";
+import { RuntimeHostContext } from "./RuntimeHost.js";
+import { subscribeMediaQuery } from "./global-event-hub.js";
+import { formatEngineDisplayName } from "./workspace-visuals.js";
+import "./phone-operations.css";
+import { useContext, useSyncExternalStore, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { HubConnection, Bot } from "./connection.js";
 type Usage = { totalInputTokens: number; totalOutputTokens: number; totalCostUsd: number; requestCount: number; unmeteredRequestCount?: number };
-type OperationBot = Bot & { status?: { engine?: string; activeTurns: number; queued: number; approvals: number; usage: Usage | null; usageSource?: "current" | "last-good" | null }; restart?: BotRestartStatus };
+type OperationBot = Bot & { status?: { engine?: string; activeTurns: number; queued: number; approvals: number; usage: Usage | null; usageSource?: "current" | "last-good" | null } | null; restart?: BotRestartStatus };
 type LocalRestartRequest = { previousGeneration?: string; phase?: "requesting" | "unconfirmed" };
 type Status = { hub: { uptimeSeconds: number; memoryBytes: number; routes: string[]; clients: number }; instances: OperationBot[] };
 
@@ -64,7 +69,48 @@ function operationError(message: string): string {
   }
 }
 
-function UsageSummary({ usage, engine }: { usage: Usage | null; engine: string }) {
+const phoneQuery = "(max-width:760px),(hover:none) and (pointer:coarse)";
+const subscribePhone = (notify: () => void) => subscribeMediaQuery(phoneQuery, notify);
+const isPhone = () => matchMedia(phoneQuery).matches;
+
+function PhoneSummary({ status: { hub, instances } }: { status: Status }) {
+  const counts = { activeTurns: 0, queued: 0, approvals: 0 };
+  let missing = 0;
+  for (const bot of instances) {
+    if (!bot.online) continue;
+    if (!bot.status) { missing++; continue; }
+    counts.activeTurns += bot.status.activeTurns;
+    counts.queued += bot.status.queued;
+    counts.approvals += bot.status.approvals;
+  }
+  return <>
+    <div className="op-totals">
+      <span><strong className="op-active">{counts.activeTurns}</strong>{t("运行中")}</span>
+      <span><strong>{counts.queued}</strong>{t("排队中")}</span>
+      <span><strong className="op-approval">{counts.approvals}</strong>{t("待审批")}</span>
+    </div>
+    {missing > 0 && <p className="muted">{t("未计入 {0} 个状态未知的 Bot", missing)}</p>}
+    <div className="op-host">
+      <Monitor size={17} aria-hidden="true"/><span>{t("已运行 {0} 分钟", Math.floor(hub.uptimeSeconds / 60))}</span>
+      <span>{Math.round(hub.memoryBytes / 1024 / 1024)} MB</span><span>{t("{0} 台设备", hub.clients)}</span>
+    </div>
+    <h3>{t("全部 Bot")} <span>{instances.length}</span></h3>
+  </>;
+}
+
+function PhoneActivity({ bot }: { bot: OperationBot }) {
+  const status = bot.status;
+  if (!bot.online) return <span>{t("离线")}</span>;
+  if (!status) return <span>{t("状态未知")}</span>;
+  if (!status.approvals && !status.activeTurns && !status.queued) return <span>{t("空闲")}</span>;
+  return <>
+    {status.approvals > 0 && <span className="op-approval">{t("待确认 {0}", status.approvals)}</span>}
+    {status.activeTurns > 0 && <span className="op-active">{t("运行中 {0}", status.activeTurns)}</span>}
+    {status.queued > 0 && <span>{t("排队 {0}", status.queued)}</span>}
+  </>;
+}
+
+function UsageSummary({ usage, engine, phone }: { usage: Usage | null; engine: string; phone: boolean }) {
   if (!usage) return <><p>{t("token 用量未知")} · {t("费用未知")}</p><p className="muted">{t("用量账本不可用，消耗未知。")}</p></>;
   const tokens = usage.totalInputTokens + usage.totalOutputTokens;
   // The instance ledger may include earlier engines. Keep recorded totals,
@@ -72,9 +118,15 @@ function UsageSummary({ usage, engine }: { usage: Usage | null; engine: string }
   const tokenText = usage.requestCount > 0 || tokens > 0 ? `${tokens.toLocaleString()} tokens` : t("token 用量未知");
   // This ledger has no per-request cost-presence flag, including across an
   // engine switch; a zero aggregate cannot establish a measured zero cost.
-  const costText = usage.totalCostUsd > 0 ? `$${usage.totalCostUsd.toFixed(4)}` : t("费用未知");
+  const costText = usage.totalCostUsd > 0 ? `$${phone ? usage.totalCostUsd.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : usage.totalCostUsd.toFixed(4)}` : t("费用未知");
   return <>
-    <p>{t("已记录用量：")}{tokenText} · {costText}{usage.unmeteredRequestCount ? t(" · {0} 次用量未知", usage.unmeteredRequestCount) : ""}</p>
+    {phone ? <>
+      <div className="op-usage">
+        <span>{t("累计用量")}<strong>{tokenText}</strong></span>
+        <span>{t("已记录费用")}<strong>{costText}</strong></span>
+      </div>
+      {!!usage.unmeteredRequestCount && <p>{t("{0} 次用量未知", usage.unmeteredRequestCount)}</p>}
+    </> : <p>{t("已记录用量：")}{tokenText} · {costText}{usage.unmeteredRequestCount ? t(" · {0} 次用量未知", usage.unmeteredRequestCount) : ""}</p>}
     <p className="muted">{t("累计记录不包含未上报的用量或费用。")}{engine === "kimi"
       ? t("Kimi 当前不提供逐轮 token 和美元费用。")
       : engine === "pi" ? t("Pi 费用按模型标价估算，订阅登录时不代表实际账单。") : engine === "omp" ? t("omp 费用按模型标价估算，订阅登录时不代表实际账单。") : engine === "opencode" ? t("OpenCode 会记录提供商返回的费用，不同供应商的上报口径可能不同。") : engine !== "claude" ? t("当前引擎不提供美元费用，美元预算无法约束其消耗。") : ""}</p>
@@ -82,6 +134,9 @@ function UsageSummary({ usage, engine }: { usage: Usage | null; engine: string }
 }
 export function OperationsPanel({ connection, close, initialBot, initialView }: { connection: HubConnection; close: () => void; initialBot?: { botId: string; name: string }; initialView?: "dashboard" }) {
   useLocale(); const labels = useBotLabels();
+  const phone = useSyncExternalStore(subscribePhone, isPhone);
+  const host = useContext(RuntimeHostContext) || connection.state.hostProfile?.name || connection.state.network?.host.name;
+  const [expandedId, setExpandedId] = useState(initialBot?.botId);
   const panel = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null), closeRef = useRef(close); closeRef.current = close;
   useSettingsPageViewport(body);
   useEffect(() => {
@@ -102,6 +157,7 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
   const [dashboard, setDashboard] = useState<{ botId: string; name: string } | undefined>(initialView === "dashboard" ? initialBot : undefined);
   const [diagnostic, setDiagnostic] = useState<{ botId: string | null; name: string }>();
   const [status, setStatus] = useState<Status>(); const [error, setError] = useState(""); const [result, setResult] = useState(""); const [busy, setBusy] = useState(false);
+  const [actionBot, setActionBot] = useState<string>();
   const [restartRequests, setRestartRequests] = useState<Record<string, LocalRestartRequest>>({});
   useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; if (panel.current) panel.current.scrollTop = 0; }, [dashboard?.botId, diagnostic?.botId]);
   const back = () => {
@@ -113,7 +169,7 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
   useBackAction(panel, back);
   const load = () => connection.http<Status>("/api/ops").then(setStatus);
   useEffect(() => { void load().catch((e: unknown) => setError(String(e))); }, [connection]);
-  const act = async (work: () => Promise<void>) => { setBusy(true); setError(""); setResult(""); try { await work(); } catch (e) { setError(e instanceof Error ? operationError(e.message) : t("操作失败")); } finally { setBusy(false); } };
+  const act = async (work: () => Promise<void>, botId?: string) => { setActionBot(botId); setBusy(true); setError(""); setResult(""); try { await work(); } catch (e) { setError(e instanceof Error ? operationError(e.message) : t("操作失败")); } finally { setBusy(false); } };
   const readRestart = async (botId: string, generation?: string) => {
     const restart = botRestartStatusSchema.parse(await connection.http(`/api/bots/${botId}/restart`, generation
       ? { method: "DELETE", body: JSON.stringify({ generation }) }
@@ -153,46 +209,85 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
     catch (error) { await readRestart(bot.id).catch(() => undefined); throw error; }
   };
 
+
+  const overview = phone && !dashboard && !diagnostic;
+  const logs = () => void act(async () => setResult((await connection.http<{ text: string }>("/api/ops/logs")).text));
+  const audit = () => setDiagnostic({ botId: null, name: "Hub" });
+  const feedback = <>
+    {result && <pre className="operation-log">{result}</pre>}
+    {error && <p className="error-text" role="alert">{error}</p>}
+  </>;
+  const inlineFeedback = phone && actionBot && status?.instances.some(bot => bot.id === actionBot);
+  const cards = !dashboard && !diagnostic && status?.instances.map(bot => {
+    const expanded = !phone || expandedId === bot.id;
+    const name = labels.get(bot.id) ?? bot.name;
+    return <article className="operation-bot" key={bot.id}>
+      {phone ? <button type="button" className="op-toggle" aria-expanded={expanded} onClick={() => setExpandedId(expanded ? undefined : bot.id)}>
+        <span className="op-identity">
+          <strong>{name}</strong>
+          <small>{[formatEngineDisplayName(bot.engine), bot.model].filter(Boolean).join(" · ")}</small>
+        </span>
+        <span className="op-activity">
+          <PhoneActivity bot={bot}/>
+          {!expanded && restartInProgress(bot.restart) && <span>{t("查看重启状态")}</span>}
+        </span>
+        {expanded ? <ChevronDown size={17}/> : <ChevronRight size={17}/>}
+      </button> : <header><strong><i className={`status-dot ${bot.online ? "online" : ""}`}/> {name}</strong><small>{bot.engine} · {bot.model}</small></header>}
+      <AvatarEditor kind="bot" id={bot.id} name={name} label={t("Bot 头像")}/>
+      {expanded && <>
+        {bot.status && <>
+          {!phone && <p>{bot.status.activeTurns} {t("个运行中 ·")}{bot.status.queued} {t("个排队 ·")}{bot.status.approvals} {t("项待确认")}</p>}
+          <UsageSummary usage={bot.status.usage} engine={bot.status.engine ?? bot.engine} phone={phone}/>
+          {bot.status.usageSource === "last-good" && <p className="muted">{t("当前账本不可读，正在展示最近有效备份，数据可能较旧。")}</p>}
+        </>}
+        {bot.restart && <RestartStatus restart={bot.restart} request={restartRequests[bot.id]}/>}
+        <div className="quick-actions">
+          <button onClick={() => setDashboard({ botId: bot.id, name: bot.name })}>{phone && <ChartNoAxesColumn size={17}/>}{t("详细概览")}</button>
+          <button onClick={() => setDiagnostic({ botId: bot.id, name: bot.name })}>{phone && <FileText size={17}/>}{t("运行记录")}</button>
+          <button disabled={(!bot.online && !bot.managed) || busy} onClick={() => { void act(async () => setResult((await connection.http<{ text: string }>(`/api/bots/${bot.id}/service-status`)).text), bot.id); }}>{phone && <Layers size={17}/>}{t("服务详情")}</button>
+          <button className="op-restart" disabled={(!bot.online && !bot.managed) || busy} onClick={() => { void act(() => restartBot(bot), bot.id); }}>
+            {phone && <RotateCw size={17}/>}{restartInProgress(bot.restart) ? t("查看重启状态") : t("空闲后重启")}
+          </button>
+          {bot.restart?.canCancel && <button type="button" disabled={busy} onClick={() => { void act(() => cancelRestart(bot), bot.id); }}>{t("取消等待并恢复派发")}</button>}
+        </div>
+      </>}
+      {inlineFeedback && actionBot === bot.id && feedback}
+    </article>;
+  });
   return <div className="modal-scrim settings-page-scrim">
-    <section ref={panel} tabIndex={-1} className="settings-panel operations-panel mobile-settings-page" role="dialog" aria-modal="true" aria-label={t("运行状态")}>
-      <SettingsPageHeader title={t("运行状态")} closeLabel={t("关闭运行状态")} close={close} back={back}/>
+    <section ref={panel} tabIndex={-1} className={`settings-panel operations-panel mobile-settings-page${overview ? " phone-ops" : ""}`} role="dialog" aria-modal="true" aria-label={t("运行状态")}>
+      {overview ? <header className="settings-page-header">
+        <button type="button" className="icon-button settings-page-back" aria-label={t("返回")} onClick={back}><ArrowLeft size={21}/></button>
+        <h2>{t("运行状态")}{host && <span title={host}>{host}</span>}</h2>
+        <button type="button" className="icon-button" aria-label={t("刷新状态")} disabled={busy} onClick={() => void act(load)}><RefreshCw size={20}/></button>
+      </header> : <SettingsPageHeader title={t("运行状态")} closeLabel={t("关闭运行状态")} close={close} back={back}/>}
       <div ref={body} className="operations-body">
         {dashboard ? <BotDashboard key={dashboard.botId} connection={connection} {...dashboard} back={() => setDashboard(undefined)} records={() => { setDiagnostic(dashboard); setDashboard(undefined); }}/>
           : diagnostic ? <DiagnosticsPanel key={diagnostic.botId ?? "hub"} connection={connection} {...diagnostic} back={() => setDiagnostic(undefined)}/>
           : <>
-            <button disabled={busy} onClick={() => { void act(load); }}>{t("刷新状态")}</button>
-            {status && <>
-              <h3>Hub</h3>
-              <div className="operation-metrics">
-                <span>{t("已运行 {0} 分钟", Math.floor(status.hub.uptimeSeconds / 60))}</span>
-                <span>{Math.round(status.hub.memoryBytes / 1024 / 1024)} MB</span>
-                <span>{status.hub.clients} {t("个设备连接")}</span>
+            {phone ? status && <>
+              <PhoneSummary status={status}/>
+              <div className="op-list">{cards}</div>
+              <div className="op-links">
+                <button onClick={logs} aria-label={t("查看只读日志")}><FileText size={17}/>{t("只读日志")}</button>
+                <button onClick={audit} aria-label={t("查看 Hub 审计")}><Monitor size={17}/>{t("主机审计")}</button>
               </div>
-              <button onClick={() => { void act(async () => setResult((await connection.http<{ text: string }>("/api/ops/logs")).text)); }}>{t("查看只读日志")}</button>
-              <button onClick={() => setDiagnostic({ botId: null, name: "Hub" })}>{t("查看 Hub 审计")}</button>
-              <h3>{t("实例")}</h3>
-              {status.instances.map(bot => <article className="operation-bot" key={bot.id}>
-                <header><strong><i className={`status-dot ${bot.online ? "online" : ""}`}/> {labels.get(bot.id) ?? bot.name}</strong><small>{bot.engine} · {bot.model}</small></header>
-                <AvatarEditor kind="bot" id={bot.id} name={labels.get(bot.id) ?? bot.name} label={t("Bot 头像")}/>
-                {bot.status && <>
-                  <p>{bot.status.activeTurns} {t("个运行中 ·")}{bot.status.queued} {t("个排队 ·")}{bot.status.approvals} {t("项待确认")}</p>
-                  <UsageSummary usage={bot.status.usage} engine={bot.status.engine ?? bot.engine}/>
-                  {bot.status.usageSource === "last-good" && <p className="muted">{t("当前账本不可读，正在展示最近有效备份，数据可能较旧。")}</p>}
-                </>}
-                {bot.restart && <RestartStatus restart={bot.restart} request={restartRequests[bot.id]}/>}
-                <div className="quick-actions">
-                  <button onClick={() => setDashboard({ botId: bot.id, name: bot.name })}>{t("详细概览")}</button>
-                  <button onClick={() => setDiagnostic({ botId: bot.id, name: bot.name })}>{t("运行记录")}</button>
-                  <button disabled={(!bot.online && !bot.managed) || busy} onClick={() => { void act(async () => setResult((await connection.http<{ text: string }>(`/api/bots/${bot.id}/service-status`)).text)); }}>{t("服务详情")}</button>
-                  <button disabled={(!bot.online && !bot.managed) || busy} onClick={() => { void act(() => restartBot(bot)); }}>
-                    {restartInProgress(bot.restart) ? t("查看重启状态") : t("空闲后重启")}
-                  </button>
-                  {bot.restart?.canCancel && <button type="button" disabled={busy} onClick={() => { void act(() => cancelRestart(bot)); }}>{t("取消等待并恢复派发")}</button>}
+            </> : <>
+              <button disabled={busy} onClick={() => { void act(load); }}>{t("刷新状态")}</button>
+              {status && <>
+                <h3>Hub</h3>
+                <div className="operation-metrics">
+                  <span>{t("已运行 {0} 分钟", Math.floor(status.hub.uptimeSeconds / 60))}</span>
+                  <span>{Math.round(status.hub.memoryBytes / 1024 / 1024)} MB</span>
+                  <span>{status.hub.clients} {t("个设备连接")}</span>
                 </div>
-              </article>)}
+                <button onClick={logs}>{t("查看只读日志")}</button>
+                <button onClick={audit}>{t("查看 Hub 审计")}</button>
+                <h3>{t("实例")}</h3>
+                {cards}
+              </>}
             </>}
-            {result && <pre className="operation-log">{result}</pre>}
-            {error && <p className="error-text" role="alert">{error}</p>}
+            {!inlineFeedback && feedback}
           </>}
       </div>
     </section>
