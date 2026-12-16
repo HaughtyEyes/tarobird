@@ -94,14 +94,21 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       document.documentElement.dataset.desktopEngine = "electron";
       document.documentElement.dataset.windowChrome = "windows-overlay";
     });
-    const checkRailLabels = async () => {
+    const checkRailItems = async () => {
+      const items = rail.locator(".desktop-rail-nav > .desktop-rail-item");
+      await expect(items).toHaveCount(6);
+      expect(await items.evaluateAll(buttons => buttons.map(button => {
+        const icon = button.querySelector("svg")!.getBoundingClientRect();
+        const label = button.querySelector("span")!.getBoundingClientRect();
+        return [icon.width, icon.height, label.top - icon.bottom, button.getBoundingClientRect().height];
+      }))).toEqual(Array(6).fill([18, 18, 3, 42.5]));
       const labels = rail.locator(".desktop-rail-item:not(.desktop-rail-teamwork) > span");
       await expect(labels).toHaveCount(5);
       expect(await labels.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fontSize))).toEqual(Array(5).fill("11px"));
       await expect(rail.locator(".desktop-rail-teamwork > span")).toHaveCSS("font-size", "10px");
       expect(await labels.evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.textContent))).toEqual([]);
     };
-    await checkRailLabels();
+    await checkRailItems();
     const railSpacing = () => rail.locator(".desktop-rail-nav > .desktop-rail-item").evaluateAll(items => {
       const centers = items.map(item => {
         const rect = item.getBoundingClientRect();
@@ -147,7 +154,7 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       delete document.documentElement.dataset.desktopEngine;
       document.documentElement.dataset.windowChrome = "mac-overlay";
     });
-    await checkRailLabels();
+    await checkRailItems();
     await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(78);
     expect(await railSpacing()).toEqual([46, 46, 65, 46, 46]);
     await expect(wordmark.locator(".wordmark-icon-sidebar")).toBeVisible();
