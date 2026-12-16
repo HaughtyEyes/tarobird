@@ -143,6 +143,7 @@ export class CliUpdateInstaller {
       await this.settings.refresh(true);
       if (this.executable(engine) !== file) throw changed();
       const version = await this.checker.probe(engine, file, this.settings.environment(), signal);
+      if (confirmed.plan.verifyTarget && (version !== latest || !await confirmed.plan.verifyTarget().catch(() => false))) throw changed();
       if (!version || newerRelease(latest, version)) throw new HubError("cli_update_failed", 502);
       return { engine, installed: version };
     } catch (error) {

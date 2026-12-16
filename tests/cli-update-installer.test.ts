@@ -133,3 +133,13 @@ it("rejects an installation that stops being managed while the owner check yield
   })).rejects.toThrow("cli_update_changed");
   expect(f.run).not.toHaveBeenCalled();
 });
+
+it("does not accept a version from a different installation behind the same launcher", async () => {
+  const f = await fixture();
+  const check = vi.fn(async () => false);
+  const plan = await f.plan();
+  f.plan.mockResolvedValue({ ...plan, ...{verifyTarget: check} });
+  await expect(f.installer.install(f.request, async () => {})).rejects.toThrow("cli_update_changed");
+  expect(f.run).toHaveBeenCalledOnce();
+  expect(check).toHaveBeenCalledOnce();
+});
