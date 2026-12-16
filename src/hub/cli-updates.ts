@@ -1,7 +1,7 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { cliUpdatesSchema, cliVersionSchema, type CliUpdates } from "../client-protocol/cli-updates.js";
+import { cliUpdatesSchema, cliVersionSchema, nodeUpgradeSchema, type NodeUpgrade, type CliUpdates } from "../client-protocol/cli-updates.js";
 import type { HostEngine } from "../client-protocol/engine-settings.js";
 import { probeExecutableVersion } from "../host-cli/engine-discovery.js";
 import { ENGINE_COMMANDS } from "../runtime/host-engine-settings.js";
@@ -106,8 +106,8 @@ async function stableChannel(env: NodeJS.ProcessEnv): Promise<boolean> {
   } catch { return false; }
 }
 
-export async function publishedVersion(target: Target, signal: AbortSignal, request = fetch): Promise<string | undefined> {
-  const response = await request(target.url, {
+async function publisherText(url: string, signal: AbortSignal, request: typeof fetch): Promise<string> {
+  const response = await request(url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]), redirect: "error", credentials: "omit",
   });
   if (!response.ok || !response.body || Number(response.headers.get("content-length")) > MAX_BYTES) {
@@ -127,7 +127,11 @@ export async function publishedVersion(target: Target, signal: AbortSignal, requ
     }
     chunks.push(chunk.value);
   }
-  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  return Buffer.concat(chunks).toString("utf8").trim();
+}
+
+export async function publishedVersion(target: Target, signal: AbortSignal, request = fetch): Promise<string | undefined> {
+  const raw = await publisherText(target.url, signal, request);
   if (target.text) return cliVersionSchema.parse(raw);
   const data = JSON.parse(raw);
   if (target.codexStandalone) {
@@ -136,6 +140,28 @@ export async function publishedVersion(target: Target, signal: AbortSignal, requ
   }
   if (target.deepSeekInstalledVersion) return deepSeekRelease(data, target.deepSeekInstalledVersion);
   return cliVersionSchema.parse(data.version);
+}
+
+// Look up the exact selected release (including RCs). Only the two simple
+// ranges published for dsh are actionable. Never display raw registry text.
+// npm --engine-strict remains the authority for other ranges or failed reads.
+export async function deepSeekNodeUpgrade(latest: string, installed: string, signal: AbortSignal, request = fetch): Promise<NodeUpgrade | undefined> {
+  const url = "https://registry.npmjs.org/@deepseek-ai%2fdsh/" + cliVersionSchema.parse(latest);
+  const data = JSON.parse(await publisherText(url, signal, request));
+  if (data?.name !== "@deepseek-ai/dsh" || data.version !== latest || typeof data.engines?.node !== "string") return;
+  const range = /^(?:\^(\d+\.\d+\.\d+)\s*\|\|\s*)?>=\s*(\d+\.\d+\.\d+)$/.exec(data.engines.node.trim());
+  if (!range) return;
+  const valid = nodeUpgradeSchema.safeParse({ installed, minimum: range[2], alternative: range[1] });
+  if (!valid.success) return;
+  const { minimum: floor, alternative: branch } = valid.data;
+  if (!newerRelease(floor, installed)) return;
+  if (branch) {
+    const major = Number(branch.split(".")[0]), current = Number(installed.split(".")[0]);
+    if (major === 0 || major >= Number(floor.split(".")[0])) return;
+    if (current === major && !newerRelease(branch, installed)) return;
+    if (current <= major) return { installed, minimum: branch, alternative: floor };
+  }
+  return { installed, minimum: floor };
 }
 
 type Discovery = Pick<HubEngineSettings, "refresh" | "status" | "environment">;

@@ -28,6 +28,7 @@ const UPDATE_DOCS: Partial<Record<HostEngine, string>> = {
 
 const INSTALL_ERRORS = {
   cli_update_unsupported: "此主机无法直接更新此 CLI，请在主机上手动更新。",
+  cli_update_node_required: "Node.js 版本不兼容。请先升级 DeepSeek 使用的 Node.js，再点「重新检查」。",
   cli_update_changed: "CLI 版本已变化，请重新检查。",
   cli_update_busy: "主机正在更新 CLI，请稍后重试。",
   cli_update_failed: "CLI 更新失败，请重试。",
@@ -127,7 +128,7 @@ export function WorkspaceRailFooter({ connection, hostName, resources }: {
       publish({ checking: true });
       try {
         const signal = anySignal([scope.signal, timeoutSignal(30_000)]);
-        const raw = await connection.http(`${UPDATES_ROUTE}?actions=1${force ? "&refresh=1" : ""}`, { signal });
+        const raw = await connection.http(`${UPDATES_ROUTE}?actions=1&nodeInfo=1${force ? "&refresh=1" : ""}`, { signal });
         signal.throwIfAborted();
         const { updates, unavailable } = cliUpdatesSchema.parse(raw);
         if (!ownsView()) return;
@@ -298,6 +299,10 @@ export function WorkspaceRailFooter({ connection, hostName, resources }: {
                     const actionLabel = installing ? t("正在更新 {0}…", name) : retry ? t("重试更新 {0}", name) : t("更新 {0}", name);
                     const supportsInstall = canInstall === true && !!installId;
                     const completed = outcome?.status === "success" && sameTarget(outcome.target, update);
+                    const node = engine === "deepseek" && canInstall === false ? update.nodeUpgrade : undefined;
+                    const nodeHint = node && (node.alternative
+                      ? t("DeepSeek 正在使用 Node.js {0}。请升级到 {1} 起的 {2}.x 版本或 {3} 及以上版本，再点「重新检查」。", node.installed, node.minimum, node.minimum.split(".")[0]!, node.alternative)
+                      : t("DeepSeek 正在使用 Node.js {0}。请升级到 {1} 或更高版本，再点「重新检查」。", node.installed, node.minimum));
                     const manual = canInstall === false ? t(INSTALL_ERRORS.cli_update_unsupported) : t("请更新主机，或在主机上手动更新 CLI。");
                     return (
                       <li key={engine}>
@@ -321,7 +326,7 @@ export function WorkspaceRailFooter({ connection, hostName, resources }: {
                               {installing ? t("正在更新…") : retry ? t("重试") : t("更新")}
                             </button>
                           )}
-                          {!supportsInstall && !url && canInstall === false && <span className="cli-updates-manual" title={manual}>{t("手动更新")}</span>}
+                          {!supportsInstall && !url && canInstall === false && <span className="cli-updates-manual" title={nodeHint ?? manual}>{node ? t("请先升级 Node.js") : t("手动更新")}</span>}
                           {!supportsInstall && url && (
                             <button
                               type="button"
@@ -335,8 +340,8 @@ export function WorkspaceRailFooter({ connection, hostName, resources }: {
                           )}
                         </div>
                         <div className="cli-updates-row-status" role="status">
-                          {!installing && (outcome?.status === "success" ? t("已更新至 {0}", outcome.installed)
-                            : retry ? t(INSTALL_ERRORS[outcome.code]) : !supportsInstall && (url || canInstall !== false) ? manual : undefined)}
+                          {!installing && (nodeHint ?? (outcome?.status === "success" ? t("已更新至 {0}", outcome.installed)
+                            : retry ? t(INSTALL_ERRORS[outcome.code]) : !supportsInstall && (url || canInstall !== false) ? manual : undefined))}
                         </div>
                       </li>
                     );

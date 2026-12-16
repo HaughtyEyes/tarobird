@@ -137,7 +137,9 @@ it("uses the owner API from CLI, checks read-back, and keeps paths out of audit 
     const install = vi.spyOn(hub.cliInstaller, "install").mockResolvedValue({engine:"codex",installed:"2.0.0"});
     const list = vi.spyOn(hub.cliInstaller, "list").mockResolvedValue({checkedAt:5,updates:[{...action,engine:"codex",canInstall:true}], unavailable:[]});
     await client.request("/api/settings/engines/updates?actions=1&refresh=1");
-    expect(list).toHaveBeenCalledWith(true);
+    expect(list).toHaveBeenCalledWith(true, false);
+    await client.request("/api/settings/engines/updates?actions=1&nodeInfo=1");
+    expect(list).toHaveBeenLastCalledWith(false, true);
     await expect(client.request(installPath, "POST", {...action,file:"unexpected"})).rejects.toThrow();
     expect(install).not.toHaveBeenCalled();
     await expect(client.request(installPath, "POST", action)).resolves.toEqual({engine:"codex",installed:"2.0.0"});
@@ -150,7 +152,7 @@ it("uses the owner API from CLI, checks read-back, and keeps paths out of audit 
     await expect(client.request("/api/settings/engines/updates?actions=1")).rejects.toThrow();
     await expect(client.request(installPath, "POST", action)).rejects.toThrow();
     expect(install).toHaveBeenCalledOnce();
-    expect(list).toHaveBeenCalledOnce();
+    expect(list).toHaveBeenCalledTimes(2);
     expect(check).toHaveBeenCalledTimes(1);
     await expect(client.request("/api/settings/engines")).rejects.toThrow();
     await expect(client.request("/api/settings/engines", "PUT", { engine: "codex", path: null, revision: set.revision, requestId: "member" })).rejects.toThrow();

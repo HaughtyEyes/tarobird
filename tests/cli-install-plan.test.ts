@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -105,6 +105,13 @@ describe.skipIf(platform.value === "win32")("npm packages bound to the selected 
     expect(plan?.file).toBe(kegNode.replace(disk, brew));
     expect(plan?.args.slice(0, 5)).toEqual([path.join(kegPkg, "bin", "npm-cli.js").replace(disk, brew), "install", "--global", "--prefix", brew]);
     await rm(pkg);
+    await mkdir(path.dirname(npm), {recursive:true});
+    await copyFile(path.join(kegPkg, "package.json"), manifest);
+    await copyFile(path.join(kegPkg, "bin", "npm-cli.js"), npm);
+    expect((await selected())?.args[0]).toBe(plan?.args[0]);
+    await write(npm, "unexpected");
+    await expect(selected()).resolves.toBeUndefined();
+    await rm(pkg, { recursive: true });
     await link(manifest, path.join(kegPkg, "package.json"));
     await link(npm, path.join(kegPkg, "bin", "npm-cli.js"));
     expect((await selected())?.file).toBe(plan?.file);
@@ -117,6 +124,14 @@ describe.skipIf(platform.value === "win32")("npm packages bound to the selected 
     await rm(pkg, { recursive: true });
     await link(pkg, other);
     await expect(selected()).resolves.toBeUndefined();
+  });
+
+  it("only diagnoses env-based DeepSeek when npm uses the same Node", async () => {
+    const { env, launcher, prefix } = await npmFixture("dsh", "@deepseek-ai/dsh", "lib/bin.js", "0.2.2-rc.5");
+    const plan = (dir: string) => cliInstallPlan("deepseek", launcher, "0.2.2-rc.5", "0.3.0-rc.3", { ...env, PATH: dir });
+    expect((await plan(path.join(prefix, "bin")))?.args).toContain("--engine-strict");
+    await write(path.join(temp, "node"), macho);
+    expect((await plan(temp))?.args).not.toContain("--engine-strict");
   });
 
   it("updates a pinned DeepSeek installation without executing the wrapper or falling back to global npm", async () => {

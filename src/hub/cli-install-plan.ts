@@ -4,6 +4,7 @@ import path from "node:path";
 import { cliVersionSchema } from "../client-protocol/cli-updates.js";
 import type { HostEngine } from "../client-protocol/engine-settings.js";
 import { lookupEnvCaseInsensitive } from "../host-cli/engine-discovery.js";
+import { resolveEngineExecutable } from "../runtime/engine-process.js";
 import { ENGINE_COMMANDS } from "../runtime/host-engine-settings.js";
 import { newerRelease } from "./cli-updates.js";
 
@@ -122,14 +123,26 @@ function envPath(env: NodeJS.ProcessEnv, key: string): string | undefined {
 // the same keg. Only trust the manifest and CLI together under that exact Node.
 async function npmForNode(root: string, realNode: string, windows: boolean, requireKeg: boolean) {
   const modules = path.join(root, ...(windows ? [] : ["lib"]), "node_modules", "npm");
-  const manifest = await realpath(path.join(modules, "package.json"));
-  if (!requireKeg && samePath(manifest, path.join(modules, "package.json"))) return binEntry(modules, "npm", "npm");
+  const local = path.join(modules, "package.json");
+  const manifest = await realpath(local);
+  if (!requireKeg && samePath(manifest, local)) return binEntry(modules, "npm", "npm");
   if (windows || !["/opt/homebrew", "/usr/local"].includes(root) || !realNode.startsWith(path.join(root, "Cellar") + path.sep)) return;
   const keg = path.dirname(path.dirname(realNode));
   for (const lib of ["lib", "libexec/lib"]) {
     const npm = path.join(keg, lib, "node_modules", "npm");
-    if (manifest !== path.join(npm, "package.json")) continue;
-    if (await realpath(path.join(modules, "bin", "npm-cli.js")) !== path.join(npm, "bin", "npm-cli.js")) return;
+    const cli = path.join(modules, "bin", "npm-cli.js");
+    if (manifest === local) {
+      // Some Homebrew installations copy both files. Use the keg's own
+      // npm only after confirming that these are matching copies.
+      if (await realpath(cli) !== cli) return;
+      const metadata = await readLocal(path.join(npm, "package.json"), 128 * 1024);
+      const script = await readLocal(path.join(npm, "bin", "npm-cli.js"), 16 * 1024);
+      if (!metadata || !script || !(await readLocal(local, 128 * 1024))?.equals(metadata)
+        || !(await readLocal(cli, 16 * 1024))?.equals(script)) continue;
+    } else {
+      if (manifest !== path.join(npm, "package.json")) continue;
+      if (await realpath(cli) !== path.join(npm, "bin", "npm-cli.js")) return;
+    }
     const bin = await binEntry(npm, "npm", "npm");
     if (bin?.entry === path.join(npm, "bin", "npm-cli.js")) return bin;
   }
@@ -215,7 +228,15 @@ async function npmPlan(engine: HostEngine, executable: string, current: string, 
   // npm 12 blocks postinstall by default. Permit just this publisher package,
   // without changing the user's policy or authorizing dependency scripts.
   const needsScripts = engine === "claude" || engine === "kimi" || engine === "opencode";
-  const scripts = forward ? ["--ignore-scripts", "--engine-strict"]
+  // A Windows shim may use the Host runtime, and an env shebang can use
+  // a different Node than npm. Only attribute a version to a known match.
+  let checkNode = !!forward;
+  if (!checkNode && engine === "deepseek" && !windows) {
+    const node = resolveEngineExecutable("node", env);
+    checkNode = !!node && localAbsolute(node) && await realpath(node).catch(() => "") === runtime.node
+      && /^#!\/usr\/bin\/env node\r?\n/.test((await readLocal(entry, 32, true))?.toString("utf8") ?? "");
+  }
+  const scripts = checkNode ? ["--ignore-scripts", "--engine-strict"]
     : !needsScripts ? ["--ignore-scripts"]
     : Number(runtime.npmVersion.split(".")[0]) >= 12 ? ["--allow-scripts=" + name + "@" + latest] : [];
   // npm resolves these against the updater's fresh temporary working directory.

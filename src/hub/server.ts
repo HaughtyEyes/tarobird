@@ -3404,7 +3404,7 @@ export class HubServer {
         const refresh = url.searchParams.get("refresh") === "1";
         // The original v1 response is strict. Old clients and the CLI never see install fields.
         const result = url.searchParams.get("actions") === "1"
-          ? await this.cliInstaller.list(refresh) : await this.cliUpdates.check(refresh);
+          ? await this.cliInstaller.list(refresh, url.searchParams.get("nodeInfo") === "1") : await this.cliUpdates.check(refresh);
         await reply(200, result); return;
       }
       if (route === "/api/settings/engines/updates/install" && req.method === "POST") {
