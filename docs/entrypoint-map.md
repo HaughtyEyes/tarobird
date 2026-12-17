@@ -2517,9 +2517,9 @@ and the existing network/run/delete suites listed in that audit.
   text opens the existing help. Larger text can wrap the controls. Task/dock and
   native expanded-window layouts retain their existing rows. Counts and the
   phone stop control follow theme accents. See [phone send-mode row](client/phone-send-mode-row-2026-11-11.md).
-  Desktop/browser Codex direct chats have a separately scoped capsule row in
+  Desktop direct chats with a send-mode selector share the Codex capsule row in
   `codex-desktop-composer.css`, enabled by the presentation-only
-  `is-codex-direct` marker. It excludes native iOS/Android and conversation panes,
+  `is-capsule-row` marker. It excludes native iOS/Android and conversation panes,
   preserving background-progress layout and all existing send/queue handlers.
   Simple Codex task entries can share the row. Browser
   `desktop-codex-composer` covers long previews, Chinese/English, window and
