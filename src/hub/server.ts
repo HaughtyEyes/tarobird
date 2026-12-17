@@ -4499,7 +4499,9 @@ export class HubServer {
       }
       if (route === "/api/ops" && req.method === "GET") {
         await requireOwner();
-        const bots = await this.store.bots(userId);
+        const botId = idSchema.nullable().parse(url.searchParams.get("botId"));
+        const visibleBots = await this.store.bots(userId);
+        const bots = botId === null ? visibleBots : visibleBots.filter(bot => bot.id === botId);
         const instances = await Promise.all(bots.map(async (bot) => {
           const [status, restart] = await Promise.all([
             bot.online ? this.callBot(bot.id, "status", {}).catch(() => null) : undefined,

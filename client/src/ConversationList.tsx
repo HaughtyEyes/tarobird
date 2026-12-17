@@ -24,7 +24,7 @@ import { createPortal } from "react-dom";
 import { t, useLocale } from "./i18n.js";
 import { ReferencePreview, useBotLabels } from "./BotReferences.js";
 import { conversationPreview, conversationActivityPreview } from "./conversation-preview.js";
-import { Camera, ListChecks, Check, ChevronDown, ChevronRight, FolderInput, Hash, Plus, Pencil, PanelLeftOpen, PanelLeftClose, Settings, MessageSquare, MessageSquarePlus, Plug, Activity, Pin, PinOff, Trash2, UsersRound } from "lucide-react";
+import { Camera, ListChecks, Check, ChevronDown, ChevronRight, FolderInput, Hash, Plus, Pencil, PanelLeftOpen, PanelLeftClose, Settings, MessageSquare, MessageSquarePlus, Plug, Activity, ChartNoAxesColumn, Pin, PinOff, Trash2, UsersRound } from "lucide-react";
 import type { Conversation } from "../../src/client-protocol/index.js";
 import type { Bot, HubConnection } from "./connection.js";
 import type { ConversationActivity, SidebarLayout } from "./storage.js";
@@ -33,8 +33,7 @@ import { DesktopConversationShortcutsContext } from "./desktop-conversation-shor
 import { RenameConversation } from "./RenameConversation.js";
 import { RemoveConversation } from "./RemoveConversation.js";
 import { GroupSettings } from "./GroupSettings.js";
-import { BotSettings } from "./BotSettings.js";
-import { useSidebarBotSettings } from "./SidebarBotSettings.js";
+import { SidebarBotDialog, useSidebarBotSettings } from "./SidebarBotSettings.js";
 import { findSidebarBotSettingsReturnTarget, isLiveConversation, resolveConversationSettingsBots, resolveSidebarBotSettingsTargets, type HostedSidebarBotSettingsRequest, type SidebarBotSettingsRequest } from "./conversation-bot-settings.js";
 import { RuntimeHostContext } from "./RuntimeHost.js";
 export type SidebarSlice = { kind: "bot"; id: string } | { kind: "conversation"; id: string; inbox?: InboxRow; recent?: boolean; /** 最近: the Host name sits under the time. */ hostUnderTime?: boolean } | { kind: "folders" } | { kind: "folder"; folderId: string | null; crossHost: CrossHostFolderActionsContext };
@@ -45,7 +44,7 @@ export type ConversationSelection = {
   disabled: (id: string) => boolean; reason?: (id: string) => string | undefined; toggle: (id: string) => void;
 };
 
-export const ConversationList = memo(function ConversationList({ connection, hostId, hostName, slice, showHostBadge = false, showDisconnectedBots = false, visible = true, layout = "bots", selection, filtered = false, inboxFilter, retainedConversationId, conversations, bots, selected, pins, globalPins = [], showGlobalPins = true, activity, select, newChat, openBot }: { connection: HubConnection; hostId?: string; hostName?: string; slice?: SidebarSlice; showHostBadge?: boolean; showDisconnectedBots?: boolean; visible?: boolean; layout?: SidebarLayout; selection?: ConversationSelection; filtered?: boolean; inboxFilter?: InboxFilter; retainedConversationId?: string; conversations: Conversation[]; bots: Bot[]; selected: string; pins: string[]; globalPins?: string[]; showGlobalPins?: boolean; activity: Record<string, ConversationActivity>; select: (id: string) => void; newChat: (botId: string) => void; openBot: (botId: string, destination: "capabilities" | "operations") => void }) {
+export const ConversationList = memo(function ConversationList({ connection, hostId, hostName, slice, showHostBadge = false, showDisconnectedBots = false, visible = true, layout = "bots", selection, filtered = false, inboxFilter, retainedConversationId, conversations, bots, selected, pins, globalPins = [], showGlobalPins = true, activity, select, newChat, openBotCapabilities }: { connection: HubConnection; hostId?: string; hostName?: string; slice?: SidebarSlice; showHostBadge?: boolean; showDisconnectedBots?: boolean; visible?: boolean; layout?: SidebarLayout; selection?: ConversationSelection; filtered?: boolean; inboxFilter?: InboxFilter; retainedConversationId?: string; conversations: Conversation[]; bots: Bot[]; selected: string; pins: string[]; globalPins?: string[]; showGlobalPins?: boolean; activity: Record<string, ConversationActivity>; select: (id: string) => void; newChat: (botId: string) => void; openBotCapabilities: (botId: string) => void }) {
   const drafts = useDraftPreviews(connection.cache);
   const recent = slice?.kind === "conversation" && slice.recent;
   const hostUnderTime = slice?.kind === "conversation" && !!slice.hostUnderTime && !!hostName;
@@ -371,8 +370,9 @@ export const ConversationList = memo(function ConversationList({ connection, hos
       <button type="button" role="menuitem" onClick={() => openBotSettings({ kind: "bot", id: botMenu.id }, botTrigger.current)}><Settings size={16}/>{t("Bot 设置")}</button>
       <button type="button" role="menuitem" onClick={() => { botFolds.set(botMenu.id, false); newChat(botMenu.id); }}><MessageSquarePlus size={16}/>{t("新建对话")}</button>
       <hr/>
-      <button type="button" role="menuitem" onClick={() => openBot(botMenu.id, "capabilities")}><Plug size={16}/>Skills &amp; MCP</button>
-      <button type="button" role="menuitem" onClick={() => openBot(botMenu.id, "operations")}><Activity size={16}/>{t("运行状态")}</button>
+      <button type="button" role="menuitem" onClick={() => openBotCapabilities(botMenu.id)}><Plug size={16}/>Skills &amp; MCP</button>
+      <button type="button" role="menuitem" onClick={() => openBotSettings({ kind: "bot", id: botMenu.id, view: "status" }, botTrigger.current)}><Activity size={16}/>{t("运行状态")}</button>
+      <button type="button" role="menuitem" onClick={() => openBotSettings({ kind: "bot", id: botMenu.id, view: "dashboard" }, botTrigger.current)}><ChartNoAxesColumn size={16}/>{t("详细概览")}</button>
       <SidebarListSettings trigger={botTrigger} connection={connection}/>
     </DesktopMenu>}
     {/* Combined rows move when another conversation receives activity. Keep native
@@ -389,7 +389,7 @@ export const ConversationList = memo(function ConversationList({ connection, hos
         select(next?.id ?? "");
       }
     }}/></RuntimeHostContext.Provider>}
-    {visible && settingsBot && settingsTargets[0] && <RuntimeHostContext.Provider value={hostName}><BotSettings key={`${settingsBot.kind}:${settingsBot.id}`} connection={connection} bot={settingsTargets[0]} name={settingsTargets[0].name} choices={settingsTargets} close={() => setSettingsBot(undefined)} returnFocus={settingsReturn}/></RuntimeHostContext.Provider>}
+    {visible && settingsBot && settingsTargets[0] && <RuntimeHostContext.Provider value={hostName}><SidebarBotDialog key={`${settingsBot.kind}:${settingsBot.id}`} connection={connection} request={settingsBot} targets={settingsTargets} close={() => setSettingsBot(undefined)} returnFocus={settingsReturn}/></RuntimeHostContext.Provider>}
     {visible && renaming && <RuntimeHostContext.Provider value={hostName}><RenameConversation key={renaming.id} connection={connection} conversation={renaming} returnFocus={trigger} close={() => setRenaming(undefined)}/></RuntimeHostContext.Provider>}
     </>, document.body)}
   </Container>;

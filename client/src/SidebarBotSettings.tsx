@@ -1,4 +1,4 @@
-import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { Conversation } from "../../src/client-protocol/index.js";
 import { AvatarProvider } from "./Avatar.js";
@@ -11,10 +11,30 @@ import {
   findSidebarBotSettingsReturnTarget,
   resolveSidebarBotSettingsTargets,
   type HostedSidebarBotSettingsRequest,
+  type SidebarBotSettingsRequest,
 } from "./conversation-bot-settings.js";
 import { useLocale } from "./i18n.js";
 
 const BotSettings = lazy(() => import("./BotSettings.js").then(module => ({ default: module.BotSettings })));
+
+const OperationsPanel = lazy(() => import("./OperationsPanel.js").then(module => ({ default: module.OperationsPanel })));
+
+export function SidebarBotDialog({ request, connection, targets, close, returnFocus }: {
+  request: SidebarBotSettingsRequest;
+  connection: HubConnection;
+  targets: Bot[];
+  close: () => void;
+  returnFocus: RefObject<HTMLElement | null>;
+}) {
+  const bot = targets[0];
+  if (!bot) return null;
+  return <Suspense fallback={null}>
+    {request.kind === "bot" && request.view
+      ? <OperationsPanel connection={connection} initialBot={{ botId: bot.id, name: bot.name }} initialView={request.view}
+          onlyInitialBot close={close} focusTarget={returnFocus}/>
+      : <BotSettings connection={connection} bot={bot} name={bot.name} choices={targets} close={close} returnFocus={returnFocus}/>}
+  </Suspense>;
+}
 
 export type SidebarBotSettingsHost = {
   id: string;
@@ -99,17 +119,14 @@ export function SidebarBotSettingsProvider({
         <RuntimeHostContext.Provider value={targetHost.name}>
           <AvatarProvider connection={targetHost.connection} conversations={targetHost.conversations} directory={targetHost.bots}>
             <BotReferences bots={targetHost.bots}>
-              <Suspense fallback={null}>
-                <BotSettings
-                  key={`${request.hostId ?? ""}:${request.kind}:${request.id}`}
-                  connection={targetHost.connection}
-                  bot={targets[0]}
-                  name={targets[0].name}
-                  choices={targets}
-                  close={() => setRequest(undefined)}
-                  returnFocus={returnFocus}
-                />
-              </Suspense>
+              <SidebarBotDialog
+                key={`${request.hostId ?? ""}:${request.kind}:${request.id}`}
+                connection={targetHost.connection}
+                request={request}
+                targets={targets}
+                close={() => setRequest(undefined)}
+                returnFocus={returnFocus}
+              />
             </BotReferences>
           </AvatarProvider>
         </RuntimeHostContext.Provider>,

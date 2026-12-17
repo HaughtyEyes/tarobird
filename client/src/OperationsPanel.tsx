@@ -13,7 +13,7 @@ import { subscribeMediaQuery } from "./global-event-hub.js";
 import { formatEngineDisplayName } from "./workspace-visuals.js";
 import "./phone-operations.css";
 import { queueRequest } from "./prompt-queue-request.js";
-import { useCallback, useContext, useSyncExternalStore, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useSyncExternalStore, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { HubConnection, Bot } from "./connection.js";
 type Usage = { totalInputTokens: number; totalOutputTokens: number; totalCostUsd: number; requestCount: number; unmeteredRequestCount?: number };
 type OperationBot = Bot & { status?: { engine?: string; activeTurns: number; queued: number; approvals: number; usage: Usage | null; usageSource?: "current" | "last-good" | null } | null; restart?: BotRestartStatus };
@@ -166,7 +166,15 @@ function UsageSummary({ usage, engine, phone }: { usage: Usage | null; engine: s
       : engine === "pi" ? t("Pi 费用按模型标价估算，订阅登录时不代表实际账单。") : engine === "omp" ? t("omp 费用按模型标价估算，订阅登录时不代表实际账单。") : engine === "opencode" ? t("OpenCode 会记录提供商返回的费用，不同供应商的上报口径可能不同。") : engine !== "claude" ? t("当前引擎不提供美元费用，美元预算无法约束其消耗。") : ""}</p>
   </>;
 }
-export function OperationsPanel({ connection, close, initialBot, initialView }: { connection: HubConnection; close: () => void; initialBot?: { botId: string; name: string }; initialView?: "dashboard" }) {
+export function OperationsPanel({ connection, close, initialBot, initialView, onlyInitialBot, focusTarget }: {
+  connection: HubConnection;
+  close: () => void;
+  initialBot?: { botId: string; name: string };
+  initialView?: "status" | "dashboard";
+  onlyInitialBot?: boolean;
+  focusTarget?: RefObject<HTMLElement | null>;
+}) {
+  const singleBotId = onlyInitialBot ? initialBot?.botId : undefined;
   useLocale(); const labels = useBotLabels();
   const phone = useSyncExternalStore(subscribePhone, isPhone);
   const visible = useSyncExternalStore(subscribeVisibility, pageVisible);
@@ -201,8 +209,14 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
       else if (e.shiftKey && active === first) { e.preventDefault(); last?.focus(); }
       else if (!e.shiftKey && active === last) { e.preventDefault(); first?.focus(); }
     };
-    document.addEventListener("keydown", key); return () => { document.removeEventListener("keydown", key); returnFocus(); };
-  }, []);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      const target = focusTarget?.current;
+      if (target) target.focus({ preventScroll: true });
+      else returnFocus();
+    };
+  }, [focusTarget]);
   const [dashboard, setDashboard] = useState<{ botId: string; name: string } | undefined>(initialView === "dashboard" ? initialBot : undefined);
   const [diagnostic, setDiagnostic] = useState<{ botId: string | null; name: string }>();
   const [status, setStatus] = useState<Status>();
@@ -220,8 +234,12 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
     else close();
   };
   useBackAction(panel, back);
-  const load = () => connection.http<Status>("/api/ops").then(setStatus);
-  useEffect(() => { void load().catch((e: unknown) => setError(String(e))); }, [connection]);
+  const load = useCallback(async () => {
+    const data = await connection.http<Status>(singleBotId ? `/api/ops?botId=${encodeURIComponent(singleBotId)}` : "/api/ops");
+    // Older hosts return every Bot even when a filter is supplied.
+    setStatus(singleBotId ? { ...data, instances: data.instances.filter(bot => bot.id === singleBotId) } : data);
+  }, [connection, singleBotId]);
+  useEffect(() => { void load().catch((e: unknown) => setError(String(e))); }, [load]);
   const act = async (work: () => Promise<void>, botId?: string) => { setActionBot(botId); setBusy(true); setError(""); setResult(""); try { await work(); } catch (e) { setError(e instanceof Error ? operationError(e.message) : t("操作失败")); } finally { setBusy(false); } };
   const applyRestart = useCallback((botId: string, restart: BotRestartStatus, source?: OperationBot) => {
     // A manual refresh or cancellation may have replaced this snapshot while the read was in flight.
@@ -346,7 +364,13 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
         {dashboard ? <BotDashboard key={dashboard.botId} connection={connection} {...dashboard} back={() => setDashboard(undefined)} records={() => { setDiagnostic(dashboard); setDashboard(undefined); }}/>
           : diagnostic ? <DiagnosticsPanel key={diagnostic.botId ?? "hub"} connection={connection} {...diagnostic} back={() => setDiagnostic(undefined)}/>
           : <>
-            {phone ? status && <>
+            {singleBotId ? <>
+              {!phone && <button disabled={busy || (!status && !error)} onClick={() => void act(load)}>{t("刷新状态")}</button>}
+              {status ? status.instances.length
+                ? <div className={phone ? "op-list" : undefined}>{cards}</div>
+                : <p role="status">{t("此 Bot 已不可用，请选择其他 Bot")}</p>
+                : !error && <p role="status">{t("正在读取…")}</p>}
+            </> : phone ? status && <>
               <PhoneSummary status={status}/>
               <div className="op-filter">
                 {query === null ? <>
