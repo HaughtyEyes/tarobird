@@ -48,6 +48,93 @@ for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'}: Codex s
   } finally { await page.close(); await f.close(); }
 });
 
+test('desktop action pair keeps independent targets for text, queue and attachment-only drafts', async ({ page }) => {
+  const f = await codexSendChoiceFixture();
+  try {
+    const input = await open(page, f);
+    const actions = page.locator('.composer-actions'), stop = actions.locator('.composer-stop'), send = actions.locator('.send-button');
+    await expect(stop).toBeVisible(); await expect(send).toHaveCount(0);
+    await expect(stop.locator('svg')).toHaveCSS('width', '15px');
+    const empty = (await stop.boundingBox())!;
+    expect(empty.width).toBeGreaterThanOrEqual(32);
+    await input.fill('   '); await expect(send).toHaveCount(0);
+    await input.fill('更新这张图');
+    await expect(send).toBeEnabled();
+    await expect(send.locator('svg')).toHaveCSS('width', '16px');
+    const left = (await stop.boundingBox())!, right = (await send.boundingBox())!;
+    expect(left.width).toBeGreaterThanOrEqual(32);
+    expect(right.width).toBeGreaterThanOrEqual(32);
+    expect(left.x + left.width).toBe(right.x);
+    expect(right.x + right.width).toBe(empty.x + empty.width);
+    await stop.click({ trial: true }); await send.click({ trial: true });
+    await input.fill(''); await expect(send).toHaveCount(0);
+    await page.locator('input.attachment-picker-input').setInputFiles({ name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
+    await expect(send).toBeEnabled();
+    await expect(send).toHaveAttribute('title', '等待当前任务结束后再处理');
+    await expect(send.locator('.lucide-list-ordered')).toBeVisible();
+    await expect(stop).toBeEnabled();
+    expect(f.inputs).toHaveLength(0);
+    expect(f.turns).toHaveLength(1);
+  } finally { await f.close(); }
+});
+
+test('a double-click on Send cannot stop the task when the composer collapses', async ({ page }) => {
+  const f = await codexSendChoiceFixture();
+  try {
+    const stops: string[] = [];
+    page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+      if (String(payload).includes('"turn.stop"')) stops.push(String(payload));
+    }));
+    const input = await open(page, f);
+    const actions = page.locator('.composer-actions');
+    const send = actions.locator('.send-button'), stop = actions.locator('.composer-stop');
+    await input.fill('补充一条');
+    await expect(send).toHaveAttribute('title', /补充/);
+    const box = (await send.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(send).toHaveCount(0);
+    await expect.poll(() => f.inputs).toEqual(['补充一条']);
+    // Dispatch just the second click once Stop has moved into Send's place.
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await input.fill('还要补充');
+    await expect(send).toHaveAttribute('title', /补充/);
+    await send.click();
+    await expect.poll(() => f.inputs).toEqual(['补充一条', '还要补充']);
+    expect(stops).toHaveLength(0);
+    await input.fill('不要发出去');
+    await stop.press('Enter');
+    await expect(stop).toHaveCount(0);
+    await expect(input).toHaveValue('不要发出去');
+    expect(stops).toHaveLength(1);
+    expect(f.inputs).toHaveLength(2);
+    expect(f.turns).toHaveLength(1);
+  } finally { await f.close(); }
+});
+
+test('a completed Codex reply restores ordinary Send before the next capability poll', async ({ page }) => {
+  const f = await codexSendChoiceFixture();
+  try {
+    const input = await open(page, f), send = page.locator('.composer-actions .send-button');
+    await input.fill('完成后单独发这一条');
+    await expect(send).toHaveAttribute('title', /补充/);
+    // Simulate a stale status read at the turn boundary. Only the completion
+    // of the reply that was actually running should retire its choice.
+    await page.route('**/steer?botId=bot&review=1', route => route.fulfill({ json: { supported: false, reason: 'not_ready' } }));
+    f.finish();
+    await expect(page.getByText('本轮已完成。', { exact: true })).toBeVisible();
+    await expect(page.locator('.composer-stop')).toHaveCount(0);
+    await expect(send).toHaveAttribute('title', '发送消息', { timeout: 1200 });
+    await expect(page.locator('.claude-send-choice')).toHaveCount(0);
+    await send.click();
+    await expect.poll(() => f.turns.length).toBe(2);
+    expect(f.turns[1]).toContain('完成后单独发这一条');
+    expect(f.inputs).toEqual([]);
+    await expect(input).toHaveValue('');
+    await expect(page.locator('.error-banner')).toHaveCount(0);
+  } finally { await f.close(); }
+});
+
 test('selection stays in its conversation; attachments and quotes force queue and commands keep their route', async ({ page }) => {
   const f = await codexSendChoiceFixture();
   try {

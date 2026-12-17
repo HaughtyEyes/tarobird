@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { HubConnection } from './connection.js';
 
-type Status = { targetId?: string; idle?: boolean };
+type Status = { targetId?: string; idle?: boolean; activeReplyId?: string; replyFinished?: (id: string) => boolean };
 type Store = { queueTargets: Map<string, string>; listeners: Set<() => void> };
 const stores = new WeakMap<HubConnection, Store>();
 
@@ -22,12 +22,17 @@ export function useCodexSendChoice(connection: HubConnection, userId: string | u
   const queuedTargetId = useSyncExternalStore(subscribe, snapshot);
   // Capability is observed by individual views. Only share the manual choice:
   // another pane's older poll cannot overwrite this pane's confirmed target.
-  const [confirmed, setConfirmed] = useState<{ store: Store; key: string; targetId: string }>();
-  const previousTargetId = confirmed?.store === store && confirmed.key === key ? confirmed.targetId : undefined;
+  const [confirmed, setConfirmed] = useState<{ store: Store; key: string; targetId: string; replyId?: string }>();
+  const previous = confirmed?.store === store && confirmed.key === key ? confirmed : undefined;
+  const previousTargetId = previous?.targetId;
+  // The final message can arrive before the worker retires its steering target.
+  // A missing row, a failed poll or a different reply is not evidence of completion.
+  const idle = status.idle || !!(!status.targetId && previous?.replyId && status.replyFinished?.(previous.replyId));
   // Derive before effects: a new target must never render the old selection
   // for a frame. Send captures this target before any asynchronous work.
-  const choice = codexChoiceForStatus(previousTargetId, queuedTargetId, status);
+  const choice = codexChoiceForStatus(previousTargetId, queuedTargetId, { targetId: status.targetId, idle });
   const targetId = choice?.targetId;
+  const replyId = targetId ? status.activeReplyId ?? (targetId === previousTargetId ? previous?.replyId : undefined) : undefined;
   const clearQueue = useCallback((target: string) => {
     if (store.queueTargets.get(key) !== target) return;
     store.queueTargets.delete(key);
@@ -41,8 +46,8 @@ export function useCodexSendChoice(connection: HubConnection, userId: string | u
     for (const notify of store.listeners) notify();
   }, [store, key, targetId, clearQueue]);
   useEffect(() => {
-    if (status.idle && previousTargetId) clearQueue(previousTargetId);
-    if (targetId !== previousTargetId) setConfirmed(targetId ? { store, key, targetId } : undefined);
-  }, [store, key, status.idle, targetId, previousTargetId, clearQueue]);
+    if (idle && previousTargetId) clearQueue(previousTargetId);
+    if (targetId !== previousTargetId || replyId !== previous?.replyId) setConfirmed(targetId ? { store, key, targetId, replyId } : undefined);
+  }, [store, key, idle, targetId, previousTargetId, replyId, previous?.replyId, clearQueue]);
   return { choice, choose };
 }
