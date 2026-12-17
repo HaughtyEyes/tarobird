@@ -67,7 +67,7 @@ export function CustomAgentRegistrationDialog({ connection, onSaved, close }: {
   const [busy, setBusy] = useState(false);
   return (
     <CreationDialog title={t("添加其他 CLI（ACP）…")} close={close} closeLabel={t("返回")} back busy={busy}>
-      <CustomAgentsSettings connection={connection} active onBusy={setBusy} registration={{ onSaved, close }}/>
+      <CustomAgentsSettings connection={connection} active allowBackgroundReads onBusy={setBusy} registration={{ onSaved, close }}/>
     </CreationDialog>
   );
 }
@@ -77,6 +77,7 @@ export function CustomAgentsSettings({
   active,
   allowBackgroundReads = false,
   onBusy,
+  onReading,
   onSaved,
   registration,
 }: {
@@ -84,6 +85,7 @@ export function CustomAgentsSettings({
   active: boolean;
   allowBackgroundReads?: boolean;
   onBusy?: (busy: boolean) => void;
+  onReading?: (reading: boolean) => void;
   onSaved?: () => void;
   registration?: { onSaved: (agentId: string) => void; close: () => void };
 }) {
@@ -119,6 +121,10 @@ export function CustomAgentsSettings({
     onBusy?.(blockParent);
     return () => onBusy?.(false);
   }, [blockParent, onBusy]);
+  useEffect(() => {
+    onReading?.(reading);
+    return () => onReading?.(false);
+  }, [reading, onReading]);
 
   useEffect(() => {
     setError("");

@@ -2,7 +2,7 @@ import { decodeBase64 } from "../../src/client-protocol/base64.js";
 import { z } from "zod";
 import { assertMessageTextSize } from "./message-validation.js";
 import { idSchema, textSchema, fileSizeSchema, type ClientFrame } from "../../src/client-protocol/index.js";
-import type { UploadSource } from "./files.js";
+import { checkFileSize, type UploadSource } from "./files.js";
 
 const SHARE_FILENAME_LIMIT = 255;
 
@@ -84,12 +84,18 @@ export function sameDelivery(a: ShareDelivery, b: ShareDelivery): boolean {
 }
 /** Persist the destination BEFORE any upload. A lost local acknowledgement reuses the same message ID. */
 export async function sendSharedItem(native: ShareBridge, item: SharedItem, delivery: ShareDelivery,
-  upload: (file: UploadSource, index: number) => Promise<string>, send: (frame: ClientFrame) => Promise<void>): Promise<void> {
+  getMaxFileBytes: () => number | undefined, upload: (file: UploadSource, index: number) => Promise<string>, send: (frame: ClientFrame) => Promise<void>): Promise<void> {
   assertMessageTextSize(delivery.text);
   shareDeliverySchema.parse(delivery);
   if (item.error || (!delivery.text.trim() && !item.files.length)) throw new Error("share_empty_or_invalid");
+  if (item.delivery && !sameDelivery(item.delivery, delivery)) throw new Error("share_destination_changed");
+  const maximum = getMaxFileBytes();
+  for (const file of item.files) checkFileSize(file, maximum);
   const pinned = sharedItemSchema.parse(await native.prepare({ id: item.id, delivery }));
   if (pinned.id !== item.id || !pinned.delivery || !sameDelivery(pinned.delivery, delivery)) throw new Error("share_destination_changed");
+  // Recheck the complete batch before uploading if preparation crossed a policy update.
+  const latestMaximum = getMaxFileBytes();
+  for (const file of pinned.files) checkFileSize(file, latestMaximum);
   const { conversationId, text, mentions } = pinned.delivery;
   const attachments: string[] = [];
   for (let index = 0; index < pinned.files.length; index++) attachments.push(await upload(sharedFile(native, pinned, index), index));

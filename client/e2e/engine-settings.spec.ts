@@ -58,6 +58,35 @@ for (const endpoint of ["engines", "custom-agents"]) test(`settings navigation s
   } finally { gate.resolve(); await f.dispose(); }
 });
 
+for (const fails of [false, true]) test(`engine re-detection keeps focus in an ACP draft when the read ${fails ? "fails" : "succeeds"}`, async ({ page }) => {
+  const f = await fixture(page);
+  const gate = Promise.withResolvers<void>();
+  try {
+    const detect = f.panel.locator(".engine-refresh");
+    await expect(detect).toBeEnabled();
+    const match = (url: URL) => url.pathname === "/api/settings/engines" && url.searchParams.has("refresh");
+    await page.route(match, async route => {
+      await gate.promise;
+      if (fails) await route.fulfill({ status: 503, json: { error: "fixture_failed" } });
+      else await route.continue();
+    });
+    const request = page.waitForRequest(req => match(new URL(req.url())));
+    await detect.press("Enter");
+    await request;
+    await expect(detect).toBeDisabled();
+    await f.panel.getByRole("button", { name: "添加自定义 ACP Agent", exact: true }).click();
+    const name = f.panel.getByRole("textbox", { name: "显示名称", exact: true });
+    await name.fill("Example");
+    await expect(name).toBeFocused();
+    gate.resolve();
+    await expect(detect).toHaveText(fails ? "重新读取" : "重新检测");
+    await expect(detect).toBeEnabled();
+    await expect(name).toBeFocused();
+    await page.keyboard.type(" Agent");
+    await expect(name).toHaveValue("Example Agent");
+  } finally { gate.resolve(); await f.dispose(); }
+});
+
 test("engine re-detection can finish offscreen without stealing focus, but saving and verifying still protect navigation", async ({ page }) => {
   const f = await fixture(page);
   const refresh = Promise.withResolvers<void>(), write = Promise.withResolvers<void>(), verify = Promise.withResolvers<void>();
@@ -195,6 +224,13 @@ test("members cannot read private executable paths", async ({ page }) => {
     await expect(f.panel).toContainText("仅主机所有者可以查看和修改引擎路径。"); expect(requests).toBe(0);
   } finally { await f.dispose(); }
 });
+
+async function newBotPathSummary(page: Page, width: number) {
+  if (width === 1360) return page.getByText("找不到引擎？检查 CLI 路径", { exact: true });
+  await page.locator(".phone-engine-trigger").click();
+  return page.getByRole("dialog", { name: "选择引擎", exact: true }).getByText("检查 CLI 路径", { exact: true });
+}
+
 for (const width of [1360, 390]) test(`IME confirmation does not save a path or submit the surrounding new-Bot form at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 960 });
   const f = await fixture(page, false);
@@ -205,7 +241,7 @@ for (const width of [1360, 390]) test(`IME confirmation does not save a path or 
     await page.getByRole("button", { name: "新建", exact: true }).filter({ visible: true }).click();
     await page.getByRole("button", { name: "新建 Bot", exact: true }).or(page.getByRole("menuitem", { name: "新建 Bot", exact: true })).click();
     const row = f.panel.getByRole("region", { name: "Codex", exact: true });
-    await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
+    await (await newBotPathSummary(page, width)).click();
     await row.getByRole("button", { name: "指定路径", exact: true }).click();
     const input = row.getByLabel("Codex CLI 程序路径");
     await input.fill(f.executable);
@@ -229,14 +265,15 @@ for (const width of [1360, 390]) test(`new Bot repairs a missing path without su
     await page.getByRole("button", { name: "新建", exact: true }).filter({ visible: true }).click();
     await page.getByRole("button", { name: "新建 Bot", exact: true }).or(page.getByRole("menuitem", { name: "新建 Bot", exact: true })).click();
     await page.getByLabel("Bot 名称", { exact: true }).fill("Example Bot");
-    await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
+    await (await newBotPathSummary(page, width)).click();
     const row = f.panel.getByRole("region", { name: "Codex", exact: true });
     await row.getByRole("button", { name: "指定路径", exact: true }).click();
     await row.getByLabel("Codex CLI 程序路径").fill(f.executable); await row.getByLabel("Codex CLI 程序路径").press("Enter");
     await expect(f.panel.getByText("已保存并核实。", { exact: true })).toBeVisible();
-    await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
+    if (width === 390) await page.getByRole("dialog", { name: "选择引擎", exact: true }).getByRole("button", { name: "返回", exact: true }).click();
+    else await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
     await expect(page.getByLabel("Bot 名称", { exact: true })).toHaveValue("Example Bot");
-    await expect(page.getByRole("button", { name: "创建 Bot", exact: true })).toBeEnabled(); expect(creations).toBe(0);
+    await expect(page.getByRole("button", { name: width === 390 ? "仅创建" : "创建 Bot", exact: true })).toBeEnabled(); expect(creations).toBe(0);
   } finally { await f.dispose(); }
 });
 test("refreshing paths keeps the selected engine and model in a new Bot", async ({ page }) => {
@@ -406,6 +443,35 @@ const openNewBot = async (page: Page) => {
   await page.getByRole("button", { name: "新建", exact: true }).filter({ visible: true }).click();
   await page.getByRole("button", { name: "新建 Bot", exact: true }).or(page.getByRole("menuitem", { name: "新建 Bot", exact: true })).click();
 };
+for (const endpoint of ["engines", "custom-agents"]) test(`desktop New Bot can close during a slow ${endpoint} read`, async ({ page }) => {
+  const f = await fixture(page, false);
+  const gate = Promise.withResolvers<void>();
+  try {
+    await f.hub.engineSettings.update({ engine: "codex", path: f.executable, requestId: "seed", revision: "default" }, apply => apply());
+    const match = (url: URL) => url.pathname === `/api/settings/${endpoint}`;
+    await page.route(match, async route => {
+      await gate.promise;
+      await route.continue();
+    });
+    await openNewBot(page);
+    const dialog = page.getByRole("dialog", { name: "新建 Bot", exact: true });
+    const create = dialog.getByRole("button", { name: "创建 Bot", exact: true });
+    const close = dialog.locator("header > button");
+    await dialog.getByLabel("Bot 名称", { exact: true }).fill("Example Bot");
+    await expect(create).toBeEnabled();
+    const request = page.waitForRequest(req => match(new URL(req.url())));
+    await dialog.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
+    await request;
+    await expect(create).toBeDisabled();
+    await expect(close).toBeEnabled();
+    await close.click();
+    await expect(dialog).toHaveCount(0);
+    gate.resolve();
+    const response = await (await request).response();
+    expect(response?.ok()).toBe(true);
+  } finally { gate.resolve(); await f.dispose(); }
+});
+
 test("desktop New Bot shows the ordered branded engines and selects them by keyboard", async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 900 });
   const f = await fixture(page, false);
@@ -566,7 +632,7 @@ for (const context of ["settings", "new Bot"] as const) for (const width of [390
   try {
     await f.hub.engineSettings.update({ engine: "deepseek", path: f.executable, requestId: "seed", revision: "default" }, apply => apply());
     if (context === "settings") await f.open();
-    else { await openNewBot(page); await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click(); }
+    else { await openNewBot(page); await (await newBotPathSummary(page, width)).click(); }
     const row = f.panel.getByRole("region", { name: "DeepSeek", exact: true }), edit = row.getByRole("button", { name: "指定路径", exact: true });
     if (context === "settings" && width === 1360) await row.locator(".engine-summary").click();
     let failWrite = true, failRead = false, writes = 0;
@@ -609,7 +675,7 @@ for (const width of [320, 390]) test(`new Bot path controls keep phone target si
   await page.setViewportSize({ width, height: 844 }); const f = await fixture(page, false);
   try {
     await openNewBot(page);
-    const summary = page.getByText("找不到引擎？检查 CLI 路径", { exact: true });
+    const summary = await newBotPathSummary(page, width);
     expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44); await summary.click();
     const row = f.panel.getByRole("region", { name: "Codex", exact: true }), edit = row.getByRole("button", { name: "指定路径", exact: true });
     expect((await edit.boundingBox())!.height).toBeGreaterThanOrEqual(44); await edit.click();

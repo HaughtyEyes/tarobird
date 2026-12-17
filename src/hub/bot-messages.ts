@@ -491,6 +491,13 @@ export class BotMessages {
         if (!await this.pairEnabled(host.publicKey, scope) || !await this.regularBot(passport.source.botId)) throw new HubError("bot_message_grant_revoked", 403);
       }) : undefined);
   }
+  private async directAccess(key: string, sourceBot: string, targetBot: string, scope?: string): Promise<boolean> {
+    return this.directTarget(key, sourceBot, targetBot) && await this.directSource(key, sourceBot, scope)
+      && await this.regularBot(targetBot);
+  }
+  private async directConversation(conversationId: string): Promise<boolean> {
+    return !!await this.store.db.get(`SELECT 1 FROM conversations c WHERE c.id=? AND ${pairConversation}`, [conversationId]);
+  }
   private async allowed(p: BotPassport, botId: string, conversationId?: string): Promise<"pair" | "individual"> {
     if (p.expiresAt <= Date.now() - BOT_PASSPORT_CLOCK_SKEW_MS || p.expiresAt > Date.now() + BOT_PASSPORT_TTL_MS + BOT_PASSPORT_CLOCK_SKEW_MS) throw new HubError("bot_message_passport_expired", 401);
     await this.network.requireMessagePeerInTransaction(p.sourceKey);
@@ -499,13 +506,10 @@ export class BotMessages {
       if (!await this.store.db.get("SELECT 1 FROM bots WHERE id=? AND deleted_at IS NULL", [botId])) throw new HubError("bot_deleted", 410);
       return "individual";
     }
-    if (!this.directTarget(p.sourceKey, p.source.botId, botId) || !await this.directSource(p.sourceKey, p.source.botId, botPairScope(p))
-      || !await this.regularBot(botId)) {
+    if (!await this.directAccess(p.sourceKey, p.source.botId, botId, botPairScope(p))) {
       throw new HubError(grant ? "bot_message_grant_revoked" : "bot_message_not_authorized", 403);
     }
-    if (conversationId && !await this.store.db.get(`SELECT 1 FROM conversations c WHERE c.id=? AND ${pairConversation}`, [conversationId])) {
-      throw new HubError("bot_message_not_authorized", 403);
-    }
+    if (conversationId && !await this.directConversation(conversationId)) throw new HubError("bot_message_not_authorized", 403);
     return "pair";
   }
   /** Owner-managed per-Host load-balancing preferences stored on this Hub for Bot-to-Bot delegation (#88). */
@@ -1739,10 +1743,12 @@ export class BotMessages {
     // Without a sender request no passport was checked: before a recorded
     // refusal becomes a queued task, the source must still be allowed now.
     const recheck = sender ? undefined : async (): Promise<string | undefined> => {
-      if (!found.sourceKey) return "grant_revoked";
+      if (!found.sourceKey || messageHostId(found.sourceKey) !== found.origin.hostId) return "grant_revoked";
       const grant = await this.memo<Grant>(memoKey("grant", found.sourceKey, found.origin.botId, botId));
-      // A stored pair assertion cannot authorize a new queue entry on reconnect.
-      if (!grant || grant.revoked) return "grant_revoked";
+      // Only local automatic consent can be established without a fresh signed
+      // pair scope. Recheck it in the same transaction as the queue insertion.
+      if ((!grant || grant.revoked) && (found.sourceKey !== this.auth.publicKey ||
+        !await this.directAccess(found.sourceKey, found.origin.botId, botId) || !await this.directConversation(found.conversationId))) return "grant_revoked";
       try { await this.network.requireMessagePeerInTransaction(found.sourceKey); } catch (error) { if (error instanceof HubError) return "source_not_peer"; throw error; }
       if (!await this.store.db.get("SELECT 1 FROM bots WHERE id=? AND deleted_at IS NULL", [botId])) return "bot_deleted";
     };

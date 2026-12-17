@@ -27,7 +27,7 @@ async function pair(page: Page, hub: HubServer, name: string, add = false) {
 test("phone share searches online paired conversations and delivers only to the selected host", async ({ browser }) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "share-network-"));
   const first = await HubServer.start({ stateDir: path.join(root, "first"), clientDir: path.resolve("dist") });
-  const second = await HubServer.start({ stateDir: path.join(root, "second"), origins: [first.url] });
+  const second = await HubServer.start({ stateDir: path.join(root, "second"), maxFileBytes: 1024, origins: [first.url] });
   const context = await browser.newContext({ viewport: { width: 390, height: 850 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-CN" });
   const page = await context.newPage();
   try {
@@ -66,6 +66,14 @@ test("phone share searches online paired conversations and delivers only to the 
     await expect(results).toHaveCount(2);
     await expect(results.filter({ hasText: "离线会话" })).toHaveCount(0);
     await search.fill("剪辑"); await expect(results).toHaveCount(2);
+    // The same incoming file exceeds the limit on Laptop only. Nothing
+    // should be uploaded or pinned until a valid destination is selected.
+    await search.fill("laptop"); await expect(results).toHaveCount(1);
+    await results.first().click();
+    await page.getByRole("button", { name: "发送分享", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "video-notes.txt" })).toContainText("1 KiB");
+    await expect(target).toBeEnabled();
+    await target.click();
     await search.fill("studio"); await expect(results).toHaveCount(1);
     await results.first().click();
     await expect(target).toContainText("Studio");

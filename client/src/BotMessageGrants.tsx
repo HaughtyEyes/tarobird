@@ -30,6 +30,7 @@ const meshRoute = "/api/bot-messages/mesh";
 function useMessageMesh({ connection, active, online }: GrantsProps, locked: boolean) {
   // null denotes an older Host. A failed read must never look like an opt-out.
   const [view, setView] = useState<BotMessageMeshSnapshot | null>();
+  const [verified, setVerified] = useState(false);
   const [saving, setSaving] = useState(false), [error, setError] = useState("");
   const request = useRef<AbortController | undefined>(undefined);
   const write = useRef<AbortController | undefined>(undefined);
@@ -41,7 +42,7 @@ function useMessageMesh({ connection, active, online }: GrantsProps, locked: boo
     request.current = controller;
     try {
       const fresh = await read(controller.signal);
-      if (!controller.signal.aborted) { setView(fresh); setError(""); }
+      if (!controller.signal.aborted) { setView(fresh); setVerified(true); setError(""); }
     } catch (failure) {
       if (controller.signal.aborted) return;
       if (failure instanceof HubHttpError && failure.status === 404) { setView(null); setError(""); }
@@ -62,28 +63,43 @@ function useMessageMesh({ connection, active, online }: GrantsProps, locked: boo
     };
   }, [refresh, active, online, locked]);
   useLayoutEffect(() => {
-    setSaving(false);
-    return () => { write.current?.abort(); write.current = undefined; };
+    return () => {
+      // A previous session's switch must not become actionable on reconnect.
+      // Keep any separate manual editor mounted while it has a draft.
+      setVerified(false);
+      if (!write.current) return;
+      write.current.abort();
+      write.current = undefined;
+      // The Host may already have committed. Drop the stale switch and let
+      // the next active connection read the result without replaying the POST.
+      setSaving(false);
+      setView(undefined);
+      setError(t("尚未确认保存结果。请重新载入并核对，系统不会自动重复提交授权。"));
+    };
   }, [active, online, connection]);
   const toggle = async () => {
-    if (!active || !online || locked || !view || error || write.current) return;
+    if (!active || !online || locked || !view || !verified || error || write.current) return;
     request.current?.abort(); request.current = undefined;
     const controller = new AbortController();
     write.current = controller; setSaving(true);
     try {
       const receipt = await connection.saveBotMessageMesh({ operation: "bot-message-mesh", revision: view.revision, enabled: !view.enabled }, controller.signal);
+      if (controller.signal.aborted) return;
       const current = await read(controller.signal);
       if (controller.signal.aborted) return;
       setView(current);
       if (current.revision !== receipt.revision || current.enabled === view.enabled) setError(t("授权又发生了变化，请重新载入后核对。"));
     } catch (failure) {
       // An interrupted write needs a readback. Never resend it on its own.
-      if (!controller.signal.aborted) setError(errorText(failure));
+      if (!controller.signal.aborted) {
+        setView(undefined);
+        setError(failure instanceof HubHttpError ? errorText(failure) : t("尚未确认保存结果。请重新载入并核对，系统不会自动重复提交授权。"));
+      }
     } finally {
       if (write.current === controller) { write.current = undefined; setSaving(false); }
     }
   };
-  return { view, saving, error, refresh, toggle };
+  return { view, verified, saving, error, refresh, toggle };
 }
 
 export function BotMessageGrants(props: GrantsProps) {
@@ -96,7 +112,7 @@ export function BotMessageGrants(props: GrantsProps) {
   // next to the 「有未保存的修改」 mark beside 发起方 Bot.
   const lockHint = t("保存或放弃修改后，可以切换授权范围。");
   return <div className="message-grants-settings" aria-busy={mesh.saving}>
-    {mesh.view && <div className="message-grants-network">
+    {mesh.verified && mesh.view && <div className="message-grants-network">
       <div>
         <strong id={meshId}>{t("全网 Bot 互通")}</strong>
         <p id={meshId + "-hint"} className="message-grants-hint">{t("本机现有和新建的普通 Bot 可互看直聊名称、互发任务和文件，也能与同一私有网络中允许互通的主机协作。关闭后，本机恢复单独授权。")}</p>
@@ -107,7 +123,7 @@ export function BotMessageGrants(props: GrantsProps) {
     </div>}
     {mesh.saving && <p role="status" className="message-grants-hint">{t("正在保存并核对…")}</p>}
     {mesh.error && <p role="alert" className="message-grants-hint">{mesh.error} <button type="button" disabled={!props.online || busy || dirty} onClick={() => void mesh.refresh()}>{t("重新载入")}</button></p>}
-    {mesh.view === undefined && !mesh.error && <p role="status" className="message-grants-hint">{props.online ? t("正在读取…") : t("无法核对主机权限，请恢复连接后重试。")}</p>}
+    {(mesh.view === undefined || (mesh.view && !mesh.verified && !dirty && !busy)) && !mesh.error && <p role="status" className="message-grants-hint">{props.online ? t("正在读取…") : t("无法核对主机权限，请恢复连接后重试。")}</p>}
     {!mesh.saving && (dirty || busy || (mesh.view !== undefined && !mesh.view?.enabled && !mesh.error)) && <>
       <div className="message-grants-scopes" role="group" aria-label={t("授权范围")}>
         <button type="button" aria-pressed={scope === 'local'} disabled={mesh.saving || busy || dirty && scope !== 'local'} title={dirty && scope !== 'local' ? lockHint : undefined} onClick={() => setScope('local')}>{t("本机")}</button>

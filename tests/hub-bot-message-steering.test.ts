@@ -832,6 +832,42 @@ describe("final verification round (V1–V4)", () => {
     expect(await openKeys()).toEqual([]);
   });
 
+  const setMesh = async (enabled: boolean, hub = b) => hub.botMessages.updateMesh("owner", "device_test", {
+    operation: "bot-message-mesh", enabled, revision: (await hub.botMessages.readMesh("owner", guard)).revision,
+  }, guard, guard);
+
+  it("rechecks local automatic consent on attach and queues a refused supplement only once", async () => {
+    source = b.botMessages;
+    await setMesh(true);
+    const { chat, receipt } = await unconfirmed("Local");
+    fake.reconcile.mockResolvedValue({ outcome: "rejected", reason: "stale" });
+    await b.botMessages.reconcileForBot("target");
+    await b.botMessages.reconcileForBot("target");
+    expect(await deliveries(receipt.messageId)).toEqual([{ status: "pending", dispatched: 0 }]);
+    expect(fake.dispatch).toHaveBeenCalledTimes(1);
+    expect((await wait(chat.conversationId, receipt.messageId)).delivery.actual).toBe("fell_back_to_queue");
+    expect(await openKeys()).toEqual([]);
+  });
+
+  it.each(["disabled", "sender removed", "target worker", "group", "remote"])(
+    "never infers automatic consent from the open record on attach (%s)", async change => {
+      await setMesh(true);
+      if (change === "remote") {
+        await setMesh(true, a);
+        await b.botMessages.grant({ sourceHost: "Mac", sourceBot: "source", targetBot: "target", revoke: true }, guard);
+      } else source = b.botMessages;
+      const { chat, receipt } = await unconfirmed("Recheck");
+      if (change === "disabled") await setMesh(false);
+      if (change === "sender removed") await b.store.db.run("UPDATE bots SET deleted_at=1 WHERE id='source'");
+      if (change === "target worker") await b.store.db.run("UPDATE bots SET role='worker' WHERE id='target'");
+      if (change === "group") await b.store.db.run("UPDATE conversations SET type='group' WHERE id=?", [chat.conversationId]);
+      fake.reconcile.mockResolvedValue({ outcome: "rejected", reason: "stale" });
+      await b.botMessages.reconcileForBot("target");
+      expect(await deliveries(receipt.messageId)).toEqual([]);
+      expect(fake.dispatch).not.toHaveBeenCalled();
+      expect(await blocks(receipt.messageId)).toContainEqual(expect.objectContaining({ type: "steering", outcome: "rejected", reason: "grant_revoked" }));
+    });
+
   it("V3: attach reconciliation rechecks the source's grant before queueing a recorded refusal", async () => {
     const { receipt } = await unconfirmed("Revoked");
     await b.botMessages.grant({ sourceHost: "Mac", sourceBot: "source", targetBot: "target", revoke: true }, guard);
