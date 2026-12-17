@@ -7,7 +7,7 @@ test.beforeAll(async () => {
   server = await createServer({ plugins: [{ name: 'phone-panels', configureServer(vite) { vite.middlewares.use(async (req, res, next) => {
     if (!req.url?.startsWith('/__phone-panels')) return next();
     res.setHeader('Content-Type', 'text/html');
-    res.end(await vite.transformIndexHtml('/__phone-panels', '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body><div id="root"></div><script type="module" src="/e2e/fixtures/diff-viewer.tsx"></script><script type="module">import "/src/brand-theme.css";import "/src/palette-tokens.css";import "/src/safe-area.css";import "/src/viewport.css";import "/src/delegation.css";</script></body></html>'));
+    res.end(await vite.transformIndexHtml('/__phone-panels', '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body><div id="root"></div><script type="module" src="/e2e/fixtures/diff-viewer.tsx"></script><script type="module">import "/src/brand-theme.css";import "/src/palette-tokens.css";import "/src/safe-area.css";import "/src/viewport.css";</script></body></html>'));
   }); } }], server: { host: '127.0.0.1', port: 0 } });
   await server.listen(); url = server.resolvedUrls!.local[0] + '__phone-panels';
 });
@@ -24,25 +24,6 @@ for (const width of [390, 430]) test(`phone diff uses full height and reserves s
   await page.getByRole('button', { name: /src\/components\/ReviewPanel/ }).click();
   await expect(dialog.locator('.diff-code-scroll')).toHaveCSS('padding-bottom', '34px');
 });
-test('phone collaboration header stays below status bar when keyboard opens', async ({ page }, info) => {
-  await page.goto(url); await expect(page.locator('dialog.diff-viewer')).toBeVisible();
-  // Isolates the production CSS cascade; delegation.spec covers real Hub actions.
-  await page.evaluate(() => {
-    document.querySelector('dialog')?.close();
-    const root = document.documentElement; root.style.setProperty('--safe-area-inset-top', '59px'); root.style.setProperty('--safe-area-inset-bottom', '34px');
-    const dialog = document.createElement('dialog'); dialog.className = 'creation-dialog delegation-dialog';
-    dialog.innerHTML = '<header><h2>指派给 Bot</h2><button>关闭</button></header><div class="delegation-scroll"><label>任务<textarea></textarea></label></div><footer class="delegation-footer"><button>发送</button></footer>';
-    document.body.append(dialog); dialog.showModal();
-  });
-  const dialog = page.locator('dialog.delegation-dialog');
-  for (const height of [932, 550, 932, 550]) {
-    await page.evaluate(height => { const root = document.documentElement; root.dataset.keyboardOpen = String(height < 932); root.style.setProperty('--app-height', `${height}px`); }, height);
-    expect((await dialog.locator('header').boundingBox())!.y).toBeGreaterThanOrEqual(59);
-    expect(await dialog.evaluate(node => node.getBoundingClientRect().bottom)).toBeCloseTo(height, 0);
-  }
-  await page.screenshot({ path: info.outputPath('delegation-keyboard-safe.png') });
-});
-
 test('native overlay keyboard reveals a lower form field without scrolling the document', async ({ page }) => {
   await page.goto(url); await expect(page.locator('dialog.diff-viewer')).toBeVisible();
   await page.emulateMedia({ reducedMotion: 'reduce' });

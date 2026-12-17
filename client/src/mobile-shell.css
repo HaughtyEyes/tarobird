@@ -128,8 +128,6 @@ dialog.creation-dialog.attachment-sheet[open] { position:fixed; animation:none; 
   .composer-toolbar .composer-add[aria-expanded=true] { color:var(--accent); }
   :root:not([data-focus-intent=pointer]) .composer-toolbar .composer-add:focus-visible { outline:2px solid var(--focus); outline-offset:-3px; }
   .composer-input-row .composer-toolbar { flex-wrap:wrap; }
-  .composer-input-row .composer-toolbar > .composer-collaborate { width:44px; min-width:44px; padding:0; gap:0; }
-  .composer-input-row .composer-collaborate > span { display:none; }
   .attachment-sheet > header { margin-bottom:4px; }
   .attachment-sheet > header h2 { font-size:16px; }
   .attachment-source-list { display:grid; gap:4px; }

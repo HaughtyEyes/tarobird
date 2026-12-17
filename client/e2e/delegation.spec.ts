@@ -18,9 +18,24 @@ import type { CoreBridgeLike } from "../../src/core/types.js";
 const guard = async () => undefined;
 const hostName = "指派验收主机";
 const instruction = (ids: string[]) => `请通过 Bot 通信（tarobot messages send）把上面的任务转派给 ${ids.join("、")}（本机：${hostName}），结合这段对话的背景写清楚；对方回复后在这里汇总给我。`;
-const shots = process.env.ASSIGN_SHOTS_DIR;
+async function checkChatActions(page: Page) {
+  await expect(page.locator(".composer:visible textarea")).toBeVisible();
+  await expect(page.locator(".composer-collaborate")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "指派给 Bot", exact: true })).toHaveCount(0);
+  if (!isPhone(page)) {
+    await expect(page.getByRole("button", { name: "录制语音", exact: true })).toBeVisible();
+    return;
+  }
+  await page.getByRole("button", { name: "更多聊天操作", exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "聊天操作", exact: true });
+  await expect(menu.getByRole("button", { name: "文件", exact: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Bot 设置", exact: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "指派给 Bot", exact: true })).toHaveCount(0);
+  await menu.getByRole("button", { name: "关闭聊天操作", exact: true }).click();
+  await expect(menu).toHaveCount(0);
+}
 
-test("assign to Bot forwards through the sending Bot, grants only missing pairs, and keeps the draft across devices and offline reload", async ({ page, browser }, info) => {
+test("ordinary group messages preserve historical Bot references, forwarding, grants and offline drafts", async ({ page, browser }, info) => {
   test.setTimeout(120_000);
   const root = await mkdtemp(path.join(os.tmpdir(), "client-assign-"));
   const hub = await HubServer.start({ stateDir: root, clientDir: process.env.TAROBOT_E2E_CLIENT_DIR ?? path.resolve("dist") });
@@ -43,7 +58,7 @@ test("assign to Bot forwards through the sending Bot, grants only missing pairs,
     }
     await hub.profile.update({ name: hostName, revision: 0 });
     const host = messageHostId(hub.auth.publicKey);
-    // One pair already exists: Allow must add only the missing alpha → beta.
+    // Normal chat must not change an existing grant or add another one.
     await hub.botMessages.grant({ sourceHost: host, sourceBot: alpha, targetBot: main }, guard);
     const grants = async () => (await hub.botMessages.readGrants("owner", guard)).grants.map(grant => `${grant.sourceBot}>${grant.targetBot}`).sort();
     const before = await grants();
@@ -55,52 +70,28 @@ test("assign to Bot forwards through the sending Bot, grants only missing pairs,
       await waitForClientOnline(device); await selectConversation(device, conversation.title);
     }
     await pair(page); await pair(phone);
-    await page.getByRole("textbox", { name: "消息", exact: true }).fill("ASK_SOURCE exact routing");
-    await page.getByRole("button", { name: "指派给 Bot", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "指派给 Bot", exact: true });
-    await expect(dialog.getByRole("textbox", { name: "任务" })).toHaveValue("ASK_SOURCE exact routing");
-    // No legacy collaboration controls remain.
-    await expect(dialog.getByRole("combobox", { name: "协作方式" })).toHaveCount(0);
-    await expect(dialog.getByRole("button", { name: "准备这组协作" })).toHaveCount(0);
-    await dialog.getByRole("combobox", { name: "由谁发出", exact: true }).selectOption({ label: "研究助手 · aaaaaa" });
-    // The sender is never its own target.
-    await expect(dialog.getByRole("checkbox")).toHaveCount(2);
-    await expect(dialog.getByRole("checkbox", { name: /研究助手 · aaaaaa/ })).toHaveCount(0);
-    const send = dialog.getByRole("button", { name: "发送", exact: true });
-    await expect(send).toBeDisabled();
-    await dialog.getByRole("checkbox", { name: /协调助手/ }).check();
-    await expect(dialog.locator(".delegation-grant")).toHaveCount(0);
-    await expect(send).toBeEnabled();
-    await dialog.getByRole("checkbox", { name: /研究助手 · bbbbbb/ }).check();
-    const notice = dialog.locator(".delegation-grant");
-    await expect(notice).toHaveText(/研究助手 · aaaaaa 还不能给 研究助手 · bbbbbb 发消息/);
-    await expect(send).toBeDisabled();
-    if (shots) await dialog.screenshot({ path: path.join(shots, "after-grant-missing-light.png"), animations: "disabled" });
-    await dialog.getByRole("textbox", { name: "任务" }).fill("​‍");
-    await notice.getByRole("button", { name: "允许", exact: true }).click();
-    await expect(notice).toHaveCount(0);
-    expect(await grants()).toEqual([...before, `${alpha}>${beta}`].sort());
-    // Invisible text never sends.
-    await expect(send).toBeDisabled();
-    await dialog.getByRole("textbox", { name: "任务" }).fill("ASK_SOURCE exact routing");
-    await expect(send).toBeEnabled();
-    if (shots) {
-      await dialog.screenshot({ path: path.join(shots, "after-desktop-light.png"), animations: "disabled" });
-      await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
-      await page.mouse.move(0, 0);
-      await dialog.screenshot({ path: path.join(shots, "after-desktop-dark.png"), animations: "disabled" });
-      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
-    }
-    await send.click();
-    await expect(dialog).toHaveCount(0);
-    const snapshot = () => hub.store.snapshot("owner", conversation.id);
+    await checkChatActions(page);
+    await checkChatActions(phone);
+
+    // Send a verbatim copy of a historical assignment through the normal composer.
+    // Its references must still render, copy and forward after the shortcut is removed.
     const sentText = `ASK_SOURCE exact routing\n\n${instruction([main, beta])}`;
+    const input = page.getByRole("textbox", { name: "消息", exact: true });
+    await input.fill(sentText);
+    await page.locator(".composer-recipients").click();
+    const chooser = page.getByRole("group", { name: "回复的 Bot", exact: true });
+    const selected = chooser.getByRole("checkbox", { checked: true });
+    for (let i = await selected.count(); i > 0; --i) await selected.first().click();
+    await chooser.getByRole("checkbox", { name: /研究助手 · aaaaaa/ }).click();
+    await page.keyboard.press("Escape");
+    await page.locator(".composer .send-button").click();
+    const snapshot = () => hub.store.snapshot("owner", conversation.id);
     await expect.poll(async () => (await snapshot()).messages.some((m) => m.authorType === "user")).toBe(true);
     const original = (await snapshot()).messages.find((m) => m.authorType === "user")!;
     expect(blocksText(original.blocks)).toBe(sentText); expect(original.mentions).toEqual([alpha]);
     await expect.poll(() => calls.filter((call) => call.id === alpha).length).toBe(1);
     expect(calls.filter((call) => call.id !== alpha)).toEqual([]);
-    expect(calls[0]!.text).toContain(instruction([main, beta]));
+    expect(calls[0]!.text).toContain(sentText);
     await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("");
     await expect.poll(async () => (await snapshot()).messages.some((m) => blocksText(m.blocks).includes("ANSWER"))).toBe(true);
     const answer = (await snapshot()).messages.find((m) => blocksText(m.blocks).includes("ANSWER"))!;
@@ -136,31 +127,20 @@ test("assign to Bot forwards through the sending Bot, grants only missing pairs,
     await expect(page.getByRole("heading", { name: targetConversation.title, exact: true })).toBeVisible();
     await expect.poll(async () => (await hub.store.snapshot("owner", targetConversation.id)).messages.some((m) => m.authorType === "user")).toBe(true);
     expect(blocksText((await hub.store.snapshot("owner", targetConversation.id)).messages.find((m) => m.authorType === "user")!.blocks)).toBe(sentText);
-    // A one-Bot conversation shows its sender instead of a choice.
-    await page.getByRole("button", { name: "指派给 Bot", exact: true }).click();
-    const direct = page.getByRole("dialog", { name: "指派给 Bot", exact: true });
-    await expect(direct.getByRole("combobox", { name: "由谁发出" })).toHaveCount(0);
-    await expect(direct).toContainText("由 协调助手 发出");
-    await expect(direct.getByRole("checkbox")).toHaveCount(2);
-    await direct.getByRole("button", { name: "关闭指派", exact: true }).click();
+    await checkChatActions(page);
+    await selectConversation(phone, targetConversation.title);
+    await checkChatActions(phone);
     await selectConversation(page, conversation.title);
-    // Phone entry: the chat-actions sheet opens the same full-screen dialog.
+    // Opening and closing the phone menu must leave the regular draft intact.
     await openMobileHome(phone);
     for (const device of [page, phone]) await expect((isPhone(device) ? mobileHome(device).locator(".mh-row") : device.locator(".conversation-row")).filter({ has: device.getByText(conversation.title, { exact: true }) })).not.toContainText('草稿：');
     await enterMobileChat(phone, conversation.title);
-    await phone.getByRole("button", { name: "更多聊天操作", exact: true }).click();
-    await phone.getByRole("dialog", { name: "聊天操作", exact: true }).getByRole("button", { name: "指派给 Bot", exact: true }).click();
-    const phoneDialog = phone.getByRole("dialog", { name: "指派给 Bot", exact: true });
-    await phoneDialog.getByRole("combobox", { name: "由谁发出", exact: true }).selectOption(main);
-    await phoneDialog.getByRole("checkbox", { name: /研究助手 · bbbbbb/ }).check();
-    await expect(phoneDialog.locator(".delegation-grant")).toHaveText(/协调助手 还不能给 研究助手 · bbbbbb 发消息/);
-    await phoneDialog.getByRole("textbox", { name: "任务" }).fill("UNSENT_DRAFT");
-    if (shots) await phone.screenshot({ path: path.join(shots, "after-phone.png"), animations: "disabled" });
+    await phone.getByRole("textbox", { name: "消息", exact: true }).fill("UNSENT_DRAFT");
+    await checkChatActions(phone);
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await phoneDialog.getByRole("button", { name: "关闭指派", exact: true }).click();
     await expect(phone.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("UNSENT_DRAFT");
-    expect(await grants()).toEqual([...before, `${alpha}>${beta}`].sort());
-    // Only the sender received the assignment; the dialog never contacts targets itself.
+    expect(await grants()).toEqual(before);
+    // Only the selected group member should receive the message.
     expect(calls.filter((call) => call.id === alpha)).toHaveLength(1); expect(calls.filter((call) => call.id === beta)).toEqual([]);
     // The phone's cached directory survives an offline restart without asserting
     // that its Bots are still online. It is removed with this Hub's local identity.
@@ -200,21 +180,27 @@ test("assign to Bot forwards through the sending Bot, grants only missing pairs,
 });
 
 for (const automatic of [false, true]) test(automatic
-  ? "assign uses automatic messaging without adding persistent grants"
-  : "assign to Bot does not block sending when the grant list cannot be read", async ({ browser }) => {
+  ? "phone sends a plain request without adding grants when automatic messaging is enabled"
+  : "desktop sends a plain request when the grant list is unavailable", async ({ browser }) => {
   test.setTimeout(60_000);
   const root = await mkdtemp(path.join(os.tmpdir(), "client-assign-grants-"));
   const hub = await HubServer.start({ stateDir: root, clientDir: process.env.TAROBOT_E2E_CLIENT_DIR ?? path.resolve("dist") });
   // Page routes cannot see service-worker fetches.
-  const context = await browser.newContext({ serviceWorkers: "block" }), page = await context.newPage();
+  const context = await browser.newContext({ serviceWorkers: "block", ...(automatic ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}) }), page = await context.newPage();
   const main = `client_${"c".repeat(24)}`, alpha = `client_${"a".repeat(24)}`;
+  const calls: { id: string; text: string }[] = [];
   const channels: Awaited<ReturnType<typeof attachGateway>>[] = [];
   try {
     for (const [id, name] of [[main, "协调助手"], [alpha, "研究助手"]] as const) {
       const secret = randomBytes(32).toString("base64url"), stateDir = path.join(root, "bots", id); await mkdir(stateDir, { recursive: true });
       await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES(?,?,?)", [id, name, hashSecret(secret)]);
       await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ engine: "codex", locale: "zh" }));
-      channels.push(await attachGateway({ stateDir, botId: id, secret, engine: "codex", url: hub.instanceUrl.replace("http", "ws") + "/instance", runtime: createCoreServiceRuntime(), bridge: { handleAuthorizedMessage: async () => ({ text: "ok" }) } }));
+      channels.push(await attachGateway({ stateDir, botId: id, secret, engine: "codex", url: hub.instanceUrl.replace("http", "ws") + "/instance", runtime: createCoreServiceRuntime(), bridge: {
+        handleAuthorizedMessage: async input => {
+          calls.push({ id, text: input.text });
+          return { text: "ok" };
+        },
+      } }));
     }
     await hub.profile.update({ name: hostName, revision: 0 });
     const conversation = await hub.store.createConversation("owner", [main], "读取失败", "source");
@@ -225,18 +211,16 @@ for (const automatic of [false, true]) test(automatic
     await page.goto(hub.url); await preparePairing(page, hub); await page.getByRole("button", { name: "配对此设备", exact: true }).click();
     await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner"); await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
     await waitForClientOnline(page); await selectConversation(page, conversation.title);
-    await page.getByRole("textbox", { name: "消息", exact: true }).fill("READ_FAILED_TASK");
-    const read = automatic && page.waitForResponse(response => response.url().endsWith("/api/bot-messages/grants"));
-    await page.getByRole("button", { name: "指派给 Bot", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "指派给 Bot", exact: true });
-    if (read) expect(await (await read).json()).toMatchObject({ meshEnabled: true });
-    else await expect(dialog).toContainText("请更新主机后使用 Bot 消息授权。");
-    await dialog.getByRole("checkbox", { name: /研究助手/ }).check();
-    await expect(dialog.locator(".delegation-grant")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "发送", exact: true }).click();
-    await expect.poll(async () => (await hub.store.snapshot("owner", conversation.id)).messages.find((m) => m.authorType === "user")?.blocks).toBeTruthy();
-    const sent = (await hub.store.snapshot("owner", conversation.id)).messages.find((m) => m.authorType === "user")!;
-    if (automatic) expect((await hub.botMessages.readGrants("owner", guard)).grants).toEqual([]);
-    expect(blocksText(sent.blocks)).toBe(`READ_FAILED_TASK\n\n${instruction([alpha])}`);
+    const task = "请让研究助手整理资料，完成后在这里告诉我。";
+    const input = page.getByRole("textbox", { name: "消息", exact: true });
+    await input.fill(task);
+    await checkChatActions(page);
+    await expect(input).toHaveValue(task);
+    await page.locator(".composer .send-button").click();
+    const sent = async () => (await hub.store.snapshot("owner", conversation.id)).messages.filter(m => m.authorType === "user");
+    await expect.poll(async () => (await sent()).map(m => blocksText(m.blocks))).toEqual([task]);
+    await expect.poll(() => calls).toEqual([{ id: main, text: task }]);
+    await expect(input).toHaveValue("");
+    expect((await hub.botMessages.readGrants("owner", guard)).grants).toEqual([]);
   } finally { await context.close(); for (const channel of channels) await channel.disconnect(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
