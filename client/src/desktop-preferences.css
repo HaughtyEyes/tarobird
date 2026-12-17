@@ -53,7 +53,7 @@ dialog.preferences-dialog.desktop-preferences[open]::backdrop { background: tran
     background: color-mix(in srgb, var(--text) 10%, transparent); pointer-events: none;
   }
 }
-:root dialog.desktop-preferences[open] .settings-navigation > button[aria-current=page] {
+:root dialog.preferences-dialog.desktop-preferences[open] .settings-navigation > button[aria-current=page] {
   background: color-mix(in srgb, var(--data-accent, var(--text)) 8%, var(--canvas));
   color: var(--text); box-shadow: none;
 }
