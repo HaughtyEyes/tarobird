@@ -67,7 +67,9 @@
    not the buttons. Its right edge changes with DPI, maximize and zoom. */
 :root[data-window-chrome=windows-overlay]:not([data-window-fullscreen]) {
   --caption-right: clamp(110px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 144px))), 300px);
-  --caption-height: env(titlebar-area-height, 48px);
+  /* Preserve the app row and its drag area even with shorter native buttons.
+     The narrow layout below still uses the actual overlay inset. */
+  --caption-height: max(48px, env(titlebar-area-height, 0px));
 }
 @media (min-width:761px) {
   /* The visible seam is the panel's border. Include the seam itself

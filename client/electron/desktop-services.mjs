@@ -35,7 +35,7 @@ const trayRow = z.object({
 const schemas = {
   [DESKTOP_MEMORY_PRESSURE]: empty,
   desktop_window_read: empty, desktop_window_size: z.object({ width: z.number().finite().min(100).max(20000), height: z.number().finite().min(100).max(20000) }).strict(),
-  desktop_window_caption: z.object({ dark: z.boolean(), compact: z.boolean() }).strict(),
+  desktop_window_caption: z.object({ dark: z.boolean() }).strict(),
   desktop_window_side_minimum: z.object({ width: z.number().finite().min(100).max(20000).nullable() }).strict(),
   desktop_window_position: point, desktop_window_fullscreen: enabled, desktop_window_focus: empty,
   desktop_context_menu: z.object({ items: z.array(z.object({ item: z.enum([...Object.keys(menus), 'Separator']), text: z.string().max(80).optional() }).strict()).min(1).max(12), point }).strict(),
@@ -224,7 +224,7 @@ export class DesktopServices {
       case DESKTOP_MEMORY_PRESSURE: return readMemoryPressure();
       case 'desktop_window_caption':
         if (this.platform === 'win32') w.setTitleBarOverlay({
-          symbolColor: args.dark ? '#f2f2f2' : '#252525', height: args.compact ? 32 : WINDOWS_CAPTION_HEIGHT,
+          symbolColor: args.dark ? '#f2f2f2' : '#252525', height: WINDOWS_CAPTION_HEIGHT,
         });
         return null;
       case 'desktop_window_read': {

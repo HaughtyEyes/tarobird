@@ -1,7 +1,8 @@
 import { secureWebPreferences } from './security.mjs';
 
-// Keep the Windows caption inside the desktop chat and workspace header.
-export const WINDOWS_CAPTION_HEIGHT = 48;
+// Electron paints hover backgrounds over the entire native button height.
+// Keep the controls compact independently of the 48px app header.
+export const WINDOWS_CAPTION_HEIGHT = 32;
 
 /** BrowserWindow constructor options for the main TaroBird desktop window. */
 export function desktopWindowOptions({ title = 'TaroBird', preload, session, production = false, platform = process.platform, icon }) {
