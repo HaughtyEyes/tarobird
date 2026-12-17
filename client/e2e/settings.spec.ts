@@ -71,6 +71,12 @@ test("switching to the plugin marketplace keeps the desktop settings dialog and 
     const navigation = page.getByRole("navigation", { name: "设置分类" });
     const dialog = page.locator("dialog.preferences-dialog[open]");
     await expect(navigation.locator('[data-section="plugins"]')).toHaveCount(1);
+    await expect(navigation).toHaveCSS("width", "208px");
+    await expect(navigation.locator('[data-section="general"] strong')).toHaveCSS("font-size", "14px");
+    await expect(navigation.locator('[data-section="general"] > svg:first-child')).toHaveCSS("width", "18px");
+    const divided = await navigation.locator("button").evaluateAll(buttons =>
+      buttons.filter(button => getComputedStyle(button, "::before").height === "1px").map(button => button.dataset.section));
+    expect(divided).toEqual(["engines", "workbench", "voice", "about"]);
     await expect(dialog.getByText("扩展与插件", { exact: true })).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "打开插件市场", exact: true })).toHaveCount(0);
     await dialog.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
@@ -82,6 +88,9 @@ test("switching to the plugin marketplace keeps the desktop settings dialog and 
         const button = navigation.locator(`[data-section="${section}"]`);
         await button.click();
         await expect(button).toHaveAttribute("aria-current", "page");
+        await expect(button).toHaveCSS("box-shadow", "none");
+        expect(await button.evaluate(node => getComputedStyle(node, "::after").width)).toBe("3px");
+        expect(await navigation.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
         await expect.poll(() => dialog.boundingBox()).toEqual(dialogBounds);
         await expect.poll(() => navigation.boundingBox()).toEqual(navigationBounds);
         if (section === "plugins") {
