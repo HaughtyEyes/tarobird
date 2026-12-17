@@ -227,7 +227,7 @@
     bottom: calc(100% - var(--shell-top) - var(--shell-height));
   }
 
-  html[data-keyboard-open="true"] dialog.creation-dialog:not(.mobile-settings-dialog):not(.conversation-details-phone):not(.markdown-table-dialog):not(.prompt-queue-panel):not(.diff-viewer):not(.delegation-dialog):modal {
+  html[data-keyboard-open="true"] dialog.creation-dialog:not(.mobile-settings-dialog):not(.conversation-details-phone):not(.markdown-table-dialog):not(.prompt-queue-panel):not(.diff-viewer):modal {
     max-height: calc(var(--shell-height) - max(20px, var(--app-safe-top)) - 12px);
   }
 
