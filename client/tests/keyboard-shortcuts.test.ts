@@ -160,6 +160,26 @@ describe("keyboard-shortcuts (#191)", () => {
     expect(JSON.parse(localStorage.getItem(KEYBOARD_SHORTCUTS_STORAGE_KEY)!)).toEqual({ voice_message: "Ctrl+K" });
   });
 
+  it.each(["darwin", "win32"] as const)("keeps Ctrl+Enter for composer sending on %s", async platform => {
+    installDesktopShortcutWindow(platform);
+    expect(await updateKeyboardShortcut("new_conversation", "Ctrl+Enter"))
+      .toEqual({ ok: false, reason: "reserved" });
+    expect(getKeyboardShortcuts().new_conversation).toBe("Mod+N");
+    expect(localStorage.getItem(KEYBOARD_SHORTCUTS_STORAGE_KEY)).toBeNull();
+
+    localStorage.setItem(KEYBOARD_SHORTCUTS_STORAGE_KEY, JSON.stringify({ new_conversation: "Ctrl+Enter" }));
+    expect(reloadKeyboardShortcutsFromStorage().new_conversation).toBe("Mod+N");
+
+    const stored = JSON.stringify({ new_conversation: "Ctrl+Enter", choose_host: "Alt+H", voice_message: "Ctrl+Enter" });
+    localStorage.setItem(KEYBOARD_SHORTCUTS_STORAGE_KEY, stored);
+    expect(reloadKeyboardShortcutsFromStorage()).toMatchObject({
+      new_conversation: "Mod+N",
+      choose_host: "Alt+H",
+      voice_message: platform === "darwin" ? "Ctrl+Enter" : "Mod+Enter",
+    });
+    expect(localStorage.getItem(KEYBOARD_SHORTCUTS_STORAGE_KEY)).toBe(stored);
+  });
+
   it("allows existing shortcut actions on Linux and the browser to use the new desktop default keys (#1036)", async () => {
     installDesktopShortcutWindow("linux");
     expect(supportsDesktopQuickShortcuts()).toBe(false);

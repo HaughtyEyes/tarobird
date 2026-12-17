@@ -2995,7 +2995,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const railCollapsed = modernDesktop && preferences.desktopRailCollapsed === true;
   const railShortcutDropTarget = useRef<HTMLDivElement>(null);
   const railShortcutEnabled = modernDesktop && visible && !sidebarEffectivelyCollapsed;
-  const shortcutHosts = !railShortcutEnabled ? [] : shell?.desktopShortcutHosts?.({ conversations, activity, pins, bots: navigationBots })
+  const shortcutHosts = !railShortcutEnabled ? [] : shell?.desktopShortcutHosts?.({ conversations, activity, pins, globalPins, bots: navigationBots })
     ?? [{ id: "local", name: hostName, connection, conversations, activity, bots: navigationBots, globalPins, open: selectStandaloneChat }];
   const railShortcuts = useDesktopConversationShortcuts(railShortcutEnabled, shortcutHosts);
   const [standaloneBotReveal, setStandaloneBotReveal] = useState<BotShortcutReveal>();

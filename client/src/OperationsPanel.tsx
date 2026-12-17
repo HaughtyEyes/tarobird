@@ -290,7 +290,8 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
     {result && <pre className="operation-log">{result}</pre>}
     {error && !confirmed && <p className="error-text" role="alert">{typeof error === "string" ? error : operationError("restart_confirmation_unavailable")}</p>}
   </>;
-  const inlineFeedback = phone && actionBot && status?.instances.some(bot => bot.id === actionBot);
+  const inlineFeedback = phone && actionBot && (!matches || matches.has(actionBot))
+    && status?.instances.some(bot => bot.id === actionBot);
   const cards = !dashboard && !diagnostic && status?.instances.map(bot => {
     const expanded = !phone || expandedId === bot.id;
     const name = labels.get(bot.id) ?? bot.name;

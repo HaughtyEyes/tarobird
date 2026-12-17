@@ -454,6 +454,11 @@ function resolveDesktopQuickShortcutDefaults(current: KeyboardShortcutMap, isMac
   return next;
 }
 
+// The composer owns Ctrl+Enter, including Claude's immediate send.
+function isComposerSendBinding(binding: string, isMac: boolean): boolean {
+  return binding === (isMac ? "Ctrl+Enter" : "Mod+Enter");
+}
+
 function readStoredShortcuts(): KeyboardShortcutMap {
   const next: KeyboardShortcutMap = { ...DEFAULT_KEYBOARD_SHORTCUTS };
   try {
@@ -486,7 +491,7 @@ function readStoredShortcuts(): KeyboardShortcutMap {
       const value = parsed[def.id];
       if (typeof value !== "string") continue;
       const valid = validateShortcutBinding(value, isMac);
-      if (!valid.ok || valid.binding === def.defaultBinding) continue;
+      if (!valid.ok || valid.binding === def.defaultBinding || isComposerSendBinding(valid.binding, isMac)) continue;
       const sig = platformSignature(valid.binding, isMac);
       if (used.has(sig)) continue;
       next[def.id] = valid.binding;
@@ -711,6 +716,9 @@ export async function updateKeyboardShortcut(
 ): Promise<ShortcutUpdateResult> {
   const validated = validateShortcutBinding(rawBinding, isMac);
   if (!validated.ok) return { ok: false, reason: validated.reason };
+  if (isComposerSendBinding(validated.binding, isMac) && SHORTCUT_DEFINITIONS.some(def => def.id === id && def.desktopOnly)) {
+    return { ok: false, reason: "reserved" };
+  }
   const includeDesktopDefaults = supportsDesktopQuickShortcuts();
 
   if (id !== "show_app") {

@@ -71,7 +71,8 @@ dialog.preferences-dialog.desktop-preferences[open]::backdrop { background: tran
   color: var(--text); stroke-width: 1.95;
 }
 .desktop-preferences > .preferences-body > .settings-content {
-  padding: clamp(20px, calc(12vh - 60px), 68px) max(var(--settings-gutter), calc((100% - var(--settings-rail) - 850px) / 2)) 48px;
+  --settings-bottom-inset: 48px;
+  padding: clamp(20px, calc(12vh - 60px), 68px) max(var(--settings-gutter), calc((100% - var(--settings-rail) - 850px) / 2)) var(--settings-bottom-inset);
   scroll-padding-block: 16px; background: var(--bg);
 }
 .desktop-preferences .settings-content > section > h3:first-child,
