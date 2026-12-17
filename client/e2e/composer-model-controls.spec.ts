@@ -315,13 +315,48 @@ for (const spec of [
     if(spec.engine==="antigravity") {
       await modelTrigger(page).click();
       await page.getByRole("group",{name:"此对话模型",exact:true}).getByRole("button",{name:/^GPT-OSS 120B/}).click();
-      await expect(modelTrigger(page).locator(".composer-model-name")).toHaveText("gpt-oss-120b-medium");
+      await expect(modelTrigger(page).locator(".composer-model-name")).toHaveText("gpt-oss-120b");
+      await expect(modelTrigger(page).locator(".composer-effort-value")).toHaveText("medium");
       await expect(menu).toContainText("当前模型不支持调节思考强度");
       expect((await f.hub.store.conversation("owner", f.direct.id)).modelOverrides).toEqual({alpha:"gpt-oss-120b-medium"});
       expect(await f.config("alpha")).toMatchObject({model:spec.model});
     }
     expect(f.calls()).toBe(0);expect(await readFile(path.join(f.root,"alpha/session.json"),"utf8")).toBe("preserved-session");
   } finally {await f.dispose();if(previous===undefined)delete process.env.ANTIGRAVITY_EXECUTABLE;else process.env.ANTIGRAVITY_EXECUTABLE=previous;deepSeekKeys.forEach((key, index) => { const value = previousDeepSeek[index]; if (value === undefined) delete process.env[key]; else process.env[key] = value; });}
+});
+
+test("Antigravity opens without flashing fallback choices while reading a conversation override", async ({ page }) => {
+  const previous = process.env.ANTIGRAVITY_EXECUTABLE;
+  process.env.ANTIGRAVITY_EXECUTABLE = path.resolve("../tests/fixtures/agy-models.mjs");
+  const f = await fixture(page, { engine: "antigravity", model: "gemini-3.8-flash-high", effort: "high" });
+  const release = Promise.withResolvers<void>();
+  try {
+    await f.hub.store.updateConversationModel("owner", f.direct.id, "alpha", "gemini-3.8-flash-high");
+    await f.hub.store.updateConversationEffort("owner", f.direct.id, "alpha", "low");
+    await page.reload();
+    await waitForClientOnline(page);
+    await selectConversation(page, f.direct.title);
+    const trigger = modelTrigger(page);
+    await expect(trigger.locator(".composer-effort-value")).toHaveText("low");
+    await page.route("**/api/bots/alpha/model", async route => {
+      await release.promise;
+      await route.continue();
+    });
+    const menu = page.locator(".composer-settings-menu");
+    await trigger.click();
+    await expect(menu.getByRole("status")).toHaveText("正在读取…");
+    await expect(menu.locator(".composer-effort-slider, .composer-model-list button")).toHaveCount(0);
+    await expect(menu).not.toContainText("high");
+    release.resolve();
+    await expect(menu.getByRole("slider")).toHaveAttribute("aria-valuetext", "low");
+    await expect(trigger).toHaveAccessibleName("此对话模型：gemini-3.8-flash · 思考强度：low");
+    expect((await f.hub.store.conversation("owner", f.direct.id)).effortOverrides).toEqual({alpha:"low"});
+  } finally {
+    release.resolve();
+    await f.dispose();
+    if (previous === undefined) delete process.env.ANTIGRAVITY_EXECUTABLE;
+    else process.env.ANTIGRAVITY_EXECUTABLE = previous;
+  }
 });
 
 test("drag previews locally, saves on release and restores the last rank after reopening persistent mode", async ({ page }) => {
