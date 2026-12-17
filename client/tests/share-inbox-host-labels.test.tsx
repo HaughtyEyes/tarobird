@@ -62,3 +62,97 @@ it("never borrows a same-ID reply Bot name from the originating Host", async () 
     vi.unstubAllGlobals();
   }
 });
+
+it("rejects a mixed batch before pinning to a smaller Host and lets the user choose another Host", async () => {
+  const { window, document } = parseHTML("<html><body><main></main></body></html>");
+  vi.stubGlobal("window", window);
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("CSS", { escape: (id: string) => id });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  setLocale("zh");
+
+  const bots: HubConnection["state"]["bots"] = [{ id: "writer", name: "Writer", online: 1, engine: "codex", model: "", effort: "" }];
+  function host(key: string, maxFileBytes: number) {
+    const send = vi.fn();
+    const http = vi.fn(async (_route: string, init?: RequestInit) => init?.method === "POST"
+      ? { id: JSON.parse(String(init.body)).name }
+      : { complete: true, chunks: [] });
+    const connection = {
+      identity: { hubPublicKey: key, deviceId: key, name: key, publicKey: key },
+      state: { status: "online", bots, maxFileBytes },
+      subscribe: () => () => {},
+      beginFileTransfer: vi.fn(() => () => {}),
+      cache: {
+        databaseName: key,
+        pruneExpiredShareDrafts: vi.fn(async () => {}),
+        shareDraft: async () => ({ retired: false }),
+        saveShareDraft: async () => "revision",
+        retireShareDraft: vi.fn(async () => {}),
+      },
+      send,
+      http,
+    };
+    return { connection: connection as unknown as HubConnection, send, http, beginFileTransfer: connection.beginFileTransfer };
+  }
+  const local = host("large-host", 2048), remote = host("small-host", 1024);
+  const localChat: Conversation = { id: "large_chat", title: "Large Host Chat", type: "direct", archived: false, ownerId: "owner", createdAt: 1, botIds: ["writer"] };
+  const remoteChat = { ...localChat, id: "small_chat", title: "Small Host Chat" };
+  let item: SharedItem | undefined = {
+    id: "b7f8a470-6a61-478a-8b0f-770c08f039bf", text: "Share", createdAt: Date.now(),
+    files: [
+      { name: "small.txt", type: "text/plain", size: 20, stagedSha256: "a".repeat(64) },
+      { name: "large.txt", type: "text/plain", size: 2048, stagedSha256: "b".repeat(64) },
+    ],
+  };
+  const id = item.id;
+  const prepare = vi.fn<ShareBridge["prepare"]>(async ({ delivery }) => {
+    if (!item) throw new Error("share_item_missing");
+    item.delivery ??= delivery;
+    return structuredClone(item);
+  });
+  const native: ShareBridge = {
+    list: async () => ({ items: item ? [structuredClone(item)] : [] }),
+    prepare,
+    readChunk: vi.fn(),
+    remove: vi.fn(async () => { item = undefined; }),
+    setMaxFileBytes: vi.fn(),
+    clear: vi.fn(),
+  };
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const click = async (selector: string) => {
+    const button = container.querySelector<HTMLButtonElement>(selector)!;
+    expect(button.disabled).toBe(false);
+    await act(async () => button.click());
+  };
+  try {
+    await act(async () => root.render(<ShareInbox connection={local.connection} conversations={[localChat]}
+      native={native} destinations={[{ id: "remote", name: "Small Host", currentHost: false, connection: remote.connection, conversations: [remoteChat], bots }]}/>));
+    await click(".share-inbox-button");
+    await click(".share-target");
+    await click('.share-option[value="small_chat"]');
+    await click(".share-actions .primary");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("large.txt 超过单个附件上限 1 KiB");
+    expect(prepare).not.toHaveBeenCalled();
+    expect(remote.beginFileTransfer).not.toHaveBeenCalled();
+    expect(remote.http).not.toHaveBeenCalled();
+    expect(remote.send).not.toHaveBeenCalled();
+    expect(native.remove).not.toHaveBeenCalled();
+    expect(item?.delivery).toBeUndefined();
+
+    await click(".share-target");
+    await click('.share-option[value="large_chat"]');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await click(".share-actions .primary");
+    expect(prepare).toHaveBeenCalledExactlyOnceWith({ id, delivery: {
+      hubKey: "large-host", deviceId: "large-host", conversationId: "large_chat", text: "Share",
+    } });
+    expect(local.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      clientMsgId: `share_${id}`, conversationId: "large_chat", attachments: ["small.txt", "large.txt"],
+    }));
+    expect(native.remove).toHaveBeenCalledExactlyOnceWith({ id });
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

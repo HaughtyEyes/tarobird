@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
@@ -208,6 +208,128 @@ test("phone creation keeps host, Bot and workspace on the same page", async ({ p
       expect(await b.store.bots("owner")).toHaveLength(2);
     });
   } finally {
+    await Promise.all(hosts.map(hub => hub.close()));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("phone engine path reads allow back and host switching while drafts and saves stay guarded", async ({ page }) => {
+  test.setTimeout(85_000);
+  const root = await mkdtemp(path.join(os.tmpdir(), "phone-engine-paths-"));
+  const hosts: HubServer[] = [];
+  const oldReads = Promise.withResolvers<void>(), put = Promise.withResolvers<void>(), verify = Promise.withResolvers<void>();
+  const start = async (name: string, origins?: string[]) => {
+    const stateDir = path.join(root, name);
+    await mkdir(stateDir);
+    const executable = path.join(stateDir, "Example CLI");
+    await writeFile(executable, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+    const hub = await HubServer.start({
+      stateDir, clientDir: path.resolve("dist"), origins,
+      managedBots: {
+        entrypoint: path.resolve("../tests/fixtures/managed-bot-worker.mjs"),
+        env: { HOME: stateDir, PATH: stateDir, TAROBOT_MODEL_DISCOVERY: "0" },
+        cliWatch: { enabled: false },
+      },
+    });
+    hosts.push(hub);
+    await hub.engineSettings.update({ engine: "codex", path: executable, requestId: "seed", revision: "default" }, apply => apply());
+    return { hub, executable };
+  };
+  try {
+    const a = await start("alpha");
+    const b = await start("beta", [a.hub.url]);
+    const nameA = "测试工作站甲", nameB = "测试工作站乙";
+    await pairHost(page, a.hub, nameA);
+    await pairHost(page, b.hub, nameB, true);
+    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+    const match = (url: URL) => url.pathname === "/api/settings/engines";
+    const hostIs = (url: URL, hub: HubServer) => url.origin === new URL(hub.url).origin;
+    await page.route(match, async route => {
+      const request = route.request(), url = new URL(request.url());
+      if (hostIs(url, a.hub)) await oldReads.promise;
+      else if (request.method() === "PUT") await put.promise;
+      else if (url.searchParams.has("requestId")) await verify.promise;
+      await route.continue();
+    });
+
+    const { dialog, host } = await openCreation(page, "新建 Bot");
+    const botName = dialog.getByLabel("Bot 名称", { exact: true });
+    const trigger = dialog.locator(".phone-engine-trigger");
+    await host.selectOption({ label: nameA });
+    await botName.fill("待创建的助手");
+    const picker = page.getByRole("dialog", { name: "选择引擎", exact: true });
+    const back = picker.getByRole("button", { name: "返回", exact: true });
+    const pickerHost = picker.getByRole("combobox", { name: "运行主机", exact: true });
+    const panel = picker.locator(".engine-settings");
+    const openPaths = async () => {
+      await trigger.click();
+      await picker.getByText("检查 CLI 路径", { exact: true }).click();
+    };
+    const readA = () => page.waitForRequest(req => {
+      const url = new URL(req.url());
+      return req.method() === "GET" && match(url) && hostIs(url, a.hub);
+    });
+
+    const first = readA();
+    await openPaths();
+    await first;
+    await expect(panel).toHaveAttribute("aria-busy", "true");
+    await expect(back).toBeEnabled();
+    await expect(pickerHost).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+
+    const second = readA();
+    await openPaths();
+    await second;
+    await expect(panel).toHaveAttribute("aria-busy", "true");
+    await pickerHost.selectOption({ label: nameB });
+    await expect(picker).toHaveCount(0);
+    await expect(host.locator("option:checked")).toHaveText(nameB);
+    await expect(botName).toHaveValue("待创建的助手");
+    await openPaths();
+    const row = panel.getByRole("region", { name: "Codex", exact: true });
+    await expect(row).toContainText(b.executable);
+    oldReads.resolve();
+    for (const read of [first, second]) {
+      const response = await (await read).response();
+      expect(response?.ok()).toBe(true);
+      await response?.finished();
+    }
+    await expect(row).toContainText(b.executable);
+    await expect(panel).not.toContainText(a.executable);
+
+    await row.getByRole("button", { name: "指定路径", exact: true }).click();
+    const draft = row.getByLabel("Codex CLI 程序路径", { exact: true });
+    await draft.fill(b.executable + "-draft");
+    await expect(back).toBeDisabled();
+    await expect(pickerHost).toBeDisabled();
+    await row.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(back).toBeEnabled();
+
+    const receipt = page.waitForRequest(req => {
+      const url = new URL(req.url());
+      return match(url) && hostIs(url, b.hub) && url.searchParams.has("requestId");
+    });
+    await row.getByRole("button", { name: "清除手动路径", exact: true }).click();
+    await expect(back).toBeDisabled();
+    await expect(pickerHost).toBeDisabled();
+    put.resolve();
+    await receipt;
+    await expect(back).toBeDisabled();
+    await expect(pickerHost).toBeDisabled();
+    verify.resolve();
+    await expect(row.getByRole("status")).toContainText("已保存并核实");
+    await expect(back).toBeEnabled();
+    await expect(pickerHost).toBeEnabled();
+    await back.click();
+    await expect(picker).toHaveCount(0);
+    expect(a.hub.engineSettings.status().engines.find(engine => engine.id === "codex")?.override).toBe(a.executable);
+    expect(b.hub.engineSettings.status().engines.find(engine => engine.id === "codex")?.override).toBeNull();
+  } finally {
+    oldReads.resolve(); put.resolve(); verify.resolve();
+    await page.close();
     await Promise.all(hosts.map(hub => hub.close()));
     await rm(root, { recursive: true, force: true });
   }

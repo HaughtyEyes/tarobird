@@ -3,6 +3,7 @@ import { createServer } from "./fixtures/vite.js";
 import { sendSharedItem, sharedFile, sharedItemSchema, type SharedItem, type ShareBridge, type ShareDelivery } from "../src/share-controller.js";
 
 const item: SharedItem = { id: "884b9026-9029-4a6b-ad36-cd40b6f9a241", createdAt: Date.now(), text: "从系统分享的内容", files: [{ name: "report.txt", type: "text/plain", size: 5 }] };
+const defaultFileLimit = () => undefined;
 const delivery: ShareDelivery = { hubKey: "trusted-hub", deviceId: "device_one", conversationId: "conv_one", text: item.text };
 type ShareWindow = { shareCalls: unknown[]; sharePrepares: unknown[]; shareFixture: { hold(): void; held(): boolean; release(): void; add(text: string): void; restore(): void } };
 function fixture() {
@@ -17,39 +18,39 @@ function fixture() {
 }
 test("system shares persist their recipient before upload and retain the draft after failures", async () => {
   const f = fixture(); let sends = 0;
-  await expect(sendSharedItem(f.native, item, delivery, async () => { expect(f.current().delivery).toEqual(delivery); throw new Error("offline"); }, async () => { sends++; })).rejects.toThrow("offline");
+  await expect(sendSharedItem(f.native, item, delivery, defaultFileLimit, async () => { expect(f.current().delivery).toEqual(delivery); throw new Error("offline"); }, async () => { sends++; })).rejects.toThrow("offline");
   expect(f.removed()).toBe(0); expect(sends).toBe(0);
-  await expect(sendSharedItem(f.native, item, { ...delivery, conversationId: "conv_other" }, async () => "unused", async () => undefined)).rejects.toThrow("destination_changed");
-  await expect(sendSharedItem(f.native, item, { ...delivery, deviceId: "device_other" }, async () => "unused", async () => undefined)).rejects.toThrow("destination_changed");
-  await sendSharedItem(f.native, item, delivery, async (file) => { expect(await (await file.readChunk(0, 5)).text()).toBe("hello"); return "attachment_one"; }, async (frame) => { expect(frame).toMatchObject({ clientMsgId: `share_${item.id}`, conversationId: "conv_one", text: item.text, attachments: ["attachment_one"] }); sends++; });
+  await expect(sendSharedItem(f.native, item, { ...delivery, conversationId: "conv_other" }, defaultFileLimit, async () => "unused", async () => undefined)).rejects.toThrow("destination_changed");
+  await expect(sendSharedItem(f.native, item, { ...delivery, deviceId: "device_other" }, defaultFileLimit, async () => "unused", async () => undefined)).rejects.toThrow("destination_changed");
+  await sendSharedItem(f.native, item, delivery, defaultFileLimit, async (file) => { expect(await (await file.readChunk(0, 5)).text()).toBe("hello"); return "attachment_one"; }, async (frame) => { expect(frame).toMatchObject({ clientMsgId: `share_${item.id}`, conversationId: "conv_one", text: item.text, attachments: ["attachment_one"] }); sends++; });
   expect(sends).toBe(1); expect(f.removed()).toBe(1);
 });
 test("a lost cleanup receipt retries the same idempotency key after reload", async () => {
   const f = fixture(); const frames: unknown[] = []; f.failRemoval(true);
   const upload = async () => "attachment_one", send = async (frame: unknown) => { frames.push(frame); };
-  await expect(sendSharedItem(f.native, item, delivery, upload, send)).rejects.toThrow("disk_busy");
+  await expect(sendSharedItem(f.native, item, delivery, defaultFileLimit, upload, send)).rejects.toThrow("disk_busy");
   f.failRemoval(false); const restored = sharedItemSchema.parse((await f.native.list()).items[0]);
-  await sendSharedItem(f.native, restored, restored.delivery!, upload, send);
+  await sendSharedItem(f.native, restored, restored.delivery!, defaultFileLimit, upload, send);
   expect(frames).toHaveLength(2); expect(frames[0]).toEqual(frames[1]); expect(f.removed()).toBe(1);
 });
 test("group shares pin reply Bots by value; a retry can neither add, drop nor reorder them", async () => {
   const f = fixture(); const frames: unknown[] = []; const send = async (frame: unknown) => { frames.push(frame); };
   const topic: ShareDelivery = { ...delivery, conversationId: "topic_one", mentions: ["bot_alpha", "bot_beta"] };
-  await expect(sendSharedItem(f.native, item, topic, async () => { throw new Error("offline"); }, send)).rejects.toThrow("offline");
+  await expect(sendSharedItem(f.native, item, topic, defaultFileLimit, async () => { throw new Error("offline"); }, send)).rejects.toThrow("offline");
   expect(f.current().delivery).toEqual(topic);
-  for (const changed of [{ ...topic, mentions: ["bot_beta", "bot_alpha"] }, { ...topic, mentions: ["bot_alpha"] }, { ...delivery, conversationId: "topic_one" }]) await expect(sendSharedItem(f.native, item, changed, async () => "unused", send)).rejects.toThrow("destination_changed");
+  for (const changed of [{ ...topic, mentions: ["bot_beta", "bot_alpha"] }, { ...topic, mentions: ["bot_alpha"] }, { ...delivery, conversationId: "topic_one" }]) await expect(sendSharedItem(f.native, item, changed, defaultFileLimit, async () => "unused", send)).rejects.toThrow("destination_changed");
   // prepare returns structured clones: equal mentions are distinct arrays and must still match.
   const restored = sharedItemSchema.parse((await f.native.list()).items[0]);
-  await sendSharedItem(f.native, restored, restored.delivery!, async () => "attachment_one", send);
+  await sendSharedItem(f.native, restored, restored.delivery!, defaultFileLimit, async () => "attachment_one", send);
   expect(frames).toEqual([{ v: 1, type: "message.send", clientMsgId: `share_${item.id}`, conversationId: "topic_one", text: item.text, attachments: ["attachment_one"], mentions: ["bot_alpha", "bot_beta"] }]);
   expect(f.removed()).toBe(1);
 });
 test("legacy pins without mentions retry unchanged and never gain mentions", async () => {
   const f = fixture(); const frames: unknown[] = []; const send = async (frame: unknown) => { frames.push(frame); };
   f.current().delivery = structuredClone(delivery); const legacy = sharedItemSchema.parse((await f.native.list()).items[0]);
-  await expect(sendSharedItem(f.native, legacy, { ...delivery, mentions: ["bot_alpha"] }, async () => "unused", send)).rejects.toThrow("destination_changed");
+  await expect(sendSharedItem(f.native, legacy, { ...delivery, mentions: ["bot_alpha"] }, defaultFileLimit, async () => "unused", send)).rejects.toThrow("destination_changed");
   expect(f.current().delivery).toEqual(delivery); expect(frames).toEqual([]);
-  await sendSharedItem(f.native, legacy, legacy.delivery!, async () => "attachment_one", send);
+  await sendSharedItem(f.native, legacy, legacy.delivery!, defaultFileLimit, async () => "attachment_one", send);
   expect(frames).toEqual([{ v: 1, type: "message.send", clientMsgId: `share_${item.id}`, conversationId: "conv_one", text: item.text, attachments: ["attachment_one"] }]);
   expect(frames[0]).not.toHaveProperty("mentions");
 });

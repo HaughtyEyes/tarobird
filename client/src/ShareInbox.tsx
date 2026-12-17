@@ -147,7 +147,7 @@ function ShareDraft({ item, connection, hosts, refresh, native, picking, pick }:
         if (!recipientOnline(host, current, delivery.mentions ?? [])) throw new Error(t("接收主机或 Bot 已离线，请在恢复后重试。"));
       };
       stillOpen();
-      await sendSharedItem(native, item, delivery, (file, index) => {
+      await sendSharedItem(native, item, delivery, () => outgoing.state.maxFileBytes, (file, index) => {
         stillOpen();
         return uploadFile(outgoing, delivery.conversationId, file, fraction => setProgress((index + fraction) / item.files.length),
           { signal: active.signal, recovering: setRecovering });
@@ -160,6 +160,7 @@ function ShareDraft({ item, connection, hosts, refresh, native, picking, pick }:
     if (id !== recipient || host !== destination) {
       const { hubPublicKey, deviceId } = host.connection.identity;
       if (!host.currentHost && !hubPublicKey) return;
+      setError("");
       saved.change({ text: saved.draft.text, recipient: host.currentHost ? id : "", mentions: [],
         ...(!host.currentHost && hubPublicKey ? { remote: { hubKey: hubPublicKey, deviceId, conversationId: id } } : {}) });
     }

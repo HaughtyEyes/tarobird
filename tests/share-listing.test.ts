@@ -43,7 +43,7 @@ it("shows and sends previously saved filenames with many Unicode scalars", async
     async readChunk() { return { data: Buffer.alloc(24).toString("base64") }; },
     async remove({ id }) { expect(id).toBe(A); }, async clear() {},
   };
-  await sendSharedItem(native, listing.items[0]!, delivery, async (file, index) => {
+  await sendSharedItem(native, listing.items[0]!, delivery, () => undefined, async (file, index) => {
     expect(file.name).toBe(names[index]);
     expect(uploadFieldsSchema.safeParse({ name: file.name, size: file.size, mime: file.type, sha256: "a".repeat(64), conversationId: delivery.conversationId }).success).toBe(true);
     expect((await file.readChunk(0, 24)).size).toBe(24);
@@ -75,7 +75,7 @@ it("avoids rereading a prepared native file for upload or deduplication", async 
     const connection = { state: { status: "online", maxFileBytes: 16 * 1024 * 1024 }, subscribe: () => () => undefined,
       resume: () => undefined, isClosed: false, beginFileTransfer: () => () => undefined, http };
     const send = vi.fn();
-    await sendSharedItem(native, sharedItemSchema.parse(item), delivery,
+    await sendSharedItem(native, sharedItemSchema.parse(item), delivery, () => connection.state.maxFileBytes,
       file => uploadFile(connection as never, delivery.conversationId, file, () => undefined), send);
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ attachments: ["uploaded"] }));
     expect(native.remove).toHaveBeenCalledWith({ id: A });
@@ -86,4 +86,32 @@ it("avoids rereading a prepared native file for upload or deduplication", async 
   expect(await upload("malformed", false)).toBe(2 * bytes.length);
   expect(await upload(sha256, false)).toBe(bytes.length);
   expect(await upload(sha256, true)).toBe(0);
+});
+
+it("keeps a prepared share pinned and starts no uploads after its destination limit drops", async () => {
+  const delivery = { hubKey: "original-hub", deviceId: "original-device", conversationId: "original-chat", text: "first" };
+  const item = { ...good(A, "first"), delivery, files: [
+    { name: "small.txt", type: "text/plain", size: 20 },
+    { name: "large.txt", type: "text/plain", size: 2048 },
+  ] };
+  const native: ShareBridge = {
+    prepare: vi.fn(async () => item), readChunk: vi.fn(), remove: vi.fn(),
+    setMaxFileBytes: vi.fn(), list: vi.fn(), clear: vi.fn(),
+  };
+  const upload = vi.fn(async (_file: unknown, index: number) => `attachment_${index}`);
+  const send = vi.fn();
+
+  await expect(sendSharedItem(native, item, delivery, () => 1024, upload, send)).rejects.toThrow(/large\.txt.*1 KiB/);
+  await expect(sendSharedItem(native, item, { ...delivery, hubKey: "different-hub" }, () => 4096, upload, send)).rejects.toThrow("share_destination_changed");
+  expect(native.prepare).not.toHaveBeenCalled();
+  expect(upload).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(native.remove).not.toHaveBeenCalled();
+
+  await sendSharedItem(native, item, delivery, () => 2048, upload, send);
+  expect(native.prepare).toHaveBeenCalledExactlyOnceWith({ id: A, delivery });
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    conversationId: delivery.conversationId, clientMsgId: `share_${A}`, attachments: ["attachment_0", "attachment_1"],
+  }));
+  expect(native.remove).toHaveBeenCalledExactlyOnceWith({ id: A });
 });

@@ -58,6 +58,35 @@ for (const endpoint of ["engines", "custom-agents"]) test(`settings navigation s
   } finally { gate.resolve(); await f.dispose(); }
 });
 
+for (const fails of [false, true]) test(`engine re-detection keeps focus in an ACP draft when the read ${fails ? "fails" : "succeeds"}`, async ({ page }) => {
+  const f = await fixture(page);
+  const gate = Promise.withResolvers<void>();
+  try {
+    const detect = f.panel.locator(".engine-refresh");
+    await expect(detect).toBeEnabled();
+    const match = (url: URL) => url.pathname === "/api/settings/engines" && url.searchParams.has("refresh");
+    await page.route(match, async route => {
+      await gate.promise;
+      if (fails) await route.fulfill({ status: 503, json: { error: "fixture_failed" } });
+      else await route.continue();
+    });
+    const request = page.waitForRequest(req => match(new URL(req.url())));
+    await detect.press("Enter");
+    await request;
+    await expect(detect).toBeDisabled();
+    await f.panel.getByRole("button", { name: "添加自定义 ACP Agent", exact: true }).click();
+    const name = f.panel.getByRole("textbox", { name: "显示名称", exact: true });
+    await name.fill("Example");
+    await expect(name).toBeFocused();
+    gate.resolve();
+    await expect(detect).toHaveText(fails ? "重新读取" : "重新检测");
+    await expect(detect).toBeEnabled();
+    await expect(name).toBeFocused();
+    await page.keyboard.type(" Agent");
+    await expect(name).toHaveValue("Example Agent");
+  } finally { gate.resolve(); await f.dispose(); }
+});
+
 test("engine re-detection can finish offscreen without stealing focus, but saving and verifying still protect navigation", async ({ page }) => {
   const f = await fixture(page);
   const refresh = Promise.withResolvers<void>(), write = Promise.withResolvers<void>(), verify = Promise.withResolvers<void>();
@@ -406,6 +435,35 @@ const openNewBot = async (page: Page) => {
   await page.getByRole("button", { name: "新建", exact: true }).filter({ visible: true }).click();
   await page.getByRole("button", { name: "新建 Bot", exact: true }).or(page.getByRole("menuitem", { name: "新建 Bot", exact: true })).click();
 };
+for (const endpoint of ["engines", "custom-agents"]) test(`desktop New Bot can close during a slow ${endpoint} read`, async ({ page }) => {
+  const f = await fixture(page, false);
+  const gate = Promise.withResolvers<void>();
+  try {
+    await f.hub.engineSettings.update({ engine: "codex", path: f.executable, requestId: "seed", revision: "default" }, apply => apply());
+    const match = (url: URL) => url.pathname === `/api/settings/${endpoint}`;
+    await page.route(match, async route => {
+      await gate.promise;
+      await route.continue();
+    });
+    await openNewBot(page);
+    const dialog = page.getByRole("dialog", { name: "新建 Bot", exact: true });
+    const create = dialog.getByRole("button", { name: "创建 Bot", exact: true });
+    const close = dialog.locator("header > button");
+    await dialog.getByLabel("Bot 名称", { exact: true }).fill("Example Bot");
+    await expect(create).toBeEnabled();
+    const request = page.waitForRequest(req => match(new URL(req.url())));
+    await dialog.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
+    await request;
+    await expect(create).toBeDisabled();
+    await expect(close).toBeEnabled();
+    await close.click();
+    await expect(dialog).toHaveCount(0);
+    gate.resolve();
+    const response = await (await request).response();
+    expect(response?.ok()).toBe(true);
+  } finally { gate.resolve(); await f.dispose(); }
+});
+
 test("desktop New Bot shows the ordered branded engines and selects them by keyboard", async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 900 });
   const f = await fixture(page, false);

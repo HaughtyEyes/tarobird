@@ -1,7 +1,7 @@
 import { ChevronRight, Folder, Monitor, RefreshCw, TriangleAlert } from "lucide-react";
 import { BrandIcon } from "./BotName.js";
 import { resolveModelBrand } from "./model-brand.js";
-import { Fragment, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ENGINE_SETTINGS_REPAIR_HINT, engineSettingsSchema, type EngineDiscoveryRule, type EngineSettingsState, type HostEngine } from "../../src/client-protocol/engine-settings.js";
 import type { HubConnection } from "./connection.js";
 import { RuntimeHostContext } from "./RuntimeHost.js";
@@ -70,7 +70,7 @@ function EngineSummary({ engine, open, locked, controls, toggle }: {
   </button>;
 }
 
-export function EngineSettings({ connection, active, overview = false, allowBackgroundReads = false, onBusy, onDirty, onSaved, onDetected }: { connection: HubConnection; active: boolean; overview?: boolean; allowBackgroundReads?: boolean; onBusy?: (busy: boolean) => void; onDirty?: (dirty: boolean) => void; onSaved?: () => void; /** Engines the host reported as present in a completed read (not a save). */ onDetected?: (available: HostEngine[]) => void }) {
+export function EngineSettings({ connection, active, overview = false, allowBackgroundReads = false, onBusy, onReading, onDirty, onSaved, onDetected }: { connection: HubConnection; active: boolean; overview?: boolean; allowBackgroundReads?: boolean; onBusy?: (busy: boolean) => void; onReading?: (reading: boolean) => void; onDirty?: (dirty: boolean) => void; onSaved?: () => void; /** Engines the host reported as present in a completed read (not a save). */ onDetected?: (available: HostEngine[]) => void }) {
   useLocale(); const host = useContext(RuntimeHostContext);
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
   const owner = state.user?.role === "owner", online = state.status === "online", supported = state.engineSettingsAvailable === true;
@@ -80,35 +80,65 @@ export function EngineSettings({ connection, active, overview = false, allowBack
   const [confirmAdopt, setConfirmAdopt] = useState<HostEngine>();
   const [operation, setOperation] = useState<"read" | "save">();
   const busy = operation !== undefined;
+  const [customReading, setCustomReading] = useState(false);
   const [customBusy, setCustomBusy] = useState(false), [error, setError] = useState(""), [needsRead, setNeedsRead] = useState(false), [saved, setSaved] = useState(false);
   const [feedbackEngine, setFeedbackEngine] = useState<HostEngine>();
   const inputRef = useRef<HTMLInputElement>(null), editButtons = useRef(new Map<HostEngine, HTMLButtonElement>());
   const refreshButton = useRef<HTMLButtonElement>(null), recoveryButton = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef<HostEngine | "refresh" | "recovery">(undefined);
+  const returnFocus = useRef<{ target: HostEngine | "refresh" | "recovery"; from?: HTMLButtonElement }>(undefined);
   useEffect(() => {
     if (!active) { returnFocus.current = undefined; return; }
     if (busy) return;
-    const target = returnFocus.current;
+    const pendingFocus = returnFocus.current;
+    returnFocus.current = undefined;
+    const focused = document.activeElement;
+    // Disabling the read button may drop browser focus to the body. If focus
+    // has moved to another control in the meantime, leave it where it is.
+    if (pendingFocus?.from && focused && focused !== pendingFocus.from && focused !== document.body) return;
+    const target = pendingFocus?.target;
     const button = target === "recovery" ? recoveryButton.current : editing ? inputRef.current : target === "refresh" ? refreshButton.current : target ? editButtons.current.get(target) : undefined;
-    // Focus the replacement control in the same card/foot of the list. Browser
-    // focus scrolling also reveals recovery without jumping to the panel top.
-    if (button) { button.focus(); returnFocus.current = undefined; }
+    // Focus scrolling also reveals recovery without jumping to the panel top.
+    button?.focus();
   }, [active, editing, busy]);
-  const cancelEdit = () => { returnFocus.current = needsRead ? "recovery" : editing; setEditing(undefined); if (!needsRead) setError(""); };
+  const cancelEdit = () => { returnFocus.current = needsRead ? { target: "recovery" } : editing ? { target: editing } : undefined; setEditing(undefined); if (!needsRead) setError(""); };
   const flight = useRef<symbol | undefined>(undefined), generation = useRef(0);
   // A read can finish after the parent re-rendered; always call its latest callback.
   const detected = useRef(onDetected); detected.current = onDetected;
   const dirty = owner && supported && editing !== undefined && draft.trim() !== (view?.engines.find(engine => engine.id === editing)?.override ?? "");
-  // Preferences can keep reading in a hidden section. New Bot needs the
-  // result before it can safely use its catalog. Saves include receipt verification.
+  // Preferences and Bot creation allow navigation during reads.
+  // Saves keep their guard until receipt verification finishes.
   const blockParent = customBusy || (busy && (!allowBackgroundReads || operation === "save"));
+  const reading = operation === "read" || customReading;
   useEffect(() => { onBusy?.(blockParent); return () => onBusy?.(false); }, [blockParent, onBusy]);
+  useEffect(() => { onReading?.(reading); return () => onReading?.(false); }, [reading, onReading]);
   useEffect(() => { onDirty?.(dirty); return () => onDirty?.(false); }, [dirty, onDirty]);
-  useEffect(() => { generation.current++; flight.current = undefined; setOperation(undefined); setExpanded({}); setView(undefined); setEditing(undefined); setConfirmAdopt(undefined); setDraft(""); returnFocus.current = undefined; setError(""); setNeedsRead(false); setSaved(false); setFeedbackEngine(undefined); return () => { generation.current++; flight.current = undefined; }; }, [connection, owner, supported]);
+  useLayoutEffect(() => {
+    // Invalidate pending results during the commit that changes the host or permission.
+    const invalidate = () => { generation.current++; flight.current = undefined; };
+    invalidate();
+    setOperation(undefined);
+    setExpanded({});
+    setView(undefined);
+    setEditing(undefined);
+    setConfirmAdopt(undefined);
+    setDraft("");
+    returnFocus.current = undefined;
+    setError("");
+    setNeedsRead(false);
+    setSaved(false);
+    setFeedbackEngine(undefined);
+    return invalidate;
+  }, [connection, owner, supported]);
   const read = (requestId?: string, forceRefresh?: boolean) => connection.http(`/api/settings/engines?includePi=1&includeOmp=1&includeOpenCode=1${requestId ? `&requestId=${encodeURIComponent(requestId)}` : ""}${forceRefresh ? "&refresh=1" : ""}`, { signal: timeoutSignal(20_000) }).then(engineSettingsSchema.parse);
-  async function refresh(focusAfter?: HostEngine | "refresh", forceRefresh = false) {
+  async function refresh(focusAfter?: { target: HostEngine | "refresh"; from: HTMLButtonElement }, forceRefresh = false) {
     if (flight.current || !owner || !online || !supported) return;
-    const current = generation.current, token = Symbol(); flight.current = token; setOperation("read"); setSaved(false); setConfirmAdopt(undefined); setFeedbackEngine(focusAfter === "refresh" ? undefined : focusAfter);
+    const current = generation.current, token = Symbol();
+    const target = focusAfter?.target;
+    flight.current = token;
+    setOperation("read");
+    setSaved(false);
+    setConfirmAdopt(undefined);
+    setFeedbackEngine(target === "refresh" ? undefined : target);
     try {
       const value = await read(undefined, forceRefresh);
       if (current !== generation.current) return;
@@ -118,9 +148,18 @@ export function EngineSettings({ connection, active, overview = false, allowBack
         for (const row of value.engines) if (pathProblem(row)) delete next[row.id];
         return next;
       });
-      if (focusAfter && focusAfter !== "refresh") setExpanded(prev => ({ ...prev, [focusAfter]: true }));
-      returnFocus.current = focusAfter; setEditing(undefined); setError(""); setNeedsRead(false); detected.current?.(value.engines.filter(engine => engine.available).map(engine => engine.id)); }
-    catch (cause) { if (current === generation.current) { setError(cause instanceof HubHttpError && cause.code === "engine_settings_unavailable" ? ENGINE_SETTINGS_REPAIR_HINT : "读取失败，请重新读取。"); setNeedsRead(true); returnFocus.current = focusAfter ? "recovery" : undefined; } }
+      if (target && target !== "refresh") setExpanded(prev => ({ ...prev, [target]: true }));
+      returnFocus.current = focusAfter;
+      setEditing(undefined);
+      setError("");
+      setNeedsRead(false);
+      detected.current?.(value.engines.filter(engine => engine.available).map(engine => engine.id));
+    } catch (cause) {
+      if (current !== generation.current) return;
+      setError(cause instanceof HubHttpError && cause.code === "engine_settings_unavailable" ? ENGINE_SETTINGS_REPAIR_HINT : "读取失败，请重新读取。");
+      setNeedsRead(true);
+      returnFocus.current = focusAfter ? { target: "recovery", from: focusAfter.from } : undefined;
+    }
     finally { if (flight.current === token) { flight.current = undefined; if (current === generation.current) setOperation(undefined); } }
   }
   useEffect(() => { if (active && !view && !needsRead) void refresh(); }, [connection, active, online, supported, owner, view, needsRead]);
@@ -133,18 +172,18 @@ export function EngineSettings({ connection, active, overview = false, allowBack
       const next = await read(command.requestId);
       if (current !== generation.current) return;
       if (next.receipt?.requestId !== command.requestId || next.receipt.revision !== next.revision || next.engines.find(item => item.id === engine)?.override !== value) throw new Error("unconfirmed");
-      setView(next); setExpanded(prev => ({ ...prev, [engine]: true })); returnFocus.current = engine; setEditing(undefined); setConfirmAdopt(undefined); setSaved(true); onSaved?.();
+      setView(next); setExpanded(prev => ({ ...prev, [engine]: true })); returnFocus.current = { target: engine }; setEditing(undefined); setConfirmAdopt(undefined); setSaved(true); onSaved?.();
     } catch (cause) {
       if (current !== generation.current) return;
       const code = cause instanceof HubHttpError ? cause.code : "";
-      if (code === "engine_settings_unavailable") { setError(ENGINE_SETTINGS_REPAIR_HINT); setNeedsRead(true); returnFocus.current = "recovery"; }
+      if (code === "engine_settings_unavailable") { setError(ENGINE_SETTINGS_REPAIR_HINT); setNeedsRead(true); returnFocus.current = { target: "recovery" }; }
       else if (code === "engine_path_absolute_required") setError("请填写主机上的完整绝对路径，不要填写命令参数或添加引号。");
       else if (code === "engine_path_unavailable") setError("该路径不是主机上可执行的文件，请检查位置和执行权限。");
-      else { setError("保存结果未确认或设置已变化，请重新读取后再操作。"); setNeedsRead(true); returnFocus.current = "recovery"; }
+      else { setError("保存结果未确认或设置已变化，请重新读取后再操作。"); setNeedsRead(true); returnFocus.current = { target: "recovery" }; }
     } finally { if (flight.current === token) { flight.current = undefined; if (current === generation.current) setOperation(undefined); } }
   }
-  const recoveryFor = (engine: HostEngine) => error && feedbackEngine === engine && <div className="engine-path-recovery"><p className="settings-warning" role="alert">{t(error)}</p>{needsRead && <button ref={recoveryButton} type="button" className="secondary" disabled={busy || !online} onClick={() => void refresh(engine)}>{t(editing === engine ? "放弃修改并重新读取" : "重新读取")}</button>}</div>;
-  const refreshControl = (!error || feedbackEngine === undefined) && <button ref={error ? recoveryButton : refreshButton} type="button" className="secondary engine-refresh" disabled={busy || !online || (dirty && !needsRead)} onClick={() => void refresh("refresh", true)}>{overview && <RefreshCw size={15} aria-hidden="true"/>}{allowBackgroundReads && operation === "read" && view ? t("正在读取…") : t(error ? "重新读取" : "重新检测")}</button>;
+  const recoveryFor = (engine: HostEngine) => error && feedbackEngine === engine && <div className="engine-path-recovery"><p className="settings-warning" role="alert">{t(error)}</p>{needsRead && <button ref={recoveryButton} type="button" className="secondary" disabled={busy || !online} onClick={event => void refresh({ target: engine, from: event.currentTarget })}>{t(editing === engine ? "放弃修改并重新读取" : "重新读取")}</button>}</div>;
+  const refreshControl = (!error || feedbackEngine === undefined) && <button ref={error ? recoveryButton : refreshButton} type="button" className="secondary engine-refresh" disabled={busy || !online || (dirty && !needsRead)} onClick={event => void refresh({ target: "refresh", from: event.currentTarget }, true)}>{overview && <RefreshCw size={15} aria-hidden="true"/>}{allowBackgroundReads && operation === "read" && view ? t("正在读取…") : t(error ? "重新读取" : "重新检测")}</button>;
   const toolbar = overview && <div className="engine-toolbar">
     <h3>{t("引擎程序")}</h3>
     {host && <span className="engine-host muted"><Monitor size={15} aria-hidden="true"/><span title={host}>{host}</span></span>}
@@ -236,6 +275,6 @@ export function EngineSettings({ connection, active, overview = false, allowBack
       {!overview && error && feedbackEngine === undefined && <p className="settings-warning" role="alert">{t(error)}</p>}
       {!overview && refreshControl}
     </>}
-    <CustomAgentsSettings connection={connection} active={active} allowBackgroundReads={allowBackgroundReads} onBusy={setCustomBusy} onSaved={onSaved}/>
+    <CustomAgentsSettings connection={connection} active={active} allowBackgroundReads={allowBackgroundReads} onBusy={setCustomBusy} onReading={onReading ? setCustomReading : undefined} onSaved={onSaved}/>
   </div>;
 }

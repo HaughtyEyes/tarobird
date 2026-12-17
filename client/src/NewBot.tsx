@@ -140,6 +140,7 @@ export function NewBot({ hostName, localHost = false, desktopPicker = false, hos
   // offer an explicit retry instead of requiring the dialog to be reopened.
   const [catalogError, setCatalogError] = useState<"offline" | "failed" | "forbidden" | "unsupported" | "settingsUnavailable">();
   const [catalogAttempt, setCatalogAttempt] = useState(0), [pathsOpen, setPathsOpen] = useState(false), [pathsBusy, setPathsBusy] = useState(false), [pathsDirty, setPathsDirty] = useState(false), online = state.status === "online";
+  const [pathsReading, setPathsReading] = useState(false);
   const [registrationHost, setRegistrationHost] = useState<HubConnection>();
   const canRegister = state.user?.role === "owner" && state.customAgentsAvailable === true;
   const closeRegistration = () => setRegistrationHost(undefined);
@@ -228,7 +229,7 @@ export function NewBot({ hostName, localHost = false, desktopPicker = false, hos
     return () => request.abort();
   }, [connection, catalogAttempt, online, deepseekSource, deepseekCatalogPending]);
   const catalogMessage = catalogError === "settingsUnavailable" ? t(ENGINE_SETTINGS_REPAIR_HINT) : catalogError === "forbidden" ? t("只有管理员可以创建 Bot。") : catalogError === "unsupported" ? t("此 Hub 暂未启用 Bot 创建，请更新 Hub 后重试。") : catalogError === "offline" ? t("连接中断，恢复后会自动重新读取可用引擎。") : catalogError === "failed" ? t("暂时无法读取可用引擎，请重试。") : "";
-  const creationBlocked = busy || pathsBusy || pathsDirty || catalogLoading || deepseekCatalogPending || !!catalogError || deepSeekCatalogBlocked(engine, options?.catalogStatus) || !name.trim() || !options?.available || !validSelection || !online;
+  const creationBlocked = busy || pathsBusy || pathsReading || pathsDirty || catalogLoading || deepseekCatalogPending || !!catalogError || deepSeekCatalogBlocked(engine, options?.catalogStatus) || !name.trim() || !options?.available || !validSelection || !online;
   // Path reads finish asynchronously; decide from the catalog and choice shown now.
   const shown = useRef({ catalog, catalogError, engine, customAgentId }); shown.current = { catalog, catalogError, engine, customAgentId };
   const reloadCatalog = () => {
@@ -327,7 +328,7 @@ export function NewBot({ hostName, localHost = false, desktopPicker = false, hos
     || (workspace.trim() ? workspaceDisplayName(workspace.trim()) : t("Bot 自带工作区"));
   const workspacePathField = <details><summary>{t("高级设置")}</summary><label>{t("工作区（可选）")}<input value={workspace} placeholder={t("留空，自动创建独立工作区")} onChange={(e) => { setWorkspace(e.target.value); if (!e.target.value.trim()) setSaveAsWorkspace(false); }} onBlur={() => { if ((engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && !pending.current) reloadCatalog(); }}/></label><p className="new-bot-hint">{t("填写运行 Bot 的主机上的文件夹路径；主机在 VPS 时，请填写 VPS 路径。")}</p></details>;
   const enginePaths = state.engineSettingsAvailable && <fieldset className="engine-path-gate" disabled={busy || !!pending.current}><details className="new-bot-engine-settings" onToggle={event => setPathsOpen(event.currentTarget.open)}><summary onClick={event => { if (phoneActions && (pathsBusy || pathsDirty)) event.preventDefault(); }}>
-        {phoneActions ? t("检查 CLI 路径") : t("找不到引擎？检查 CLI 路径")}</summary><EngineSettings key={connection.identity.hubPublicKey} connection={connection} active={pathsOpen} onBusy={setPathsBusy} onDirty={setPathsDirty} onSaved={reloadCatalog} onDetected={pathsDetected}/></details></fieldset>;
+        {phoneActions ? t("检查 CLI 路径") : t("找不到引擎？检查 CLI 路径")}</summary><EngineSettings key={connection.identity.hubPublicKey} connection={connection} active={pathsOpen} allowBackgroundReads onBusy={setPathsBusy} onReading={setPathsReading} onDirty={setPathsDirty} onSaved={reloadCatalog} onDetected={pathsDetected}/></details></fieldset>;
   const dispatcherDetails = dispatcher && <div className="new-bot-role-details"><p className="new-bot-hint">{t("不需要另外建 Bot；过程不占对话列表，只在需要你决定或验收时提醒你。")}</p><p className="new-bot-hint">{t("上面的引擎、模型和推理强度是它自己思考用的；派出去的每张工单可以各自选择。")}</p><details><summary>{t("幕僚长设置")}</summary><DispatcherSettingsFields value={dispatch} change={setDispatch} engines={targets} loading={!catalog}/></details></div>;
   const roleFields = (dispatcherAvailable || options?.permissions) && <div className="new-bot-block" role="group" aria-labelledby={`${cliHelp}-role`}>
       <h3 id={`${cliHelp}-role`} className="new-bot-heading">{dispatcherAvailable && options?.permissions ? t("角色与权限") : dispatcherAvailable ? t("角色") : t("权限")}</h3>

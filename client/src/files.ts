@@ -21,9 +21,9 @@ export function formatFileLimit(bytes: number): string {
   const unit = bytes >= 1024 ** 3 ? 3 : bytes >= 1024 ** 2 ? 2 : bytes >= 1024 ? 1 : 0;
   return `${Number((bytes / 1024 ** unit).toFixed(2))} ${["B", "KiB", "MiB", "GiB"][unit]}`;
 }
-function checkFileSize(connection: UploadConnection, file: Pick<File, "name" | "size">): void {
-  const maximum = connection.state.maxFileBytes ?? MAX_FILE_BYTES;
-  if (file.size > maximum) throw new Error(t("{0} 超过单个附件上限 {1}，请选择较小文件或调整 Hub 设置。", file.name, formatFileLimit(maximum)));
+export function checkFileSize(file: Pick<File, "name" | "size">, maximum?: number): void {
+  const limit = maximum ?? MAX_FILE_BYTES;
+  if (file.size > limit) throw new Error(t("{0} 超过单个附件上限 {1}，请选择较小文件或调整 Hub 设置。", file.name, formatFileLimit(limit)));
 }
 function checkUpload(connection: UploadConnection, signal?: AbortSignal): void {
   if (signal?.aborted) throw new Error(t("上传已取消，已完成的分块会保留。"));
@@ -88,7 +88,7 @@ export async function uploadFile(connection: UploadConnection, conversationId: s
     checkUpload(connection, options.signal);
     if (connection.state.status !== "online") options.recovering?.(true);
     await waitOnline(connection, Date.now() + 300_000, options.signal);
-    options.recovering?.(false); checkFileSize(connection, file);
+    options.recovering?.(false); checkFileSize(file, connection.state.maxFileBytes);
     const read = async (start: number, end: number) => {
       try { return "readChunk" in file ? await file.readChunk(start, Math.min(file.size, end)) : file.slice(start, end); }
       catch (cause) { throw new Error(t("文件读取失败，请重新选择文件。"), { cause }); }
@@ -104,7 +104,7 @@ export async function uploadFile(connection: UploadConnection, conversationId: s
       checkUpload(connection, options.signal);
       if (connection.state.status !== "online") options.recovering?.(true);
       await waitOnline(connection, (failedSince ?? Date.now()) + 300_000, options.signal);
-      checkFileSize(connection, file);
+      checkFileSize(file, connection.state.maxFileBytes);
       try {
         if (!id) {
           const created = await connection.http<{ id: string; chunkBytes?: number }>(options.initPath ?? "/api/uploads", { method: "POST", body: metadata, signal: options.signal });

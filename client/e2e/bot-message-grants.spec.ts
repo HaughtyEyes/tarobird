@@ -1073,9 +1073,65 @@ test("network-wide switch reconciles a lost write receipt without retrying the c
     const toggle = page.getByRole("switch", { name: "全网 Bot 互通" });
     await toggle.click();
     await expect(page.locator(".message-grants-settings [role=alert]")).toBeVisible();
-    await expect(toggle).toBeDisabled();
+    await expect(toggle).toHaveCount(0);
     await page.locator(".message-grants-settings [role=alert]").getByRole("button").click();
     await expect(toggle).toBeChecked();
     expect(posts).toBe(1);
   } finally { await f.close(); }
+});
+
+test("network-wide switch discards the stale state on disconnect and only reads back on reconnect", async ({ page }) => {
+  const sockets: WebSocketRoute[] = [];
+  let offline = false, posts = 0;
+  await page.route("**/health", route => offline ? route.abort("internetdisconnected") : route.continue());
+  await page.routeWebSocket("**/ws", socket => {
+    sockets.push(socket);
+    if (!offline) socket.connectToServer();
+  });
+  const f = await fixture(page);
+  const submitted = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  try {
+    await page.route("**/api/bot-messages/mesh", async route => {
+      if (route.request().method() !== "POST") return offline ? route.abort("internetdisconnected") : route.continue();
+      posts++;
+      const response = await route.fetch();
+      submitted.resolve();
+      await release.promise;
+      await route.fulfill({ response }).catch(() => undefined);
+    });
+    const switchControl = page.getByRole("switch", { name: "全网 Bot 互通" });
+    await expect(switchControl).not.toBeChecked();
+    await switchControl.click();
+    await submitted.promise;
+    expect((await f.hub.botMessages.readMesh("owner", guard)).enabled).toBe(true);
+    offline = true;
+    await sockets.at(-1)!.close({ code: 1012, reason: "fixture interrupted link" });
+    const settings = page.locator(".message-grants-settings");
+    await expect(settings).toHaveAttribute("aria-busy", "false");
+    await expect(settings.getByRole("alert")).toContainText("尚未确认保存结果");
+    await expect(switchControl).toHaveCount(0);
+    await expect(panel(page)).toHaveCount(0);
+    release.resolve();
+    offline = false;
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await waitForClientOnline(page);
+    await expect(switchControl).toBeChecked();
+    await expect(switchControl).toBeEnabled();
+    await expect(settings.getByRole("alert")).toHaveCount(0);
+    // A subsequent idle disconnect must not re-enable the old snapshot
+    // before the next readback. The Host can change through the CLI.
+    offline = true;
+    await sockets.at(-1)!.close({ code: 1012, reason: "fixture interrupted link" });
+    await expect(switchControl).toHaveCount(0);
+    const current = await f.hub.botMessages.readMesh("owner", guard);
+    await f.hub.botMessages.updateMesh("owner", "fixture", {
+      operation: "bot-message-mesh", enabled: false, revision: current.revision,
+    }, guard, guard);
+    offline = false;
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await waitForClientOnline(page);
+    await expect(switchControl).toBeEnabled();
+    await expect(switchControl).not.toBeChecked();
+    expect(posts).toBe(1);
+  } finally { release.resolve(); await f.close(); }
 });
