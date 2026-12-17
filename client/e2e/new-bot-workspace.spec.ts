@@ -179,7 +179,7 @@ for (const width of [1360, 320]) {
       await expect.poll(async () => (await hub.savedWorkspaces.list("owner")).map((item) => item.path)).toContain(path.resolve(browsedDir));
 
       // 5. Reopen New Bot and confirm leaving default selected creates with empty workspace (private Bot workspace).
-      await dialog.getByRole("button", { name: "关闭新建对话", exact: true }).click();
+      await dialog.getByRole("button", { name: phone ? "返回" : "关闭新建对话", exact: true }).click();
       const dialog2 = await openNewBot(page, phone);
       await expect(dialog2.getByRole("button", { name: "Bot 自带工作区", exact: true })).toHaveAttribute("aria-pressed", "true");
       await dialog2.getByLabel("Bot 名称", { exact: true }).fill("Private Helper");

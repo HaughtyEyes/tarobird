@@ -355,6 +355,7 @@ test("English New Bot Superagent row fits without overflow on narrow phones (320
             roleRight: role.getBoundingClientRect().right,
             helpRight: helpBtn.getBoundingClientRect().right,
             badgeRight: pill.getBoundingClientRect().right,
+            badgeLines: Math.round(pill.clientHeight / parseFloat(getComputedStyle(pill).lineHeight)),
             labelTop: check.getBoundingClientRect().top,
             badgeTop: pill.getBoundingClientRect().top,
             helpTop: helpBtn.getBoundingClientRect().top,
@@ -364,6 +365,7 @@ test("English New Bot Superagent row fits without overflow on narrow phones (320
         expect(metrics.roleScrollW, `${width}px role overflow`).toBeLessThanOrEqual(metrics.roleClientW);
         expect(metrics.rowScrollW, `${width}px row overflow`).toBeLessThanOrEqual(metrics.rowClientW);
         expect(metrics.helpRight, `${width}px help button right`).toBeLessThanOrEqual(metrics.roleRight);
+        expect(metrics.badgeLines, `${width}px intact badge`).toBe(1);
         expect(metrics.badgeRight, `${width}px badge right`).toBeLessThanOrEqual(metrics.roleRight);
         if (width >= 360) {
           expect(Math.abs(metrics.helpTop - metrics.labelTop), `${width}px single-line layout`).toBeLessThanOrEqual(8);

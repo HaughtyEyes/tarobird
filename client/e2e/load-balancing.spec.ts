@@ -299,7 +299,7 @@ test("390x844 phone load balancing settings and AutoHostDialog in Chinese and En
     await expect(autoDialog.locator(".lb-result-host")).toContainText("Studio Idle");
     await expect(autoDialog.locator(".lb-selection-reason")).toHaveText("最空闲");
     await maybeShot(page, "phone-zh-autohost.png");
-    await autoDialog.getByRole("button", { name: "关闭新建对话", exact: true }).click();
+    await autoDialog.getByRole("button", { name: "返回", exact: true }).click();
 
     // Switch to English on Phone
     await switchLocale(page, "en", true);

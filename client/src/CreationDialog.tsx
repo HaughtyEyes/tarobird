@@ -38,7 +38,7 @@ export function CreationDialog({ title, children, hostRail, inlineHost, hostLock
   // Settings are small movable dialogs on desktop and fixed pages on phones.
   const canMove = movable || mobilePage;
   useDialogDrag(dialog, header, canMove);
-  return <dialog ref={dialog} onKeyDown={event => { if (event.key === "Escape" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) { event.preventDefault(); event.stopPropagation(); } }} onPaste={onPaste} onDragOver={onDragOver} onDrop={onDrop} className={`creation-dialog new-chat-panel ${hostRail ? inlineHost ? "has-phone-host" : "has-creation-rail" : ""} ${canMove ? "is-movable" : ""} ${mobilePage ? "mobile-settings-dialog" : ""} ${className}`} aria-label={title} aria-describedby={describedBy} onCancel={(event) => { event.preventDefault(); event.stopPropagation(); if (!busy) (onBack ?? close)(); }} onPointerDown={(event) => {
+  return <dialog ref={dialog} onKeyDown={event => { if (event.key === "Escape" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) { event.preventDefault(); event.stopPropagation(); } }} onPaste={onPaste} onDragOver={onDragOver} onDrop={onDrop} className={`creation-dialog new-chat-panel ${hostRail ? inlineHost ? "has-phone-host" : "has-creation-rail" : ""} ${canMove ? "is-movable" : ""} ${mobilePage ? "mobile-settings-dialog" : inlineHost ? "phone-creation-page" : ""} ${className}`} aria-label={title} aria-describedby={describedBy} onCancel={(event) => { event.preventDefault(); event.stopPropagation(); if (!busy) (onBack ?? close)(); }} onPointerDown={(event) => {
     const r = event.currentTarget.getBoundingClientRect();
     backdropPress.current = event.button === 0 && event.target === event.currentTarget && (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom);
   }} onClick={(event) => {
@@ -49,7 +49,14 @@ export function CreationDialog({ title, children, hostRail, inlineHost, hostLock
       if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) close();
     }
   }}>
-    <header ref={header}>{mobilePage && <button ref={backButton} type="button" className="icon-button settings-dialog-back" disabled={busy} aria-label={onBack ? t("返回") : closeLabel ?? t("返回")} onClick={onBack ?? close}><ArrowLeft size={20}/></button>}<h2 ref={heading} tabIndex={-1}>{title}</h2><button ref={closeButton} type="button" className={`icon-button${mobilePage ? " settings-dialog-close" : ""}`} disabled={busy} aria-label={closeLabel ?? t("关闭新建对话")} onClick={close}>{back ? <ArrowLeft size={20}/> : <X size={20}/>}</button>{headerActions}</header>
+    <header ref={header}>
+      {(mobilePage || inlineHost) && <button ref={backButton} type="button" className={inlineHost ? "icon-button" : "icon-button settings-dialog-back"}
+        disabled={busy} aria-label={onBack || inlineHost ? t("返回") : closeLabel ?? t("返回")} onClick={onBack ?? close}><ArrowLeft size={20}/></button>}
+      <h2 ref={heading} tabIndex={-1}>{title}</h2>
+      {!inlineHost && <button ref={closeButton} type="button" className={`icon-button${mobilePage ? " settings-dialog-close" : ""}`} disabled={busy}
+        aria-label={closeLabel ?? t("关闭新建对话")} onClick={close}>{back ? <ArrowLeft size={20}/> : <X size={20}/>}</button>}
+      {headerActions}
+    </header>
     {mobilePage ? <div ref={body} className="settings-dialog-body">{showHost && <HostLocation/>}{children}</div> : hostRail && inlineHost ? (
       <><fieldset className="phone-creation-picker" disabled={busy || hostLocked}>{hostRail}</fieldset>{children}</>
     ) : hostRail ? (

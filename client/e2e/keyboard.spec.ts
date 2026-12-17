@@ -173,8 +173,8 @@ for (const kind of ['对话', '群组'] as const) for (const keyboard of ['visua
       });
       await page.screenshot({ path: info.outputPath(`creation-${kind}-focus.png`), clip: { x: 0, y: top, width: 390, height: 420 } });
       await expect(dialog.getByRole('heading', { name: `新建${kind}`, exact: true })).toBeInViewport();
-      await expect(dialog.getByRole('button', { name: '关闭新建对话', exact: true })).toBeInViewport();
-      const host = dialog.locator(':scope > .runtime-host-label');
+      await expect(dialog.getByRole('button', { name: kind === '对话' ? '返回' : '关闭新建对话', exact: true })).toBeInViewport();
+      const host = dialog.locator(kind === '对话' ? ':scope > .phone-creation-picker' : ':scope > .runtime-host-label');
       await expect(host).toBeVisible();
       // Native focus scrolling does not always honour CSS scroll margins.
       // The scrollport itself must never paint over the fixed host caption.
@@ -316,7 +316,7 @@ for (const width of [320, 430]) test(`native overlay keeps the new Bot form and 
     await expect(field).toBeFocused(); await expect(field).toHaveValue('/tmp/retained-draft');
     expect(await page.evaluate(() => scrollY)).toBe(0);
     await expect(dialog.getByRole('heading', { name: '新建 Bot', exact: true })).toBeInViewport();
-    await expect(dialog.getByRole('button', { name: '关闭新建对话', exact: true })).toBeInViewport();
+    await expect(dialog.getByRole('button', { name: '返回', exact: true })).toBeInViewport();
     // Repeated native/window signals must not pull a form the reader scrolled
     // back to the field; only an actual geometry change needs another reveal.
     const form = dialog.locator(':scope > form');
@@ -349,7 +349,7 @@ for (const width of [320, 430]) test(`native overlay keeps the new Bot form and 
     await page.setViewportSize({ width, height: 700 });
     await page.waitForTimeout(100);
     expect(await page.evaluate(() => (window as any).focusResizeWrites)).toEqual([]);
-    await dialog.getByRole('button', { name: '关闭新建对话', exact: true }).click();
+    await dialog.getByRole('button', { name: '返回', exact: true }).click();
     await expect(dialog).toHaveCount(0);
   } finally { await page.close(); await hub.close(); await vite.close(); await rm(root, { recursive: true, force: true }); }
 });
