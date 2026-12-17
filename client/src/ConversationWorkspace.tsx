@@ -82,6 +82,7 @@ export type WorkspaceTab = "overview" | "comms" | "files";
 type HelpSectionId = "waiting" | "who" | "doing" | "comms" | "made";
 
 const FILES_PAGE_SIZE = 6;
+const QUEUE_PREVIEW_SIZE = 2;
 // A page of Bot messages holds as many whole cards as the rail is tall: four left half of a tall rail empty,
 // and a fixed larger number cut a card in two at the bottom edge. A card is about 104px plus the 8px gap (an
 // approval card about 135px); the filter row, the pager and the body's padding take about 150px.
@@ -454,6 +455,11 @@ export function ConversationWorkspace({
     () => queuedItems.filter(item => item.state === "queued"),
     [queuedItems],
   );
+
+  const [queueExpanded, setQueueExpanded] = useState(false);
+  const hasMoreQueued = waitingItems.length > QUEUE_PREVIEW_SIZE;
+  useEffect(() => { setQueueExpanded(false); }, [queueScope, hasMoreQueued]);
+  const visibleQueue = queueExpanded ? waitingItems : waitingItems.slice(0, QUEUE_PREVIEW_SIZE);
 
   // Refresh the prompt queue promptly when messages arrive or active replies start/finish.
   const queueSignal = useMemo(() => {
@@ -1400,7 +1406,7 @@ export function ConversationWorkspace({
                       </span>
                     </div>
                   ))}
-                  {waitingItems.slice(0, 2).map((item, idx) => (
+                  {visibleQueue.map((item, idx) => (
                     <div key={item.message.id} className="workspace-item-row workspace-queue-row">
                       <span className="workspace-item-icon"><ListOrdered size={12}/></span>
                       <span className="workspace-item-main">
@@ -1409,10 +1415,16 @@ export function ConversationWorkspace({
                       </span>
                     </div>
                   ))}
-                  {(otherActiveTasks.length > 2 || waitingItems.length > 2) && (
-                    <div className="workspace-more-hint">
-                      {[otherActiveTasks.length > 2 ? t("还有 {0} 个后台任务", otherActiveTasks.length - 2) : "", waitingItems.length > 2 ? t("另有 {0} 条排队消息", waitingItems.length - 2) : ""].filter(Boolean).join(" · ")}
-                    </div>
+                  {hasMoreQueued && (
+                    <button type="button" className="workspace-more-hint workspace-queue-toggle"
+                      aria-expanded={queueExpanded}
+                      onClick={() => setQueueExpanded(open => !open)}>
+                      <span>{queueExpanded ? t("收起列表") : t("另有 {0} 条排队消息", waitingItems.length - QUEUE_PREVIEW_SIZE)}</span>
+                      {queueExpanded ? <ChevronUp size={14} aria-hidden="true"/> : <ChevronDown size={14} aria-hidden="true"/>}
+                    </button>
+                  )}
+                  {otherActiveTasks.length > 2 && (
+                    <div className="workspace-more-hint">{t("还有 {0} 个后台任务", otherActiveTasks.length - 2)}</div>
                   )}
                 </div>
               ) : (
