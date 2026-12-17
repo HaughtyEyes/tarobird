@@ -772,7 +772,7 @@ test("offline Bot with cached reading keeps Refresh disabled and cached cards ap
 });
 
 test("overview lists tightest quotas first and separates Bots without percentages", async ({ page }, info) => {
-  const f = await fixture(page);
+  const f = await fixture(page, false, false, [["later", "Studio Bot", "kimi"], ["other", "Travel Bot", "kimi"]]);
   try {
     await f.open({ expandDetails: false }); const panel = page.locator(".engine-quota:visible");
     const details = panel.getByRole("button", { name: "账号明细", exact: true });
@@ -797,10 +797,21 @@ test("overview lists tightest quotas first and separates Bots without percentage
     // The row opens the account card of the Bot whose reading it shows: Review Bot (0%), not Coding Bot, which sorts first.
     await page.evaluate(() => { const w = window as unknown as { jumps: string[] }; w.jumps = []; const scroll = Element.prototype.scrollIntoView;
       Element.prototype.scrollIntoView = function (this: Element, ...args: Parameters<Element["scrollIntoView"]>) { w.jumps.push(this.getAttribute("aria-label") ?? ""); return scroll.apply(this, args); }; });
+    const back = page.locator("dialog.desktop-preferences .settings-return");
+    const beforeJump = await back.boundingBox();
     await overview.getByRole("button", { name: /^Codex（Coding Bot、Review Bot）：/ }).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { jumps: string[] }).jumps)).toEqual(["Review Bot · Codex"]);
     await expect(details).toHaveAttribute("aria-expanded", "true");
-    await expect(panel.getByRole("region", { name: "Review Bot · Codex", exact: true })).toBeInViewport();
+    const reviewer = panel.getByRole("region", { name: "Review Bot · Codex", exact: true });
+    await expect(reviewer).toBeInViewport();
+    // A long list should scroll the content pane without lifting the entire settings dialog.
+    await expect.poll(() => reviewer.evaluate(node => {
+      const pane = node.closest(".settings-content")!;
+      const offset = node.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+      const padding = parseFloat(getComputedStyle(pane).scrollPaddingTop) || 0;
+      return pane.scrollTop > 0 && (offset <= padding + 1 || pane.scrollHeight - pane.clientHeight - pane.scrollTop < 1);
+    })).toBe(true);
+    expect(await back.boundingBox()).toEqual(beforeJump);
     // The detail shows the number, not a sentence, and no "已用".
     const coder = panel.getByRole("region", { name: "Coding Bot · Codex", exact: true });
     await expect(coder.locator(".quota-window-primary [aria-hidden=true]").first()).toHaveText("62%");

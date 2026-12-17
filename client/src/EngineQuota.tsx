@@ -266,7 +266,10 @@ export function EngineQuota({ connection, active, desktopPage = false }: { conne
     if (index === undefined) return;
     // Mount the cards before locating the account selected in the overview.
     if (desktopPage && !detailsOpen) flushSync(() => setDetailsOpen(true));
-    document.getElementById(`${listId}-${index}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    // In the full-window layout the outer dialog must not scroll with the content pane.
+    const options: ScrollIntoViewOptions & { container?: "nearest" } = { block: "start", behavior: "smooth" };
+    if (desktopPage) options.container = "nearest";
+    document.getElementById(`${listId}-${index}`)?.scrollIntoView(options);
   };
   const cardScopes = (scope: QuotaScope) => cards[cardOf.get(scope.id) ?? -1]?.scopes ?? [scope];
   const rowStale = (scope: QuotaScope) => !online || !!quota.error || quota.cachedScopeIds.has(scope.id)
