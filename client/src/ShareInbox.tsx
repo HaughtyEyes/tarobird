@@ -179,7 +179,7 @@ function ShareDraft({ item, connection, hosts, refresh, native, picking, pick }:
       </span>
       {editable && <ChevronRight size={16} aria-hidden="true"/>}
     </button>
-    {group && <div className="reply-bots" role="group" aria-label={t("回复的 Bot")}><span>{t("让谁回复")}</span>{[...new Set([...group.botIds, ...chosen])].map((id) => <button key={id} type="button" role="checkbox" aria-checked={chosen.includes(id)} disabled={!editable || !onlineBots.has(id) && !chosen.includes(id)} onClick={() => saved.change({ ...saved.draft, mentions: mentions.includes(id) ? mentions.filter(b => b !== id) : [...mentions, id] })}>{chosen.includes(id) && <Check size={12}/>} {labels.get(id) ?? connection.state.bots.find((b) => b.id === id)?.name ?? id}</button>)}</div>}
+    {group && <div className="reply-bots" role="group" aria-label={t("回复的 Bot")}><span>{t("让谁回复")}</span>{[...new Set([...group.botIds, ...chosen])].map((id) => <button key={id} type="button" role="checkbox" aria-checked={chosen.includes(id)} disabled={!editable || !onlineBots.has(id) && !chosen.includes(id)} onClick={() => saved.change({ ...saved.draft, mentions: mentions.includes(id) ? mentions.filter(b => b !== id) : [...mentions, id] })}>{chosen.includes(id) && <Check size={12}/>} {labels.get(id) ?? id}</button>)}</div>}
     {group && !pinned && !chosen.length && <p className="muted">{t("请先选择回复的 Bot。")}</p>}
     {group && pinned && !pinned.mentions && <p className="muted">{t("这条旧版分享未指定回复的 Bot。将按原样重试；如需 Bot 回复，请丢弃后重新分享。")}</p>}
     <textarea className="share-note" aria-label={t("分享内容")} placeholder={item.files.length ? t("添加说明…") : t("分享内容")} value={shownText}

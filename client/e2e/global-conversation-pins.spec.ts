@@ -671,6 +671,21 @@ test("desktop rail Bot shortcuts locate the right live directory without opening
     await expect(tree(b, "shared").locator(".bot-identity")).toBeFocused();
     await expect(desktopRow(page, b, "shared")).toBeInViewport({ ratio: .9 });
     await expect(tree(a, "other")).toBeVisible();
+
+    // Global pins lift every matching chat out of the Bot tree. Even when
+    // the active host matches the search, the shortcut must reveal its heading.
+    await hostFilter.selectOption(hostKey(a));
+    await expect(workspace(page)).toHaveAttribute("data-active-host", hostKey(a));
+    for (const id of ["shared", "a2"]) await desktopAction(page, desktopRow(page, a, id), "全局置顶");
+    await search.fill("同名助手");
+    await expect(tree(a, "shared")).toHaveCount(0);
+    await pinned(a, "bot", "shared").click();
+    await expect(search).toHaveValue("");
+    await expect(tree(a, "shared").locator(".bot-identity")).toBeFocused();
+    await expect(hostFilter).toHaveValue(hostKey(a));
+    for (const id of ["shared", "a2"]) await desktopAction(page, desktopRow(page, a, id), "取消全局置顶");
+    await hostFilter.selectOption("");
+
     await setListOption(page, "显示未连接 Bot", false);
     await expect(tree(b, "empty")).toHaveCount(0);
     await pinned(b, "bot", "empty").click();
