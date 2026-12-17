@@ -141,3 +141,28 @@ test('native save failures distinguish disk capacity, open files and permissions
     assert.deepEqual(await readdir(f.root), [path.basename(f.file)]);
   }
 });
+
+for (const existing of [false, true]) test(`concurrent saves to the same ${existing ? 'existing' : 'new'} file give a single success across windows`, async t => {
+  const f = await fixture(t);
+  if (existing) await writeFile(f.file, 'old');
+  const other = new DesktopFiles({}, { dialog: f.port.dialog, shell: {} }, { mark: async () => {} });
+  const start = async (port, text) => {
+    const call = (command, args) => port.request(command, args, () => true);
+    const save = await call('desktop_save_begin', { name: 'test.md', size: Buffer.byteLength(text) });
+    await call('desktop_save_write', { ...save, data: Buffer.from(text).toString('base64') });
+    return () => call('desktop_save_commit', save);
+  };
+  const commits = [];
+  for (let i = 0; i < 8; i++) commits.push(await start(i % 2 ? other : f.port, 'data-' + i));
+  const results = await Promise.allSettled(commits.map(commit => commit()));
+  const winner = results.findIndex(r => r.status === 'fulfilled');
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  for (const r of results) if (r.status === 'rejected') {
+    assert.equal(r.reason.message, existing ? 'saved_file_destination_changed' : 'saved_file_name_conflict');
+  }
+  assert.equal(await readFile(f.file, 'utf8'), 'data-' + winner);
+  assert.deepEqual(await readdir(f.root), [path.basename(f.file)]);
+  const next = await start(other, 'confirmed');
+  await next();
+  assert.equal(await readFile(f.file, 'utf8'), 'confirmed');
+});
