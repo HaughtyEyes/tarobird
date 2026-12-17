@@ -10,7 +10,7 @@ import { HubCustomAgents } from "./custom-agents.js";
 import { refreshWindowsRegistryPath } from "../runtime/windows-registry-path.js";
 import { assignNewBotAvatar } from "./bot-avatar-default.js";
 import { publishExclusive } from "../state/publish-exclusive.js";
-import { resolveEngineExecutable } from "../runtime/engine-process.js";
+import { findCatalogExecutable, resolveEngineExecutable } from "../runtime/engine-process.js";
 import { enginePlatformSupport } from "../runtime/engine-platform-support.js";
 import { resolveDeepSeekExecutable } from "../runtime/deepseek-executable.js";
 import { killProcessTree } from "../codex/process-tree.js";
@@ -22,7 +22,6 @@ import { fork, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { lstat, mkdir, readFile, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { setImmediate as yieldToIo } from "node:timers/promises";
 import { z } from "zod";
 import { hostEngineSchema } from "../client-protocol/engine-settings.js";
 import { CORE_BRIDGE_RUNTIME_ENV_KEYS, parseCoreEnvExtras, parseCoreEnvFile } from "../core/env-parser.js";
@@ -250,9 +249,9 @@ export class BotManager {
     return this.readEngineCatalog(id, workspace, request, env, this.engineBinaries(env)[id]);
   }
 
-  private async readEngineCatalog(id: Exclude<InstanceEngine, "custom-acp">, workspace: string | undefined, request: ModelCatalogRequest, env: NodeJS.ProcessEnv, executable: string): Promise<EngineRead> {
+  private async readEngineCatalog(id: Exclude<InstanceEngine, "custom-acp">, workspace: string | undefined, request: ModelCatalogRequest, env: NodeJS.ProcessEnv, executable: string, found?: boolean): Promise<EngineRead> {
     const support = enginePlatformSupport(id);
-    const available = support.supported && !!resolveEngineExecutable(executable, env);
+    const available = support.supported && (found ?? !!resolveEngineExecutable(executable, env));
     const placeholder: Pick<ModelCatalogRead, "choices"> = { choices: [{ id: "", efforts: [""] }] }, now = Date.now();
     if (!support.supported) return { ...this.engineEntry(id, false, placeholder, undefined, true), readAt: now };
     if ((id === "pi" || id === "omp" || id === "opencode") && workspace && !(path.isAbsolute(workspace) && await stat(workspace).then(s => s.isDirectory(), () => false))) return { ...this.engineEntry(id, available, { ...placeholder, status: "unavailable" }), readAt: now };
@@ -282,25 +281,34 @@ export class BotManager {
     await this.ensureDiscovery({ forceRefresh, registryRefreshed: true, allowStale: true });
     // This read-only catalog uses one environment for all engines. Rebuilding
     // it per entry repeats filesystem probes, including slow mounted PATHs.
-    const env = this.env, bins = this.engineBinaries(env);
+    const env = await this.engineSettings.catalogEnvironment(), bins = this.engineBinaries(env);
     const ids = Object.keys(bins) as Exclude<InstanceEngine, "custom-acp">[];
     const deepseekConfigSource = options.deepseekConfigSource ?? "web";
-    // Stagger the synchronous executable lookups over separate event-loop turns.
-    // Only their starts are sequenced; slow model queries still run concurrently.
-    let nextLookup = Promise.resolve();
+    // These three installers check PATH before trying their own locations.
+    // Look up PATH asynchronously once, then check only those locations on a miss.
+    const fallback = this.engineBinaries({ ...env, PATH: "" });
     const engines = await Promise.all(ids.map(async id => {
-      nextLookup = nextLookup.then(() => yieldToIo());
-      await nextLookup;
+      const searchFirst = (id === "pi" && !env.PI_EXECUTABLE) || (id === "omp" && !env.OMP_EXECUTABLE)
+        || (id === "opencode" && !env.OPENCODE_EXECUTABLE);
+      let command: string, resolved: string | undefined;
+      if (searchFirst && process.platform !== "win32") {
+        resolved = await findCatalogExecutable(id, env);
+        command = resolved ?? fallback[id];
+        if (!resolved && command !== id) resolved = await findCatalogExecutable(command, env);
+      } else {
+        command = bins[id];
+        resolved = await findCatalogExecutable(command, env);
+      }
       if (id === "deepseek" && options.deferDeepseek && freshEngine !== id) {
         const support = enginePlatformSupport(id);
-        const available = support.supported && !!resolveEngineExecutable(bins[id], env);
+        const available = support.supported && !!resolved;
         const entry = this.engineEntry(id, available, { choices: [{ id: "", efforts: [""] }] }, undefined, !support.supported);
         return available ? { ...entry, catalogDeferred: true as const } : entry;
       }
       const { readAt: _readAt, stale: _stale, catalogFailureReason, ...entry } = await this.readEngineCatalog(
         id, workspace,
         { refresh: freshEngine === id, deepseekConfigSource: options.deepseekConfigSource, interactiveDeepSeek: options.interactiveDeepSeek, beforeDeepSeekRetry: options.beforeDeepSeekRetry },
-        env, bins[id],
+        env, resolved ?? command, !!resolved,
       );
       return options.includeCatalogFailureReason && catalogFailureReason ? { ...entry, catalogFailureReason } : entry;
     }));

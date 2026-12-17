@@ -1,6 +1,7 @@
 import { spawn, type SpawnOptions, type ChildProcess } from "node:child_process";
 import { accessSync, constants, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { setImmediate as yieldToIo } from "node:timers/promises";
 import crossSpawn from "cross-spawn";
 
 export function executableCandidates(command: string, env: NodeJS.ProcessEnv, platform = process.platform): string[] {
@@ -16,9 +17,35 @@ export function executableCandidates(command: string, env: NodeJS.ProcessEnv, pl
 }
 
 export function resolveEngineExecutable(command: string, env: NodeJS.ProcessEnv = process.env, platform = process.platform): string | undefined {
-  return executableCandidates(command, env, platform).find(file => {
-    try { accessSync(file, platform === "win32" ? constants.F_OK : constants.X_OK); return statSync(file).isFile(); } catch { return false; }
-  });
+  return executableCandidates(command, env, platform).find(file => isExecutableFile(file, platform));
+}
+
+function isExecutableFile(file: string, platform: NodeJS.Platform): boolean {
+  try { accessSync(file, platform === "win32" ? constants.F_OK : constants.X_OK); return statSync(file).isFile(); } catch { return false; }
+}
+
+/** A cached installation can require checking the entire baseline PATH before
+ * it may be used. Let discovery drivers yield even within one such lookup. */
+export function* scanEngineExecutable(command: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Generator<void, string | undefined> {
+  let deadline = performance.now() + 12;
+  for (const file of executableCandidates(command, env, platform)) {
+    if (isExecutableFile(file, platform)) return file;
+    if (performance.now() >= deadline) {
+      yield;
+      deadline = performance.now() + 12;
+    }
+  }
+  return undefined;
+}
+
+/** Catalog lookups share the launcher's file checks and search order. */
+export async function findCatalogExecutable(command: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const scan = scanEngineExecutable(command, env, process.platform);
+  for (;;) {
+    const step = scan.next();
+    if (step.done) return step.value;
+    await yieldToIo();
+  }
 }
 
 /** The executable that would run, through symlinks, so an upgrade or a moved

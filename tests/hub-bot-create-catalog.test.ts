@@ -55,7 +55,8 @@ it("creates a Bot without reading any model list unless a check needs one", asyn
 it("uses one effective Host environment for the first New Bot catalog on an empty Hub", async () => {
   const root = await host(0);
   try {
-    const environment = vi.spyOn(HubEngineSettings.prototype, "environment");
+    const environment = vi.spyOn(HubEngineSettings.prototype, "catalogEnvironment");
+    const syncEnvironment = vi.spyOn(HubEngineSettings.prototype, "environment");
     const options = new URLSearchParams({
       includePi: "1", includeOmp: "1", includeOpenCode: "1", includeCustomAgents: "1",
       [BOT_CATALOG_DEFER_DEEPSEEK_QUERY]: "1", [BOT_CATALOG_FAILURE_REASON_QUERY]: "1", [BOT_CATALOG_WORKSPACE_METADATA_QUERY]: "1",
@@ -67,5 +68,6 @@ it("uses one effective Host environment for the first New Bot catalog on an empt
     expect(catalog.customAgents).toEqual([]);
     expect(catalog.managedPrivateWorkspaces).toEqual([]);
     expect(environment).toHaveBeenCalledTimes(1);
+    expect(syncEnvironment).not.toHaveBeenCalled();
   } finally { root.local.close(); }
 });

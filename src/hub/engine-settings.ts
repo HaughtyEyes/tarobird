@@ -16,6 +16,7 @@ import {
   engineSettingsFile,
   hostBaselineDirectories,
   hostEngineEnvironment,
+  catalogHostEnvironment,
   readEngineDiscoveryCache,
   readHostEngineSettings,
   resolveDiscoveredEngines,
@@ -86,6 +87,9 @@ export class HubEngineSettings {
 
   /** Effective Host environment combining strict manual settings, baseline PATH,
    * known manager directories, and the latest live/cached discovery snapshot. */
+  catalogEnvironment(): Promise<NodeJS.ProcessEnv> {
+    return catalogHostEnvironment(this.directory, this.base(), this.read(), this.liveDiscovery, this.stopDiscovery.signal);
+  }
   environment(): NodeJS.ProcessEnv {
     return hostEngineEnvironment(this.directory, this.base(), this.read(), { liveDiscovery: this.liveDiscovery });
   }

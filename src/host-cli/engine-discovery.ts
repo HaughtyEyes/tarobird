@@ -670,6 +670,21 @@ export function diagnoseExecutableCandidates(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): { executable: string | null; rule: DiscoveryRule | null; danglingLinks: DanglingLinkInfo[] } {
+  const scan = scanExecutableCandidates(command, taggedDirs, env, platform);
+  for (;;) {
+    const step = scan.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Keep diagnostics and PATH order identical for sync callers and cooperative
+ * discovery. Even one engine can span hundreds of mounted directories. */
+export function* scanExecutableCandidates(
+  command: string,
+  taggedDirs: readonly TaggedDirectory[],
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): Generator<void, ReturnType<typeof diagnoseExecutableCandidates>> {
   const windows = platform === "win32";
   const p = windows ? path.win32 : path.posix;
   const name = command.trim().replace(/^"(.*)"$/, "$1");
@@ -717,12 +732,17 @@ export function diagnoseExecutableCandidates(
     return { executable: null, rule: null, danglingLinks };
   }
 
+  let deadline = performance.now() + 12;
   for (const { dir, rule } of taggedDirs) {
     for (const ext of extensions) {
       const candidate = p.join(dir, name + ext);
       const status = checkFile(candidate);
       if (status === "ok") return { executable: candidate, rule, danglingLinks };
       if (typeof status === "object") danglingLinks.push({ linkPath: candidate, targetPath: status.dangling });
+      if (performance.now() >= deadline) {
+        yield;
+        deadline = performance.now() + 12;
+      }
     }
   }
   return { executable: null, rule: null, danglingLinks };
