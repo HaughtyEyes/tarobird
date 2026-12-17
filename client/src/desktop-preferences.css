@@ -134,6 +134,12 @@ dialog.preferences-dialog.desktop-preferences[open]::backdrop { background: tran
 .desktop-preferences .quota-overview-age { grid-area: age; }
 .desktop-preferences .quota-open { grid-area: open; color: var(--grey); }
 .desktop-preferences .engine-quota :is(.quota-other > h4,.quota-detail-title) { margin: 30px 0 12px; font-size: 16px; color: var(--text); }
+.desktop-preferences .engine-quota .quota-detail-title { margin-block: 20px 8px; }
+.desktop-preferences .quota-detail-title button {
+  width: 100%; justify-content: flex-start; padding: 8px 0; border: 0; background: transparent; color: inherit; font: inherit;
+}
+.desktop-preferences .quota-detail-title button:hover { background: var(--hover); }
+.quota-detail-title button[aria-expanded=true] svg { transform: rotate(90deg); }
 .quota-group { border: 1px solid var(--border); border-radius: 10px; }
 .quota-group + .quota-group { margin-top: 10px; }
 .quota-group-heading { display: flex; padding-inline: 8px; align-items: center; }

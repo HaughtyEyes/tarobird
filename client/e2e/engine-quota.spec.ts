@@ -95,9 +95,12 @@ async function fixture(page: Page, english = false, oldHost = false, extraBots: 
     }
     await page.getByRole("button", { name: text("设置"), exact: true }).filter({ visible: true }).click();
   };
-  return { text, records, hub, requests: () => quotaRequests, openSettings, async open() {
+  return { text, records, hub, requests: () => quotaRequests, openSettings, async open({ expandDetails = true } = {}) {
     await openSettings();
     await page.getByRole("navigation", { name: text("设置分类") }).getByRole("button", { name: new RegExp(`^${text("模型额度")}`) }).click();
+    if (expandDetails && !oldHost && page.viewportSize()!.width > 760) {
+      await page.getByRole("button", { name: text("账号明细"), exact: true }).click();
+    }
   }, async close() {
     expect(turns).toBe(0); expect(await hub.store.db.get("SELECT COUNT(*) AS count FROM messages")).toEqual({ count: 0 });
     for (const id of Object.keys(records)) expect(await readFile(path.join(root, id, "session.json"), "utf8")).toBe("unchanged-session");
@@ -117,6 +120,23 @@ for (const [width, english] of [[1360, false], [1360, true], [390, false], [390,
     expect(f.requests()).toBe(0);
     await entry.click();
     const panel = page.locator(".engine-quota:visible");
+    const details = panel.getByRole("button", { name: f.text("账号明细"), exact: true });
+    if (width > 760) {
+      await expect(details).toHaveAttribute("aria-expanded", "false");
+      await expect(panel.locator(".quota-card")).toHaveCount(0);
+      await expect(panel.locator(".quota-overview-row").first()).toBeVisible();
+      const before = f.requests();
+      await details.click();
+      await expect(details).toHaveAttribute("aria-expanded", "true");
+      await expect(panel.locator(".quota-card")).toHaveCount(4);
+      await details.press("Space");
+      await expect(details).toHaveAttribute("aria-expanded", "false");
+      await expect(panel.locator(".quota-card")).toHaveCount(0);
+      await details.press("Enter");
+      expect(f.requests()).toBe(before);
+    } else {
+      await expect(details).toHaveCount(0);
+    }
     await expect(panel.getByRole("region", { name: "Coding Bot · Codex", exact: true })).toBeVisible();
     // An engine this Host cannot read is listed and says so; it is not left out.
     await expect(panel.getByRole("region", { name: "Research Bot · Kimi", exact: true })).toContainText(f.text("此引擎尚未接入原生额度。"));
@@ -597,10 +617,8 @@ test("upgraded App negotiates currency balances for DeepSeek and displays Pi pro
 
     const panel = page.locator(".engine-quota:visible");
     const dsh = panel.getByRole("region", { name: "DeepSeek Bot · DeepSeek", exact: true });
-    await expect(dsh).toContainText("充值余额");
-    await expect(dsh).toContainText("42.00 CNY");
-    await expect(dsh).toContainText("赠送余额");
-    await expect(dsh).toContainText("5.25 CNY");
+    const details = panel.getByRole("button", { name: "账号明细", exact: true });
+    await expect(details).toHaveAttribute("aria-expanded", "false");
     const overview = panel.getByRole("region", { name: "全部 Bot 的额度" });
     const balance = overview.locator(".quota-group").filter({ hasText: "无百分比额度" });
     await balance.getByRole("button", { name: /^无百分比额度/ }).click();
@@ -608,6 +626,11 @@ test("upgraded App negotiates currency balances for DeepSeek and displays Pi pro
     await expect(wallet).toContainText("DeepSeek Bot");
     await expect(overview.locator(".quota-overview-pct")).toHaveCount(0);
     await wallet.click();
+    await expect(details).toHaveAttribute("aria-expanded", "true");
+    await expect(dsh).toContainText("充值余额");
+    await expect(dsh).toContainText("42.00 CNY");
+    await expect(dsh).toContainText("赠送余额");
+    await expect(dsh).toContainText("5.25 CNY");
     await expect(dsh).toBeInViewport();
     await expect(overview.getByRole("button", { name: "读取", exact: true })).toHaveCount(0);
 
@@ -751,7 +774,9 @@ test("offline Bot with cached reading keeps Refresh disabled and cached cards ap
 test("overview lists tightest quotas first and separates Bots without percentages", async ({ page }, info) => {
   const f = await fixture(page);
   try {
-    await f.open(); const panel = page.locator(".engine-quota:visible");
+    await f.open({ expandDetails: false }); const panel = page.locator(".engine-quota:visible");
+    const details = panel.getByRole("button", { name: "账号明细", exact: true });
+    await expect(details).toHaveAttribute("aria-expanded", "false");
     const overview = panel.getByRole("region", { name: "全部 Bot 的额度", exact: true });
     await expect(overview).toBeVisible();
     const rows = overview.locator("button.quota-overview-row");
@@ -774,6 +799,7 @@ test("overview lists tightest quotas first and separates Bots without percentage
       Element.prototype.scrollIntoView = function (this: Element, ...args: Parameters<Element["scrollIntoView"]>) { w.jumps.push(this.getAttribute("aria-label") ?? ""); return scroll.apply(this, args); }; });
     await overview.getByRole("button", { name: /^Codex（Coding Bot、Review Bot）：/ }).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { jumps: string[] }).jumps)).toEqual(["Review Bot · Codex"]);
+    await expect(details).toHaveAttribute("aria-expanded", "true");
     await expect(panel.getByRole("region", { name: "Review Bot · Codex", exact: true })).toBeInViewport();
     // The detail shows the number, not a sentence, and no "已用".
     const coder = panel.getByRole("region", { name: "Coding Bot · Codex", exact: true });
