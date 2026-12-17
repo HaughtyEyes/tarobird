@@ -76,7 +76,7 @@ test("operations preserves recorded totals and distinguishes unreported tokens a
     await page.route("**/api/ops", route => route.fulfill({ json: {
       hub: { uptimeSeconds: 60, memoryBytes: 1024, clients: 2 },
       instances: [
-        { id: "claude", name: "claude Bot", online: 1, status: { activeTurns: 2, queued: 1, approvals: 1, usage: null }, restart },
+        { id: "claude", name: "claude Bot", model: "test-model-medium", online: 1, status: { activeTurns: 2, queued: 1, approvals: 1, usage: null }, restart },
         { id: "kimi", name: "kimi Bot", online: 1, status: null },
         { id: "codex", name: "codex Bot", online: 0 },
       ],
@@ -91,7 +91,30 @@ test("operations preserves recorded totals and distinguishes unreported tokens a
     await bot("codex").locator(".op-toggle").click();
     await expect(bot("codex").locator(".op-restart")).toBeDisabled();
     // Retry a failed status read even while the card is collapsed, then cancel during a slow read.
+    const search = page.getByRole("button", { name: "搜索 Bot 名称或模型" });
+    await search.click();
+    const input = page.getByRole("searchbox", { name: "搜索 Bot 名称或模型" });
+    await expect(input).toBeFocused();
+    await input.fill("  MODEL-medium ");
+    await expect(page.locator(".op-toggle:visible")).toHaveCount(1);
+    await expect(bot("claude").locator(".op-identity small")).toContainText("test-model-medium");
+    await input.fill("unknown-model");
+    await expect(page.getByText("没有匹配的 Bot", { exact: true })).toBeVisible();
+    await input.fill("CoDeX Bot");
+    await expect(bot("codex").locator(".op-restart")).toBeVisible();
+    await expect(bot("claude")).toBeHidden();
+    await expect(page.locator(".op-totals strong")).toHaveText(["2", "1", "1"]);
+    // Even an invisible row must keep getting restart updates without another overview fetch.
     await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+    await input.press("Escape");
+    await expect(search).toBeFocused();
+    await expect(page.locator(".op-toggle:visible")).toHaveCount(3);
+    await search.click();
+    await expect(input).toHaveValue("");
+    await input.fill("kimi");
+    await page.evaluate(() => window.dispatchEvent(new Event("tarocub-native-back")));
+    await expect(search).toBeFocused();
+    await expect(bot("codex").locator(".op-toggle")).toHaveAttribute("aria-expanded", "true");
     await bot("claude").locator(".op-toggle").click();
     await expect(bot("claude")).toContainText("已等待 8 秒");
     await expect.poll(() => reads).toBe(3);

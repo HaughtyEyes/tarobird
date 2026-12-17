@@ -16,6 +16,7 @@ async function fixture(page: Page, run: (hub: HubServer, conversationId: string)
   const root = await mkdtemp(path.join(os.tmpdir(), "porcelain-details-"));
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve(process.env.TAROBOT_E2E_CLIENT_DIR ?? "dist") });
   try {
+    await hub.profile.update({ name: "示例主机", revision: 0 });
     await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('alpha',?,'fixture')", [botName]);
     const other = await hub.store.createConversation("owner", ["alpha"], "稍后阅读", "other");
     await hub.store.publishBotMessage("alpha", { conversationId: other.id, status: "complete", blocks: [{ type: "text", text: "保留这条未读提醒" }] });
@@ -248,13 +249,19 @@ test("forced colors keep checked controls visibly distinct", async ({ page, brow
   });
 });
 
-test("phone 运行状态 lists the Hub entries, keeps each instance in one card and keeps 44px touch targets", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: "block", reducedMotion: "reduce" });
+for (const width of [320, 390]) test(`phone Bot 运行状态 keeps compact typography and 44px touch targets (${width})`, async ({ browser }, info) => {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, serviceWorkers: "block", reducedMotion: "reduce" });
   const page = await context.newPage();
   try {
     await fixture(page, async () => {
       await page.evaluate(() => { document.documentElement.dataset.palette = "mono"; });
       await openWorkspacePage(page, "运行状态");
+      const dialog = page.getByRole("dialog", { name: "Bot 运行状态", exact: true });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator(".op-title")).toHaveText("Bot 运行状态");
+      await expect(dialog.locator(".settings-page-header h2")).toHaveCSS("font-size", "17px");
+      await expect(dialog.locator(".op-totals strong").first()).toHaveCSS("font-size", "18px");
+      await expect(dialog.locator(".op-filter h3")).toHaveCSS("font-size", "14px");
       const card = page.locator(".operation-bot").first();
       await expect(card.locator(".quick-actions")).toHaveCount(0);
       await card.locator(".op-toggle").click();
@@ -267,6 +274,8 @@ test("phone 运行状态 lists the Hub entries, keeps each instance in one card 
       });
       expect(layout).toMatchObject({ avatarBesideName: true, twoColumns: true, restartBottomRight: true, repeatedLabel: "none" });
       expect(layout.shortestTile).toBeGreaterThanOrEqual(44);
+      await expect(card.locator(".op-identity strong")).toHaveCSS("font-size", "15px");
+      await expect(card.locator(".quick-actions > button").first()).toHaveCSS("font-size", "13px");
       // Both host actions remain within a single row.
       const entries = page.locator(".operations-body>.op-links>button");
       await expect(entries).toHaveCount(2);
@@ -275,6 +284,36 @@ test("phone 运行状态 lists the Hub entries, keeps each instance in one card 
       expect(logs.height).toBeGreaterThanOrEqual(44);
       for (const pill of [page.getByRole("button", { name: "刷新状态", exact: true }), card.getByRole("button", { name: /^设置.*头像$/ })]) {
         expect(await pill.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      }
+      await page.screenshot({ path: info.outputPath(`bot-status-zh-${width}.png`) });
+      await dialog.locator(".settings-page-back").click();
+      for (const [language, navigation, me, title] of [
+        ["en", "Main navigation", "Me", "Bot status"],
+        ["ja", "メインナビゲーション", "マイページ", "Bot の稼働状況"],
+      ]) {
+        // Start each locale from the same Chinese settings controls.
+        await openSettings(page);
+        await page.locator("#language").selectOption(language);
+        await page.locator(".preferences-header .settings-back").click();
+        await page.locator(".preferences-header .settings-back").click();
+        const home = mobileHome(page);
+        await home.getByRole("navigation", { name: navigation }).getByRole("button", { name: me, exact: true }).click();
+        await home.getByRole("button", { name: title, exact: true }).click();
+        const localized = page.getByRole("dialog", { name: title, exact: true });
+        await expect(localized.locator(".op-title")).toHaveText(title);
+        expect(await localized.locator(".op-title").evaluate(node => {
+          const heading = node.parentElement!;
+          return node.getBoundingClientRect().right <= heading.getBoundingClientRect().right &&
+            heading.scrollWidth <= heading.clientWidth + 1;
+        })).toBe(true);
+        await localized.locator(".settings-page-back").click();
+        if (language === "en") {
+          await home.locator('[data-settings-entry="settings"]').click();
+          await page.locator('.settings-navigation [data-section="general"]').click();
+          await page.locator("#language").selectOption("zh");
+          await page.locator(".preferences-header .settings-back").click();
+          await page.locator(".preferences-header .settings-back").click();
+        }
       }
     });
   } finally { await context.close(); }

@@ -63,7 +63,7 @@ test('phone operations and capabilities fill the safe viewport with a persistent
     await expect(page.getByRole('button', { name: '刷新状态', exact: true })).toBeInViewport();
     await panel.locator('.settings-page-back').click();
     await expect(panel).toHaveCount(0);
-    await expect(mobileHome(page).getByRole('button', { name: '运行状态', exact: true })).toBeFocused();
+    await expect(mobileHome(page).getByRole('button', { name: 'Bot 运行状态', exact: true })).toBeFocused();
     await openWorkspacePage(page, 'Skills 与 MCP');
     await expect(page.locator('.capability-card')).toHaveCount(25);
     await fullPage(portrait);

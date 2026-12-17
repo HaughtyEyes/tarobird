@@ -7,7 +7,7 @@ import { DiagnosticsPanel } from "./DiagnosticsPanel.js";
 import { t, useLocale } from "./i18n.js";
 import { botRestartStatusSchema, type BotRestartStatus, type RestartBlocker } from "../../src/client-protocol/bot-restart.js";
 import { ENGINE_SETTINGS_REPAIR_HINT } from "../../src/client-protocol/engine-settings.js";
-import { ArrowLeft, ChartNoAxesColumn, ChevronDown, ChevronRight, FileText, Layers, Monitor, RefreshCw, RotateCw } from "lucide-react";
+import { ArrowLeft, ChartNoAxesColumn, ChevronDown, ChevronRight, FileText, Layers, Monitor, RefreshCw, RotateCw, Search, X } from "lucide-react";
 import { RuntimeHostContext } from "./RuntimeHost.js";
 import { subscribeMediaQuery } from "./global-event-hub.js";
 import { formatEngineDisplayName } from "./workspace-visuals.js";
@@ -124,12 +124,11 @@ function PhoneSummary({ status: { hub, instances } }: { status: Status }) {
       <span><strong>{counts.queued}</strong>{t("排队中")}</span>
       <span><strong className="op-approval">{counts.approvals}</strong>{t("待审批")}</span>
     </div>
-    {missing > 0 && <p className="muted">{t("未计入 {0} 个状态未知的 Bot", missing)}</p>}
     <div className="op-host">
       <Monitor size={17} aria-hidden="true"/><span>{t("已运行 {0} 分钟", Math.floor(hub.uptimeSeconds / 60))}</span>
       <span>{Math.round(hub.memoryBytes / 1024 / 1024)} MB</span><span>{t("{0} 台设备", hub.clients)}</span>
     </div>
-    <h3>{t("全部 Bot")} <span>{instances.length}</span></h3>
+    {missing > 0 && <p className="muted">{t("未计入 {0} 个状态未知的 Bot", missing)}</p>}
   </>;
 }
 
@@ -172,6 +171,20 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
   const phone = useSyncExternalStore(subscribePhone, isPhone);
   const visible = useSyncExternalStore(subscribeVisibility, pageVisible);
   const host = useContext(RuntimeHostContext) || connection.state.hostProfile?.name || connection.state.network?.host.name;
+  const [query, setQuery] = useState<string | null>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const restoreSearchFocus = useRef(false);
+  const dismissSearch = () => {
+    restoreSearchFocus.current = true;
+    setQuery(null);
+  };
+  useLayoutEffect(() => {
+    if (query === null && restoreSearchFocus.current) {
+      restoreSearchFocus.current = false;
+      searchButton.current?.focus({ preventScroll: true });
+    }
+  }, [query]);
+  useEffect(() => { setQuery(null); }, [connection, phone]);
   const [expandedId, setExpandedId] = useState(initialBot?.botId);
   const panel = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null), closeRef = useRef(close); closeRef.current = close;
   useSettingsPageViewport(body);
@@ -200,6 +213,7 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
   const [restartRequests, setRestartRequests] = useState<Record<string, LocalRestartRequest>>({});
   useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; if (panel.current) panel.current.scrollTop = 0; }, [dashboard?.botId, diagnostic?.botId]);
   const back = () => {
+    if (phone && !dashboard && !diagnostic && query !== null) { dismissSearch(); return; }
     if (busy) return;
     if (dashboard) setDashboard(undefined);
     else if (diagnostic) setDiagnostic(undefined);
@@ -261,6 +275,12 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
 
 
   const overview = phone && !dashboard && !diagnostic;
+  const needle = overview ? query?.trim().toLowerCase() : "";
+  // Filter the displayed rows only. Hidden Bots still need their restart monitor.
+  const matches = needle && status ? new Set(status.instances.filter(bot =>
+    [labels.get(bot.id), bot.name, bot.model, formatEngineDisplayName(bot.engine)]
+      .some(value => value?.toLowerCase().includes(needle))).map(bot => bot.id)) : null;
+  const title = phone ? t("Bot 运行状态") : t("运行状态");
   const logs = () => void act(async () => setResult((await connection.http<{ text: string }>("/api/ops/logs")).text));
   const audit = () => setDiagnostic({ botId: null, name: "Hub" });
   const confirmed = typeof error !== "string" && status?.instances.some(bot =>
@@ -274,7 +294,7 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
   const cards = !dashboard && !diagnostic && status?.instances.map(bot => {
     const expanded = !phone || expandedId === bot.id;
     const name = labels.get(bot.id) ?? bot.name;
-    return <article className="operation-bot" key={bot.id}>
+    return <article className="operation-bot" key={bot.id} hidden={!!matches && !matches.has(bot.id)}>
       {visible && !busy && restartInProgress(bot.restart) &&
         <RestartMonitor connection={connection} bot={bot} apply={applyRestart}/>}
       {phone ? <button type="button" className="op-toggle" aria-expanded={expanded} onClick={() => setExpandedId(expanded ? undefined : bot.id)}>
@@ -310,19 +330,37 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
     </article>;
   });
   return <div className="modal-scrim settings-page-scrim">
-    <section ref={panel} tabIndex={-1} className={`settings-panel operations-panel mobile-settings-page${overview ? " phone-ops" : ""}`} role="dialog" aria-modal="true" aria-label={t("运行状态")}>
+    <section ref={panel} tabIndex={-1} className={`settings-panel operations-panel mobile-settings-page${overview ? " phone-ops" : ""}`} role="dialog" aria-modal="true" aria-label={title}
+      onKeyDown={e => {
+        if (e.key === "Escape" && overview && query !== null && !e.nativeEvent.isComposing && e.keyCode !== 229 && !document.querySelector("dialog[open]")) {
+          e.preventDefault(); e.stopPropagation(); dismissSearch();
+        }
+      }}>
       {overview ? <header className="settings-page-header">
         <button type="button" className="icon-button settings-page-back" aria-label={t("返回")} onClick={back}><ArrowLeft size={21}/></button>
-        <h2>{t("运行状态")}{host && <span title={host}>{host}</span>}</h2>
+        <h2><span className="op-title">{title}</span>{host && <span className="op-title-host" title={host}>{host}</span>}</h2>
         <button type="button" className="icon-button" aria-label={t("刷新状态")} disabled={busy} onClick={() => void act(load)}><RefreshCw size={20}/></button>
-      </header> : <SettingsPageHeader title={t("运行状态")} closeLabel={t("关闭运行状态")} close={close} back={back}/>}
+      </header> : <SettingsPageHeader title={title} closeLabel={t("关闭运行状态")} close={close} back={back}/>}
       <div ref={body} className="operations-body">
         {dashboard ? <BotDashboard key={dashboard.botId} connection={connection} {...dashboard} back={() => setDashboard(undefined)} records={() => { setDiagnostic(dashboard); setDashboard(undefined); }}/>
           : diagnostic ? <DiagnosticsPanel key={diagnostic.botId ?? "hub"} connection={connection} {...diagnostic} back={() => setDiagnostic(undefined)}/>
           : <>
             {phone ? status && <>
               <PhoneSummary status={status}/>
-              <div className="op-list">{cards}</div>
+              <div className="op-filter">
+                {query === null ? <>
+                  <h3>{t("全部 Bot")} <span>{status.instances.length}</span></h3>
+                  <button type="button" className="icon-button" ref={searchButton} aria-label={t("搜索 Bot 名称或模型")} onClick={() => setQuery("")}><Search size={18}/></button>
+                </> : <>
+                  <input type="search" autoFocus value={query} aria-label={t("搜索 Bot 名称或模型")} placeholder={t("搜索 Bot 名称或模型")}
+                    onChange={e => setQuery(e.currentTarget.value)}/>
+                  <button type="button" className="icon-button" aria-label={t("取消")} onClick={dismissSearch}><X size={18}/></button>
+                </>}
+              </div>
+              <div className="op-list">
+                {cards}
+                {matches?.size === 0 && <p className="op-empty muted" role="status">{t("没有匹配的 Bot")}</p>}
+              </div>
               <div className="op-links">
                 <button onClick={logs} aria-label={t("查看只读日志")}><FileText size={17}/>{t("只读日志")}</button>
                 <button onClick={audit} aria-label={t("查看 Hub 审计")}><Monitor size={17}/>{t("主机审计")}</button>

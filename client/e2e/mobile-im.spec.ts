@@ -370,8 +370,8 @@ test('mobile host switching keeps same-ID chats and drafts separate; search and 
       const selector = home(page).locator('.mh-cell[aria-pressed]').filter({has:page.getByText(computer, {exact:true})});
       await selector.click();
       await expect(selector).toHaveAttribute('aria-pressed', 'true');
-      await home(page).getByRole('button', {name:'运行状态', exact:true}).click();
-      const operations = page.getByRole('dialog', {name:'运行状态', exact:true});
+      await home(page).getByRole('button', {name:'Bot 运行状态', exact:true}).click();
+      const operations = page.getByRole('dialog', {name:'Bot 运行状态', exact:true});
       await expect(operations).toContainText(ownBot);
       await expect(operations).not.toContainText(otherBot);
       await operations.getByRole('button', {name:'返回', exact:true}).click();
