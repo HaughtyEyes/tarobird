@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
   KEYBOARD_SHORTCUTS_STORAGE_KEY,
   SCREEN_EMERGENCY_STOP_BINDING,
+  SHORTCUT_DEFINITIONS,
   findGlobalFallbackConflict,
   findShortcutConflict,
   formatShortcut,
@@ -17,6 +18,7 @@ import {
   retryGlobalShortcutRegistration,
   shortcutAriaKey,
   shortcutFromKeyboardEvent,
+  supportsDesktopQuickShortcuts,
   syncDesktopGlobalShortcutsOnBoot,
   toDesktopAccelerator,
   updateKeyboardShortcut,
@@ -37,6 +39,21 @@ function installMemoryStorage() {
   return storage;
 }
 
+function installDesktopShortcutWindow(platform: "darwin" | "win32" | "linux") {
+  const invoke = vi.fn(async () => null);
+  vi.stubGlobal("window", {
+    tarobotDesktop: {
+      version: 1,
+      engine: "electron",
+      platform,
+      invoke,
+      openSocket: vi.fn(),
+      on: vi.fn(),
+    },
+  });
+  return invoke;
+}
+
 describe("keyboard-shortcuts (#191)", () => {
   beforeEach(() => {
     installMemoryStorage();
@@ -52,6 +69,107 @@ describe("keyboard-shortcuts (#191)", () => {
     if (typeof globalThis.window !== "undefined") {
       delete (globalThis.window as unknown as Record<string, unknown>).__tarobotGlobalShortcutUpdate;
     }
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["darwin", "win32"] as const)("defines unique app-only quick shortcuts for %s (#1036)", platform => {
+    installDesktopShortcutWindow(platform);
+    const isMac = platform === "darwin";
+    expect(supportsDesktopQuickShortcuts()).toBe(true);
+    const definitions = SHORTCUT_DEFINITIONS.filter(def => def.desktopOnly);
+    expect(definitions.map(({ id, defaultBinding, scope }) => [id, defaultBinding, scope])).toEqual([
+      ["focus_sidebar_search", "Mod+K", "app"],
+      ["new_conversation", "Mod+N", "app"],
+      ["choose_model", "Mod+Shift+M", "app"],
+      ["choose_host", "Mod+Shift+H", "app"],
+      ["open_teamwork", "Mod+Shift+J", "app"],
+    ]);
+    for (const { id, defaultBinding } of definitions) {
+      expect(validateShortcutBinding(defaultBinding, isMac)).toEqual({ ok: true, binding: defaultBinding });
+      expect(findShortcutConflict(id, defaultBinding, DEFAULT_KEYBOARD_SHORTCUTS, isMac)).toBeNull();
+    }
+  });
+
+  it("preserves Windows overrides for existing actions and disables only the occupied defaults (#1036)", async () => {
+    const invoke = installDesktopShortcutWindow("win32");
+    const legacyOverrides = {
+      voice_message: "Ctrl+K",
+      toggle_side: "Ctrl+N",
+      search_conversation: "Ctrl+Shift+M",
+      show_app: "Ctrl+Shift+H",
+    };
+    const stored = JSON.stringify(legacyOverrides);
+    localStorage.setItem(KEYBOARD_SHORTCUTS_STORAGE_KEY, stored);
+
+    expect(reloadKeyboardShortcutsFromStorage()).toEqual({
+      voice_message: "Mod+K",
+      toggle_side: "Mod+N",
+      search_conversation: "Mod+Shift+M",
+      show_app: "Mod+Shift+H",
+      focus_sidebar_search: null,
+      new_conversation: null,
+      choose_model: null,
+      choose_host: null,
+      open_teamwork: "Mod+Shift+J",
+    });
+    expect(localStorage.getItem(KEYBOARD_SHORTCUTS_STORAGE_KEY)).toBe(stored);
+    await syncDesktopGlobalShortcutsOnBoot();
+    expect(invoke).toHaveBeenCalledWith("desktop_set_global_shortcut", {
+      action: "show_app", accelerator: "CommandOrControl+Shift+H",
+    });
+    expect(getGlobalShortcutRuntimeState().activeBinding).toBe("Mod+Shift+H");
+    const key = { key: "k", code: "KeyK", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, isComposing: false, keyCode: 75 };
+    expect(matchesShortcut(key, getKeyboardShortcuts().voice_message, false)).toBe(true);
+    expect(matchesShortcut(key, getKeyboardShortcuts().focus_sidebar_search, false)).toBe(false);
+
+    expect(await updateKeyboardShortcut("focus_sidebar_search", "Ctrl+W", false)).toEqual({ ok: false, reason: "reserved" });
+    expect(await updateKeyboardShortcut("focus_sidebar_search", "Ctrl+Shift+J", false))
+      .toEqual({ ok: false, reason: "conflict", conflictWith: "open_teamwork" });
+    expect((await updateKeyboardShortcut("focus_sidebar_search", "Alt+K", false)).ok).toBe(true);
+    expect(await resetKeyboardShortcut("focus_sidebar_search"))
+      .toEqual({ ok: false, reason: "conflict", conflictWith: "voice_message" });
+    expect(reloadKeyboardShortcutsFromStorage().focus_sidebar_search).toBe("Alt+K");
+    expect((await resetKeyboardShortcut("toggle_side")).ok).toBe(true);
+    expect(getKeyboardShortcuts().new_conversation).toBe("Mod+N");
+    expect(JSON.parse(localStorage.getItem(KEYBOARD_SHORTCUTS_STORAGE_KEY)!)).toEqual({
+      voice_message: "Mod+K", search_conversation: "Mod+Shift+M", show_app: "Mod+Shift+H", focus_sidebar_search: "Alt+K",
+    });
+
+    expect(await resetAllKeyboardShortcuts()).toEqual({ ok: true, shortcuts: DEFAULT_KEYBOARD_SHORTCUTS });
+    expect(reloadKeyboardShortcutsFromStorage()).toEqual(DEFAULT_KEYBOARD_SHORTCUTS);
+    expect(localStorage.getItem(KEYBOARD_SHORTCUTS_STORAGE_KEY)).toBeNull();
+  });
+
+  it("preserves Mac custom bindings that use the same physical letter with different modifiers (#1036)", async () => {
+    installDesktopShortcutWindow("darwin");
+    localStorage.setItem(KEYBOARD_SHORTCUTS_STORAGE_KEY, JSON.stringify({
+      voice_message: "Ctrl+K",
+      search_conversation: "Mod+Shift+J",
+    }));
+
+    expect(reloadKeyboardShortcutsFromStorage()).toMatchObject({
+      voice_message: "Ctrl+K",
+      search_conversation: "Mod+Shift+J",
+      focus_sidebar_search: "Mod+K",
+      open_teamwork: null,
+    });
+    expect(await updateKeyboardShortcut("show_app", "Mod+K"))
+      .toEqual({ ok: false, reason: "conflict", conflictWith: "focus_sidebar_search" });
+    expect((await resetKeyboardShortcut("search_conversation")).ok).toBe(true);
+    expect(getKeyboardShortcuts().open_teamwork).toBe("Mod+Shift+J");
+    expect(JSON.parse(localStorage.getItem(KEYBOARD_SHORTCUTS_STORAGE_KEY)!)).toEqual({ voice_message: "Ctrl+K" });
+  });
+
+  it("allows existing shortcut actions on Linux and the browser to use the new desktop default keys (#1036)", async () => {
+    installDesktopShortcutWindow("linux");
+    expect(supportsDesktopQuickShortcuts()).toBe(false);
+    expect((await updateKeyboardShortcut("toggle_side", "Mod+N")).ok).toBe(true);
+    vi.stubGlobal("window", {});
+    expect(supportsDesktopQuickShortcuts()).toBe(false);
+    expect((await updateKeyboardShortcut("search_conversation", "Mod+K")).ok).toBe(true);
+    expect(reloadKeyboardShortcutsFromStorage()).toMatchObject({
+      toggle_side: "Mod+N", search_conversation: "Mod+K", new_conversation: null, focus_sidebar_search: null,
+    });
   });
 
   it("reads shortcuts restored by desktop migration before registering the global shortcut once", async () => {

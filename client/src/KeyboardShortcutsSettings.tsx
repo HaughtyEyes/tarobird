@@ -7,12 +7,14 @@ import {
   SCREEN_EMERGENCY_STOP_BINDING,
   SHORTCUT_DEFINITIONS,
   findGlobalFallbackConflict,
+  findShortcutConflict,
   formatShortcut,
   isMacKeyboard,
   resetAllKeyboardShortcuts,
   resetKeyboardShortcut,
   retryGlobalShortcutRegistration,
   shortcutFromKeyboardEvent,
+  supportsDesktopQuickShortcuts,
   updateKeyboardShortcut,
   useGlobalShortcutRuntimeState,
   useKeyboardShortcuts,
@@ -85,11 +87,12 @@ function renderFeedback(feedback: FeedbackState, isMac: boolean): string {
 }
 
 export function KeyboardShortcutsSettings({ active }: { active: boolean }) {
-  useLocale();
+  const locale = useLocale();
   const shortcuts = useKeyboardShortcuts();
   const globalRuntime = useGlobalShortcutRuntimeState();
   const isMac = isMacKeyboard();
   const desktopShell = isDesktop();
+  const desktopQuickShortcuts = supportsDesktopQuickShortcuts();
   const [query, setQuery] = useState("");
   const [capturing, setCapturing] = useState<ShortcutId | null>(null);
   const [saving, setSaving] = useState(false);
@@ -108,14 +111,15 @@ export function KeyboardShortcutsSettings({ active }: { active: boolean }) {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return SHORTCUT_DEFINITIONS;
     return SHORTCUT_DEFINITIONS.filter((def) => {
+      if (def.desktopOnly && !desktopQuickShortcuts) return false;
+      if (!q) return true;
       const label = shortcutLabel(def).toLowerCase();
       const desc = t(def.descriptionKey).toLowerCase();
-      const bindingText = formatShortcut(shortcuts[def.id], isMac).toLowerCase();
+      const bindingText = formatShortcut(shortcuts[def.id] ?? def.defaultBinding, isMac).toLowerCase();
       return label.includes(q) || desc.includes(q) || bindingText.includes(q);
     });
-  }, [query, shortcuts, isMac]);
+  }, [desktopQuickShortcuts, query, shortcuts, isMac, locale]);
 
   const handleCaptureKey = (event: ReactKeyboardEvent<HTMLButtonElement>, id: ShortcutId) => {
     if (!active || capturing !== id) return;
@@ -264,6 +268,10 @@ export function KeyboardShortcutsSettings({ active }: { active: boolean }) {
           const savedBinding = shortcuts[def.id];
           const isGlobalFailed = def.id === "show_app" && globalRuntime.status === "failed";
           const isFallbackOverlap = def.id === fallbackConflictId && globalRuntime.status === "failed" && !!globalRuntime.activeBinding;
+          const defaultConflictId = savedBinding === null
+            ? findShortcutConflict(def.id, def.defaultBinding, shortcuts, isMac)
+            : null;
+          const defaultConflict = SHORTCUT_DEFINITIONS.find((item) => item.id === defaultConflictId);
           const displayedBinding = def.id === "show_app" && globalRuntime.status !== "idle"
             ? globalRuntime.activeBinding
             : savedBinding;
@@ -285,6 +293,11 @@ export function KeyboardShortcutsSettings({ active }: { active: boolean }) {
                   </span>
                 </div>
                 <small>{t(def.descriptionKey)}</small>
+                {defaultConflict && (
+                  <small className="shortcut-web-hint">
+                    {t("默认快捷键 {0} 已被「{1}」使用。你可以为此操作设置其他快捷键。", formatShortcut(def.defaultBinding, isMac), shortcutLabel(defaultConflict))}
+                  </small>
+                )}
                 {def.scope === "global" && !desktopShell && !isGlobalFailed && (
                   <small className="shortcut-web-hint">{t("此项全局生效需要桌面客户端，当前修改仍会保存在本机。")}</small>
                 )}
@@ -292,9 +305,9 @@ export function KeyboardShortcutsSettings({ active }: { active: boolean }) {
                   <small className="error-text shortcut-registration-alert" role="alert">
                     {globalRuntime.activeBinding
                       ? (fallbackConflictDef
-                        ? t("未能注册已保存的全局快捷键 {0}，当前回退生效的 {1} 与「{2}」重叠；请点击重试注册，或修改/恢复任一方快捷键。", formatShortcut(globalRuntime.failedBinding ?? savedBinding, isMac), formatShortcut(globalRuntime.activeBinding, isMac), shortcutLabel(fallbackConflictDef))
-                        : t("未能注册已保存的全局快捷键 {0}，当前仍生效 {1}。", formatShortcut(globalRuntime.failedBinding ?? savedBinding, isMac), formatShortcut(globalRuntime.activeBinding, isMac)))
-                      : t("系统未能注册全局快捷键 {0}，当前未启用全局唤出。", formatShortcut(globalRuntime.failedBinding ?? savedBinding, isMac))}
+                        ? t("未能注册已保存的全局快捷键 {0}，当前回退生效的 {1} 与「{2}」重叠；请点击重试注册，或修改/恢复任一方快捷键。", formatShortcut(globalRuntime.failedBinding ?? shortcuts.show_app, isMac), formatShortcut(globalRuntime.activeBinding, isMac), shortcutLabel(fallbackConflictDef))
+                        : t("未能注册已保存的全局快捷键 {0}，当前仍生效 {1}。", formatShortcut(globalRuntime.failedBinding ?? shortcuts.show_app, isMac), formatShortcut(globalRuntime.activeBinding, isMac)))
+                      : t("系统未能注册全局快捷键 {0}，当前未启用全局唤出。", formatShortcut(globalRuntime.failedBinding ?? shortcuts.show_app, isMac))}
                   </small>
                 )}
                 {isFallbackOverlap && globalRuntime.activeBinding && (
@@ -312,6 +325,10 @@ export function KeyboardShortcutsSettings({ active }: { active: boolean }) {
                 ) : displayedBinding ? (
                   <kbd className="shortcut-kbd" aria-label={t("当前快捷键：{0}", formatShortcut(displayedBinding, isMac))}>
                     {formatShortcut(displayedBinding, isMac)}
+                  </kbd>
+                ) : def.desktopOnly ? (
+                  <kbd className="shortcut-kbd is-unregistered" aria-label={t("当前快捷键：{0}", t("未设置"))}>
+                    {t("未设置")}
                   </kbd>
                 ) : (
                   <kbd className="shortcut-kbd is-unregistered" aria-label={t("当前快捷键：未注册")}>
