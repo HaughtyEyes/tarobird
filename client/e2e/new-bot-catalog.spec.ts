@@ -44,16 +44,16 @@ test("new Bot catalog failures name their cause and recover without reopening", 
     await expect(page.getByRole("combobox", { name: "引擎", exact: true })).toHaveValue("codex");
     await expect(page.getByRole("status").filter({ hasText: "正在读取可用引擎…" })).toHaveCount(0);
     // A Hub without the endpoint still gets the upgrade explanation, without a retry loop.
-    await page.getByRole("button", { name: "关闭新建对话", exact: true }).click();
+    await page.getByRole("button", { name: "返回", exact: true }).click();
     mode = "missing"; await openNewBot(page);
     const missing = page.getByRole("alert").filter({ hasText: "此 Hub 暂未启用 Bot 创建，请更新 Hub 后重试。" });
     await expect(missing).toBeVisible();
     await expect(missing.getByRole("button", { name: "重新读取", exact: true })).toHaveCount(0);
-    await page.getByRole("button", { name: "关闭新建对话", exact: true }).click();
+    await page.getByRole("button", { name: "返回", exact: true }).click();
     mode = "host"; await openNewBot(page);
     await expect(missing).toBeVisible();
     await expect(missing.getByRole("button", { name: "重新读取", exact: true })).toHaveCount(0);
-    await page.getByRole("button", { name: "关闭新建对话", exact: true }).click();
+    await page.getByRole("button", { name: "返回", exact: true }).click();
     mode = "pass"; catalog.engines[0]!.available = false; await openNewBot(page);
     await expect(page.getByRole("alert").filter({ hasText: "此主机尚未检测到支持的 AI CLI。" })).toBeInViewport();
     await expect(page.getByRole("button", { name: "仅创建", exact: true })).toBeDisabled();

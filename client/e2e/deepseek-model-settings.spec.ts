@@ -202,7 +202,7 @@ for (const width of [1360, 390, 320]) for (const english of [false, true]) test(
     await page.getByRole("button", { name: f.text(width <= 760 ? "仅创建" : "创建 Bot"), exact: true }).click();
     await expect.poll(() => f.creates.length).toBe(1); expect(f.creates[0]).toMatchObject({ engine: "deepseek", model: choices[3]!.id, effort: "off" });
     await expect(page.getByRole("alert").filter({ hasText: f.text("所选模型已不在主机目录中。请重新读取并选择可用模型；已保存的设置不会被清除。") })).toBeVisible();
-    await page.getByRole("button", { name: f.text("关闭新建对话"), exact: true }).click();
+    await page.getByRole("button", { name: f.text(width <= 760 ? "返回" : "关闭新建对话"), exact: true }).click();
     await openModel(page, f);
     const existing = page.getByLabel(f.text("选择模型"), { exact: true }), levels = page.getByLabel(f.text("模型思考强度"), { exact: true });
     await expect(existing).toHaveValue("alpha/org/shared"); await expect(levels).toHaveValue("high");
@@ -512,7 +512,7 @@ for (const width of [1360, 390]) test(`DeepSeek source in create and edit · ${w
     await page.getByLabel("Bot 名称", { exact: true }).fill("Desktop fixture");
     await page.getByRole("button", { name: width <= 760 ? "仅创建" : "创建 Bot", exact: true }).click();
     await expect.poll(() => f.creates).toContainEqual(expect.objectContaining({ deepseekConfigSource: "desktop", model: "desktop/desktop/model" }));
-    await page.getByRole("button", { name: "关闭新建对话", exact: true }).click();
+    await page.getByRole("button", { name: width <= 760 ? "返回" : "关闭新建对话", exact: true }).click();
 
     await page.locator(width <= 760 ? ".mobile-home:visible .mh-row" : ".conversation-row")
       .filter({ has: page.getByText("DeepSeek model fixture", { exact: true }) }).click();

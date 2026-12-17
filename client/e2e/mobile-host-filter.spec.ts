@@ -385,7 +385,7 @@ for (const entry of ['manual direct picker', 'group picker'] as const) {
     const form = page.getByRole('dialog', { name: title, exact: true });
     if (entry === 'group picker') await expect(form).toContainText('Fixture Alpha');
     else await expect(form.locator('select.phone-creation-host option:checked')).toHaveText('Fixture Alpha');
-    await form.getByRole('button', { name: '关闭新建对话', exact: true }).click();
+    await form.getByRole('button', { name: entry === 'group picker' ? '关闭新建对话' : '返回', exact: true }).click();
     await expect(form).toHaveCount(0);
     await nav().getByRole('button', { name: /^消息/ }).click();
     await expectSelectedHost(page, 'Fixture Bravo');
@@ -458,7 +458,7 @@ creationTest('phone stays on the filtered list after cancelling creation on a Ho
   const select = form.locator('select.phone-creation-host');
   await select.selectOption({ label: 'Fixture Alpha' });
   await expect(select.locator('option:checked')).toHaveText('Fixture Alpha');
-  await form.getByRole('button', { name: '关闭新建对话', exact: true }).click();
+  await form.getByRole('button', { name: '返回', exact: true }).click();
   await expect(home(page)).toBeVisible();
   await expect(workspace.locator('.conversation-header')).toBeHidden();
   await nav().getByRole('button', { name: /^消息/ }).click();

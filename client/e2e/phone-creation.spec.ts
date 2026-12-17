@@ -37,6 +37,16 @@ async function openCreation(page: Page, title: string) {
   await expect(dialog).toBeVisible();
   await expect(host).toBeVisible();
   await expect(host).toHaveAccessibleName("运行主机");
+  await expect(dialog.getByRole("button", { name: "返回", exact: true })).toBeInViewport();
+  await expect.poll(() => dialog.evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    return [bounds.left, bounds.top, bounds.right - innerWidth, bounds.bottom - innerHeight].every(offset => Math.abs(offset) <= 1)
+      && node.scrollWidth <= node.clientWidth + 1 && getComputedStyle(node, "::before").content === "none";
+  })).toBe(true);
+  const textSizes = await dialog.evaluate(node => [...new Set(Array.from(
+    node.querySelectorAll("h2, h3, label, legend, p, select, input, strong, small, summary, button, .phone-creation-control span"),
+  ).filter(el => el.getClientRects().length && !el.matches("input[type=checkbox]")).map(el => getComputedStyle(el).fontSize))]);
+  expect(textSizes).toEqual(["16px"]);
   return { dialog, host };
 }
 
@@ -176,7 +186,7 @@ test("phone creation keeps host, Bot and workspace on the same page", async ({ p
       await expect(workspace("Bot 自带工作区")).toHaveAttribute("aria-pressed", "true");
       await expect(dialog.getByRole("button", { name: "仅创建", exact: true })).toBeEnabled();
       await expect(dialog.getByRole("button", { name: "创建并对话", exact: true })).toBeEnabled();
-      await dialog.getByRole("button", { name: "关闭新建对话", exact: true }).click();
+      await dialog.getByRole("button", { name: "返回", exact: true }).click();
       await expect(dialog).toHaveCount(0);
       await expect(active).toHaveAttribute("data-active-host", hostA.id);
       expect(writes).toEqual([]);
@@ -239,6 +249,8 @@ test("phone shortcuts reuse the same request after a lost reply and never send a
     await expect(composer).toBeVisible();
     await expect(composer).toHaveValue("");
     await expect(composer).toBeFocused();
+    await expect(page.locator(".direct-empty")).toBeVisible();
+    await expect(page.locator(".direct-empty-actions")).toHaveCount(0);
     expect(chats).toHaveLength(2);
     expect(chats[1]).toEqual(chats[0]);
     await active.getByRole("button", { name: "打开会话列表", exact: true }).click();
