@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState, type RefObject } from "react";
-import { Copy, Forward, MessageSquare, TextSelect, ListChecks, Trash2 } from "lucide-react";
+import { Copy, Forward, Reply, TextSelect, ListChecks, Trash2 } from "lucide-react";
 import type { Message } from "../../src/client-protocol/index.js";
 import { messageActionTarget } from "./message-action-target.js";
 import { DesktopMenu } from "./DesktopMenu.js";
@@ -71,15 +71,14 @@ export function MessageContextMenu({ root, scope, enabled, messages, quoteBlocke
   if (!target || !message) return null;
   const forwardReady = ["complete", "error"].includes(message.status);
   const copyText = (text: string, html?: string) => { trigger.current?.focus({ preventScroll: true }); copy(text, html); };
-  return <DesktopMenu id={id} label={t("消息操作")} open point={target.point} placement="down-start" trigger={trigger} close={() => setTarget(undefined)} restoreFocusOnSelect={false}>
-    <button type="button" role="menuitem" disabled={quoteBlocked} title={quoteBlocked ? t("对话已归档，恢复后可引用") : undefined} onClick={() => quote(message)}><MessageSquare size={16}/>{t("回复")}</button>
+  return <DesktopMenu className="message-context-menu" id={id} label={t("消息操作")} open point={target.point} placement="down-start" trigger={trigger} close={() => setTarget(undefined)} restoreFocusOnSelect={false}>
+    <button type="button" role="menuitem" disabled={quoteBlocked} title={quoteBlocked ? t("对话已归档，恢复后可引用") : undefined} onClick={() => quote(message)}><Reply size={16}/>{t("回复")}</button>
     <button type="button" role="menuitem" disabled={!forwardReady} title={!forwardReady ? t("生成完成后可转发") : undefined} onClick={() => { trigger.current?.focus({ preventScroll: true }); forward(message, trigger.current); }}><Forward size={16}/>{t("转发")}</button>
-    <hr/>
     <button type="button" role="menuitem" onClick={() => { trigger.current?.focus({ preventScroll: true }); copyMessage(message); }}><Copy size={16}/>{t("复制消息")}</button>
     {target.selection && <button type="button" role="menuitem" onClick={() => copyText(target.selection!.text, target.selection!.html)}><TextSelect size={16}/>{t("复制所选文本")}</button>}
     <HistoryMessageMenu actions={historyActions?.(message)} trigger={() => trigger.current}/>
-    <hr/>
     <button type="button" role="menuitem" disabled={!deletionAvailable} aria-describedby={!deletionAvailable ? `${id}-deletion-unavailable` : undefined} title={!deletionAvailable ? t("请更新主机后使用消息删除。") : undefined} onClick={() => select(message, trigger.current)}><ListChecks size={16}/>{t("多选消息")}</button>
+    <hr/>
     <button type="button" role="menuitem" className="message-delete-action text-danger" disabled={!deletionAvailable} aria-describedby={!deletionAvailable ? `${id}-deletion-unavailable` : undefined} title={!deletionAvailable ? t("请更新主机后使用消息删除。") : undefined} onClick={() => remove(message, trigger.current)}><Trash2 size={16}/>{t("删除消息")}</button>
     {!deletionAvailable && <p id={`${id}-deletion-unavailable`} className="muted">{t("请更新主机后使用消息删除。")}</p>}
   </DesktopMenu>;
