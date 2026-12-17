@@ -87,7 +87,8 @@ for (const retireDuringSend of [false, true]) test(retireDuringSend
     await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
     await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
     await waitForClientOnline(page); await selectConversation(page, conversation.title);
-    await expect(page.locator(".composer-hint")).toHaveText("发送后由 CLI 适时读入");
+    await expect(page.getByRole("radio", { name: /^(补充当前|补充)$/ })).toBeChecked();
+    await expect(page.locator(".composer-hint")).toBeEmpty();
     const opener = async () => (await broker.list({ userId: "owner", conversationId: conversation.id, validate: async () => {} }))
       .find(window => window.capabilities.includes("design.open.v1") && confirmedWindows.has(window.windowId));
     await expect.poll(opener).toBeTruthy();
