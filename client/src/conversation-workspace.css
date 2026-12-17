@@ -1458,6 +1458,17 @@
   color: var(--muted);
   background: color-mix(in srgb, var(--surface) 40%, var(--bg));
 }
+.workspace-list > .workspace-queue-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: start;
+  border-radius: 0;
+}
+.workspace-list > .workspace-queue-toggle:hover { background: var(--hover); color: var(--text); }
+.workspace-list > .workspace-queue-toggle:focus-visible { outline-offset: -3px; }
 .workspace-waiting-section .workspace-list {
   border-color: color-mix(in srgb, var(--orange) 52%, var(--border));
   background: color-mix(in srgb, var(--orange) 8%, var(--bg));

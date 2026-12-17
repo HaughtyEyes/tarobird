@@ -359,6 +359,49 @@ test("when the names cannot be read, the saved totals stand in, still green and 
   } finally { await done(); }
 });
 
+test("workspace expands the full prompt queue in order and resets the preview after draining or switching", async ({ browser }) => {
+  const { page, f, open, done } = await ready(browser, "zh", 1280);
+  try {
+    const enqueue = async (n: number) => (await f.hub.store.sendMessage("owner", {
+      conversationId: f.ids.main, clientMsgId: `queue-preview-${n}`, text: `测试请求 ${n}`, attachments: [], mentions: ["bot_arch"], previewUrl: null,
+    })).message;
+    const ids: string[] = [];
+    for (let n = 1; n <= 7; n++) ids.push((await enqueue(n)).id);
+    await open();
+    const live = rail(page).getByRole("region", { name: "任务", exact: true });
+    const titles = live.locator(".workspace-queue-row .workspace-item-title");
+    const show = live.getByRole("button", { name: "另有 5 条排队消息", exact: true });
+    await expect(show).toHaveAttribute("aria-expanded", "false");
+    await expect(titles).toHaveText(["测试请求 1", "测试请求 2"]);
+    await show.click();
+    const hide = live.getByRole("button", { name: "收起列表", exact: true });
+    await expect(hide).toHaveAttribute("aria-expanded", "true");
+    await expect(titles).toHaveText(ids.map((_, i) => `测试请求 ${i + 1}`));
+    await expect(live.locator(".workspace-queue-row .workspace-item-meta").last()).toHaveText("队列第 7 位");
+    await hide.press("Enter");
+    await expect(titles).toHaveCount(2);
+    await show.press("Space");
+
+    await f.hub.store.db.run("UPDATE deliveries SET status='accepted' WHERE message_id=?", [ids[0]!]);
+    await expect(titles).toHaveCount(6, { timeout: 10_000 });
+    await expect(titles.first()).toHaveText("测试请求 2");
+    await expect(live.locator(".workspace-queue-row .workspace-item-meta").first()).toHaveText("队列第 1 位");
+    await openConv(page, "空白对话");
+    await expect(titles).toHaveCount(0);
+    await openConv(page, f.mainTitle);
+    await open();
+    await expect(titles).toHaveCount(2);
+    await live.getByRole("button", { name: /另有 4 条排队消息/ }).click();
+    await expect(titles).toHaveCount(6);
+    for (const id of ids.slice(1, 5)) await f.hub.store.db.run("UPDATE deliveries SET status='accepted' WHERE message_id=?", [id]);
+    await expect(titles).toHaveText(["测试请求 6", "测试请求 7"], { timeout: 10_000 });
+    await expect(live.locator(".workspace-queue-toggle")).toHaveCount(0);
+    await enqueue(8);
+    await expect(live.getByRole("button", { name: /另有 1 条排队消息/ })).toBeVisible({ timeout: 10_000 });
+    await expect(titles).toHaveCount(2);
+  } finally { await done(); }
+});
+
 test("Replying row names the answered message, avoids duplicate queue rows, advances when done, and lists each replying Bot in a group", async ({ browser }) => {
   const { page, f, open, done } = await ready(browser, "zh", 1440);
   try {
