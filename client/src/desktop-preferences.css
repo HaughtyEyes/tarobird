@@ -45,6 +45,11 @@ dialog.preferences-dialog.desktop-preferences[open]::backdrop { background: tran
 .desktop-preferences .settings-navigation strong {
   font-size: 14px; line-height: 20px; font-weight: 450;
 }
+/* Proportional kana keep longer Japanese labels on one line when the font supports them. */
+.desktop-preferences:lang(ja) :is(.settings-return, .settings-navigation > button) {
+  padding-inline: 9px 6px; gap: 8px;
+}
+.desktop-preferences:lang(ja) .settings-navigation strong { font-feature-settings: "palt"; }
 /* Use section IDs so optional categories cannot move a divider onto another row. */
 .desktop-preferences .settings-navigation > button:is([data-section=engines], [data-section=workbench], [data-section=voice], [data-section=about]) {
   margin-top: 21px;
