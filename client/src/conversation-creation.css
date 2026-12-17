@@ -104,8 +104,6 @@
    within the label without reducing the type or the help target. */
 .phone-creation-page.bot-setup .new-bot-role > .dispatcher-role-row { flex-wrap: nowrap; }
 .phone-creation-page .dispatcher-role-row > .collaboration-check { overflow-wrap: anywhere; }
-.phone-creation-page.bot-setup .new-bot-role > .dispatcher-role-row > .dispatcher-role-meta { flex-shrink: 1; min-width: 0; }
-.phone-creation-page .new-bot-role .new-bot-experimental-badge { flex-shrink: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .phone-creation-page.bot-setup .new-bot-heading { color: var(--text); letter-spacing: normal; }
 .phone-creation-page.bot-setup .new-bot-block + .new-bot-block { margin-top: 20px; }
 
