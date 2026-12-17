@@ -104,11 +104,11 @@
   .mobile-home .mh-offline-dot { display:grid; place-items:center; flex:none; width:44px; height:44px; margin-block:-6px; margin-left:2px; padding:0; border:0; border-radius:50%; background:transparent; }
   .mobile-home .mh-offline-dot > i { width:8px; height:8px; border-radius:50%; background:#f59e0b; box-shadow:0 0 0 2px var(--bg); }
   .mobile-home .mh-heading:has(> .mh-offline-dot) { display:flex; flex-wrap:wrap; align-items:center; }
-  .mobile-home .mh-heading:has(> .mh-host-switch):has(> .mh-offline-dot) { flex-wrap:nowrap; }
-  .mobile-home .mh-heading:has(> .mh-offline-dot) > :is(.mh-title, .mh-host-switch) { flex:0 1 auto; min-width:0; }
+  .mobile-home .mh-heading:has(> .mh-view-title):has(> .mh-offline-dot) { flex-wrap:nowrap; }
+  .mobile-home .mh-heading:has(> .mh-offline-dot) > .mh-title { flex:0 1 auto; min-width:0; }
   .mobile-home .mh-heading:has(> .mh-offline-dot) > .mh-scope-host { flex-basis:100%; }
 
-  /* Header: a large title, create menu, recessed search, segmented filters.
+  /* Header: view selector, Host switch, search, create menu and filters.
      No hairline under it: the title's weight separates it from the list. */
 
   .mobile-home .mh-header {
@@ -141,17 +141,9 @@
 
   .mobile-home .mh-title-actions { display: contents; }
 
-  /* Keep the complete heading on the first line. Move the tools as a group
-     when the title and the full-size tap targets cannot share that line. */
-  .mobile-home .mh-titlebar[data-host-filtered] { flex-wrap: wrap; row-gap: 0; }
-  .mobile-home .mh-titlebar[data-host-filtered] .mh-heading { flex: 1 1 max-content; max-width: 100%; }
-  .mobile-home .mh-titlebar[data-host-filtered] .mh-title-actions {
-    display: flex;
-    align-items: center;
-    flex: none;
-    gap: inherit;
-    margin-inline-start: auto;
-  }
+  .mobile-home .mh-titlebar[data-inbox] { gap: 2px; }
+  .mobile-home .mh-titlebar[data-inbox] .mh-heading { flex: 1 0 auto; }
+  .mobile-home[data-overview] .mh-titlebar[data-inbox] .mh-heading { flex: 1 1 auto; }
 
   .mobile-home .mh-titlebar[data-scoped] .mh-title { font-size: 20px; }
 
@@ -177,139 +169,101 @@
     letter-spacing: -0.02em;
   }
 
-  .mobile-home .mh-host-switch {
-    position: relative;
-    max-width: 100%;
-    min-width: 0;
-  }
-
-  .mobile-home .mh-title-has-host {
+  .mobile-home .mh-heading .mh-view-title {
     display: flex;
     align-items: center;
     overflow: visible;
   }
 
-  /* The trigger is pulled left so its tap area starts at the title's edge.
-     Give that width back in max-width: otherwise a heading sized to its own
-     max-content (data-host-filtered) is narrower than the trigger and the
-     Host name gets clipped when the title row is exactly full. */
-  .mobile-home .mh-host-trigger {
-    --mh-host-trigger-pull: 6px;
-    display: inline-flex;
+  .mobile-home :is(.mh-view-switch, .mh-host-switch) { position: relative; }
+  .mobile-home .mh-host-switch { flex: 0 1 auto; min-width: 44px; }
+  .mobile-home .mh-titlebar :is(.mh-view-trigger, .mh-host-trigger) {
+    display: flex;
     align-items: center;
-    gap: 4px;
-    max-width: calc(100% + var(--mh-host-trigger-pull));
-    min-width: 0;
+    justify-content: center;
+    gap: 5px;
     min-height: 44px;
-    margin-left: calc(-1 * var(--mh-host-trigger-pull));
-    padding: 0 8px 0 6px;
+    min-width: 44px;
+    max-width: 100%;
+    padding: 0 3px;
     border: 0;
-    border-radius: 10px;
     background: transparent;
+    box-shadow: none;
     color: inherit;
-    text-align: left;
-  }
-
-  .mobile-home .mh-host-trigger:hover:not(:disabled) {
-    background: transparent;
-  }
-
-  .mobile-home .mh-host-trigger:active:not(:disabled),
-  .mobile-home .mh-host-trigger[aria-expanded='true'] {
-    background: var(--accent-soft);
-  }
-
-  .mobile-home .mh-host-trigger-title {
-    flex: 0 0 auto;
-    white-space: nowrap;
-  }
-
-  .mobile-home .mh-host-trigger-sep {
-    flex: 0 0 auto;
-    color: var(--muted);
-    font-size: 0.78em;
+    font-size: 13px;
     font-weight: 500;
+    line-height: 1.3;
   }
-
+  .mobile-home .mh-titlebar .mh-view-trigger {
+    /* Match the original Messages heading at every phone density. */
+    max-width: none;
+    justify-content: flex-start;
+    font: inherit;
+    padding: 0 6px;
+    margin-left: -6px;
+    gap: 4px;
+  }
+  .mobile-home .mh-host-trigger > svg { flex: none; }
   .mobile-home .mh-host-trigger-name {
-    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 0.76em;
-    font-weight: 550;
-    letter-spacing: -0.01em;
   }
-
-  .mobile-home .mh-host-trigger-caret {
-    flex: 0 0 auto;
+  .mobile-home .mh-trigger-caret {
+    flex: none;
     color: var(--muted);
     transition: transform var(--t-fast) var(--ease);
   }
+  .mobile-home [aria-expanded='true'] > .mh-trigger-caret { transform: rotate(180deg); }
 
-  .mobile-home .mh-host-trigger[aria-expanded='true'] .mh-host-trigger-caret {
-    transform: rotate(180deg);
-  }
-
-  .mobile-home .mh-host-menu {
-    left: 0;
-    right: auto;
-    min-width: 224px;
-    max-width: min(296px, calc(100vw - 24px));
+  .mobile-home .mh-create-menu:is(.mh-view-menu, .mh-host-menu) {
+    animation: none;
+    top: calc(100% + 1px);
     max-height: min(60vh, 360px);
     overflow-y: auto;
+    text-align: left;
+    letter-spacing: normal;
+  }
+  .mobile-home .mh-create-menu.mh-view-menu {
+    left: -4px;
+    right: auto;
+    min-width: 148px;
     transform-origin: top left;
   }
-
-  .mobile-home .mh-host-menu-divider {
+  .mobile-home .mh-create-menu.mh-host-menu {
+    right: -20px;
+    min-width: 184px;
+    max-width: min(290px, calc(100vw - 112px - var(--app-safe-right)));
+  }
+  .mobile-home .mh-menu-divider {
+    display: block;
     height: 1px;
     margin: 4px 10px;
     background: var(--border);
   }
-
-  .mobile-home .mh-host-option {
-    gap: 10px;
+  .mobile-home .mh-menu-item:is(.mh-host-option, .mh-view-option) {
     min-height: 44px;
-    font-size: 14.5px;
+    font-size: 15px;
+    gap: 10px;
+    line-height: 1.25;
   }
-
-  .mobile-home .mh-host-option[aria-checked='true'] {
-    background: var(--accent-soft);
+  .mobile-home .mh-menu-item.mh-host-option { font-size: 14px; }
+  .mobile-home .mh-menu-item.mh-view-option[aria-checked='true'] {
+    background: var(--surface-alt);
     font-weight: 600;
   }
-
-  .mobile-home .mh-host-option-label {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .mobile-home .mh-host-option-check {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    color: var(--accent);
-  }
+  .mobile-home .mh-option-label { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 
   @media (max-width: 360px) {
-    .mobile-home .mh-titlebar {
-      gap: 2px;
-    }
-
-    .mobile-home .mh-titlebar[data-host-filtered] .mh-host-trigger {
-      font-size: min(1em, 20px);
-    }
-
-    .mobile-home .mh-host-trigger {
-      --mh-host-trigger-pull: 4px;
-      gap: 3px;
-      padding: 0 5px 0 4px;
-    }
+    .mobile-home .mh-titlebar { gap: 2px; }
+    .mobile-home .mh-titlebar .mh-host-trigger { gap: 3px; padding: 0 2px; }
+    .mobile-home .mh-titlebar .mh-view-trigger { padding: 0 4px; margin-left: -4px; gap: 3px; }
+  }
+  @media (max-width: 340px) {
+    .mobile-home .mh-titlebar[data-inbox] { gap: 0; }
+    .mobile-home .mh-titlebar .mh-view-trigger { padding-right: 2px; }
+    .mobile-home .mh-titlebar .mh-host-trigger { padding: 0; gap: 2px; font-size: 12px; }
   }
 
   /* 44px target, 34px soft disc: the create action is present without shouting. */
@@ -823,6 +777,69 @@
   }
 
   /* Conversation and bot rows */
+
+  .mobile-home .mh-bot-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    min-height: 50px;
+    padding: 0 max(17px, var(--app-safe-right)) 0 max(13px, var(--app-safe-left));
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 610;
+    text-align: left;
+  }
+  .mobile-home .mh-bot-toggle:disabled { opacity: 1; }
+  .mobile-home .mh-bot-caret { flex: none; color: var(--muted); margin-right: -3px; }
+  .mobile-home .mh-bot-toggle:disabled .mh-bot-caret { visibility: hidden; }
+  .mobile-home .mh-bot-toggle[aria-expanded='false'] .mh-bot-caret { transform: rotate(-90deg); }
+  .mobile-home .mh-bot-toggle .host-source-badge { margin-left: auto; max-width: min(41%, 13em); font-size: 11.5px; gap: 5px; }
+  .mobile-home .mh-bot-toggle .bot-name { gap: 6px; min-width: 0; }
+  .mobile-home .mh-bot-toggle .bot-brand-icon { width: 13px; height: 13px; flex-basis: 13px; }
+  .mobile-home .mh-bot-count { color: var(--muted); font-size: 12px; font-weight: 450; font-variant-numeric: tabular-nums; }
+  .mobile-home .mh-bot-group > .mh-list { position: relative; }
+  .mobile-home:not([data-bulk]) .mh-bot-group > .mh-list::before {
+    content: "";
+    position: absolute;
+    left: calc(max(13px, var(--app-safe-left)) + 35px);
+    top: 1px;
+    bottom: 9px;
+    width: 1px;
+    background: color-mix(in srgb, var(--text) 9%, transparent);
+    pointer-events: none;
+  }
+  .mobile-home:not([data-bulk]) .mh-bot-group :is(.mh-row, .mh-preview-row) {
+    min-height: 55px;
+    padding: 5px max(17px, var(--app-safe-right)) 6px calc(max(13px, var(--app-safe-left)) + 58px);
+    gap: 0;
+  }
+  .mobile-home .mh-bot-group .mh-row-title { font-size: 14px; font-weight: 500; line-height: 1.4; }
+  .mobile-home .mh-bot-group [data-unread] .mh-row-title { font-weight: 590; }
+  .mobile-home .mh-bot-group .mh-row-preview { font-size: 12.5px; line-height: 1.44; }
+  .mobile-home .mh-bot-group .mh-row-main { gap: 2px; }
+  .mobile-home .mh-bot-group .mh-row-time { font-size: 11px; }
+  .mobile-home .mh-bot-working { color: var(--blue, #386bc8); font-size: 11px; line-height: 1; letter-spacing: 1px; }
+  .mobile-home .mh-inline-unread {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    min-width: 16px;
+    height: 16px;
+    padding-inline: 4px;
+    border-radius: 20px;
+    background: var(--red, #e84541);
+    color: white;
+    font-size: 10.5px;
+    font-weight: 560;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
 
   .mobile-home .mh-list > li {
     position: relative;
@@ -1420,8 +1437,7 @@
   .mobile-home .mh-row:hover,
   .mobile-home button.mh-bot-main:hover,
   .mobile-home .mh-cell:hover:not(:disabled),
-  .mobile-home .mh-menu-item:hover,
-  .mobile-home .mh-host-trigger:hover:not(:disabled):not([aria-expanded='true']) {
+  .mobile-home .mh-menu-item:hover {
     background: var(--hover);
   }
 

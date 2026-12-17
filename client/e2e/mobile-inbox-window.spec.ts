@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HubServer } from '../../src/hub/server.js';
-import { mobileHome, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
+import { mobileHome, selectMobileView, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
 import { preparePairing } from './fixtures/pairing-invite.js';
 
 test.use({
@@ -51,7 +51,6 @@ test('long phone inbox windows the rows and keeps filters and scroll positions i
     const filters = home.getByRole('group', { name: '筛选会话', exact: true });
     const all = filters.getByRole('button', { name: '全部', exact: true });
     const unread = filters.getByRole('button', { name: '未读', exact: true });
-    const recent = home.getByRole('button', { name: '最近对话', exact: true });
     const scrollTop = () => body.evaluate(node => node.scrollTop);
 
     const expectTop = async (index: number) => {
@@ -97,13 +96,11 @@ test('long phone inbox windows the rows and keeps filters and scroll positions i
     await expect.poll(scrollTop).toBe(messagesPosition);
     await expect(row(0)).toBeInViewport({ ratio: 0.9 });
 
-    await recent.tap();
-    await expect(recent).toHaveAttribute('aria-pressed', 'true');
+    await selectMobileView(page, '历史', 'tap');
     await expectTop(newest);
     await expectWindow();
     await scrollToEnd(0);
-    await recent.tap();
-    await expect(recent).toHaveAttribute('aria-pressed', 'false');
+    await selectMobileView(page, '会话', 'tap');
     await expect.poll(scrollTop).toBe(messagesPosition);
     await expect(row(0)).toBeInViewport({ ratio: 0.9 });
 
@@ -119,13 +116,12 @@ test('long phone inbox windows the rows and keeps filters and scroll positions i
     await expectTop(newest);
 
     // A shared filter change also clears the previous Recent offset.
-    await recent.tap();
-    await expect(recent).toHaveAttribute('aria-pressed', 'true');
+    await selectMobileView(page, '历史', 'tap');
     await expectTop(newest);
 
     // Start outside a scrolled section, in both directions. A keyboard user
     // should reach the same first and last buttons as in a non-windowed list.
-    await recent.tap();
+    await selectMobileView(page, '会话', 'tap');
     await expect(all).toHaveAttribute('aria-pressed', 'true');
     for (const backwards of [false, true]) {
       await body.evaluate(node => { node.scrollTop = node.scrollHeight / 2; });
