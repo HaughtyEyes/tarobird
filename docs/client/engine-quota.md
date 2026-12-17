@@ -114,7 +114,8 @@ In one conversation's own view the composer shows, left of the model control,
 a ring for context and a battery for quota, each with a number. The drawn part
 and the number are what is left. A symbol is there only while its value can be
 read; there is no placeholder. A board pane (ADHD) shows neither and asks for
-nothing. At a fifth left a symbol turns amber, at a twentieth red. Selecting
+nothing. At 20% remaining the symbol turns orange. At 10% it turns red.
+At zero the battery outline remains visible without a charge bar. Selecting
 the symbols opens the details: context used against its window and where the
 engine compacts by itself, and each quota window with its reset time.
 
@@ -124,7 +125,7 @@ same details. When a reading is available, the header shows a battery
 without a number. With multiple paired computers, the iOS and Android phone
 apps show the computer name and battery side by side. A long name shortens
 to keep the battery visible. With a single computer the battery appears on
-its own. Its charge shows the remaining quota, with the same amber and red
+its own. Its charge shows the remaining quota, with the same orange and red
 thresholds as on desktop. Tapping the indicator opens the details.
 
 **Which quota counts.** A pool that names models counts only for a Bot on one

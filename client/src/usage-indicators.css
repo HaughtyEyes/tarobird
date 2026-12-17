@@ -5,11 +5,11 @@
 .usage-battery{flex:none}
 .usage-battery-body{stroke:currentColor;opacity:.75}
 .usage-battery-left{fill:var(--mono-mark,var(--muted))}
-:is(.usage-ring,.usage-battery)[data-tone=low] :is(.usage-ring-left,.usage-battery-body){stroke:var(--orange);opacity:1}
+:is(.usage-ring,.usage-battery)[data-tone=low] :is(.usage-ring-left,.usage-battery-body){stroke:var(--usage-warning);opacity:1}
 :is(.usage-ring,.usage-battery)[data-tone=empty] :is(.usage-ring-left,.usage-battery-body){stroke:var(--red);opacity:1}
-.usage-battery[data-tone=low] .usage-battery-left{fill:var(--orange)}
+.usage-battery[data-tone=low] .usage-battery-left{fill:var(--usage-warning)}
 .usage-battery[data-tone=empty] .usage-battery-left{fill:var(--red)}
-[data-tone=low]:is(.usage-pair,b){color:var(--orange)}
+[data-tone=low]:is(.usage-pair,b){color:var(--usage-warning-text)}
 [data-tone=empty]:is(.usage-pair,b){color:var(--red)}
 
 /* Stale/cached readings stay visible, clearly desaturated/greyed instead of disappearing. */
@@ -39,7 +39,7 @@
 .usage-gap{display:inline-block;width:1em}
 .usage-bar{height:5px;margin:0 0 4px;border-radius:99px;background:var(--surface);overflow:hidden}
 .usage-bar>i{display:block;height:100%;border-radius:99px;background:var(--mono-mark,var(--muted))}
-.usage-bar>i[data-tone=low]{background:var(--orange)}
+.usage-bar>i[data-tone=low]{background:var(--usage-warning)}
 .usage-bar>i[data-tone=empty]{background:var(--red)}
 .usage-bar[data-stale=true]>i{background:var(--muted);opacity:.65}
 .usage-window+.usage-window{margin-top:8px}
@@ -49,7 +49,7 @@
 .usage-window+.usage-blocked,section>.usage-blocked+.usage-blocked{margin-top:6px}
 
 /* Phone: a row in the chat actions sheet, its details, and the battery in the header. */
-.mobile-chat-action-list>button>.action-value[data-tone=low]{color:var(--orange)}
+.mobile-chat-action-list>button>.action-value[data-tone=low]{color:var(--usage-warning-text)}
 .mobile-chat-action-list>button>.action-value[data-tone=empty]{color:var(--red)}
 .mobile-chat-action-list>button>.action-value[data-stale=true]{color:var(--muted)}
 .mobile-chat-action-list>button>svg.usage-battery{width:22px;height:15px;color:var(--grey)}

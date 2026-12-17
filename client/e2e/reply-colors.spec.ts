@@ -8,6 +8,7 @@ import { selectConversation, showDisconnectedBots, waitForClientOnline } from ".
 import { openSettings, closeSettings } from "./fixtures/settings.js";
 
 const sample = [
+  "> 引用测试",
   "# 检查连接", "保留 **原来的连接**，打开 [使用指南](https://example.test/help)，对照 `retry.ts:42` 和 [项目文档](docs/README.md)，运行 `npm test`。",
   "~~~ts\nconst delay = 3000;\nfunction retry() { return 'video'; }\n~~~",
 ].join("\n\n");
@@ -59,6 +60,17 @@ for (const width of [320, 1360]) test(`reply colors preview, update in place and
         await expect(reply.locator("span.reply-file")).toHaveText("项目文档");
         await expect(reply.locator("span.reply-file")).toHaveCSS("color", swatches[1]!);
         await expect(reply.locator("h1")).toHaveCSS("font-size", "14px");
+        const rule = reply.locator("blockquote");
+        const expected = await rule.evaluate((quote, simple) => {
+          const probe = document.createElement("span");
+          probe.style.color = simple ? "color-mix(in srgb,var(--mono-mark) 65%,var(--bg))"
+            : "color-mix(in srgb,var(--rc-web,var(--border-strong)) 41%,var(--bg))";
+          quote.append(probe);
+          const color = getComputedStyle(probe).color;
+          probe.remove();
+          return color;
+        }, choice === "simple");
+        await expect(rule).toHaveCSS("border-left-color", expected);
         await expect(user.locator("code").first()).toBeVisible();
         const current = await colors(reply, parts);
         expect(current.slice(0, 3)).toEqual(swatches);

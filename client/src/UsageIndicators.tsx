@@ -19,7 +19,7 @@ export function QuotaBattery({ left, height = 16, stale = false }: { left: numbe
   return <svg className="usage-battery" data-tone={usageTone(left)} data-stale={stale ? "true" : undefined} width={height * 1.5} height={height} viewBox="0 0 24 16" fill="none" aria-hidden="true">
     <rect className="usage-battery-body" x="1.2" y="2.2" width="18.6" height="11.6" rx="3.2" strokeWidth="1.6"/>
     <path className="usage-battery-body" d="M22.4 6.2v3.6" strokeWidth="1.8" strokeLinecap="round"/>
-    <rect className="usage-battery-left" x="4" y="5" width={Math.max(1.2, 13 * left / 100)} height="6" rx="1.4"/>
+    <rect className="usage-battery-left" x="4" y="5" width={left > 0 ? Math.max(1.2, 13 * left / 100) : 0} height="6" rx="1.4"/>
   </svg>;
 }
 

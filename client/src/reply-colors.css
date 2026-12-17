@@ -1,11 +1,13 @@
 /* Reading preferences belong to this device. Keep the same markup and metrics
    across choices, including code copied from a live or restored reply. */
 :root[data-reply-colors=simple] {
+  --rc-quote-mark:var(--accent);
   --rc-web:#165ec0; --rc-file:var(--rc-web); --rc-inline:var(--text);
   --rc-keyword:#993c81; --rc-string:#087055; --rc-number:#a34018; --rc-title:#295db6;
   --rc-web-dark:#85baff; --rc-file-dark:var(--rc-web-dark); --rc-inline-dark:var(--text);
   --rc-keyword-dark:#e3a0e0; --rc-string-dark:#94deb6; --rc-number-dark:#ffb16e; --rc-title-dark:#97bcff;
 }
+:root[data-reply-colors=simple][data-palette=mono] { --rc-quote-mark:var(--mono-mark,var(--border-strong)); }
 :root[data-reply-colors=sunrise] {
   --rc-web:#146978; --rc-file:#435c7f; --rc-inline:#a4461a; --rc-keyword:#8a5364;
   --rc-file-bg:#dfe7f5; --rc-inline-bg:#ffe3cc;
@@ -76,4 +78,7 @@
 :root[data-reply-colors=plain] .markdown.reply-prose pre [class^=hljs-] {color:inherit}
 :root[data-reply-colors] .markdown.reply-prose blockquote {
   border-left-color:color-mix(in srgb,var(--rc-web,var(--border-strong)) 41%,var(--bg));
+}
+:root[data-reply-colors=simple] .markdown.reply-prose blockquote {
+  border-left-color:color-mix(in srgb,var(--rc-quote-mark) 65%,var(--bg));
 }

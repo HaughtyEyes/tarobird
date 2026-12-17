@@ -53,6 +53,7 @@
   --font-mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
 
   --green:#1d7a45; --green-soft:#e7f3eb; --orange:#9a5800; --orange-soft:#fbf2e2; --red:#c1353b; --red-soft:#fcecec;
+  --usage-warning:#d95a09; --usage-warning-text:#b74900;
   --badge-unread-bg:#fcebeb; --badge-unread-fg:#b82d33;
   --badge-pending-bg:#fdf2df; --badge-pending-fg:#8c4f00;
   --badge-working-bg:#eaf1fe; --badge-working-fg:#1f53b5;
@@ -80,6 +81,7 @@
 :root[data-theme=dark]{
 
   --green:#5fc285; --green-soft:#1c3226; --orange:#e6ad55; --orange-soft:#372b18; --red:#f2737a; --red-soft:#3d2326;
+  --usage-warning:#ffa35d; --usage-warning-text:#ffa35d;
   --badge-unread-bg:#3b2024; --badge-unread-fg:#f8969b;
   --badge-pending-bg:#382a16; --badge-pending-fg:#f0bc6a;
   --badge-working-bg:#1b2c46; --badge-working-fg:#8cb9ff;
@@ -97,6 +99,7 @@
 @media(prefers-color-scheme:dark){:root[data-theme=system]{
 
   --green:#5fc285; --green-soft:#1c3226; --orange:#e6ad55; --orange-soft:#372b18; --red:#f2737a; --red-soft:#3d2326;
+  --usage-warning:#ffa35d; --usage-warning-text:#ffa35d;
   --badge-unread-bg:#3b2024; --badge-unread-fg:#f8969b;
   --badge-pending-bg:#382a16; --badge-pending-fg:#f0bc6a;
   --badge-working-bg:#1b2c46; --badge-working-fg:#8cb9ff;

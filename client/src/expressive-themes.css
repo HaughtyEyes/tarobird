@@ -78,6 +78,7 @@
   /* Status, diff and card-template colours. */
   --green:#16c60c; --green-soft:#0e340f;
   --orange:#c19c00; --orange-soft:#342c09;
+  --usage-warning:#ffa35d; --usage-warning-text:#ffa35d;
   --red:#ed5562; --red-soft:#350d0e;
   --badge-unread-bg:#350d0e; --badge-unread-fg:#ff858f;
   --badge-pending-bg:#342c09; --badge-pending-fg:#f3cf47;
