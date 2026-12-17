@@ -78,6 +78,40 @@ test('desktop action pair keeps independent targets for text, queue and attachme
   } finally { await f.close(); }
 });
 
+test('a double-click on Send cannot stop the task when the composer collapses', async ({ page }) => {
+  const f = await codexSendChoiceFixture();
+  try {
+    const stops: string[] = [];
+    page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+      if (String(payload).includes('"turn.stop"')) stops.push(String(payload));
+    }));
+    const input = await open(page, f);
+    const actions = page.locator('.composer-actions');
+    const send = actions.locator('.send-button'), stop = actions.locator('.composer-stop');
+    await input.fill('补充一条');
+    await expect(send).toHaveAttribute('title', /补充/);
+    const box = (await send.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(send).toHaveCount(0);
+    await expect.poll(() => f.inputs).toEqual(['补充一条']);
+    // Dispatch just the second click once Stop has moved into Send's place.
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await input.fill('还要补充');
+    await expect(send).toHaveAttribute('title', /补充/);
+    await send.click();
+    await expect.poll(() => f.inputs).toEqual(['补充一条', '还要补充']);
+    expect(stops).toHaveLength(0);
+    await input.fill('不要发出去');
+    await stop.press('Enter');
+    await expect(stop).toHaveCount(0);
+    await expect(input).toHaveValue('不要发出去');
+    expect(stops).toHaveLength(1);
+    expect(f.inputs).toHaveLength(2);
+    expect(f.turns).toHaveLength(1);
+  } finally { await f.close(); }
+});
+
 test('selection stays in its conversation; attachments and quotes force queue and commands keep their route', async ({ page }) => {
   const f = await codexSendChoiceFixture();
   try {
