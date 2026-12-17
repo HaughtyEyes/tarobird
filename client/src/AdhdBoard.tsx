@@ -391,7 +391,7 @@ export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obs
           teamwork={openTeamwork && { open: openTeamwork, disabled: switching.adhd.disabled }}
           shortcuts={<DesktopConversationShortcutList shortcuts={shortcuts.shortcuts} currentHostId={focusedPane?.hostId ?? activeHostId}
             currentConversationId={focusedPane?.conversationId ?? ""} showHostName={hosts.length > 1}
-            dropTarget={dropTarget} collapsed={railCollapsed} inboxAvatars={preferences.sidebarLayout !== "bots"}
+            dropTarget={dropTarget} collapsed={railCollapsed}
             revealBot={target => guard(() => revealDesktopBot(target))}
             unpin={item => shortcuts.setPinned(item.host.connection, item.id, false, item.kind).catch(error => {
               setNotice(t("无法保存固定对话，请重试。")); throw error;

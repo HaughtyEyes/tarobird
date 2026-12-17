@@ -3190,7 +3190,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       teamwork={shell?.openAgentBus ? { open: shell.openAgentBus, disabled: paneBusy || shell.adhdBlocked } : undefined}
       shortcuts={<DesktopConversationShortcutList shortcuts={railShortcuts.shortcuts} currentHostId={shell?.host.id ?? "local"}
         currentConversationId={usageOverviewOpen ? "" : selected} showHostName={!!shell?.multiHost}
-        dropTarget={railShortcutDropTarget} collapsed={railCollapsed} inboxAvatars={preferences.sidebarLayout !== "bots"}
+        dropTarget={railShortcutDropTarget} collapsed={railCollapsed}
         revealBot={revealDesktopBot}
         unpin={item => railShortcuts.setPinned(item.host.connection, item.id, false, item.kind).catch(err => {
           setError(t("无法保存固定对话，请重试。"));
