@@ -25,6 +25,10 @@ for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'}: visible
   try {
     const input = await open(page, f, phone), send = page.getByRole('button', { name: '发送消息', exact: true });
     const choice = page.locator('.claude-send-choice'), current = choice.getByRole('radio', { name: /^(补充当前|补充)$/ }), next = choice.getByRole('radio', { name: /^(排到下一轮|排队)$/ });
+    const hint = page.locator('.composer-hint');
+    await expect(current).toBeChecked();
+    await expect(current).toHaveAttribute('title', '由 CLI 适时读入，不主动打断当前任务');
+    await expect(hint).toBeEmpty();
     await input.fill('我觉得时间可以延长，比 11 秒长。'); await send.click(); await expect(input).toHaveValue('');
     expect(f.inputs.map(x => x.text)).toEqual(['我觉得时间可以延长，比 11 秒长。']);
     await expect(page.locator('.native-input-receipt')).toContainText('CLI 已接收 · 待处理');
@@ -32,6 +36,7 @@ for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'}: visible
     const width = (await input.boundingBox())!.width;
     await next.check(); await expect(next).toBeChecked(); expect(f.inputs).toHaveLength(1); expect(f.turns).toHaveLength(1);
     expect((await input.boundingBox())!.width).toBe(width);
+    await expect(hint).toBeEmpty();
     await expect(send).toHaveAttribute('title', '等待当前任务结束后再处理');
     for (const theme of ['light', 'dark']) {
       await page.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), theme);
@@ -88,6 +93,7 @@ test('scope, rich input, explicit immediate shortcut and terminal receipt stay h
     await page.locator('input.attachment-picker-input').setInputFiles({ name: '备注.txt', mimeType: 'text/plain', buffer: Buffer.from('完整附件内容') });
     await expect(next).toBeChecked(); await expect(current).toBeDisabled();
     await expect(page.getByRole('button', { name: '发送消息', exact: true })).toHaveAttribute('title', '等待当前任务结束后再处理');
+    await expect(page.locator('.composer-hint')).toHaveText('附件和引用将在当前任务结束后处理');
     await page.getByRole('button', { name: '发送消息', exact: true }).click(); await expect(input).toHaveValue('');
     await expect(page.getByRole('button', { name: '管理待执行消息，共 1 条', exact: true })).toBeVisible();
     await expect(current).toBeChecked(); expect(f.inputs).toHaveLength(0);
