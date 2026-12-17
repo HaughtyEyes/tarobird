@@ -21,6 +21,115 @@ async function fixture(page: Page, openSettings = true) {
     return { root, executable, hub, open, panel: page.locator(".engine-settings:visible"), dispose: async () => { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); } };
   } catch (error) { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); throw error; }
 }
+for (const endpoint of ["engines", "custom-agents"]) test(`settings navigation stays usable during a slow ${endpoint} read`, async ({ page }) => {
+  const f = await fixture(page, false);
+  const gate = Promise.withResolvers<void>();
+  let reads = 0;
+  try {
+    await page.route(url => url.pathname === `/api/settings/${endpoint}`, async route => {
+      reads++;
+      await gate.promise;
+      await route.continue();
+    });
+    await f.open();
+    await expect.poll(() => reads).toBe(1);
+    const nav = page.getByRole("navigation", { name: "设置分类" });
+    const general = nav.locator('[data-section="general"]');
+    const close = page.getByRole("button", { name: "关闭设置", exact: true });
+    const add = f.panel.getByRole("button", { name: "添加自定义 ACP Agent" });
+    const refresh = f.panel.locator(".engine-refresh");
+    await expect(endpoint === "engines" ? refresh : add).toBeDisabled();
+    await expect(endpoint === "engines" ? add : refresh).toBeEnabled();
+    await expect(general).toBeEnabled({ timeout: 1500 });
+    await expect(close).toBeEnabled();
+    await general.click();
+    await expect(page.locator("#theme")).toBeVisible();
+    await nav.locator('[data-section="engines"]').click();
+    await expect(endpoint === "engines" ? refresh : add).toBeDisabled();
+    await general.click();
+    gate.resolve();
+    await expect(page.locator(endpoint === "engines" ? ".engine-overview .engine-refresh" : ".preferences-dialog .custom-agents-settings button").first()).toBeEnabled();
+    await expect(general).toHaveAttribute("aria-current", "page");
+    await nav.locator('[data-section="engines"]').click();
+    await expect(refresh).toBeEnabled();
+    await expect(add).toBeEnabled();
+    expect(reads).toBe(1);
+  } finally { gate.resolve(); await f.dispose(); }
+});
+
+test("engine re-detection can finish offscreen without stealing focus, but saving and verifying still protect navigation", async ({ page }) => {
+  const f = await fixture(page);
+  const refresh = Promise.withResolvers<void>(), write = Promise.withResolvers<void>(), verify = Promise.withResolvers<void>();
+  try {
+    const nav = page.getByRole("navigation", { name: "设置分类" });
+    const general = nav.locator('[data-section="general"]');
+    const close = page.getByRole("button", { name: "关闭设置", exact: true });
+    const detect = f.panel.locator(".engine-refresh");
+    await expect(detect).toBeEnabled();
+    await page.route(url => url.pathname === "/api/settings/engines", async route => {
+      const query = new URL(route.request().url()).searchParams;
+      if (route.request().method() === "PUT") await write.promise;
+      else if (query.has("requestId")) await verify.promise;
+      else if (query.has("refresh")) await refresh.promise;
+      await route.continue();
+    });
+    await detect.click();
+    await expect(detect).toBeDisabled();
+    await expect(detect).toHaveText("正在读取…");
+    await expect(general).toBeEnabled({ timeout: 1500 });
+    await general.click();
+    await page.locator("#theme").focus();
+    refresh.resolve();
+    await expect(page.locator(".preferences-dialog .engine-refresh")).toBeEnabled();
+    await expect(page.locator("#theme")).toBeFocused();
+    const engines = nav.locator('[data-section="engines"]');
+    await engines.click();
+    await expect(f.panel.locator(".engine-toolbar h3")).toBeFocused();
+    const row = f.panel.getByRole("region", { name: "Codex", exact: true });
+    await row.locator(".engine-summary").click();
+    await row.getByRole("button", { name: "指定路径", exact: true }).click();
+    await row.getByLabel("Codex CLI 程序路径").fill(f.executable);
+    const checking = page.waitForRequest(req => new URL(req.url()).pathname === "/api/settings/engines" && new URL(req.url()).searchParams.has("requestId"));
+    await row.getByRole("button", { name: "保存路径", exact: true }).click();
+    await expect(general).toBeDisabled();
+    await expect(close).toBeDisabled();
+    write.resolve();
+    await checking;
+    await expect(general).toBeDisabled();
+    await expect(close).toBeDisabled();
+    verify.resolve();
+    await expect(row.getByText("已保存并核实。", { exact: true })).toBeVisible();
+    await expect(general).toBeEnabled();
+    await close.click();
+    await expect(nav).toBeHidden();
+  } finally { refresh.resolve(); write.resolve(); verify.resolve(); await f.dispose(); }
+});
+
+test("closing settings during re-detection ignores a late failure after reopening", async ({ page }) => {
+  const f = await fixture(page);
+  const gate = Promise.withResolvers<void>();
+  try {
+    const match = (url: URL) => url.pathname === "/api/settings/engines" && url.searchParams.has("refresh");
+    await page.route(match, async route => {
+      await gate.promise;
+      await route.fulfill({ status: 503, json: { error: "unavailable" } });
+    });
+    const pending = page.waitForRequest(req => match(new URL(req.url())));
+    await f.panel.locator(".engine-refresh").click();
+    await pending;
+    await page.getByRole("button", { name: "关闭设置", exact: true }).click();
+    await expect(f.panel).toBeHidden();
+    await f.open();
+    await expect(f.panel.locator(".engine-refresh")).toBeEnabled();
+    const late = page.waitForResponse(res => match(new URL(res.url())));
+    gate.resolve();
+    await late;
+    await expect(f.panel.locator(".engine-refresh")).toHaveText("重新检测");
+    await expect(f.panel.getByRole("alert")).toHaveCount(0);
+    await expect(f.panel.locator(".engine-summary").first()).toBeEnabled();
+  } finally { gate.resolve(); await f.dispose(); }
+});
+
 for (const width of [1360, 390, 320]) test(`manual paths, validation, reset and private host scope at ${width}px`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 960 }); const f = await fixture(page);
   try {
