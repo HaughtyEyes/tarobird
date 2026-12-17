@@ -1261,7 +1261,6 @@
       flex-shrink: 0;
     }
     & .workspace-meters {
-      --env-tone: #849d86;
       font-size: 12px;
       column-gap: 8px;
       row-gap: 4px;

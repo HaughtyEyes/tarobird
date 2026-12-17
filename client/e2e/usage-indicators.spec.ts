@@ -640,9 +640,26 @@ test("workspace env card: quota row beside the context row, plain latency, and a
     await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await expect(rail.locator('.workspace-tab[aria-selected="true"]')).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    // Theme tokens must match the workspace file additions, including expanded windows.
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+      const green = await card.evaluate(node => {
+        const probe = document.createElement("i");
+        probe.style.color = "var(--green)";
+        node.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      const fills = await card.locator(".workspace-memory-bar i").evaluateAll(items =>
+        items.map(item => getComputedStyle(item).backgroundColor));
+      expect(fills).toEqual([green, green]);
+    }
     const disclosure = card.getByRole("button", { name: "额度详情", exact: true });
     await disclosure.click();
     await expect(card.locator(".workspace-quota-details")).toBeVisible();
+    const normal = await quotaRow.locator(".workspace-memory-bar i").evaluate(item => getComputedStyle(item).backgroundColor);
+    await expect(card.locator(".workspace-quota-details .usage-bar > i").first()).toHaveCSS("background-color", normal);
     await disclosure.click();
     await expect(card.locator(".workspace-quota-details")).toBeHidden();
     // A Bot whose quota cannot be read has no quota row.

@@ -21,16 +21,49 @@ dialog.preferences-dialog.desktop-preferences[open]::backdrop { background: tran
 }
 .preferences-dialog.desktop-preferences > .preferences-header {
   position: absolute; left: 0; top: var(--settings-title); width: var(--settings-rail);
-  min-height: 0; height: 48px; padding: 0 8px; border: 0; background: var(--canvas);
+  min-height: 0; height: 48px; padding: 0 12px; border: 0; background: var(--canvas);
 }
 .desktop-preferences .settings-return {
   display: flex; align-items: center; justify-content: flex-start; gap: 10px; background: transparent;
-  padding: 8px 10px; font-size: 14px; min-height: 34px; font-weight: 600; color: var(--text);
+  padding: 8px 11px; font-size: 13px; min-height: 34px; font-weight: 510; color: var(--grey);
 }
+.desktop-preferences .settings-return svg { width: 18px; height: 18px; }
 .desktop-preferences .settings-return:hover:not(:disabled) { background: var(--hover); }
 .desktop-preferences > .preferences-body { margin-top: 0; }
 .desktop-preferences .settings-navigation {
   width: var(--settings-rail); margin-top: 48px; border-right: 0; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 12px 12px;
+}
+.desktop-preferences .settings-navigation > button {
+  position: relative; flex: none; min-height: 36px; padding: 6px 11px; margin: 0;
+  gap: 10px; border-radius: 8px;
+}
+.desktop-preferences .settings-navigation > button > svg:first-child {
+  flex: none; width: 18px; height: 18px; stroke-width: 1.7;
+  color: color-mix(in srgb, var(--text) 68%, var(--canvas));
+}
+.desktop-preferences .settings-navigation strong {
+  font-size: 14px; line-height: 20px; font-weight: 450;
+}
+/* Use section IDs so optional categories cannot move a divider onto another row. */
+.desktop-preferences .settings-navigation > button:is([data-section=engines], [data-section=workbench], [data-section=voice], [data-section=about]) {
+  margin-top: 21px;
+  &::before {
+    content: ""; position: absolute; inset: -12px 10px auto; height: 1px;
+    background: color-mix(in srgb, var(--text) 10%, transparent); pointer-events: none;
+  }
+}
+:root dialog.desktop-preferences[open] .settings-navigation > button[aria-current=page] {
+  background: color-mix(in srgb, var(--data-accent, var(--text)) 8%, var(--canvas));
+  color: var(--text); box-shadow: none;
+}
+.desktop-preferences .settings-navigation > button[aria-current=page]::after {
+  content: ""; position: absolute; left: 0; top: calc(50% - 8px);
+  width: 3px; height: 16px; border-radius: 3px; background: var(--data-accent, var(--text));
+}
+.desktop-preferences .settings-navigation > button[aria-current=page] strong { font-weight: 615; }
+.desktop-preferences .settings-navigation > button[aria-current=page] > svg:first-child {
+  color: var(--text); stroke-width: 1.95;
 }
 .desktop-preferences > .preferences-body > .settings-content {
   padding: clamp(20px, calc(12vh - 60px), 68px) max(var(--settings-gutter), calc((100% - var(--settings-rail) - 850px) / 2)) 48px;

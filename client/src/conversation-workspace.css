@@ -505,8 +505,7 @@
 
 /* Who is helping you: Computer illustration + Signal bars + Readable model + Memory bar */
 .workspace-env-card {
-  /* Normal state of the card's signal, status tag and bars: the mono accent (warm gray by default), not green.
-   * Low and empty readings keep orange and red. */
+  /* The signal and status tag follow the current accent. */
   --env-tone: var(--mono-mark, #a39b91);
   --env-tone-text: color-mix(in srgb, var(--env-tone) 72%, var(--text));
   border: 1px solid var(--border);
@@ -661,6 +660,11 @@
   background: var(--env-tone, var(--green));
 }
 
+/* Match the file diff bar in the desktop workspace, including expanded quota windows. */
+:root:not([data-platform=ios], [data-platform=android]) .workspace-meters { --env-tone: var(--green); }
+:root:not([data-platform=ios], [data-platform=android]) .workspace-quota-details .usage-bar > i[data-tone=ok] {
+  background: var(--green);
+}
 .workspace-memory-bar i.is-low { background: var(--orange); }
 .workspace-memory-bar i.is-empty { background: var(--red); }
 
