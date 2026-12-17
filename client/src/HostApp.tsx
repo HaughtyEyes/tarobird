@@ -52,7 +52,7 @@ import { useCrossHostFolderOrderSync } from "./use-cross-host-folder-order.js";
 import { prepareLocalController, recoverLocalController, startLocalHost, watchLocalHostRecovery, type LocalControllerIssue } from "./local-controller.js";
 import { LocalControllerStartupError, type StartupAttempt } from "./startup-diagnostics.js";
 import { StartupFailure } from "./StartupFailure.js";
-import { DesktopCreation, type CreationTarget } from "./DesktopCreation.js";
+import { HostCreation, usePhoneQuickChat, type CreationTarget } from "./HostCreation.js";
 import { isDesktopDevice } from "./desktop-layout.js";
 import type { IntegrationFeature } from "./IntegrationRecommendations.js";
 import { AutoHostDialog } from "./AutoHostDialog.js";
@@ -99,7 +99,7 @@ const ConversationList = lazy(() => import("./ConversationList.js").then(module 
 const LocalReset = lazy(() => import("./LocalReset.js").then(module => ({ default: module.LocalReset })));
 import type { UsageOverviewHostSource } from "./UsageOverviewWorkspace.js";
 
-export type HostCommand = { serial: number; integrations?: { bot: Bot; features: IntegrationFeature[] }; kind: "archive-selection" | "connection-settings" | "app-settings" | "bot-capabilities" | "bot-operations" | "bot-settings" | "select" | "bot" | "group" | "direct" | "schedule" | "home" | "search-history"; conversationId?: string; conversationIds?: string[]; messageId?: string; botId?: string; showGroupItems?: boolean; tab?: MobileTab; query?: string };
+export type HostCommand = { serial: number; focusComposer?: boolean; integrations?: { bot: Bot; features: IntegrationFeature[] }; kind: "archive-selection" | "connection-settings" | "app-settings" | "bot-capabilities" | "bot-operations" | "bot-settings" | "select" | "bot" | "group" | "direct" | "schedule" | "home" | "search-history"; conversationId?: string; conversationIds?: string[]; messageId?: string; botId?: string; showGroupItems?: boolean; tab?: MobileTab; query?: string };
 export type HostDirectory = { conversations: Conversation[]; activity: Record<string, ConversationActivity>; pins: string[]; globalPins?: string[]; bots: Bot[]; traySession?: number; trayAuthors?: TrayReplyAuthors };
 export type ManagedWorkspace = {
   updateFooterVisibility: (hostId: string, visible: boolean) => void;
@@ -416,8 +416,10 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const pendingConnection = pendingEntry?.connection;
   const pairingVisible = pairing || !!pendingConnection && activeId === pendingEntry?.host.id;
   const pairingRef = useRef(pairingVisible); pairingRef.current = pairingVisible;
-  const [desktopCreation, setDesktopCreation] = useState<CreationTarget>();
+  const [hostCreation, setHostCreation] = useState<CreationTarget>();
   const desktopPicker = isDesktopDevice(nativePlatform()) && overviewWide;
+  const phonePicker = !isDesktopDevice(nativePlatform()) || (!isDesktop() && !overviewWide);
+  const inlineCreation = desktopPicker || phonePicker;
   const [chooseCreation, setChooseCreation] = useState<"bot" | "group" | "direct" | "schedule">();
   const [recentBalancedHosts, setRecentBalancedHosts] = useState<string[]>([]);
   const [commands, setCommands] = useState<Record<string, HostCommand>>({}), [selected, setSelected] = useState<Record<string, string>>({});
@@ -935,9 +937,9 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const create = (kind: "bot" | "group" | "direct" | "schedule", options?: { ignoreFilter?: boolean }) => {
     const scopedFilter = options?.ignoreFilter ? "" : filter;
     const hosts = state.hosts.filter((entry) => entry.connection && !networkHostBlocked(entry, localHostKey) && (kind === "bot" || !scopedFilter || entry.host.id === scopedFilter));
-    if (desktopPicker && (kind === "direct" || kind === "bot")) {
+    if (inlineCreation && (kind === "direct" || kind === "bot")) {
       const preferred = state.hosts.find(entry => entry.host.id === (scopedFilter || activeId) && !networkHostBlocked(entry, localHostKey));
-      setDesktopCreation({ kind, registration: preferred?.host.registrationId,
+      setHostCreation({ kind, phone: phonePicker, registration: preferred?.host.registrationId,
         auto: kind === "direct" && !scopedFilter && hosts.length > 1 && preferences.loadBalancing?.enabled });
       return;
     }
@@ -951,6 +953,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   };
   const allHosts = useMemo(() => state.hosts.map((entry) => ({ ...entry, host: { ...entry.host, name: state.hosts.filter((other) => other.host.name === entry.host.name).length > 1 ? `${entry.host.name} · ${entry.host.id.slice(4, 12)}` : entry.host.name } })), [state.hosts]);
   const hosts = allHosts.filter(entry => !networkHostBlocked(entry, localHostKey));
+  const quickChat = usePhoneQuickChat(hosts, (id, chat) => command(id, { kind: "select", conversationId: chat.id, focusComposer: true }));
   const teamworkHostsRef = useRef<Array<ConnectedHost & { directory?: HostDirectory; blocked?: boolean; local?: boolean }>>([]);
   teamworkHostsRef.current = allHosts.map(entry => ({
     ...entry,
@@ -1119,7 +1122,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       const data = dataFor(id);
       if (!entry.connection || !data) return null;
       return <div data-host-id={entry.host.id}><AvatarProvider connection={entry.connection} conversations={data.conversations} directory={data.bots}><BotReferences bots={data.bots}><Suspense fallback={null}><ConversationList showDisconnectedBots={preferences.showDisconnectedBots || viewingHistory(entry)} layout={layout} slice={slice} selection={board?.selection(entry.host.id, entry.host.registrationId)} filtered={!!query} inboxFilter={activeInboxFilter} retainedConversationId={unreadFilterActive && retainedOpen?.hostId === entry.host.id ? retainedOpen.conversationId : undefined} openBot={(botId, destination) => { if (!board) command(entry.host.id, { kind: destination === "capabilities" ? "bot-capabilities" : "bot-operations", botId }); }} connection={entry.connection} hostId={entry.host.id} hostName={entry.host.name} showHostBadge={showHostBadge} visible={board ? board.visible : !pairingVisible && currentId === activeId} conversations={data.conversations} bots={data.bots} pins={data.pins} globalPins={data.globalPins} showGlobalPins={false} activity={data.activity} selected={board ? board.focused?.hostId === entry.host.id && board.focused.registrationId === entry.host.registrationId ? board.focused.conversationId : "" : usageOverviewOpen ? "" : entry.host.id === activeId ? currentId === entry.host.id ? current.selected : selected[entry.host.id] ?? "" : ""} select={(id) => { if (board) { if (id && entry.host.state === "ready") board.select({ hostId: entry.host.id, registrationId: entry.host.registrationId, conversationId: id }); } else command(entry.host.id, { kind: "select", conversationId: id }); }} newChat={(botId) => { if (board) return;
-        if (desktopPicker) setDesktopCreation({ kind: "direct", registration: entry.host.registrationId, botId });
+        if (inlineCreation) setHostCreation({ kind: "direct", phone: phonePicker, registration: entry.host.registrationId, botId });
         else command(entry.host.id, { kind: "direct", botId }); }}/></Suspense></BotReferences></AvatarProvider></div>;
     };
     const bulkHosts = entries.flatMap(entry => {
@@ -1324,8 +1327,14 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       }), mobileHosts: (current) => (historyHostId === entry.host.id ? allHosts.filter(other => other.host.id === entry.host.id || !networkHostBlocked(other, localHostKey)) : hosts).flatMap((other) => {
         const data = other.host.id === entry.host.id ? current : directories[other.host.id];
         return other.connection && data ? [{ id: other.host.id, name: other.host.name, connection: other.connection, ...data, viewingHistory: viewingHistory(other) }] : [];
-      }), mobileTab, setMobileTab, mobileTeamwork: !isDesktop() ? mobileTeamwork : undefined, openMobileTeamworkList: nativeTeamworkDevice ? openMobileTeamworkList : undefined, mobileInboxStore, mobileScrollPositions, mobileSelect: command, activeConversation: activeId ? { hostId: activeId, conversationId: selected[activeId] ?? "" } : undefined, conversationsArchived, manageHosts: openNetwork, manageConnections: openConnections, addHost: () => setPairing(true), multiHost, hostSwitch: multiHost ? { hosts: hosts.map(other => ({ id: other.host.id, name: other.host.name, connection: other.connection })), select: selectHost } : undefined, registeredHostCount: (historyHostId === entry.host.id ? allHosts.filter(other => other.host.id === entry.host.id || !networkHostBlocked(other, localHostKey)) : hosts).length, hostFilter: filter, hostFilterOptions: hosts.map(other => ({ id: other.host.id, name: other.host.name })), changeMobileHostFilter, preferences, updatePreferences: setPreferences, create,
-      createDirect: desktopPicker ? botId => setDesktopCreation({ kind: "direct", registration: entry.host.registrationId, botId }) : undefined,
+      }), mobileTab, setMobileTab, mobileTeamwork: !isDesktop() ? mobileTeamwork : undefined, openMobileTeamworkList: nativeTeamworkDevice ? openMobileTeamworkList : undefined, mobileInboxStore, mobileScrollPositions, mobileSelect: (id, action) => {
+        if (action.kind === "direct" && phonePicker) {
+          const target = hosts.find(item => item.host.id === id);
+          if (target && action.botId) quickChat.start(target, action.botId);
+          else if (target) setHostCreation({ kind: "direct", phone: true, registration: target.host.registrationId });
+        } else command(id, action);
+      }, activeConversation: activeId ? { hostId: activeId, conversationId: selected[activeId] ?? "" } : undefined, conversationsArchived, manageHosts: openNetwork, manageConnections: openConnections, addHost: () => setPairing(true), multiHost, hostSwitch: multiHost ? { hosts: hosts.map(other => ({ id: other.host.id, name: other.host.name, connection: other.connection })), select: selectHost } : undefined, registeredHostCount: (historyHostId === entry.host.id ? allHosts.filter(other => other.host.id === entry.host.id || !networkHostBlocked(other, localHostKey)) : hosts).length, hostFilter: filter, hostFilterOptions: hosts.map(other => ({ id: other.host.id, name: other.host.name })), changeMobileHostFilter, preferences, updatePreferences: setPreferences, create,
+      createDirect: inlineCreation ? botId => setHostCreation({ kind: "direct", phone: phonePicker, registration: entry.host.registrationId, botId }) : undefined,
       selection: (id) => setSelected((old) => old[entry.host.id] === id ? old : { ...old, [entry.host.id]: id }), conversationOpened: () => {
         if (activeRef.current === entry.host.id && entriesRef.current.some(current => current.host.registrationId === entry.host.registrationId && current.connection === entry.connection)) {
           widenFilterForConversation(entry.host.id);
@@ -1344,12 +1353,13 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     })()}
     {boardEntryPending && <div className="adhd-entry-notice" role="status"><span>{t("正在保存草稿…")}</span><button onClick={() => setBoardEntryPending(false)}>{t("取消")}</button></div>}
     {boardEntryConfirm && <CreationDialog title={t("有草稿尚未保存")} close={cancelBoardEntry} showHost={false} className="adhd-leave-dialog"><p>{state.hosts.filter(entry => workspaceLocks[entry.host.registrationId]?.dirty).map(entry => entry.host.name).join(" · ")}</p><p>{t("关闭后，未保存的文字或附件修改将丢失。已保存的内容和正在运行的任务会保留。")}</p><footer><button className="primary" onClick={cancelBoardEntry}>{t("继续编辑")}</button><button className="text-danger" disabled={workspaceLocked || state.hosts.some(entry => workspaceLocks[entry.host.registrationId]?.saving)} onClick={() => { setBoardEntryConfirm(false); continueBoardEntry(true); }}>{t("放弃未保存的修改")}</button></footer></CreationDialog>}
-    {desktopCreation && <DesktopCreation initial={desktopCreation} hosts={hosts} localHostKey={isDesktop() ? localHostKey : undefined}
+    {quickChat.dialog}
+    {hostCreation && <HostCreation initial={hostCreation} hosts={hosts} localHostKey={isDesktop() ? localHostKey : undefined}
       loadBalancing={preferences.loadBalancing} recentAssignments={recentBalancedHosts}
       onAssigned={id => setRecentBalancedHosts(old => [...old.slice(-9), id])}
-      close={() => setDesktopCreation(undefined)}
-      onCreated={(id, conversation) => { setDesktopCreation(undefined); command(id, { kind: "select", conversationId: conversation.id }); }}
-      onSetup={(id, bot, features) => { setDesktopCreation(undefined); command(id, { kind: "bot-capabilities", integrations: { bot, features } }); }}
+      close={() => setHostCreation(undefined)}
+      onCreated={(id, conversation) => { setHostCreation(undefined); command(id, { kind: "select", conversationId: conversation.id, focusComposer: hostCreation.phone }); }}
+      onSetup={(id, bot, features) => { setHostCreation(undefined); command(id, { kind: "bot-capabilities", integrations: { bot, features } }); }}
     />}
     {chooseCreation === "direct" && hosts.length >= 2 ? (
       <AutoHostDialog

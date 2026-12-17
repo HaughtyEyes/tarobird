@@ -253,7 +253,7 @@ test('phone header Host filter scopes Messages list, filters, swipe, search, ove
     await newChatItem.click();
     const newChatDialog = page.getByRole('dialog', { name: '新建对话', exact: true });
     await expect(newChatDialog).toBeVisible();
-    await expect(newChatDialog).toContainText('Fixture Alpha');
+    await expect(newChatDialog.locator('select.phone-creation-host option:checked')).toHaveText('Fixture Alpha');
     await page.keyboard.press('Escape');
     await expect(newChatDialog).toHaveCount(0);
 
@@ -338,8 +338,13 @@ test('phone header Host filter scopes Messages list, filters, swipe, search, ove
   }
 });
 
-const creationTest = test.extend<{ chats: { alpha: string; bravo: string } }>({
-  chats: async ({ page }, use) => {
+const creationTest = test.extend<{
+  creation: {
+    chats: { alpha: string; bravo: string };
+    hubs: { alpha: HubServer; bravo: HubServer };
+  };
+}>({
+  creation: async ({ page }, use) => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'mobile-host-filter-create-'));
     const a = await HubServer.start({ stateDir: path.join(root, 'a'), clientDir: path.resolve('dist') });
     const b = await HubServer.start({ stateDir: path.join(root, 'b'), origins: [a.url] });
@@ -352,7 +357,7 @@ const creationTest = test.extend<{ chats: { alpha: string; bravo: string } }>({
       await pairHost(page, a, 'Fixture Alpha');
       await pairHost(page, b, 'Fixture Bravo', true);
       await selectHostFilter(page, 'Fixture Bravo');
-      await use({ alpha: alpha.id, bravo: bravo.id });
+      await use({ chats: { alpha: alpha.id, bravo: bravo.id }, hubs: { alpha: a, bravo: b } });
     } finally {
       await page.close();
       await a.close();
@@ -362,22 +367,24 @@ const creationTest = test.extend<{ chats: { alpha: string; bravo: string } }>({
   },
 });
 
-for (const entry of ['Bot row', 'manual direct picker', 'group picker'] as const) {
-  creationTest(`phone keeps the Messages Host filter after cancelling creation from the ${entry}`, async ({ page, chats }) => {
+for (const entry of ['manual direct picker', 'group picker'] as const) {
+  creationTest(`phone keeps the Messages Host filter after cancelling creation from the ${entry}`, async ({ page, creation }) => {
+    const { chats } = creation;
     const nav = () => home(page).getByRole('navigation', { name: '主导航' });
     await nav().getByRole('button', { name: 'Bot', exact: true }).click();
     const title = entry === 'group picker' ? '新建群组' : '新建对话';
-    if (entry === 'Bot row') {
-      await home(page).getByRole('button', { name: '与 Alpha Bot 新建对话', exact: true }).click();
-    } else {
-      await home(page).getByRole('button', { name: '新建', exact: true }).click();
-      await home(page).getByRole('menuitem', { name: title, exact: true }).click();
-      const picker = page.getByRole('dialog', { name: entry === 'group picker' ? '选择运行主机' : title, exact: true });
-      if (entry === 'manual direct picker') await picker.getByRole('tab', { name: '手动选择主机', exact: true }).click();
-      await picker.getByRole('button', { name: /^Fixture Alpha/ }).click();
-    }
+    await home(page).getByRole('button', { name: '新建', exact: true }).click();
+    await home(page).getByRole('menuitem', { name: title, exact: true }).click();
+    const picker = page.getByRole('dialog', { name: entry === 'group picker' ? '选择运行主机' : title, exact: true });
+    if (entry === 'manual direct picker') {
+      const select = picker.locator('select.phone-creation-host');
+      await select.selectOption({ label: '自动选择主机' });
+      await expect(select).toHaveValue('auto');
+      await select.selectOption({ label: 'Fixture Alpha' });
+    } else await picker.getByRole('button', { name: /^Fixture Alpha/ }).click();
     const form = page.getByRole('dialog', { name: title, exact: true });
-    await expect(form).toContainText('Fixture Alpha');
+    if (entry === 'group picker') await expect(form).toContainText('Fixture Alpha');
+    else await expect(form.locator('select.phone-creation-host option:checked')).toHaveText('Fixture Alpha');
     await form.getByRole('button', { name: '关闭新建对话', exact: true }).click();
     await expect(form).toHaveCount(0);
     await nav().getByRole('button', { name: /^消息/ }).click();
@@ -387,29 +394,51 @@ for (const entry of ['Bot row', 'manual direct picker', 'group picker'] as const
   });
 }
 
-creationTest('phone widens the Messages Host filter when creation opens a conversation on another Host', async ({ page, chats }) => {
+creationTest('phone Bot row opens one empty conversation and widens the Messages Host filter only for another Host', async ({ page, creation }) => {
+  const { chats, hubs } = creation;
   const workspace = page.locator('.host-workspace:not([hidden])');
-  for (const host of ['Bravo', 'Alpha'] as const) {
-    const title = `New ${host} Chat`;
+  for (const [host, botId] of [['Bravo', 'bravo'], ['Alpha', 'alpha']] as const) {
+    const title = `与 ${host} Bot 的新对话`;
+    const hub = hubs[botId];
     await home(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: 'Bot', exact: true }).click();
-    await home(page).getByRole('button', { name: `与 ${host} Bot 新建对话`, exact: true }).click();
-    const form = page.getByRole('dialog', { name: '新建对话', exact: true });
-    await expect(form).toContainText(`Fixture ${host}`);
-    await form.getByRole('textbox', { name: '对话名称（可选）' }).fill(title);
-    await form.getByRole('button', { name: '创建对话', exact: true }).click();
+    const quickCreate = home(page).getByRole('button', { name: `与 ${host} Bot 新建对话`, exact: true });
+    await expect(quickCreate).toHaveText('新对话');
+    if (host === 'Bravo') await quickCreate.click();
+    else await quickCreate.dblclick();
     await expect(workspace.locator('.conversation-header').getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '新建对话', exact: true })).toHaveCount(0);
+    const composer = workspace.getByRole('textbox', { name: '消息', exact: true });
+    await expect(composer).toBeVisible();
+    await expect(composer).toHaveValue('');
+    await expect(composer).toBeFocused();
+
+    const created = (await hub.store.conversations('owner')).filter(conversation => conversation.id !== chats[botId]);
+    expect(created).toHaveLength(1);
+    const conversation = created[0]!;
+    expect(conversation).toMatchObject({ title, type: 'direct', botIds: [botId] });
+    if (host === 'Bravo') expect(await hubs.alpha.store.conversations('owner')).toMatchObject([{ id: chats.alpha }]);
+
     await workspace.getByRole('button', { name: '打开会话列表', exact: true }).click();
     await home(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: /^消息/ }).click();
     if (host === 'Bravo') await expectSelectedHost(page, 'Fixture Bravo');
     else await expectAllHosts(page);
+    await expect(home(page).locator(`[data-conversation-id="${conversation.id}"]`)).toBeVisible();
     await expect(home(page).locator(`[data-conversation-id="${chats.bravo}"]`)).toBeVisible();
     const alpha = home(page).locator(`[data-conversation-id="${chats.alpha}"]`);
     if (host === 'Bravo') await expect(alpha).toHaveCount(0);
     else await expect(alpha).toBeVisible();
+
+    await home(page).locator(`[data-conversation-id="${chats[botId]}"]`).click();
+    await expect(workspace.locator('.conversation-header').getByRole('heading', { name: `${host} Chat`, exact: true })).toBeVisible();
+    await workspace.getByRole('button', { name: '打开会话列表', exact: true }).click();
+    expect(await hub.store.db.get('SELECT COUNT(*) AS count FROM messages WHERE conversation_id=?', [conversation.id])).toEqual({ count: 0 });
   }
+  expect(await hubs.alpha.store.conversations('owner')).toHaveLength(2);
+  expect(await hubs.bravo.store.conversations('owner')).toHaveLength(2);
 });
 
-creationTest('phone stays on the filtered list after cancelling creation on a Host with an open chat', async ({ page, chats }) => {
+creationTest('phone stays on the filtered list after cancelling creation on a Host with an open chat', async ({ page, creation }) => {
+  const { chats, hubs } = creation;
   const workspace = page.locator('.host-workspace:not([hidden])');
   const bravoHostId = await workspace.getAttribute('data-active-host');
   await selectHostFilter(page, 'Fixture Alpha');
@@ -423,9 +452,12 @@ creationTest('phone stays on the filtered list after cancelling creation on a Ho
 
   const nav = () => home(page).getByRole('navigation', { name: '主导航' });
   await nav().getByRole('button', { name: 'Bot', exact: true }).click();
-  await home(page).getByRole('button', { name: '与 Alpha Bot 新建对话', exact: true }).click();
+  await home(page).getByRole('button', { name: '新建', exact: true }).click();
+  await home(page).getByRole('menuitem', { name: '新建对话', exact: true }).click();
   const form = page.getByRole('dialog', { name: '新建对话', exact: true });
-  await expect(form).toContainText('Fixture Alpha');
+  const select = form.locator('select.phone-creation-host');
+  await select.selectOption({ label: 'Fixture Alpha' });
+  await expect(select.locator('option:checked')).toHaveText('Fixture Alpha');
   await form.getByRole('button', { name: '关闭新建对话', exact: true }).click();
   await expect(home(page)).toBeVisible();
   await expect(workspace.locator('.conversation-header')).toBeHidden();
@@ -433,6 +465,8 @@ creationTest('phone stays on the filtered list after cancelling creation on a Ho
   await expectSelectedHost(page, 'Fixture Bravo');
   await expect(home(page).locator(`[data-conversation-id="${chats.bravo}"]`)).toBeVisible();
   await expect(home(page).locator(`[data-conversation-id="${chats.alpha}"]`)).toHaveCount(0);
+  expect(await hubs.alpha.store.conversations('owner')).toMatchObject([{ id: chats.alpha }]);
+  expect(await hubs.bravo.store.conversations('owner')).toMatchObject([{ id: chats.bravo }]);
 });
 
 test('phone header Host filter fits 320px width in zh, en and ja across light and dark themes without overflow', async ({ page }, info) => {
@@ -575,9 +609,12 @@ test('phone header Host filter fits 320px width in zh, en and ja across light an
     await expect(create).toHaveAccessibleDescription('');
     await create.click();
     const picker = page.getByRole('dialog', { name: '新しい会話', exact: true });
-    await expect(picker.getByRole('tab', { name: 'ホストを手動で選択', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(picker.getByRole('button', { name: new RegExp(longHost) })).toBeDisabled();
-    await expect(picker.getByRole('button', { name: /^Studio Desk/ })).toBeEnabled();
+    const selector = picker.locator('select.phone-creation-host');
+    await expect(selector).toBeVisible();
+    await expect(selector).not.toHaveValue('auto');
+    await expect(selector.locator('option').filter({ hasText: longHost })).toBeDisabled();
+    await expect(selector.locator('option').filter({ hasText: /^Studio Desk/ })).toBeEnabled();
+    expect(await picker.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.keyboard.press('Escape');
     await expect(mobileViewTrigger(page)).toHaveAccessibleName('会話');
     await expect(hostTrigger(page)).toHaveAccessibleName(longHost);

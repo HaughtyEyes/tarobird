@@ -56,6 +56,7 @@ test("new Bot catalog failures name their cause and recover without reopening", 
     await page.getByRole("button", { name: "关闭新建对话", exact: true }).click();
     mode = "pass"; catalog.engines[0]!.available = false; await openNewBot(page);
     await expect(page.getByRole("alert").filter({ hasText: "此主机尚未检测到支持的 AI CLI。" })).toBeInViewport();
-    await expect(page.getByRole("button", { name: "创建 Bot", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "仅创建", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "创建并对话", exact: true })).toBeDisabled();
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });

@@ -122,7 +122,7 @@ for (const width of [1360, 320]) {
       await expect(dialog.locator(".new-bot-shared-workspace")).toContainText("Codex Bot 也在使用这个工作区；同时改同一批文件可能互相覆盖。");
       await dialog.getByLabel("Bot 名称", { exact: true }).fill("DeepSeek Shared");
       await newBotEngine(dialog).selectOption("deepseek");
-      await expect(dialog.getByRole("button", { name: "创建 Bot", exact: true })).toBeEnabled();
+      await expect(dialog.getByRole("button", { name: phone ? "仅创建" : "创建 Bot", exact: true })).toBeEnabled();
 
       // A manually typed alias identifies the same workspace before browsing.
       await dialog.locator("details summary", { hasText: "高级设置" }).click();
@@ -159,7 +159,7 @@ for (const width of [1360, 320]) {
       const saveCheck = dialog.getByRole("checkbox", { name: "保存为常用工作区", exact: true });
       await expect(saveCheck).toBeVisible();
       await saveCheck.check();
-      await dialog.getByRole("button", { name: "创建 Bot", exact: true }).click();
+      await dialog.getByRole("button", { name: phone ? "仅创建" : "创建 Bot", exact: true }).click();
       await expect(dialog.getByRole("heading", { name: "DeepSeek Shared 已创建", exact: true })).toBeVisible();
 
       expect(createdPayloads[0]).toMatchObject({
@@ -183,7 +183,7 @@ for (const width of [1360, 320]) {
       const dialog2 = await openNewBot(page, phone);
       await expect(dialog2.getByRole("button", { name: "Bot 自带工作区", exact: true })).toHaveAttribute("aria-pressed", "true");
       await dialog2.getByLabel("Bot 名称", { exact: true }).fill("Private Helper");
-      await dialog2.getByRole("button", { name: "创建 Bot", exact: true }).click();
+      await dialog2.getByRole("button", { name: phone ? "仅创建" : "创建 Bot", exact: true }).click();
       await expect(dialog2.getByRole("heading", { name: "Private Helper 已创建", exact: true })).toBeVisible();
       expect(createdPayloads[1]).toMatchObject({ name: "Private Helper", workspace: "" });
     } finally {
@@ -276,7 +276,7 @@ test("New Bot recovers from invalid browse path, trims manual workspace input, a
     // 3. Manually typed workspace path with surrounding whitespace is trimmed on submit.
     await manualInput.fill(`  ${path.resolve(manualDir)}  `);
     await dialog.getByLabel("Bot 名称", { exact: true }).fill("Trimmed Path Bot");
-    await dialog.getByRole("button", { name: "创建 Bot", exact: true }).click();
+    await dialog.getByRole("button", { name: "仅创建", exact: true }).click();
     await expect(dialog.getByRole("heading", { name: "Trimmed Path Bot 已创建", exact: true })).toBeVisible();
     expect(createdPayloads[0]).toMatchObject({
       name: "Trimmed Path Bot",

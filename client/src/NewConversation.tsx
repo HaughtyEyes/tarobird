@@ -17,9 +17,13 @@ import { useSavedWorkspaces, WorkspaceAddForm } from "./WorkspacePicker.js";
 import "./conversation-creation.css";
 import "./workspace-picker.css";
 
+export function conversationCreationError(error: HubHttpError) {
+  return error.status === 403 ? t("当前账号没有创建此对话的权限。") : error.message === "conversation_archived" ? t("这个群组已归档，请先恢复群组。") : error.message === "dispatcher_single_conversation" ? t("此主机版本尚不支持为幕僚长新建对话，请更新主机后重试。") : error.message === "dispatcher_group_forbidden" ? t("此主机版本尚不支持将幕僚长加入群组，请更新主机后重试。") : error.message === "workspace_unavailable" ? t("所选工作区在主机上不存在，请选择其他目录。") : t("无法创建，请检查选择的 Bot 和名称。");
+}
+
 export type ConversationCreation = { kind: "direct" | "group"; botId?: string } | { kind: "topic"; group: Conversation };
 type TopicMember = Pick<GroupMemberSession, "kind" | "memberKey" | "botId" | "hostName" | "nameSnapshot">;
-export function NewConversation({ hostName, connection, bots, request, created, close, newBot, desktopPicker = false, hostRail, titleDraft }: {
+export function NewConversation({ hostName, connection, bots, request, created, close, newBot, inlineHost = false, hostRail, titleDraft }: {
   hostName?: string;
   connection: HubConnection;
   bots: Bot[];
@@ -27,16 +31,16 @@ export function NewConversation({ hostName, connection, bots, request, created, 
   created: (conversation: Conversation) => void;
   close: () => void;
   newBot: () => void;
-  desktopPicker?: boolean;
+  inlineHost?: boolean;
   hostRail?: ReactNode;
   titleDraft?: { value: string; change: (value: string) => void };
 }) {
   useLocale(); const labels = useBotLabels();
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
-  const useDesktopPicker = desktopPicker && request.kind === "direct";
+  const useBotPicker = !!hostRail && request.kind === "direct";
   const [localTitle, setLocalTitle] = useState("");
-  const title = useDesktopPicker && titleDraft ? titleDraft.value : localTitle;
-  const setTitle = useDesktopPicker && titleDraft ? titleDraft.change : setLocalTitle;
+  const title = useBotPicker && titleDraft ? titleDraft.value : localTitle;
+  const setTitle = useBotPicker && titleDraft ? titleDraft.change : setLocalTitle;
   const [isolated, setIsolated] = useState(false);
   const [roomReceipt, setRoomReceipt] = useState<"checking" | "unreadable" | GroupRoomAttempt | undefined>("checking");
   const abandonHintId = useId();
@@ -104,8 +108,8 @@ export function NewConversation({ hostName, connection, bots, request, created, 
   const showWorkspacePicker = request.kind !== "topic" && state.user?.role === "owner" && !!state.savedWorkspacesAvailable;
   const savedWorkspaces = useSavedWorkspaces(connection, showWorkspacePicker && state.status === "online");
   const primaryBot = chosen.length === 1 ? bots.find(b => b.id === chosen[0]) : undefined;
-  const botSearch = useDesktopPicker ? botPickerSearch(botQuery) : undefined;
-  const botOptions = useDesktopPicker ? conversationBotOptions(bots, labels, botSearch) : [];
+  const botSearch = useBotPicker ? botPickerSearch(botQuery) : undefined;
+  const botOptions = useBotPicker ? conversationBotOptions(bots, labels, botSearch) : [];
   const selectedVisible = botOptions.some(({ bot }) => bot.id === primaryBot?.id);
   const defaultWorkspacePath = primaryBot?.workspacePath;
   const defaultWorkspaceLabel = defaultWorkspacePath ? workspaceDisplayName(defaultWorkspacePath) : t("Bot 默认目录");
@@ -113,7 +117,7 @@ export function NewConversation({ hostName, connection, bots, request, created, 
   const pendingRoom = typeof roomReceipt === "object" ? roomReceipt : undefined;
   const checkingRoom = mayCreateIsolated && roomReceipt === "checking";
   const canSubmit = !busy && !!chosen.length && state.status === "online" && !checkingRoom && (!isolated || (offerIsolated && roomReceipt !== "unreadable"))
-    && (!useDesktopPicker || selectedVisible || !!submitted.current);
+    && (!useBotPicker || selectedVisible || !!submitted.current);
   const submit = async () => {
     if (!canSubmit) return;
     setOperation("creating"); setError("");
@@ -153,7 +157,7 @@ export function NewConversation({ hostName, connection, bots, request, created, 
     try { created(await connection.createConversation(submitted.current)); }
     catch (error) {
       if (error instanceof HubHttpError && error.status >= 400 && error.status < 500) {
-        submitted.current = undefined; setError(error.status === 403 ? t("当前账号没有创建此对话的权限。") : error.message === "conversation_archived" ? t("这个群组已归档，请先恢复群组。") : error.message === "dispatcher_single_conversation" ? t("此主机版本尚不支持为幕僚长新建对话，请更新主机后重试。") : error.message === "dispatcher_group_forbidden" ? t("此主机版本尚不支持将幕僚长加入群组，请更新主机后重试。") : error.message === "workspace_unavailable" ? t("所选工作区在主机上不存在，请选择其他目录。") : t("无法创建，请检查选择的 Bot 和名称。"));
+        submitted.current = undefined; setError(conversationCreationError(error));
       } else setError(t("暂未收到创建结果，请重试。重试会继续同一次创建。"));
     }
     finally { setOperation(undefined); }
@@ -174,9 +178,9 @@ export function NewConversation({ hostName, connection, bots, request, created, 
       setError(t("无法清除本地重试记录，请重试。"));
     } finally { setOperation(undefined); }
   };
-  const titleField = <label>{request.kind === "topic" ? t("话题名称（可选）") : request.kind === "group" ? t("群组名称（可选）") : t("对话名称（可选）")}<input autoFocus={!useDesktopPicker} maxLength={256} placeholder={t("为这段对话起个名字")} disabled={busy || !!submitted.current || !!pendingRoom || checkingRoom} value={title} onChange={(e) => setTitle(e.target.value)}/></label>;
-  return <CreationDialog className="conversation-creation" title={heading} close={close} busy={busy} movable hostRail={useDesktopPicker ? hostRail : undefined} hostLocked={busy || !!submitted.current || addingWorkspace}><form className={useDesktopPicker ? "conversation-desktop-picker" : undefined} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-    {useDesktopPicker ? <>
+  const titleField = <label>{request.kind === "topic" ? t("话题名称（可选）") : request.kind === "group" ? t("群组名称（可选）") : t("对话名称（可选）")}<input autoFocus={!useBotPicker} maxLength={256} placeholder={t("为这段对话起个名字")} disabled={busy || !!submitted.current || !!pendingRoom || checkingRoom} value={title} onChange={(e) => setTitle(e.target.value)}/></label>;
+  return <CreationDialog className="conversation-creation" title={heading} close={close} busy={busy} movable={!inlineHost} inlineHost={inlineHost} hostRail={useBotPicker ? hostRail : undefined} hostLocked={busy || !!submitted.current || addingWorkspace}><form className={useBotPicker ? "conversation-desktop-picker" : undefined} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    {useBotPicker ? <>
       {!!bots.length && <ConversationBotPicker options={botOptions} query={botQuery} search={botSearch} selected={primaryBot?.id}
         selectionHidden={!!botSearch && !!primaryBot && !selectedVisible} disabled={busy || !!submitted.current} onQuery={setBotQuery}
         onSelect={(id, checked) => setChosen(checked ? [id] : [])}/>}
@@ -192,7 +196,7 @@ export function NewConversation({ hostName, connection, bots, request, created, 
     </fieldset>}
     {mayCreateIsolated && roomReceipt === "unreadable" && <p className="error-text" role="alert">{t("上次独立话题的创建记录无法读取。")}</p>}
     {isolated && !offerIsolated && <p className="error-text" role="alert">{t("此主机暂时无法确认独立话题的创建结果。")}</p>}
-    {!useDesktopPicker && request.kind !== "topic" && <fieldset disabled={busy || !!submitted.current}><legend>{request.kind === "group" ? t("选择群组 Bot") : t("选择 Bot")}</legend>{bots.map((bot) => <label className="bot-option" key={bot.id}><input type="checkbox" checked={chosen.includes(bot.id)} onChange={(e) => setChosen((old) => e.target.checked ? request.kind === "direct" ? [bot.id] : [...old, bot.id] : old.filter((id) => id !== bot.id))}/><Avatar kind="bot" id={bot.id} name={labels.get(bot.id) ?? bot.name} size={32}/><span className="bot-option-copy"><strong>{labels.get(bot.id) ?? bot.name}</strong><small>{[bot.engine, bot.model, bot.effort].filter(Boolean).join(" · ")}</small></span><span className={`bot-option-status ${bot.online ? "online-label" : "muted"}`}>{bot.online ? t("在线") : t("离线")}</span></label>)}</fieldset>}
+    {!useBotPicker && request.kind !== "topic" && <fieldset disabled={busy || !!submitted.current}><legend>{request.kind === "group" ? t("选择群组 Bot") : t("选择 Bot")}</legend>{bots.map((bot) => <label className="bot-option" key={bot.id}><input type="checkbox" checked={chosen.includes(bot.id)} onChange={(e) => setChosen((old) => e.target.checked ? request.kind === "direct" ? [bot.id] : [...old, bot.id] : old.filter((id) => id !== bot.id))}/><Avatar kind="bot" id={bot.id} name={labels.get(bot.id) ?? bot.name} size={32}/><span className="bot-option-copy"><strong>{labels.get(bot.id) ?? bot.name}</strong><small>{[bot.engine, bot.model, bot.effort].filter(Boolean).join(" · ")}</small></span><span className={`bot-option-status ${bot.online ? "online-label" : "muted"}`}>{bot.online ? t("在线") : t("离线")}</span></label>)}</fieldset>}
     {showWorkspacePicker && <div className="new-chat-workspace" role="group" aria-label={t("对话工作区")}>
       <div className="new-chat-workspace-head">
         <span>{t("本次对话工作区")}</span>

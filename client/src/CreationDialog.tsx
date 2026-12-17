@@ -7,7 +7,7 @@ import { useDialogDrag } from "./dialog-drag.js";
 import { useSettingsPageViewport } from "./SettingsPageHeader.js";
 import "./settings-dialog.css";
 
-export function CreationDialog({ title, children, hostRail, hostLocked, headerActions, close, onBack, busy = false, closeLabel, returnFocus, initialFocus, describedBy, back = false, movable = false, mobilePage = false, showHost = true, className = "", onPaste, onDragOver, onDrop }: { title: string; describedBy?: string; children: ReactNode; hostRail?: ReactNode; hostLocked?: boolean; headerActions?: ReactNode; close: () => void; onBack?: () => void; busy?: boolean; back?: boolean; movable?: boolean; mobilePage?: boolean; showHost?: boolean; closeLabel?: string; returnFocus?: RefObject<HTMLElement | null>; className?: string; onPaste?: ClipboardEventHandler<HTMLDialogElement>; onDragOver?: DragEventHandler<HTMLDialogElement>; onDrop?: DragEventHandler<HTMLDialogElement>; initialFocus?: RefObject<HTMLElement | null> }) {
+export function CreationDialog({ title, children, hostRail, inlineHost, hostLocked, headerActions, close, onBack, busy = false, closeLabel, returnFocus, initialFocus, describedBy, back = false, movable = false, mobilePage = false, showHost = true, className = "", onPaste, onDragOver, onDrop }: { title: string; describedBy?: string; children: ReactNode; hostRail?: ReactNode; inlineHost?: boolean; hostLocked?: boolean; headerActions?: ReactNode; close: () => void; onBack?: () => void; busy?: boolean; back?: boolean; movable?: boolean; mobilePage?: boolean; showHost?: boolean; closeLabel?: string; returnFocus?: RefObject<HTMLElement | null>; className?: string; onPaste?: ClipboardEventHandler<HTMLDialogElement>; onDragOver?: DragEventHandler<HTMLDialogElement>; onDrop?: DragEventHandler<HTMLDialogElement>; initialFocus?: RefObject<HTMLElement | null> }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const header = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -38,7 +38,7 @@ export function CreationDialog({ title, children, hostRail, hostLocked, headerAc
   // Settings are small movable dialogs on desktop and fixed pages on phones.
   const canMove = movable || mobilePage;
   useDialogDrag(dialog, header, canMove);
-  return <dialog ref={dialog} onKeyDown={event => { if (event.key === "Escape" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) { event.preventDefault(); event.stopPropagation(); } }} onPaste={onPaste} onDragOver={onDragOver} onDrop={onDrop} className={`creation-dialog new-chat-panel ${hostRail ? "has-creation-rail" : ""} ${canMove ? "is-movable" : ""} ${mobilePage ? "mobile-settings-dialog" : ""} ${className}`} aria-label={title} aria-describedby={describedBy} onCancel={(event) => { event.preventDefault(); event.stopPropagation(); if (!busy) (onBack ?? close)(); }} onPointerDown={(event) => {
+  return <dialog ref={dialog} onKeyDown={event => { if (event.key === "Escape" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) { event.preventDefault(); event.stopPropagation(); } }} onPaste={onPaste} onDragOver={onDragOver} onDrop={onDrop} className={`creation-dialog new-chat-panel ${hostRail ? inlineHost ? "has-phone-host" : "has-creation-rail" : ""} ${canMove ? "is-movable" : ""} ${mobilePage ? "mobile-settings-dialog" : ""} ${className}`} aria-label={title} aria-describedby={describedBy} onCancel={(event) => { event.preventDefault(); event.stopPropagation(); if (!busy) (onBack ?? close)(); }} onPointerDown={(event) => {
     const r = event.currentTarget.getBoundingClientRect();
     backdropPress.current = event.button === 0 && event.target === event.currentTarget && (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom);
   }} onClick={(event) => {
@@ -50,7 +50,9 @@ export function CreationDialog({ title, children, hostRail, hostLocked, headerAc
     }
   }}>
     <header ref={header}>{mobilePage && <button ref={backButton} type="button" className="icon-button settings-dialog-back" disabled={busy} aria-label={onBack ? t("返回") : closeLabel ?? t("返回")} onClick={onBack ?? close}><ArrowLeft size={20}/></button>}<h2 ref={heading} tabIndex={-1}>{title}</h2><button ref={closeButton} type="button" className={`icon-button${mobilePage ? " settings-dialog-close" : ""}`} disabled={busy} aria-label={closeLabel ?? t("关闭新建对话")} onClick={close}>{back ? <ArrowLeft size={20}/> : <X size={20}/>}</button>{headerActions}</header>
-    {mobilePage ? <div ref={body} className="settings-dialog-body">{showHost && <HostLocation/>}{children}</div> : hostRail ? (
+    {mobilePage ? <div ref={body} className="settings-dialog-body">{showHost && <HostLocation/>}{children}</div> : hostRail && inlineHost ? (
+      <><fieldset className="phone-creation-picker" disabled={busy || hostLocked}>{hostRail}</fieldset>{children}</>
+    ) : hostRail ? (
       <div className="creation-columns">
         <fieldset className="creation-host-rail" disabled={busy || hostLocked}>{hostRail}</fieldset>
         <div className="creation-content">{children}</div>

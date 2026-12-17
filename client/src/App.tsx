@@ -1189,17 +1189,17 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       setNewChat({ kind: action.kind, ...(action.botId ? { botId: action.botId } : {}) });
     }
     shell?.consumed(action.serial);
-    if (action.kind === "select" && !phone && !action.showGroupItems) pendingComposerFocus.current = action.conversationId;
+    if (action.kind === "select" && (!phone || action.focusComposer) && !action.showGroupItems) pendingComposerFocus.current = action.conversationId;
   }, [shell?.command?.serial]);
-  // Resolve explicit desktop focus after the new conversation has committed.
+  // Resolve explicit focus after the new conversation has committed.
   // A frame scheduled in an async creation callback can precede React's commit
   // under load, find no textarea, and lose the focus request permanently.
   useLayoutEffect(() => {
-    if (phone || !chatVisible) { pendingComposerFocus.current = undefined; return; }
-    if (pendingComposerFocus.current !== selected || newChat || newBot || capabilityHelp || !composer.current) return;
+    if (!chatVisible) { if (!shell?.command?.focusComposer) pendingComposerFocus.current = undefined; return; }
+    if (pendingComposerFocus.current !== selected || current?.id !== selected || newChat || newBot || capabilityHelp || !composer.current) return;
     pendingComposerFocus.current = undefined;
     composer.current.focus({ preventScroll: true });
-  }, [selected, newChat, newBot, capabilityHelp, phone, chatVisible, shell?.command?.serial]);
+  }, [selected, current?.id, newChat, newBot, capabilityHelp, phone, chatVisible, shell?.command?.serial]);
   // Record the selection before exposing its first paint, including a pending
   // recovery hint while the asynchronous IDB transaction is still queued.
   useLayoutEffect(() => { if (selected && !pane) void cache.saveSelectedConversation(selected, connection.identity).catch(() => setError(t("无法保存当前对话位置。"))); }, [selected]);

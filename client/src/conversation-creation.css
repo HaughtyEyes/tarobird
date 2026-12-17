@@ -41,3 +41,57 @@
 @media (max-width: 760px) {
   .topic-retry-abandon.quick-actions button { min-height: 44px; }
 }
+
+/* Keep the run target in view while the form scrolls above the keyboard. */
+.creation-dialog.has-phone-host > fieldset.phone-creation-picker {
+  flex: none;
+  min-inline-size: 0;
+  max-height: none;
+  padding: 0;
+  margin: 0 0 10px;
+  border: 0;
+  overflow: visible;
+}
+.creation-dialog .phone-creation-control {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-inline-start: 11px;
+  min-width: 0;
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+}
+.phone-creation-control > :is(span, svg) { flex: none; }
+.creation-dialog .phone-creation-control > select.phone-creation-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding-block: 6px;
+  border-color: transparent;
+  background-color: transparent;
+  font-size: 16px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.creation-dialog.has-phone-host .new-bot-lead { display: none; }
+.creation-dialog.has-phone-host .conversation-bot-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 82px), 1fr));
+  max-height: min(204px, max(112px, 30dvh));
+  overscroll-behavior-y: auto;
+}
+.creation-dialog.has-phone-host .conversation-bot-card { padding: 5px 3px; }
+.creation-dialog.has-phone-host .conversation-bot-check { inset-inline-end: 4px; }
+.creation-dialog.has-phone-host .conversation-bot-search { min-height: 44px; }
+.creation-dialog.has-phone-host .conversation-bot-search input { font-size: 16px; }
+.creation-dialog.has-phone-host .conversation-bot-search button { width: 44px; height: 44px; }
+.creation-dialog.has-phone-host .conversation-desktop-picker > label > input { min-height: 44px; font-size: 16px; }
+
+/* Block a second tap immediately, but don't flash a sheet for a fast reply. */
+.creation-dialog.phone-quick-pending[open],
+.creation-dialog.phone-quick-pending[open]::backdrop {
+  animation-delay: 250ms;
+  animation-fill-mode: backwards;
+}

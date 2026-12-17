@@ -170,7 +170,7 @@ test('mobile Bot browsing combines scope, search and filters and survives a chat
     expect(await back(page)).toBe(true); // close search before leaving the scoped list
     await expect(search).toHaveCount(0);
     expect(await back(page)).toBe(true); // then clear Bot scope
-    await expect(home(page).getByRole('heading', {name:'消息', exact:true})).toBeVisible();
+    await expect(home(page).getByRole('heading', {name:'会话', exact:true})).toBeVisible();
     await home(page).getByRole('button', {name:'全部', exact:true}).click();
     await home(page).getByRole('navigation', {name:'主导航'}).getByRole('button', {name:'Bot', exact:true}).click();
     await home(page).getByRole('button', {name:'清除搜索', exact:true}).click();
@@ -184,8 +184,8 @@ test('mobile Bot browsing combines scope, search and filters and survives a chat
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({path:info.outputPath('phone-empty-bot-320.png')});
     await home(page).getByRole('button', {name:'新建对话', exact:true}).click();
-    const dialog = page.getByRole('dialog', {name:'新建对话', exact:true});
-    await expect(dialog.getByRole('checkbox', {name:/新助手/})).toBeChecked();
+    await expect(page.getByRole('heading', {name:'与 新助手 的新对话', exact:true})).toBeVisible();
+    await expect(page.getByRole('textbox', {name:'消息', exact:true})).toHaveValue('');
   } finally { await page.close(); await hub.close(); await rm(root, {recursive:true, force:true}); }
 });
 
