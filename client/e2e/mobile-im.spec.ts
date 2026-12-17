@@ -170,7 +170,7 @@ test('mobile Bot browsing combines scope, search and filters and survives a chat
     expect(await back(page)).toBe(true); // close search before leaving the scoped list
     await expect(search).toHaveCount(0);
     expect(await back(page)).toBe(true); // then clear Bot scope
-    await expect(home(page).getByRole('heading', {name:'消息', exact:true})).toBeVisible();
+    await expect(home(page).getByRole('heading', {name:'会话', exact:true})).toBeVisible();
     await home(page).getByRole('button', {name:'全部', exact:true}).click();
     await home(page).getByRole('navigation', {name:'主导航'}).getByRole('button', {name:'Bot', exact:true}).click();
     await home(page).getByRole('button', {name:'清除搜索', exact:true}).click();
