@@ -55,11 +55,10 @@ export function CreationDialog({ title, children, hostRail, inlineHost, hostLock
       <h2 ref={heading} tabIndex={-1}>{title}</h2>
       {!inlineHost && <button ref={closeButton} type="button" className={`icon-button${mobilePage ? " settings-dialog-close" : ""}`} disabled={busy}
         aria-label={closeLabel ?? t("关闭新建对话")} onClick={close}>{back ? <ArrowLeft size={20}/> : <X size={20}/>}</button>}
+      {inlineHost && hostRail && <fieldset className="phone-creation-picker" disabled={busy || hostLocked}>{hostRail}</fieldset>}
       {headerActions}
     </header>
-    {mobilePage ? <div ref={body} className="settings-dialog-body">{showHost && <HostLocation/>}{children}</div> : hostRail && inlineHost ? (
-      <><fieldset className="phone-creation-picker" disabled={busy || hostLocked}>{hostRail}</fieldset>{children}</>
-    ) : hostRail ? (
+    {mobilePage ? <div ref={body} className="settings-dialog-body">{showHost && <HostLocation/>}{children}</div> : inlineHost ? children : hostRail ? (
       <div className="creation-columns">
         <fieldset className="creation-host-rail" disabled={busy || hostLocked}>{hostRail}</fieldset>
         <div className="creation-content">{children}</div>

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Monitor } from "lucide-react";
+import { ChevronDown, Monitor } from "lucide-react";
 import type { ClientFrame, Conversation } from "../../src/client-protocol/index.js";
 import type { LoadBalancingPreferences } from "../../src/client-protocol/host-balancer.js";
 import { AvatarProvider } from "./Avatar.js";
@@ -143,7 +143,8 @@ export function HostCreation({ initial, hosts, localHostKey, loadBalancing, rece
   const allowAuto = kind === "direct" && (hosts.length > 1 || auto);
   const rail = phone ? <label className="phone-creation-control">
     <HostPlatformIcon platform={auto ? undefined : state?.hostPlatform} size={17}/>
-    <span>{t("运行主机")}</span>
+    <span aria-hidden="true">{auto ? t("自动选择主机") : entry?.host.name ?? t("离线")}</span>
+    <ChevronDown size={15} aria-hidden="true"/>
     <select className="phone-creation-host" aria-label={t("运行主机")} value={auto ? "auto" : registration ?? ""} onChange={event => {
       const value = event.target.value;
       if (value === "auto") { setAuto(true); return; }

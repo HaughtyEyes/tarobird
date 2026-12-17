@@ -299,6 +299,7 @@ for (const width of [320, 430]) test(`native overlay keeps the new Bot form and 
     await page.getByRole('button', { name: '新建', exact: true }).filter({ visible: true }).click();
     await page.getByRole('menuitem', { name: '新建 Bot', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '新建 Bot', exact: true });
+    await dialog.locator('.creation-workspace-toggle').click();
     await dialog.getByText('高级设置', { exact: true }).click();
     const field = dialog.getByLabel('工作区（可选）', { exact: true });
     await field.fill('/tmp/retained-draft');

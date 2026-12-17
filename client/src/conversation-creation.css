@@ -94,64 +94,200 @@
 /* One text size, including editable controls (avoid zoom on iOS). Weight
    and muted ink distinguish hints from labels. Do not resize avatar artwork. */
 :root dialog.creation-dialog.phone-creation-page[open],
-:root dialog.creation-dialog.phone-creation-page[open] :is(h2, h3, label, legend, p, span, small, strong, summary, input, select, textarea, button, a):not(:where(dialog dialog *)) {
+:root dialog.creation-dialog.phone-creation-page[open] :is(h2, h3, label, legend, p, span, small, strong, summary, input, select, textarea, button, a):not(:where(dialog dialog:not(.phone-creation-page) *)) {
   font-size: 16px;
 }
-.phone-creation-page .conversation-bot-card > :is(strong, small) { line-height: 1.25; }
-.phone-creation-page :is(.workspace-chip, .new-bot-add-cli) { min-height: 44px; }
-.phone-creation-page .workspace-chip { max-width: 100%; }
-/* Keep the badge and help beside the role. Long translations can wrap
-   within the label without reducing the type or the help target. */
-.phone-creation-page.bot-setup .new-bot-role > .dispatcher-role-row { flex-wrap: nowrap; }
-.phone-creation-page .dispatcher-role-row > .collaboration-check { overflow-wrap: anywhere; }
-.phone-creation-page.bot-setup .new-bot-heading { color: var(--text); letter-spacing: normal; }
-.phone-creation-page.bot-setup .new-bot-block + .new-bot-block { margin-top: 20px; }
-
-/* Keep the run target in view while the form scrolls above the keyboard. */
-.creation-dialog.has-phone-host > fieldset.phone-creation-picker {
-  flex: none;
+/* Keep the native select over its visible host name. Never expand the header for a long name. */
+:root .creation-dialog.phone-creation-page > header { margin-bottom: 0; gap: 2px; }
+.creation-dialog.phone-creation-page > header > .phone-creation-picker {
+  flex: 0 1 auto;
+  max-width: 53%;
   min-inline-size: 0;
-  max-height: none;
+  margin: 0;
   padding: 0;
-  margin: 0 0 10px;
   border: 0;
   overflow: visible;
 }
 .creation-dialog .phone-creation-control {
   display: flex;
+  position: relative;
   align-items: center;
-  gap: 7px;
-  padding-inline-start: 11px;
-  min-width: 0;
-  border-radius: 11px;
-  background: var(--surface);
-  color: var(--muted);
-}
-.phone-creation-control > :is(span, svg) { flex: none; }
-.creation-dialog .phone-creation-control > select.phone-creation-host {
-  flex: 1;
-  min-width: 0;
+  justify-content: flex-end;
   min-height: 44px;
-  padding-block: 6px;
-  border-color: transparent;
-  background-color: transparent;
-  font-size: 16px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  color: var(--text);
+  margin: 0;
+  gap: 5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.phone-creation-control svg { flex: none; }
+.phone-creation-control > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-creation-control:focus-within { outline: 2px solid var(--accent); border-radius: 6px; }
+.creation-dialog .phone-creation-control > select.phone-creation-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  margin: 0;
+  opacity: 0;
 }
 .creation-dialog.has-phone-host .new-bot-lead { display: none; }
-.creation-dialog.has-phone-host .conversation-bot-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 90px), 1fr));
-  grid-auto-rows: minmax(94px, auto);
-  max-height: min(204px, max(112px, 30dvh));
-  overscroll-behavior-y: auto;
+:root .creation-dialog.has-phone-host > form:is(.new-bot-form, .conversation-desktop-picker) {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-top: 20px;
 }
-.creation-dialog.has-phone-host .conversation-bot-card { padding: 5px 3px; }
-.creation-dialog.has-phone-host .conversation-bot-check { inset-inline-end: 4px; }
-.creation-dialog.has-phone-host .conversation-bot-search { min-height: 44px; }
+.creation-dialog.has-phone-host > form:is(.new-bot-form, .conversation-desktop-picker) > * { flex: none; }
+:root .creation-dialog.has-phone-host .conversation-bot-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr));
+  grid-auto-rows: minmax(104px, auto);
+  gap: 8px;
+  margin-top: 12px;
+  max-height: min(328px, max(112px, 32dvh));
+  overscroll-behavior-y: auto;
+  scrollbar-width: none;
+}
+.creation-dialog.has-phone-host .conversation-bot-card { margin: 0; padding: 7px 3px; }
+.creation-dialog.has-phone-host .conversation-bot-card:has(input:checked) {
+  border-color: transparent;
+  background: var(--selected);
+}
+.creation-dialog.has-phone-host .conversation-bot-card > :is(strong, small) { line-height: 1.3; }
+.creation-dialog.has-phone-host .conversation-bot-card .bot-brand-icon { width: 14px; height: 14px; flex-basis: 14px; }
+.creation-dialog.has-phone-host .conversation-bot-check { inset-inline-end: 8px; }
+.creation-dialog.has-phone-host .conversation-bot-picker > legend { margin-bottom: 12px; }
+.creation-dialog.has-phone-host .conversation-bot-search { min-height: 46px; margin: 0; }
 .creation-dialog.has-phone-host .conversation-bot-search button { width: 44px; height: 44px; }
-.creation-dialog.has-phone-host .conversation-desktop-picker > label > input { min-height: 44px; }
+.creation-dialog.has-phone-host .conversation-bot-search > input[type=search] { background: transparent; }
+.creation-dialog.has-phone-host .conversation-desktop-picker > label,
+.creation-dialog.has-phone-host .bot-fields > .new-bot-block:first-child > label { gap: 9px; font-weight: 500; }
+.creation-dialog.has-phone-host .conversation-desktop-picker > label > input,
+.creation-dialog.has-phone-host .bot-fields > .new-bot-block:first-child > label > input { min-height: 46px; font-weight: 400; }
+
+/* Let the keyboard scroll even the last row into view. A short form leaves the actions at the foot. */
+:root .creation-dialog.has-phone-host .new-bot-footer,
+:root .creation-dialog.has-phone-host .conversation-desktop-picker > .primary {
+  margin-top: auto;
+  margin-bottom: 0;
+}
+:root[data-palette=mono][data-mono-accent=warm-gray] .phone-creation-page :is(.phone-create-actions, .conversation-desktop-picker) {
+  --mono-control-bg: #655e54;
+  --mono-control-hover: #58534b;
+  --mono-control-ink: white;
+}
+.creation-dialog.has-phone-host .phone-create-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.creation-dialog.has-phone-host .phone-create-actions > button,
+.creation-dialog.has-phone-host .conversation-desktop-picker > .primary { min-height: 48px; border-radius: 12px; }
+.creation-dialog.has-phone-host .phone-create-actions > button:not(.primary) { border: none; }
+
+.creation-dialog.has-phone-host .bot-fields > .new-bot-directory + .new-bot-block { margin-top: 0; }
+.creation-dialog.has-phone-host .bot-fields > .new-bot-model,
+.creation-dialog.has-phone-host .bot-fields > .new-bot-directory {
+  border-top: 1px solid var(--border);
+  padding-top: 5px;
+}
+.creation-dialog.has-phone-host .bot-fields > .new-bot-model { margin-top: 22px; }
+.creation-dialog.has-phone-host .bot-fields > .new-bot-directory { margin-top: 8px; }
+.creation-dialog.has-phone-host .new-bot-heading { display: none; }
+.creation-dialog.has-phone-host .new-bot-block > :is(.new-bot-heading + *, .new-bot-pair, .phone-bot-permission) { margin-top: 0; }
+.creation-dialog.has-phone-host .new-bot-pair { display: block; }
+.creation-dialog.has-phone-host .bot-fields .new-bot-pair :is(label, .pi-model-fields > label) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-direction: row;
+  gap: 8px;
+  margin: 0;
+  min-height: 53px;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+.creation-dialog.has-phone-host .bot-fields .new-bot-pair label > select {
+  min-width: 0;
+  max-width: 63%;
+  height: 46px;
+  margin: 0;
+  border: 0;
+  background: none !important;
+  box-shadow: none;
+  color: var(--muted);
+  text-align: right;
+  text-align-last: right;
+  text-overflow: ellipsis;
+  padding-inline: 0 25px;
+  font-weight: 400;
+}
+.creation-dialog.has-phone-host .new-bot-pair label:has(> select) { position: relative; }
+.creation-dialog.has-phone-host .new-bot-pair label:has(> select)::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 6px;
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border: solid var(--muted);
+  border-width: 1.5px 1.5px 0 0;
+  pointer-events: none;
+}
+.creation-dialog.has-phone-host .bot-fields .new-bot-pair label > select:focus-visible { outline: 2px solid var(--accent); }
+.creation-dialog.has-phone-host .new-bot-pair .pi-model-fields { display: block; }
+
+/* Both forms expose the chosen workspace as one row. The same controls
+   stay mounted so collapsing a folder editor never loses a pending draft. */
+.creation-dialog.has-phone-host .new-chat-workspace { padding: 0; border: 0; background: none; margin-top: -10px; }
+.creation-dialog .creation-workspace-toggle {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  width: 100%;
+  min-height: 53px;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-weight: 400;
+  color: var(--text);
+}
+.creation-workspace-toggle > :first-child { flex: none; margin-right: auto; }
+.creation-workspace-toggle svg { flex: none; color: var(--muted); }
+.creation-workspace-value { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+.creation-workspace-choices:not([hidden]) { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.creation-workspace-choices .workspace-quick-chips {
+  display: flex;
+  flex-flow: column;
+  gap: 0;
+  border-radius: 12px;
+  padding-inline: 12px;
+  background: var(--surface);
+}
+.creation-dialog .creation-workspace-choices .workspace-quick-chips .workspace-chip,
+.creation-dialog .creation-workspace-choices .workspace-add-trigger {
+  min-height: 48px;
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  padding: 6px 0;
+  flex-wrap: wrap;
+  text-align: start;
+  font-weight: 400;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+}
+.creation-workspace-choices .workspace-quick-chips .workspace-chip > span { flex: 1; white-space: normal; overflow-wrap: anywhere; }
+.creation-workspace-choices .workspace-quick-chips .workspace-chip > svg,
+.creation-workspace-choices .workspace-add-trigger > svg { width: 18px; height: 18px; color: var(--muted); }
+.creation-workspace-choices .workspace-chip[aria-pressed=true] > svg:last-child { margin-left: auto; color: var(--accent); }
+.creation-workspace-choices .workspace-chip-browse,
+.creation-workspace-choices .workspace-add-trigger { border-top: 1px solid var(--border); }
+.creation-workspace-choices > details > summary { min-height: 44px; padding-block: 10px; }
+.creation-workspace-choices > details > label > input { width: 100%; min-height: 44px; }
+.creation-workspace-choices .workspace-chip-hint { overflow-wrap: anywhere; }
+.creation-workspace-choices .new-bot-hint { margin: 8px 0; }
 
 /* Block a second tap immediately, but don't flash a sheet for a fast reply. */
 .creation-dialog.phone-quick-pending[open],

@@ -145,7 +145,7 @@ test("3-Host load balancing settings, AutoHostDialog selection reason & stabilit
     );
 
     // Deterministic telemetry for the 3 Hosts in the browser: A busy, B idle (will be set to less_often), C idle.
-    await page.route("**/api/host-balance-resources", async route => {
+    await page.route(url => url.pathname === "/api/host-balance-resources", async route => {
       const reqUrl = route.request().url();
       const body = reqUrl.startsWith(hubA.url)
         ? makeResources(86, 82, 3, 1)
@@ -268,7 +268,7 @@ test("390x844 phone load balancing settings and AutoHostDialog in Chinese and En
   try {
     await hubA.store.db.run("INSERT INTO bots(id,name,secret_hash,engine,online) VALUES('claude_a','Claude Busy','x','claude',1)");
     await hubB.store.db.run("INSERT INTO bots(id,name,secret_hash,engine,online) VALUES('claude_b','Claude Idle','x','claude',1)");
-    await page.route("**/api/host-balance-resources", async route => {
+    await page.route(url => url.pathname === "/api/host-balance-resources", async route => {
       const isA = route.request().url().startsWith(hubA.url);
       await route.fulfill({
         status: 200,
@@ -298,6 +298,7 @@ test("390x844 phone load balancing settings and AutoHostDialog in Chinese and En
     await expect(autoDialog).toBeVisible();
     await expect(autoDialog.locator(".lb-result-host")).toContainText("Studio Idle");
     await expect(autoDialog.locator(".lb-selection-reason")).toHaveText("最空闲");
+    await expect(autoDialog.locator(".lb-result-card")).toContainText("CPU 10%");
     await maybeShot(page, "phone-zh-autohost.png");
     await autoDialog.getByRole("button", { name: "返回", exact: true }).click();
 

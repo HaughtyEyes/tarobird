@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import type { BotCatalog } from "../../src/client-protocol/bots.js";
+import { permissionOptions } from "../../src/state/permission-options.js";
 import { pairingLink } from "../src/pairing-link.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
@@ -40,14 +41,24 @@ test("create a dispatcher Bot from New Bot; it gets a star and supports multiple
     await dialog.getByLabel("Bot 名称", { exact: true }).fill("调度员");
     const chief = dialog.getByRole("checkbox", { name: "作为幕僚长", exact: true });
     const desktop = (page.viewportSize()?.width ?? 0) > 760;
-    const adviceText = desktop ? "首次使用建议不勾选。" : "刚开始建议先建普通 Bot，这里不勾选。";
-    await expect(dialog.getByText(desktop ? "仅创建时可选" : "只能在创建时选择", { exact: false })).toBeVisible();
+    const adviceText = "首次使用建议不勾选。";
     await expect(chief).not.toBeChecked();
-    await expect(chief).toHaveAccessibleDescription(new RegExp(adviceText));
-    const advice = dialog.locator(".new-bot-role-advice");
-    await expect(advice).toHaveText(adviceText);
-    const [adviceStyle, hintColor] = await Promise.all([advice.evaluate(node => { const style = getComputedStyle(node); return { weight: Number(style.fontWeight), color: style.color, display: style.display }; }), advice.evaluate(node => getComputedStyle(node.parentElement!).color)]);
-    expect(adviceStyle.weight).toBeGreaterThanOrEqual(600); expect(adviceStyle.display).toBe(desktop ? "inline" : "block"); expect(adviceStyle.color).not.toBe(hintColor);
+    if (desktop) {
+      await expect(dialog.getByText("仅创建时可选", { exact: false })).toBeVisible();
+      await expect(chief).toHaveAccessibleDescription(new RegExp(adviceText));
+      const advice = dialog.locator(".new-bot-role-advice");
+      await expect(advice).toHaveText(adviceText);
+      const [adviceStyle, hintColor] = await Promise.all([advice.evaluate(node => { const style = getComputedStyle(node); return { weight: Number(style.fontWeight), color: style.color, display: style.display }; }), advice.evaluate(node => getComputedStyle(node.parentElement!).color)]);
+      expect(adviceStyle.weight).toBeGreaterThanOrEqual(600); expect(adviceStyle.display).toBe("inline"); expect(adviceStyle.color).not.toBe(hintColor);
+    } else {
+      const help = dialog.getByRole("button", { name: "幕僚长说明", exact: true });
+      await expect(dialog.getByText(adviceText, { exact: true })).toBeHidden();
+      await help.click();
+      await expect(dialog.getByText("只能在创建时选择", { exact: false })).toBeVisible();
+      await expect(dialog.getByText(adviceText, { exact: true })).toBeVisible();
+      await expect(chief).not.toBeChecked();
+      await help.click();
+    }
     await expect(dialog.getByText("幕僚长设置", { exact: true })).toHaveCount(0);
     await chief.check();
     await expect(dialog.getByText("上面的引擎、模型和推理强度是它自己思考用的；派出去的每张工单可以各自选择。", { exact: true })).toBeVisible();
@@ -304,12 +315,15 @@ for (const [width, platform] of [[1360, "web"], [390, "ios"], [412, "android"]] 
   } finally { await context.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("English New Bot Superagent row fits without overflow on narrow phones (320px/344px/360px/390px)", async ({ browser }, info) => {
+test("English New Bot role and permissions fit on narrow phones (320px/344px/360px/390px)", async ({ browser }, info) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "dispatcher-narrow-en-"));
   const hub = await HubServer.start({ stateDir: root, clientDir: clientDir() });
   await hub.profile.update({ name: "macmini", revision: (await hub.profile.read()).revision });
   const catalog: BotCatalog = {
-    engines: [{ id: "codex", available: true, models: [{ id: "", efforts: [""] }], defaultModel: "", defaultEffort: "" }],
+    engines: [{
+      id: "codex", available: true, models: [{ id: "", efforts: [""] }], defaultModel: "", defaultEffort: "",
+      permissions: { defaultChoice: "bypass", choices: permissionOptions("codex") },
+    }],
   };
   try {
     for (const [width, height] of [[320, 568], [344, 740], [360, 740], [390, 844]] as const) {
@@ -328,49 +342,107 @@ test("English New Bot Superagent row fits without overflow on narrow phones (320
         await page.getByRole("button", { name: "New", exact: true }).filter({ visible: true }).click();
         await page.getByRole("menuitem", { name: "New Bot", exact: true }).or(page.getByRole("button", { name: "New Bot", exact: true })).filter({ visible: true }).click();
         const dialog = page.getByRole("dialog", { name: "New Bot", exact: true });
-        const roleBox = dialog.locator(".new-bot-role");
-        const row = roleBox.locator(".dispatcher-role-row");
-        const label = row.locator(".collaboration-check");
-        const badge = row.locator(".new-bot-experimental-badge");
-        const help = row.locator(".dispatcher-routing-help");
-        await expect(label).toContainText("Make it a Superagent");
-        await expect(badge).toHaveText("Experimental");
-        await expect(help).toBeVisible();
+        const roleBox = dialog.locator(".phone-bot-role");
+        const chief = roleBox.getByRole("checkbox", { name: "Make it a Superagent", exact: true });
+        const help = roleBox.getByRole("button", { name: "About Superagent", exact: true });
+        const explanation = roleBox.locator(".phone-bot-role-explanation");
+        const dispatcherSettings = roleBox.getByText("Superagent settings", { exact: true });
+        const permission = dialog.getByRole("combobox", { name: "Permissions & approvals", exact: true });
+        const value = dialog.locator(".phone-bot-permission-value > span");
+        const permissionNote = dialog.locator(".phone-bot-permission").getByRole("note");
+        const name = dialog.getByLabel("Bot name", { exact: true });
+        await name.fill("Layout assistant");
+        await expect(chief).not.toBeChecked();
+        await expect(dispatcherSettings).toHaveCount(0);
+        await expect(help).toHaveAttribute("aria-expanded", "false");
+        await expect(help).toHaveAttribute("aria-controls", (await explanation.getAttribute("id"))!);
+        await expect(explanation).toBeHidden();
+        await expect(permission).toHaveValue("bypass");
+        await expect(permission.locator('option[value="bypass"]')).toHaveText("Full access · Bypass · Default");
+        await expect(value).toHaveText("Full access");
+        await expect(permissionNote).toHaveText("Skips tool approval and can access files outside the workspace.");
+        await expect(permission).toHaveAccessibleDescription("Skips tool approval and can access files outside the workspace.");
+
+        await help.press("Space");
+        await expect(help).toBeFocused();
+        await expect(help).toHaveAttribute("aria-expanded", "true");
+        await expect(explanation.getByText("Experimental", { exact: true })).toBeVisible();
+        await expect(explanation.getByText(/Can only be chosen at creation\./)).toBeVisible();
+        await expect(explanation.getByText("Leave this unchecked the first time.", { exact: true })).toBeVisible();
+        await expect(explanation.getByText(/Its engine must be installed and allowed in Superagent settings\./)).toBeVisible();
+        await expect(explanation.getByText(/task results still need review\./)).toBeVisible();
+        await expect(page.getByRole("dialog")).toHaveCount(1);
+        await expect(chief).not.toBeChecked();
+        expect(await explanation.evaluate(node => node.scrollWidth - node.clientWidth), `${width}px inline help fits`).toBeLessThanOrEqual(1);
+        await help.tap();
+        await expect(help).toHaveAttribute("aria-expanded", "false");
+        await expect(explanation).toBeHidden();
+
+        await chief.check();
+        await expect(dispatcherSettings).toBeVisible();
+        await help.tap();
+        await expect(explanation).toBeVisible();
+        await expect(chief).toBeChecked();
+        await help.tap();
+        await expect(explanation).toBeHidden();
+        await expect(chief).toBeChecked();
+        await chief.uncheck();
+        await expect(dispatcherSettings).toHaveCount(0);
+
+        await permission.selectOption("normal");
+        await expect(permission).toHaveValue("normal");
+        await expect(value).toHaveText("Normal approvals");
+        await expect(permissionNote).toHaveText("Enables the workspace sandbox and requests additional permissions in chat when needed.");
+        await permission.selectOption("full-auto");
+        await expect(value).toHaveText("Automatic execution in workspace");
+        await expect(name).toHaveValue("Layout assistant");
+        for (const label of ["Create only", "Create and chat"]) {
+          const button = dialog.getByRole("button", { name: label, exact: true });
+          await expect(button).toBeEnabled();
+          await button.scrollIntoViewIfNeeded();
+          await expect(button).toBeInViewport();
+        }
+
         await roleBox.scrollIntoViewIfNeeded();
         await page.evaluate(() => document.fonts.ready);
         const metrics = await dialog.evaluate(el => {
-          const form = el.querySelector<HTMLElement>(".new-bot-form")!;
-          const role = el.querySelector<HTMLElement>(".new-bot-role")!;
-          const roleRow = el.querySelector<HTMLElement>(".dispatcher-role-row")!;
-          const check = roleRow.querySelector<HTMLElement>(".collaboration-check")!;
-          const pill = roleRow.querySelector<HTMLElement>(".new-bot-experimental-badge")!;
-          const helpBtn = roleRow.querySelector<HTMLElement>(".dispatcher-routing-help")!;
+          const measure = (selector: string) => {
+            const node = el.querySelector<HTMLElement>(selector)!;
+            const { left, right, top, width, height } = node.getBoundingClientRect();
+            return { left, right, centerY: top + height / 2, width, height, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth };
+          };
           return {
-            formScrollW: form.scrollWidth,
-            formClientW: form.clientWidth,
-            roleScrollW: role.scrollWidth,
-            roleClientW: role.clientWidth,
-            rowScrollW: roleRow.scrollWidth,
-            rowClientW: roleRow.clientWidth,
-            roleRight: role.getBoundingClientRect().right,
-            helpRight: helpBtn.getBoundingClientRect().right,
-            badgeRight: pill.getBoundingClientRect().right,
-            badgeLines: Math.round(pill.clientHeight / parseFloat(getComputedStyle(pill).lineHeight)),
-            labelTop: check.getBoundingClientRect().top,
-            badgeTop: pill.getBoundingClientRect().top,
-            helpTop: helpBtn.getBoundingClientRect().top,
+            form: measure(".new-bot-form"),
+            role: measure(".phone-bot-role"),
+            row: measure(".phone-bot-role-row"),
+            label: measure(".phone-bot-role-row > label"),
+            help: measure(".phone-bot-role-help"),
+            toggle: measure(".phone-bot-role-toggle > input"),
+            track: measure(".phone-bot-role-track"),
+            permission: measure(".phone-bot-permission-row"),
+            permissionLabel: measure(".phone-bot-permission-row > span:first-child"),
+            permissionValue: measure(".phone-bot-permission-value"),
+            permissionNote: measure(".phone-bot-permission-note"),
+            create: measure(".phone-create-actions button[value=only]"),
+            createAndChat: measure(".phone-create-actions button[value=chat]"),
           };
         });
-        expect(metrics.formScrollW, `${width}px form overflow`).toBeLessThanOrEqual(metrics.formClientW);
-        expect(metrics.roleScrollW, `${width}px role overflow`).toBeLessThanOrEqual(metrics.roleClientW);
-        expect(metrics.rowScrollW, `${width}px row overflow`).toBeLessThanOrEqual(metrics.rowClientW);
-        expect(metrics.helpRight, `${width}px help button right`).toBeLessThanOrEqual(metrics.roleRight);
-        expect(metrics.badgeLines, `${width}px intact badge`).toBe(1);
-        expect(metrics.badgeRight, `${width}px badge right`).toBeLessThanOrEqual(metrics.roleRight);
-        if (width >= 360) {
-          expect(Math.abs(metrics.helpTop - metrics.labelTop), `${width}px single-line layout`).toBeLessThanOrEqual(8);
-          expect(Math.abs(metrics.badgeTop - metrics.labelTop), `${width}px single-line badge`).toBeLessThanOrEqual(12);
+        for (const [control, bounds] of Object.entries(metrics)) {
+          expect(bounds.scrollWidth, `${width}px ${control} content fits`).toBeLessThanOrEqual(bounds.clientWidth + 1);
+          expect(bounds.left, `${width}px ${control} left edge`).toBeGreaterThanOrEqual(0);
+          expect(bounds.right, `${width}px ${control} right edge`).toBeLessThanOrEqual(width + 1);
         }
+        for (const [control, bounds] of Object.entries({ help: metrics.help, toggle: metrics.toggle, create: metrics.create, createAndChat: metrics.createAndChat })) {
+          expect(bounds.width, `${width}px ${control} target width`).toBeGreaterThanOrEqual(44);
+          expect(bounds.height, `${width}px ${control} target height`).toBeGreaterThanOrEqual(44);
+        }
+        expect(metrics.label.right, `${width}px role label clears help`).toBeLessThanOrEqual(metrics.help.left + 1);
+        expect(metrics.help.right, `${width}px help clears the switch`).toBeLessThanOrEqual(metrics.toggle.left + 1);
+        expect(Math.abs(metrics.help.centerY - metrics.label.centerY), `${width}px role label and help align`).toBeLessThanOrEqual(1);
+        expect(Math.abs(metrics.track.centerY - metrics.label.centerY), `${width}px role label and switch align`).toBeLessThanOrEqual(1);
+        expect(Math.abs(metrics.toggle.right - metrics.permission.right), `${width}px role and permission rows align`).toBeLessThanOrEqual(1);
+        expect(metrics.permissionLabel.right, `${width}px permission labels do not overlap`).toBeLessThanOrEqual(metrics.permissionValue.left + 1);
+        expect(metrics.create.right, `${width}px create actions do not overlap`).toBeLessThanOrEqual(metrics.createAndChat.left + 1);
         await dialog.screenshot({ path: info.outputPath(`new-bot-en-${width}.png`), animations: "disabled" });
       } finally { await context.close(); }
     }

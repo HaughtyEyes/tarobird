@@ -41,7 +41,21 @@ test("new Bot catalog failures name their cause and recover without reopening", 
     await alert.getByRole("button", { name: "重新读取", exact: true }).click();
     // Every catalog failure message is gone and the served engine is offered.
     await expect(page.getByRole("alert").filter({ hasText: /引擎|Bot 创建|连接中断/ })).toHaveCount(0);
-    await expect(page.getByRole("combobox", { name: "引擎", exact: true })).toHaveValue("codex");
+    const engine = page.getByRole("button", { name: /^引擎\s*Codex$/ });
+    const picker = page.getByRole("dialog", { name: "选择引擎", exact: true });
+    const codex = picker.getByRole("button", { name: "Codex", exact: true });
+    const pickerBack = picker.getByRole("button", { name: "返回", exact: true });
+    await engine.click();
+    await expect(codex).toBeEnabled();
+    await expect(codex).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeHidden();
+    await expect(engine).toBeFocused();
+    await engine.click();
+    await expect(codex).toBeEnabled();
+    await page.evaluate(() => window.dispatchEvent(new Event("tarocub-native-back", { cancelable: true })));
+    await expect(picker).toBeHidden();
+    await expect(engine).toBeFocused();
     await expect(page.getByRole("status").filter({ hasText: "正在读取可用引擎…" })).toHaveCount(0);
     // A Hub without the endpoint still gets the upgrade explanation, without a retry loop.
     await page.getByRole("button", { name: "返回", exact: true }).click();
@@ -58,5 +72,20 @@ test("new Bot catalog failures name their cause and recover without reopening", 
     await expect(page.getByRole("alert").filter({ hasText: "此主机尚未检测到支持的 AI CLI。" })).toBeInViewport();
     await expect(page.getByRole("button", { name: "仅创建", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "创建并对话", exact: true })).toBeDisabled();
+    await engine.click();
+    await expect(picker.getByText("未检测到可用引擎。", { exact: true })).toBeVisible();
+    await picker.getByText("未检测到的引擎", { exact: true }).click();
+    await expect(picker.getByText("未检测到 CLI", { exact: true })).toBeVisible();
+    await expect(codex).toHaveCount(0);
+    catalog.engines[0]!.available = true;
+    const redetect = page.waitForRequest(request => {
+      const url = new URL(request.url());
+      return url.pathname === "/api/bots/catalog" && url.searchParams.get("redetect") === "1";
+    });
+    await picker.getByRole("button", { name: "重新检测", exact: true }).click();
+    await redetect;
+    await expect(codex).toBeEnabled();
+    await expect(codex).toHaveAttribute("aria-pressed", "true");
+    await pickerBack.click();
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
