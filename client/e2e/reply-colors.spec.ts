@@ -61,7 +61,7 @@ for (const width of [320, 1360]) test(`reply colors preview, update in place and
         await expect(reply.locator("span.reply-file")).toHaveCSS("color", swatches[1]!);
         await expect(reply.locator("h1")).toHaveCSS("font-size", "14px");
         const rule = reply.locator("blockquote");
-        const expected = await rule.evaluate((quote, simple) => {
+        const expected = choice === "simple" && theme === "light" ? "rgb(211, 205, 196)" : await rule.evaluate((quote, simple) => {
           const probe = document.createElement("span");
           probe.style.color = simple ? "color-mix(in srgb,var(--mono-mark) 65%,var(--bg))"
             : "color-mix(in srgb,var(--rc-web,var(--border-strong)) 41%,var(--bg))";
@@ -71,6 +71,10 @@ for (const width of [320, 1360]) test(`reply colors preview, update in place and
           return color;
         }, choice === "simple");
         await expect(rule).toHaveCSS("border-left-color", expected);
+        if (choice === "simple") {
+          await expect(rule).toHaveCSS("border-left-width", "2px");
+          await expect(rule).toHaveCSS("padding-left", "14px");
+        }
         await expect(user.locator("code").first()).toBeVisible();
         const current = await colors(reply, parts);
         expect(current.slice(0, 3)).toEqual(swatches);

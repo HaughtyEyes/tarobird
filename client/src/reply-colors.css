@@ -80,5 +80,12 @@
   border-left-color:color-mix(in srgb,var(--rc-web,var(--border-strong)) 41%,var(--bg));
 }
 :root[data-reply-colors=simple] .markdown.reply-prose blockquote {
-  border-left-color:color-mix(in srgb,var(--rc-quote-mark) 65%,var(--bg));
+  --rc-quote-blend:color-mix(in srgb,var(--rc-quote-mark) 65%,var(--bg));
+  border-left-color:var(--rc-quote-blend);
+}
+/* Use the original sand rule on light reading surfaces only. */
+@supports (color:light-dark(white,black)) {
+  :root[data-reply-colors=simple][data-palette=mono][data-mono-accent=warm-gray] .markdown.reply-prose blockquote {
+    border-left-color:light-dark(#d3cdc4,var(--rc-quote-blend));
+  }
 }
