@@ -31,6 +31,28 @@ const phoneCss = (hub: HubServer, id: string) => `.mh-row[data-host-id="${hostKe
 const desktopRow = (page: Page, hub: HubServer, id: string) => sidebar(page).locator(rowCss(hub, id));
 const phoneRow = (page: Page, hub: HubServer, id: string) => mobileHome(page).locator(phoneCss(hub, id));
 
+// Selecting a layout updates React before the host registry finishes the
+// IndexedDB write. Check both persistence and restoration across a reload.
+async function reloadConversationLayout(page: Page) {
+  await expect.poll(() => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("tarocub-hosts-v1");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      const raw = await new Promise<string | undefined>((resolve, reject) => {
+        const read = db.transaction("meta").objectStore("meta").get("preferences");
+        read.onsuccess = () => resolve(read.result);
+        read.onerror = () => reject(read.error);
+      });
+      return raw && JSON.parse(raw).sidebarLayout;
+    } finally { db.close(); }
+  })).toBe("conversations");
+  await page.reload();
+  await expect(mode(page, "按对话")).toHaveAttribute("aria-pressed", "true");
+}
+
 async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await hub.profile.update({ name, revision: (await hub.profile.read()).revision });
   if (add) await clickAppAction(page, "连接另一台主机", workspace(page).getByRole("button", { name: "连接另一台主机", exact: true }));
@@ -216,14 +238,14 @@ test("one cross-host global section precedes every host and folder in combined, 
 
     await setListOption(page, "按主机分组", true);
     await expect(sidebar(page).locator(".host-heading")).toHaveCount(2);
-    await expectLayout(["A/same", "B/b_note"], { "A:unfiled": ["a_note"], "B:-": ["same"] });
+    await expectLayout(["A/same", "B/b_note"], { "A:unfiled": ["a_note"], "B:unfiled": ["same"] });
     await expect(region.locator(".host-source-badge")).toHaveCount(2);
     await page.screenshot({ path: info.outputPath("desktop-grouped.png") });
     const filter = sidebar(page).getByRole("combobox", { name: "筛选运行主机" });
     await filter.selectOption(hostKey(a));
     await expectLayout(["A/same"], { "A:unfiled": ["a_note"] });
     await filter.selectOption(hostKey(b));
-    await expectLayout(["B/b_note"], { "B:-": ["same"] });
+    await expectLayout(["B/b_note"], { "B:unfiled": ["same"] });
     await filter.selectOption("");
 
     await mode(page, "按 Bot").click();
@@ -248,7 +270,7 @@ test("one cross-host global section precedes every host and folder in combined, 
     await desktopAction(page, desktopRow(page, a, "same"), "取消全局置顶", true);
     await expectLayout(["B/b_note"], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:unfiled": ["same"] });
     await expect.soft(desktopRow(page, a, "same"), "keyboard focus follows the row back into its folder").toBeFocused();
-    await page.reload(); await expect(mode(page, "按对话")).toHaveAttribute("aria-pressed", "true");
+    await reloadConversationLayout(page);
     await expectLayout(["B/b_note"], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:unfiled": ["same"] });
 
     await page.setViewportSize({ width: 390, height: 844 }); await openMobileHome(page);
@@ -256,10 +278,10 @@ test("one cross-host global section precedes every host and folder in combined, 
     await expect(globalRegion(mobileHome(page))).toContainText("主机乙");
     await setListOption(page, "按主机分组", true);
     await expect(mobileHome(page).locator(".mh-folder-host-title")).toHaveCount(2);
-    await expectLayout(["B/b_note"], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:-": ["same"] }, true);
+    await expectLayout(["B/b_note"], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:unfiled": ["same"] }, true);
     await page.screenshot({ path: info.outputPath("phone-grouped.png"), animations: "disabled" });
     await phoneAction(page, phoneRow(page, b, "b_note"), "取消全局置顶");
-    await expectLayout([], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:-": ["same", "b_note"] }, true);
+    await expectLayout([], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:unfiled": ["same", "b_note"] }, true);
   } finally { await page.close(); await a.close(); await b.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -291,16 +313,16 @@ test("a globally pinned topic leaves its parent without double-counted unread an
     await expect.poll(() => layout(page, H).then(value => ({ ...value, groups: {} }))).toEqual(placed(["H/" + release.id], {}));
 
     await mode(page, "按对话").click();
-    await expect.poll(() => layout(page, H)).toEqual(placed(["H/" + release.id], { "H:-": [parent.id, "other"] }));
+    await expect.poll(() => layout(page, H)).toEqual(placed(["H/" + release.id], { "H:unfiled": [parent.id, "other"] }));
     await expect(row(release.id).locator(".unread-badge")).toHaveText("2");
     await expect(row(parent.id).locator(".unread-badge")).toHaveText("1");
-    await page.reload(); await expect(mode(page, "按对话")).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => layout(page, H)).toEqual(placed(["H/" + release.id], { "H:-": [parent.id, "other"] }));
+    await reloadConversationLayout(page);
+    await expect.poll(() => layout(page, H)).toEqual(placed(["H/" + release.id], { "H:unfiled": [parent.id, "other"] }));
     await page.screenshot({ path: info.outputPath("desktop-topic-extracted.png") });
 
     await page.setViewportSize({ width: 390, height: 844 }); await openMobileHome(page);
     const extracted = phoneRow(page, hub, release.id);
-    await expect.poll(() => layout(page, H, true)).toEqual(placed(["H/" + release.id], { "H:-": [parent.id, "other"] }));
+    await expect.poll(() => layout(page, H, true)).toEqual(placed(["H/" + release.id], { "H:unfiled": [parent.id, "other"] }));
     await expect(extracted.locator(".mh-row-tag")).toHaveText("产品群");
     await expect(extracted.locator(".mh-badge")).toHaveText("2");
     await expect(phoneRow(page, hub, parent.id).locator(".mh-badge")).toHaveText("1");
