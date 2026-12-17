@@ -1223,8 +1223,7 @@
     }
     & .workspace-env-top { font-size: 14px; }
     & .workspace-env-host .ws-computer-art svg { width: 16px; height: 15px; }
-    & .workspace-env-host .ws-computer-dot,
-    & .workspace-env-signal .ws-signal-bars { display: none; }
+    & .workspace-env-host .ws-computer-dot { display: none; }
     & .workspace-env-signal { font-size: 12px; font-variant-numeric: tabular-nums; }
     & .workspace-env-meta.is-direct {
       display: grid;
