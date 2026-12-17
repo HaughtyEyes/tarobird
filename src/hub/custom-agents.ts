@@ -100,12 +100,11 @@ export class HubCustomAgents {
     };
   }
 
-  list(requestId?: string): CustomAgentsState {
-    return this.view(this.read(), requestId);
+  list(requestId?: string, env?: NodeJS.ProcessEnv): CustomAgentsState {
+    return this.view(this.read(), requestId, env);
   }
 
-  private view(stored: StoredCustomAgentsFile, requestId?: string): CustomAgentsState {
-    const env = this.envProvider();
+  private view(stored: StoredCustomAgentsFile, requestId?: string, env = this.envProvider()): CustomAgentsState {
     const revision = customAgentsRevision(stored.agents);
     const receipt = requestId && stored.receipt?.requestId === requestId ? stored.receipt : null;
     return {

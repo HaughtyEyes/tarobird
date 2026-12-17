@@ -1,10 +1,10 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
-import { clearDiscoveryCaches, type CommandRunner } from "../src/host-cli/engine-discovery.js";
+import { afterEach, expect, it, vi } from "vitest";
+import { clearDiscoveryCaches, scanExecutableCandidates, type CommandRunner } from "../src/host-cli/engine-discovery.js";
 import { HubEngineSettings } from "../src/hub/engine-settings.js";
-import { engineDiscoveryCacheFile } from "../src/runtime/host-engine-settings.js";
+import { engineDiscoveryCacheFile, catalogHostEnvironment, hostEngineEnvironment, readHostEngineSettings } from "../src/runtime/host-engine-settings.js";
 import { withFileMutex } from "../src/state/file-mutex.js";
 
 const roots: string[] = [];
@@ -46,6 +46,22 @@ it.runIf(process.platform !== "win32")("close() stops a running probe, waits for
   expect(await cacheEntries(state)).toEqual([]);
 });
 
+it.runIf(process.platform !== "win32")("yields between engine lookups and can close before publishing discovery", async () => {
+  const { state, env } = await fixture();
+  const settings = new HubEngineSettings(state, () => env);
+  const warm = settings.warmDiscovery({ probeShell: false }).catch((error: unknown) => error);
+  try {
+    // No shell is running: the event-loop turn comes from the engine diagnosis.
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(settings.hasDiscoverySnapshot).toBe(false);
+  } finally {
+    await settings.close();
+    await warm;
+  }
+  expect(await warm).toMatchObject({ message: "engine_discovery_aborted" });
+  expect(await cacheEntries(state)).toEqual([]);
+});
+
 it.runIf(process.platform !== "win32")("close() waits for a cache write already in progress and leaves it complete", async () => {
   const { state, env } = await fixture();
   const file = engineDiscoveryCacheFile(state);
@@ -69,4 +85,25 @@ it.runIf(process.platform !== "win32")("close() waits for a cache write already 
   expect(await cacheEntries(state)).toEqual(["engine-discovery-cache.json"]);
   const written = JSON.parse(await readFile(file, "utf8"));
   expect(written.paths.codex).toBe(path.join(env.PATH!, "codex"));
+});
+
+it.runIf(process.platform !== "win32")("yields inside one long PATH and aborts cached fallback resolution before the last entry", async () => {
+  const { state, env } = await fixture();
+  const paths = [...Array.from({ length: 32 }, (_, n) => path.join(state, "missing-" + n)), env.PATH!];
+  const base = { ...env, PATH: paths.join(":") };
+  const settings = readHostEngineSettings(state);
+  const live = { paths: { codex: path.join(env.PATH!, "codex") } };
+  const expected = hostEngineEnvironment(state, base, settings, { liveDiscovery: live });
+  const controller = new AbortController();
+  let now = 0;
+  // Advance just the scan clock. No slow mounts or timing assertions needed.
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now += 20);
+  try {
+    const scan = scanExecutableCandidates("codex", paths.map(dir => ({ dir, rule: "path" })), base, process.platform);
+    expect(scan.next().done).toBe(false);
+    const read = catalogHostEnvironment(state, base, settings, live, controller.signal);
+    controller.abort();
+    await expect(read).rejects.toThrow("engine_discovery_aborted");
+  } finally { clock.mockRestore(); }
+  await expect(catalogHostEnvironment(state, base, settings, live, new AbortController().signal)).resolves.toEqual(expected);
 });

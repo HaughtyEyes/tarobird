@@ -10,7 +10,7 @@ import { HubCustomAgents } from "./custom-agents.js";
 import { refreshWindowsRegistryPath } from "../runtime/windows-registry-path.js";
 import { assignNewBotAvatar } from "./bot-avatar-default.js";
 import { publishExclusive } from "../state/publish-exclusive.js";
-import { resolveEngineExecutable } from "../runtime/engine-process.js";
+import { findCatalogExecutable, resolveEngineExecutable } from "../runtime/engine-process.js";
 import { enginePlatformSupport } from "../runtime/engine-platform-support.js";
 import { resolveDeepSeekExecutable } from "../runtime/deepseek-executable.js";
 import { killProcessTree } from "../codex/process-tree.js";
@@ -207,7 +207,17 @@ export class BotManager {
   private refreshEnvironment(force = false): Promise<string[]> { return refreshWindowsRegistryPath(this.baseEnv, { force }); }
   async capabilities(engine: Exclude<InstanceEngine, "custom-acp">) { await this.refreshEnvironment(); return readEngineCapabilities(engine, { env: this.env }); }
   private engineBinaries(env = this.env): Record<Exclude<InstanceEngine, "custom-acp">, string> {
-    return { codex: env.CODEX_EXECUTABLE || "codex", claude: env.CLAUDE_EXECUTABLE || "claude", kimi: env.KIMI_EXECUTABLE || "kimi", deepseek: resolveDeepSeekExecutable(env), antigravity: env.ANTIGRAVITY_EXECUTABLE || "agy", pi: resolvePiExecutable(env), omp: resolveOmpExecutable(env), opencode: resolveOpenCodeExecutable(env) };
+    // Some resolvers scan PATH. Look up only the engine being read in this turn.
+    return {
+      codex: env.CODEX_EXECUTABLE || "codex",
+      claude: env.CLAUDE_EXECUTABLE || "claude",
+      kimi: env.KIMI_EXECUTABLE || "kimi",
+      get deepseek() { return resolveDeepSeekExecutable(env); },
+      antigravity: env.ANTIGRAVITY_EXECUTABLE || "agy",
+      get pi() { return resolvePiExecutable(env); },
+      get omp() { return resolveOmpExecutable(env); },
+      get opencode() { return resolveOpenCodeExecutable(env); },
+    };
   }
   engineAvailable(engine: InstanceEngine): boolean {
     if (engine === "custom-acp") return this.customAgents.list().agents.some(agent => agent.available);
@@ -233,18 +243,22 @@ export class BotManager {
   /** One engine's catalog entry, read through the Hub cache. */
   async engineCatalog(id: Exclude<InstanceEngine, "custom-acp">, workspace?: string, request: ModelCatalogRequest = {}, discoveryReady = false): Promise<EngineRead> {
     await this.refreshEnvironment(!!request.refresh);
-    void this.env;
+    this.engineSettings.assertReadable();
     if (!discoveryReady) await this.ensureDiscovery({ allowStale: true });
-    const env = this.env, bins = this.engineBinaries(env);
+    const env = this.env;
+    return this.readEngineCatalog(id, workspace, request, env, this.engineBinaries(env)[id]);
+  }
+
+  private async readEngineCatalog(id: Exclude<InstanceEngine, "custom-acp">, workspace: string | undefined, request: ModelCatalogRequest, env: NodeJS.ProcessEnv, executable: string, found?: boolean): Promise<EngineRead> {
     const support = enginePlatformSupport(id);
-    const available = support.supported && !!resolveEngineExecutable(bins[id], env);
+    const available = support.supported && (found ?? !!resolveEngineExecutable(executable, env));
     const placeholder: Pick<ModelCatalogRead, "choices"> = { choices: [{ id: "", efforts: [""] }] }, now = Date.now();
     if (!support.supported) return { ...this.engineEntry(id, false, placeholder, undefined, true), readAt: now };
     if ((id === "pi" || id === "omp" || id === "opencode") && workspace && !(path.isAbsolute(workspace) && await stat(workspace).then(s => s.isDirectory(), () => false))) return { ...this.engineEntry(id, available, { ...placeholder, status: "unavailable" }), readAt: now };
     if ((id === "antigravity" || id === "pi" || id === "omp" || id === "opencode" || id === "deepseek") && !available) return { ...this.engineEntry(id, available, placeholder), readAt: now };
     // A missing CLI cannot answer; its built-in list is what a failed read gives.
     if ((id === "claude" || id === "codex") && !available) return { ...this.engineEntry(id, available, fallbackModelCatalog(id)), readAt: now };
-    const result = await this.catalogs.get(id, env, bins[id], workspace, {
+    const result = await this.catalogs.get(id, env, executable, workspace, {
       ...request,
       ...(id === "deepseek" && request.interactiveDeepSeek ? {
         beforeDeepSeekRetry: async () => {
@@ -262,25 +276,46 @@ export class BotManager {
   async catalog(workspace?: string, freshEngine?: InstanceEngine, options: { forceRefresh?: boolean; includeCustomAgents?: boolean; includeWorkspaceMetadata?: boolean; deepseekConfigSource?: DeepSeekConfigSource; includeCatalogFailureReason?: boolean; deferDeepseek?: boolean; interactiveDeepSeek?: boolean; beforeDeepSeekRetry?: () => Promise<void> } = {}): Promise<BotCatalog> {
     const forceRefresh = !!freshEngine || !!options.forceRefresh;
     await this.refreshEnvironment(forceRefresh);
-    void this.env;
+    this.engineSettings.assertReadable();
     // refreshEnvironment() just did the one registry query this re-detect needs.
     await this.ensureDiscovery({ forceRefresh, registryRefreshed: true, allowStale: true });
-    const ids = Object.keys(this.engineBinaries()) as Exclude<InstanceEngine, "custom-acp">[];
+    // This read-only catalog uses one environment for all engines. Rebuilding
+    // it per entry repeats filesystem probes, including slow mounted PATHs.
+    const env = await this.engineSettings.catalogEnvironment(), bins = this.engineBinaries(env);
+    const ids = Object.keys(bins) as Exclude<InstanceEngine, "custom-acp">[];
     const deepseekConfigSource = options.deepseekConfigSource ?? "web";
+    // These three installers check PATH before trying their own locations.
+    // Look up PATH asynchronously once, then check only those locations on a miss.
+    const fallback = this.engineBinaries({ ...env, PATH: "" });
     const engines = await Promise.all(ids.map(async id => {
+      const searchFirst = (id === "pi" && !env.PI_EXECUTABLE) || (id === "omp" && !env.OMP_EXECUTABLE)
+        || (id === "opencode" && !env.OPENCODE_EXECUTABLE);
+      let command: string, resolved: string | undefined;
+      if (searchFirst && process.platform !== "win32") {
+        resolved = await findCatalogExecutable(id, env);
+        command = resolved ?? fallback[id];
+        if (!resolved && command !== id) resolved = await findCatalogExecutable(command, env);
+      } else {
+        command = bins[id];
+        resolved = await findCatalogExecutable(command, env);
+      }
       if (id === "deepseek" && options.deferDeepseek && freshEngine !== id) {
         const support = enginePlatformSupport(id);
-        const available = support.supported && this.engineAvailable(id);
+        const available = support.supported && !!resolved;
         const entry = this.engineEntry(id, available, { choices: [{ id: "", efforts: [""] }] }, undefined, !support.supported);
         return available ? { ...entry, catalogDeferred: true as const } : entry;
       }
-      const { readAt: _readAt, stale: _stale, catalogFailureReason, ...entry } = await this.engineCatalog(id, workspace, { refresh: freshEngine === id, deepseekConfigSource: options.deepseekConfigSource, interactiveDeepSeek: options.interactiveDeepSeek, beforeDeepSeekRetry: options.beforeDeepSeekRetry }, true);
+      const { readAt: _readAt, stale: _stale, catalogFailureReason, ...entry } = await this.readEngineCatalog(
+        id, workspace,
+        { refresh: freshEngine === id, deepseekConfigSource: options.deepseekConfigSource, interactiveDeepSeek: options.interactiveDeepSeek, beforeDeepSeekRetry: options.beforeDeepSeekRetry },
+        env, resolved ?? command, !!resolved,
+      );
       return options.includeCatalogFailureReason && catalogFailureReason ? { ...entry, catalogFailureReason } : entry;
     }));
     const catalog: BotCatalog = {
       engines,
       deepseekConfigSource,
-      ...(options.includeCustomAgents ? { customAgents: this.customAgents.list().agents } : {}),
+      ...(options.includeCustomAgents ? { customAgents: this.customAgents.list(undefined, env).agents } : {}),
     };
     if (options.includeWorkspaceMetadata) {
       const managed = await this.store.db.serial(() => this.store.db.all<{ bot_id: string }>(
