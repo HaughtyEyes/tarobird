@@ -37,6 +37,7 @@ async function openCreation(page: Page, title: string) {
   await expect(dialog).toBeVisible();
   await expect(host).toBeVisible();
   await expect(host).toHaveAccessibleName("运行主机");
+  await expect(dialog.locator("header .phone-creation-host")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "返回", exact: true })).toBeInViewport();
   await expect.poll(() => dialog.evaluate(node => {
     const bounds = node.getBoundingClientRect();
@@ -129,12 +130,20 @@ test("phone creation keeps host, Bot and workspace on the same page", async ({ p
       await expect(bot).toHaveAccessibleDescription(modelB);
       await bot.check();
       await titleField.fill(title);
+      const folders = dialog.locator(".creation-workspace-toggle");
+      await expect(folders).toHaveAttribute("aria-expanded", "false");
+      await folders.click();
       await workspace(workspaceB).click();
       await expect(workspace(workspaceB)).toHaveAttribute("aria-pressed", "true");
+      await folders.click();
+      await expect(folders).toContainText(workspaceB);
+      await expect(workspace(workspaceB)).toBeHidden();
       await expect(submit).toBeEnabled();
 
       await chooseHost(host, hostA);
       await expect(titleField).toHaveValue(title);
+      await expect(folders).toContainText("跟随 Bot 默认");
+      await folders.click();
       await expect(workspace(workspaceA)).toBeVisible();
       await expect(workspace(workspaceB)).toHaveCount(0);
       await expect(workspace("跟随 Bot 默认")).toHaveAttribute("aria-pressed", "true");
@@ -176,11 +185,16 @@ test("phone creation keeps host, Bot and workspace on the same page", async ({ p
       const workspace = (label: string) => dialog.getByRole("button", { name: label, exact: true });
       await chooseHost(host, hostA);
       await name.fill("待创建的助手");
+      const folders = dialog.locator(".creation-workspace-toggle");
+      await expect(folders).toHaveAttribute("aria-expanded", "false");
+      await folders.click();
       await workspace(workspaceA).click();
       await expect(workspace(workspaceA)).toHaveAttribute("aria-pressed", "true");
 
       await chooseHost(host, hostB);
       await expect(name).toHaveValue("待创建的助手");
+      await expect(folders).toContainText("Bot 自带工作区");
+      await folders.click();
       await expect(workspace(workspaceB)).toBeVisible();
       await expect(workspace(workspaceA)).toHaveCount(0);
       await expect(workspace("Bot 自带工作区")).toHaveAttribute("aria-pressed", "true");

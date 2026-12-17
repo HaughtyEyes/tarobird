@@ -1,7 +1,8 @@
+import { CreationWorkspace } from "./CreationWorkspace.js";
 import { Avatar } from "./Avatar.js";
 import { useBotLabels } from "./BotReferences.js";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Bot as BotIcon, Folder, FolderPlus, LoaderCircle, Plus } from "lucide-react";
+import { Bot as BotIcon, Check, Folder, FolderPlus, LoaderCircle, Plus } from "lucide-react";
 import type { ClientFrame, Conversation } from "../../src/client-protocol/index.js";
 import { groupMembersStateSchema, type GroupMemberSession } from "../../src/client-protocol/group-members.js";
 import { workspaceDisplayName } from "../../src/client-protocol/saved-workspaces.js";
@@ -178,6 +179,14 @@ export function NewConversation({ hostName, connection, bots, request, created, 
       setError(t("无法清除本地重试记录，请重试。"));
     } finally { setOperation(undefined); }
   };
+  const phone = useBotPicker && inlineHost;
+  const addWorkspace = <button type="button" className="workspace-add-trigger" disabled={busy || !!submitted.current || state.status !== "online"} onClick={() => setAddingWorkspace(value => !value)}>
+          <FolderPlus size={14} aria-hidden="true"/>
+          <span>{addingWorkspace ? t("收起") : t("添加文件夹")}</span>
+        </button>;
+  const workspaceLabel = workspaceOverride
+    ? savedWorkspaces.items.find(item => item.path === workspaceOverride)?.name || workspaceDisplayName(workspaceOverride)
+    : t("跟随 Bot 默认");
   const titleField = <label>{request.kind === "topic" ? t("话题名称（可选）") : request.kind === "group" ? t("群组名称（可选）") : t("对话名称（可选）")}<input autoFocus={!useBotPicker} maxLength={256} placeholder={t("为这段对话起个名字")} disabled={busy || !!submitted.current || !!pendingRoom || checkingRoom} value={title} onChange={(e) => setTitle(e.target.value)}/></label>;
   return <CreationDialog className="conversation-creation" title={heading} close={close} busy={busy} movable={!inlineHost} inlineHost={inlineHost} hostRail={useBotPicker ? hostRail : undefined} hostLocked={busy || !!submitted.current || addingWorkspace}><form className={useBotPicker ? "conversation-desktop-picker" : undefined} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
     {useBotPicker ? <>
@@ -198,28 +207,30 @@ export function NewConversation({ hostName, connection, bots, request, created, 
     {isolated && !offerIsolated && <p className="error-text" role="alert">{t("此主机暂时无法确认独立话题的创建结果。")}</p>}
     {!useBotPicker && request.kind !== "topic" && <fieldset disabled={busy || !!submitted.current}><legend>{request.kind === "group" ? t("选择群组 Bot") : t("选择 Bot")}</legend>{bots.map((bot) => <label className="bot-option" key={bot.id}><input type="checkbox" checked={chosen.includes(bot.id)} onChange={(e) => setChosen((old) => e.target.checked ? request.kind === "direct" ? [bot.id] : [...old, bot.id] : old.filter((id) => id !== bot.id))}/><Avatar kind="bot" id={bot.id} name={labels.get(bot.id) ?? bot.name} size={32}/><span className="bot-option-copy"><strong>{labels.get(bot.id) ?? bot.name}</strong><small>{[bot.engine, bot.model, bot.effort].filter(Boolean).join(" · ")}</small></span><span className={`bot-option-status ${bot.online ? "online-label" : "muted"}`}>{bot.online ? t("在线") : t("离线")}</span></label>)}</fieldset>}
     {showWorkspacePicker && <div className="new-chat-workspace" role="group" aria-label={t("对话工作区")}>
-      <div className="new-chat-workspace-head">
+      <CreationWorkspace phone={phone} value={workspaceLabel}>
+      {!phone && <div className="new-chat-workspace-head">
         <span>{t("本次对话工作区")}</span>
-        <button type="button" className="workspace-add-trigger" disabled={busy || !!submitted.current || state.status !== "online"} onClick={() => setAddingWorkspace(value => !value)}>
-          <FolderPlus size={14} aria-hidden="true"/>
-          <span>{addingWorkspace ? t("收起") : t("添加文件夹")}</span>
-        </button>
-      </div>
+        {addWorkspace}
+      </div>}
       <div className="workspace-quick-chips">
         <button type="button" className={`workspace-chip${!workspaceOverride ? " is-selected" : ""}`} aria-pressed={!workspaceOverride} disabled={busy || !!submitted.current} title={defaultWorkspacePath || t("跟随 Bot 默认工作区")} onClick={() => setWorkspaceOverride("")}>
           <Folder size={13} aria-hidden="true"/>
-          <span>{primaryBot ? t("跟随 Bot 默认（{0}）", defaultWorkspaceLabel) : t("跟随 Bot 默认")}</span>
+          <span>{primaryBot && !phone ? t("跟随 Bot 默认（{0}）", defaultWorkspaceLabel) : t("跟随 Bot 默认")}</span>
+          {phone && !workspaceOverride && <Check size={17} aria-hidden="true"/>}
         </button>
         {savedWorkspaces.items.filter(item => item.exists !== false).map(item => (
           <button key={item.id} type="button" className={`workspace-chip${workspaceOverride === item.path ? " is-selected" : ""}`} aria-pressed={workspaceOverride === item.path} disabled={busy || !!submitted.current} title={item.path} onClick={() => setWorkspaceOverride(item.path)}>
             <Folder size={13} aria-hidden="true"/>
             <span>{item.name || workspaceDisplayName(item.path)}</span>
+            {phone && workspaceOverride === item.path && <Check size={17} aria-hidden="true"/>}
           </button>
         ))}
+        {phone && addWorkspace}
       </div>
       {(workspaceOverride || defaultWorkspacePath) && <p className="workspace-chip-hint" title={workspaceOverride || defaultWorkspacePath}>{workspaceOverride || defaultWorkspacePath}</p>}
-      {savedWorkspaces.error && <p role="alert" className="error-text">{savedWorkspaces.error}</p>}
       {addingWorkspace && <WorkspaceAddForm connection={connection} disabled={busy || !!submitted.current || state.status !== "online"} onAdded={async workspace => { setAddingWorkspace(false); await savedWorkspaces.reload(); setWorkspaceOverride(workspace.path); }} onCancel={() => setAddingWorkspace(false)}/>}
+      </CreationWorkspace>
+      {savedWorkspaces.error && <p role="alert" className="error-text">{savedWorkspaces.error}</p>}
     </div>}
     {topicMembers && (supportsTopicRoster && !currentRoster
       ? <p className="muted" role="status">{readTopicRoster && currentRoster === undefined ? t("正在加载…") : t("暂时无法读取群组成员。")}</p>
@@ -228,7 +239,7 @@ export function NewConversation({ hostName, connection, bots, request, created, 
     {!bots.length && <div className="creation-empty"><p>{t("先创建一个 Bot，之后就能快速开对话和群组。")}</p><button type="button" onClick={newBot}>{t("新建 Bot")}</button></div>}
     {chosen.some((id) => !bots.find((b) => b.id === id)?.online) && <p className="muted">{t("离线 Bot 会在上线后处理消息。")}</p>}
     {error && <p role="alert" className="error-text">{error}</p>}
-    <button className="primary full" disabled={!canSubmit}>{operation === "creating" ? <LoaderCircle className="spin" size={17}/> : <Plus size={17}/>} {operation === "creating" ? t("正在创建…") : pendingRoom || (!isolated && error) ? t("重试创建") : request.kind === "group" ? t("创建群组") : request.kind === "topic" ? t("创建话题") : t("创建对话")}</button>
+    <button className="primary full" disabled={!canSubmit}>{operation === "creating" ? <LoaderCircle className="spin" size={17}/> : !phone && <Plus size={17}/>} {operation === "creating" ? t("正在创建…") : pendingRoom || (!isolated && error) ? t("重试创建") : request.kind === "group" ? t("创建群组") : request.kind === "topic" ? t("创建话题") : t("创建对话")}</button>
     {pendingRoom && <div className="quick-actions topic-retry-abandon">
       <p className="creation-help" id={abandonHintId}>{t("主机可能已创建此话题。放弃仅清除本设备的重试记录。")}</p>
       <button type="button" disabled={busy} aria-describedby={abandonHintId} onClick={() => void abandonRoom()}>{t("放弃本地重试")}</button>

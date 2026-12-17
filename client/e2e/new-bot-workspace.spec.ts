@@ -108,6 +108,7 @@ for (const width of [1360, 320]) {
       await newBotEngine(dialog).expectValue("codex");
 
       // 1. Default private workspace is selected initially; saved and other Bots' workspaces are one-tap choices.
+      if (phone) await dialog.locator(".creation-workspace-toggle").click();
       const defaultChip = dialog.getByRole("button", { name: "Bot 自带工作区", exact: true });
       await expect(defaultChip).toHaveAttribute("aria-pressed", "true");
       const savedChip = dialog.getByRole("button", { name: "Saved Docs", exact: true });
@@ -181,6 +182,7 @@ for (const width of [1360, 320]) {
       // 5. Reopen New Bot and confirm leaving default selected creates with empty workspace (private Bot workspace).
       await dialog.getByRole("button", { name: phone ? "返回" : "关闭新建对话", exact: true }).click();
       const dialog2 = await openNewBot(page, phone);
+      if (phone) await dialog2.locator(".creation-workspace-toggle").click();
       await expect(dialog2.getByRole("button", { name: "Bot 自带工作区", exact: true })).toHaveAttribute("aria-pressed", "true");
       await dialog2.getByLabel("Bot 名称", { exact: true }).fill("Private Helper");
       await dialog2.getByRole("button", { name: phone ? "仅创建" : "创建 Bot", exact: true }).click();
@@ -246,11 +248,12 @@ test("New Bot recovers from invalid browse path, trims manual workspace input, a
 
     await pair(page, hub, true);
     const dialog = await openNewBot(page, true);
+    await dialog.locator(".creation-workspace-toggle").click();
 
     // 1. Two Bots sharing a long directory name fit cleanly in 320px dark mode without overflow.
     const sharedChip = dialog.getByRole("button", { name: /super-long-monorepo-workspace-folder/ });
     await sharedChip.click();
-    expect((await sharedChip.locator("svg").boundingBox())?.width).toBe(13);
+    expect((await sharedChip.locator("svg").first().boundingBox())?.width).toBe(18);
     await expect(dialog.locator(".new-bot-shared-workspace")).toContainText("Codex Architecture Bot");
     await expect(dialog.locator(".new-bot-shared-workspace")).toContainText("Claude Review Helper");
     await dialog.getByRole("button", { name: "浏览文件夹…", exact: true }).click();

@@ -1,0 +1,167 @@
+.phone-bot-role,
+.phone-bot-permission {
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.phone-bot-role-row {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) 44px 1fr 44px;
+  align-items: center;
+  min-height: 53px;
+}
+
+.phone-bot-role-row > label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+button.phone-bot-role-help {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: color-mix(in srgb, var(--text) 60%, var(--bg));
+}
+
+.phone-bot-role-toggle {
+  grid-column: 4;
+  display: grid;
+  align-items: center;
+  position: relative;
+  width: 44px;
+  min-height: 44px;
+}
+
+.phone-bot-role-toggle > input[type="checkbox"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.phone-bot-role-track {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 3px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--text) 20%, var(--bg));
+  pointer-events: none;
+}
+
+.phone-bot-role-track::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #0002;
+}
+
+.phone-bot-role-toggle > input:checked + .phone-bot-role-track {
+  justify-content: flex-end;
+  background: var(--accent, var(--blue));
+}
+
+.phone-bot-role-toggle > input:focus-visible + .phone-bot-role-track,
+.phone-bot-permission-row:has(select:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.phone-bot-role-explanation,
+.phone-bot-role > .new-bot-role-details {
+  margin-block: 2px 8px;
+  padding: 12px;
+  border-radius: 11px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.phone-bot-role-explanation > p + p {
+  margin-top: 8px;
+}
+
+.phone-bot-role-explanation > .muted {
+  color: color-mix(in srgb, var(--text) 76%, var(--bg));
+}
+
+.phone-bot-role .new-bot-role-details summary {
+  display: list-item;
+  padding-block: 10px;
+  min-height: 44px;
+}
+
+.phone-bot-permission > .phone-bot-permission-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  min-height: 53px;
+  margin: 0;
+  border-radius: 6px;
+  font-weight: 400;
+}
+
+.phone-bot-permission-value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-inline-end: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: end;
+  color: color-mix(in srgb, var(--text) 76%, var(--bg));
+}
+
+.phone-bot-permission-value > svg {
+  flex: none;
+  opacity: .65;
+}
+
+.phone-bot-permission-row > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  margin: 0;
+  font-size: 16px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.phone-bot-permission-row:has(select:disabled) .phone-bot-permission-value {
+  opacity: .55;
+}
+
+.phone-bot-permission-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 2px 0 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: color-mix(in srgb, var(--text) 76%, var(--bg));
+}
+
+.phone-bot-permission-note[data-bypass] {
+  color: color-mix(in srgb, var(--text) 68%, var(--bg));
+}
+
+.phone-bot-permission-note > svg {
+  flex: none;
+  margin-top: 3px;
+  color: color-mix(in srgb, var(--orange) 72%, var(--text));
+}

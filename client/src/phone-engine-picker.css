@@ -1,0 +1,148 @@
+:root .bot-setup .phone-engine-trigger {
+  width: 100%;
+  min-height: 52px;
+  justify-content: space-between;
+  text-align: start;
+}
+
+.phone-engine-trigger,
+.phone-engine-current,
+.phone-engine-section-header,
+.phone-engine-picker-body :is(.phone-engine-option, .phone-engine-register, .phone-engine-retry, .phone-engine-unavailable, .phone-engine-missing > summary) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+:root .bot-setup .phone-engine-trigger,
+.phone-engine-picker-body :is(.phone-engine-option, .phone-engine-register, .phone-engine-retry) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+
+.phone-engine-trigger > span:first-child,
+.phone-engine-mark,
+.phone-engine-current > svg,
+.phone-engine-picker-body :is(.phone-engine-option, .phone-engine-register, .phone-engine-retry, .phone-engine-unavailable, .phone-engine-missing > summary) > svg {
+  flex: none;
+}
+
+.phone-engine-current { color: var(--muted); }
+.phone-engine-current > svg:last-child { opacity: .75; }
+.phone-engine-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root :is(.phone-engine-trigger, .phone-engine-picker) .phone-engine-mark > .bot-brand-icon {
+  flex-basis: 18px;
+  width: 18px;
+  height: 18px;
+  color: var(--text);
+}
+
+:root .phone-engine-picker > header > h2,
+.phone-engine-paths :is(.engine-settings input, .new-bot-engine-settings > summary) { font-size: 16px; }
+
+.phone-engine-picker-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 12px;
+  margin-inline: -4px;
+  padding: 4px 4px 20px;
+}
+
+.phone-engine-section-header {
+  min-height: 48px;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.phone-engine-section-header h3 { margin: 0; font: inherit; font-weight: 600; }
+.phone-engine-picker-body .phone-engine-retry {
+  min-height: 44px;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: end;
+}
+
+.phone-engine-list { margin: 0; padding: 0; list-style: none; }
+.phone-engine-picker-body .phone-engine-option,
+.phone-engine-picker-body .phone-engine-register,
+.phone-engine-unavailable {
+  width: 100%;
+  min-height: 49px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.phone-engine-option > span:nth-child(2),
+.phone-engine-unavailable > span:nth-child(2),
+.phone-engine-missing > summary > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.phone-engine-option > svg:last-child:not(:first-child) { color: var(--muted); }
+.phone-engine-picker-body .phone-engine-register {
+  justify-content: flex-start;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.phone-engine-note {
+  margin: 8px 0 16px;
+  color: var(--muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.phone-engine-missing { border-top: 1px solid var(--border); }
+.phone-engine-missing > summary {
+  min-height: 52px;
+  cursor: pointer;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.phone-engine-missing > summary::-webkit-details-marker,
+.phone-engine-paths .new-bot-engine-settings > summary::-webkit-details-marker { display: none; }
+.phone-engine-missing > summary > :not(:first-child),
+.phone-engine-unavailable { color: var(--muted); }
+.phone-engine-missing[open] > summary > svg { transform: rotate(180deg); }
+.phone-engine-unavailable { padding-block: 5px; }
+.phone-engine-unavailable small { display: block; font-size: inherit; }
+
+.phone-engine-paths > fieldset { min-inline-size: 0; }
+.phone-engine-paths .new-bot-engine-settings > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 52px;
+  gap: 10px;
+  color: var(--muted);
+  list-style: none;
+  font-weight: 400;
+}
+
+:root .phone-engine-picker .phone-engine-paths .new-bot-engine-settings > summary::before { content: none; }
+.phone-engine-paths .new-bot-engine-settings > summary::after {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  opacity: .75;
+}
+
+.phone-engine-paths .new-bot-engine-settings[open] > summary::after { transform: rotate(45deg); }
+:dir(rtl) .phone-engine-current > svg:last-child { transform: rotate(180deg); }
+:dir(rtl) .phone-engine-paths .new-bot-engine-settings:not([open]) > summary::after { transform: rotate(135deg); }
