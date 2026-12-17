@@ -51,7 +51,8 @@ export async function openWorkspacePage(page: Page, name: string) {
   if (isPhone(page)) {
     await openMobileHome(page);
     await mobileHome(page).getByRole('navigation', {name:'主导航'}).getByRole('button', {name:'我的',exact:true}).click();
-    await mobileHome(page).getByRole('button', {name,exact:true}).click();
+    const entry = name === '运行状态' ? 'Bot 运行状态' : name;
+    await mobileHome(page).getByRole('button', {name:entry,exact:true}).click();
   } else {
     await clickAppAction(page, name);
   }

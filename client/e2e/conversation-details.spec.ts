@@ -108,10 +108,10 @@ test('details separate scopes and preserve the selected Bot when returning from 
     await page.keyboard.press('Escape');
     await expect(details.getByRole('button', {name:/完整工作区/})).toBeFocused();
     await expect(details.getByLabel('查看 Bot',{exact:true})).toHaveValue('beta');
-    await details.getByRole('button', {name:/运行状态/}).click();
-    await expect(page.getByRole('dialog',{name:'运行状态',exact:true})).toContainText('写作助手');
+    await details.getByRole('button', {name:/Bot 运行状态/}).click();
+    await expect(page.getByRole('dialog',{name:'Bot 运行状态',exact:true})).toContainText('写作助手');
     await page.locator('.settings-page-back').click(); await page.locator('.settings-page-back').click();
-    await expect(details.getByRole('button',{name:/运行状态/})).toBeFocused();
+    await expect(details.getByRole('button',{name:/Bot 运行状态/})).toBeFocused();
     await page.setViewportSize({width:320,height:640});
     await page.evaluate(() => { document.documentElement.style.fontSize='20px'; });
     expect(await details.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
