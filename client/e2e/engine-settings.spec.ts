@@ -224,6 +224,13 @@ test("members cannot read private executable paths", async ({ page }) => {
     await expect(f.panel).toContainText("仅主机所有者可以查看和修改引擎路径。"); expect(requests).toBe(0);
   } finally { await f.dispose(); }
 });
+
+async function newBotPathSummary(page: Page, width: number) {
+  if (width === 1360) return page.getByText("找不到引擎？检查 CLI 路径", { exact: true });
+  await page.locator(".phone-engine-trigger").click();
+  return page.getByRole("dialog", { name: "选择引擎", exact: true }).getByText("检查 CLI 路径", { exact: true });
+}
+
 for (const width of [1360, 390]) test(`IME confirmation does not save a path or submit the surrounding new-Bot form at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 960 });
   const f = await fixture(page, false);
@@ -234,7 +241,7 @@ for (const width of [1360, 390]) test(`IME confirmation does not save a path or 
     await page.getByRole("button", { name: "新建", exact: true }).filter({ visible: true }).click();
     await page.getByRole("button", { name: "新建 Bot", exact: true }).or(page.getByRole("menuitem", { name: "新建 Bot", exact: true })).click();
     const row = f.panel.getByRole("region", { name: "Codex", exact: true });
-    await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
+    await (await newBotPathSummary(page, width)).click();
     await row.getByRole("button", { name: "指定路径", exact: true }).click();
     const input = row.getByLabel("Codex CLI 程序路径");
     await input.fill(f.executable);
@@ -258,14 +265,15 @@ for (const width of [1360, 390]) test(`new Bot repairs a missing path without su
     await page.getByRole("button", { name: "新建", exact: true }).filter({ visible: true }).click();
     await page.getByRole("button", { name: "新建 Bot", exact: true }).or(page.getByRole("menuitem", { name: "新建 Bot", exact: true })).click();
     await page.getByLabel("Bot 名称", { exact: true }).fill("Example Bot");
-    await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
+    await (await newBotPathSummary(page, width)).click();
     const row = f.panel.getByRole("region", { name: "Codex", exact: true });
     await row.getByRole("button", { name: "指定路径", exact: true }).click();
     await row.getByLabel("Codex CLI 程序路径").fill(f.executable); await row.getByLabel("Codex CLI 程序路径").press("Enter");
     await expect(f.panel.getByText("已保存并核实。", { exact: true })).toBeVisible();
-    await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
+    if (width === 390) await page.getByRole("dialog", { name: "选择引擎", exact: true }).getByRole("button", { name: "返回", exact: true }).click();
+    else await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
     await expect(page.getByLabel("Bot 名称", { exact: true })).toHaveValue("Example Bot");
-    await expect(page.getByRole("button", { name: "创建 Bot", exact: true })).toBeEnabled(); expect(creations).toBe(0);
+    await expect(page.getByRole("button", { name: width === 390 ? "仅创建" : "创建 Bot", exact: true })).toBeEnabled(); expect(creations).toBe(0);
   } finally { await f.dispose(); }
 });
 test("refreshing paths keeps the selected engine and model in a new Bot", async ({ page }) => {
@@ -624,7 +632,7 @@ for (const context of ["settings", "new Bot"] as const) for (const width of [390
   try {
     await f.hub.engineSettings.update({ engine: "deepseek", path: f.executable, requestId: "seed", revision: "default" }, apply => apply());
     if (context === "settings") await f.open();
-    else { await openNewBot(page); await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click(); }
+    else { await openNewBot(page); await (await newBotPathSummary(page, width)).click(); }
     const row = f.panel.getByRole("region", { name: "DeepSeek", exact: true }), edit = row.getByRole("button", { name: "指定路径", exact: true });
     if (context === "settings" && width === 1360) await row.locator(".engine-summary").click();
     let failWrite = true, failRead = false, writes = 0;
@@ -667,7 +675,7 @@ for (const width of [320, 390]) test(`new Bot path controls keep phone target si
   await page.setViewportSize({ width, height: 844 }); const f = await fixture(page, false);
   try {
     await openNewBot(page);
-    const summary = page.getByText("找不到引擎？检查 CLI 路径", { exact: true });
+    const summary = await newBotPathSummary(page, width);
     expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44); await summary.click();
     const row = f.panel.getByRole("region", { name: "Codex", exact: true }), edit = row.getByRole("button", { name: "指定路径", exact: true });
     expect((await edit.boundingBox())!.height).toBeGreaterThanOrEqual(44); await edit.click();

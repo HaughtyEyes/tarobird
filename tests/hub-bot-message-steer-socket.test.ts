@@ -18,7 +18,7 @@ class Peer {
   static async connect(url: string) { const p = new Peer(new WebSocket(url)); await new Promise<void>((r, j) => { p.ws.once("open", r); p.ws.once("error", j); }); return p; }
   send(frame: object) { this.ws.send(JSON.stringify({ v: 1, ...frame })); }
   async request(method: string, params: unknown) { const id = `rq_${randomBytes(6).toString("hex")}`; this.send({ type: "instance.request", id, method, params }); return this.next("instance.result", f => f.id === id); }
-  async next(type: string, pred: (f: Frame) => boolean = () => true) { const until = Date.now() + 5000; for (;;) { const i = this.frames.findIndex(f => f.type === type && pred(f)); if (i >= 0) return this.frames.splice(i, 1)[0]!; if (Date.now() > until) throw new Error("Missing " + type); await new Promise(r => setTimeout(r, 5)); } }
+  async next(type: string, pred: (f: Frame) => boolean = () => true, timeoutMs = 5000) { const until = Date.now() + timeoutMs; for (;;) { const i = this.frames.findIndex(f => f.type === type && pred(f)); if (i >= 0) return this.frames.splice(i, 1)[0]!; if (Date.now() > until) throw new Error("Missing " + type); await new Promise(r => setTimeout(r, 5)); } }
 }
 
 describe("Hub ↔ Gateway Bot steer wiring (#62)", () => {
@@ -64,7 +64,13 @@ describe("Hub ↔ Gateway Bot steer wiring (#62)", () => {
     expect(peer.frames.some(f => f.type === "instance.call" && String(f.method).startsWith("botMessage."))).toBe(false);
   });
 
-  it("treats a worker timeout during the merge as uncertain, never queued", async () => {
+  it.each(["manual", "automatic"])("holds an uncertain merge until an explicit refusal on reconnect (%s access)", async access => {
+    if (access === "automatic") {
+      await hub.botMessages.updateMesh("owner", "device_test", {
+        operation: "bot-message-mesh", enabled: true, revision: (await hub.botMessages.readMesh("owner", guard)).revision,
+      }, guard, guard);
+      await hub.botMessages.grant({ sourceHost: messageHostId(hub.auth.publicKey), sourceBot: "source", targetBot: "target", revoke: true }, guard);
+    }
     const peer = await worker([BOT_MESSAGE_STEER_CAPABILITY]);
     const chat = await local("resolve", {});
     const task = await local("send", { text: "Long task", attachments: [] }, chat.conversationId);
