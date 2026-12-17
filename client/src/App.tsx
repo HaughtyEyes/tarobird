@@ -436,9 +436,9 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // A long-running reply can precede any number of follow-ups or deliveries.
   // Collect activity during the existing index pass, not from a truncated tail
   // or the virtualized rows. Draft/connection renders reuse this projection.
-  const { messagesById, workingAuthors, nativeWorkingAuthors, pendingReply, transcribing } = useMemo(() => {
+  const { messagesById, workingAuthors, nativeWorkingAuthors, pendingReply, activeReplyId, transcribing } = useMemo(() => {
     const messagesById = new Map<string, Message>(), working = new Set<string>(), nativeWorking = new Set<string>();
-    let pendingReply = false;
+    let pendingReply = false, activeReplyId: string | undefined;
     let transcribing = false;
     for (const message of messages) {
       if (message.conversationId !== selected) continue;
@@ -447,10 +447,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       if (message.forwardedFrom || !["streaming", "pending"].includes(message.status)) continue;
       if (isActiveTranscriptionMessage(message)) { transcribing = true; continue; }
       const state = presence(message);
+      if (state) activeReplyId = message.id;
       if (state === " is-working") working.add(message.authorId);
       else if (state === " is-pending") pendingReply = true;
     }
-    return { messagesById, workingAuthors: [...working], nativeWorkingAuthors: [...nativeWorking], pendingReply, transcribing };
+    return { messagesById, workingAuthors: [...working], nativeWorkingAuthors: [...nativeWorking], pendingReply, activeReplyId, transcribing };
   }, [messages, selected]);
   // The newest finished Bot message of this conversation: when it changes, a reply has just ended.
   const lastBotReply = useMemo(() => {
@@ -2294,11 +2295,19 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const agyChoice = current?.type === "direct" && activeBot?.engine === "antigravity" && !!activeBot.online && !!replying && steeringAvailable && !!steeringCapability.targetId && steeringCapability.sendBehavior === "steer";
   const opencodeChoice = current?.type === "direct" && activeBot?.engine === "opencode" && !!activeBot.online && !!replying && steeringAvailable && !!steeringCapability.targetId && steeringCapability.sendBehavior === "steer";
   const codexDirect = current?.type === "direct" && current.botIds.length === 1 && activeBot?.engine === "codex";
+  const mobileScreenActions = !pane && isMobileScreenApp();
+  const joinedActions = !phone && !pane && !mobileScreenActions && current?.type === "direct";
   const codexSteerScope = codexDirect && !!state.user && !archivedHere && steerTargets.length === 1 && steerTargets[0] === directBotId && (!transcribingActive || !!replying);
   const codexChoiceReady = codexSteerScope && !!activeBot?.online && !!replying && steeringAvailable && !nativeInput;
   const codexSendChoice = useCodexSendChoice(connection, state.user?.id, selected, directBotId, {
     targetId: codexChoiceReady ? steeringCapability.targetId : undefined,
     idle: codexSteerScope && steeringCapability.idle,
+    activeReplyId: joinedActions && codexSteerScope ? activeReplyId : undefined,
+    replyFinished: id => {
+      if (!joinedActions || !codexSteerScope || replying || !live || !activeBot?.online || !messagesReady || messageReadFailed) return false;
+      const message = messagesById.get(id);
+      return message?.authorId === directBotId && (message?.status === "complete" || message?.status === "error");
+    },
   });
   const codexChoice = codexSteerScope ? codexSendChoice.choice : undefined;
   const richNextTurn = !!files.length || !!reply;
@@ -2698,7 +2707,6 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     addFiles, reason => setAttachmentDropError(reason === "directory" ? t("暂不支持拖入文件夹，请选择其中的文件。") : dropDisabledMessage),
     { windowFallback: !pane, label: current?.title, disabledMessage: dropDisabledMessage });
   // A phone sheet can stay open through a resize. Both menus use the same viewer eligibility.
-  const mobileScreenActions = !pane && isMobileScreenApp();
   const workbenchButton = !pane && !(phone && mobileScreenActions) && workbenchEligible && <button ref={workbenchTrigger} className="icon-button workbench-trigger" aria-label={t("工作台")} title={t("工作台")} aria-expanded={workbenchVisible} aria-controls={workbenchId} onClick={() => { if (workbenchVisible) closeWorkbench(); else void openWorkbench().catch(reportWorkbenchOpenError); }}><Monitor size={18}/></button>;
   const openPluginContribution = (pluginId: string, contributionId: string, kind: "workbench-item" | "side-panel", title: string) => {
     if (!pluginRuntimeAvailable) {
@@ -3107,7 +3115,6 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     : null;
   // Group the two independent actions visually. Delivery and the queue choice
   // still belong to sendFromComposer, including while the send action is busy.
-  const joinedActions = !phone && !pane && !mobileScreenActions && current?.type === "direct";
   const sendIconSize = joinedActions ? 16 : 18;
   const hasMessage = !!draft.trim() || files.length > 0;
   const stopButton = !phone && canStopRoom && <button className="icon-button composer-stop is-live" title={composerStopLabel} aria-label={composerStopLabel} disabled={discussionStopping} onClick={() => report(requestComposerStop())}><CircleStop size={joinedActions ? 15 : 19}/></button>;

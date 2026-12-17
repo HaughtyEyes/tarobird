@@ -112,6 +112,29 @@ test('a double-click on Send cannot stop the task when the composer collapses', 
   } finally { await f.close(); }
 });
 
+test('a completed Codex reply restores ordinary Send before the next capability poll', async ({ page }) => {
+  const f = await codexSendChoiceFixture();
+  try {
+    const input = await open(page, f), send = page.locator('.composer-actions .send-button');
+    await input.fill('完成后单独发这一条');
+    await expect(send).toHaveAttribute('title', /补充/);
+    // Simulate a stale status read at the turn boundary. Only the completion
+    // of the reply that was actually running should retire its choice.
+    await page.route('**/steer?botId=bot&review=1', route => route.fulfill({ json: { supported: false, reason: 'not_ready' } }));
+    f.finish();
+    await expect(page.getByText('本轮已完成。', { exact: true })).toBeVisible();
+    await expect(page.locator('.composer-stop')).toHaveCount(0);
+    await expect(send).toHaveAttribute('title', '发送消息', { timeout: 1200 });
+    await expect(page.locator('.claude-send-choice')).toHaveCount(0);
+    await send.click();
+    await expect.poll(() => f.turns.length).toBe(2);
+    expect(f.turns[1]).toContain('完成后单独发这一条');
+    expect(f.inputs).toEqual([]);
+    await expect(input).toHaveValue('');
+    await expect(page.locator('.error-banner')).toHaveCount(0);
+  } finally { await f.close(); }
+});
+
 test('selection stays in its conversation; attachments and quotes force queue and commands keep their route', async ({ page }) => {
   const f = await codexSendChoiceFixture();
   try {
