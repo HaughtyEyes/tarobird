@@ -2,18 +2,22 @@ import { useSyncExternalStore } from "react";
 import { invoke, isDesktop } from "./desktop-bridge.js";
 import { nativePlatform } from "./native.js";
 
-export type ShortcutId = "voice_message" | "toggle_side" | "search_conversation" | "show_app";
+type LegacyShortcutId = "voice_message" | "toggle_side" | "search_conversation" | "show_app";
+type DesktopQuickShortcutId = "focus_sidebar_search" | "new_conversation" | "choose_model" | "choose_host" | "open_teamwork";
+export type ShortcutId = LegacyShortcutId | DesktopQuickShortcutId;
 export type ShortcutScope = "app" | "global";
 
-export type KeyboardShortcutMap = Record<ShortcutId, string>;
+export type KeyboardShortcutMap = Record<LegacyShortcutId, string> & Record<DesktopQuickShortcutId, string | null>;
 
 export type ShortcutDefinition = {
-  id: ShortcutId;
   scope: ShortcutScope;
   defaultBinding: string;
   labelKey: string;
   descriptionKey: string;
-};
+} & (
+  | { id: LegacyShortcutId; desktopOnly?: false }
+  | { id: DesktopQuickShortcutId; desktopOnly: true }
+);
 
 export const SCREEN_EMERGENCY_STOP_BINDING = "Mod+Ctrl+Alt+Escape";
 export const KEYBOARD_SHORTCUTS_STORAGE_KEY = "tarobot.keyboard-shortcuts.v1";
@@ -46,6 +50,46 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
     descriptionKey: "在当前对话的历史消息中搜索",
   },
   {
+    id: "focus_sidebar_search",
+    scope: "app",
+    desktopOnly: true,
+    defaultBinding: "Mod+K",
+    labelKey: "查找会话",
+    descriptionKey: "聚焦侧栏的会话搜索框",
+  },
+  {
+    id: "new_conversation",
+    scope: "app",
+    desktopOnly: true,
+    defaultBinding: "Mod+N",
+    labelKey: "新建对话",
+    descriptionKey: "打开新建对话界面",
+  },
+  {
+    id: "choose_model",
+    scope: "app",
+    desktopOnly: true,
+    defaultBinding: "Mod+Shift+M",
+    labelKey: "切换模型",
+    descriptionKey: "打开当前对话的模型与思考强度设置",
+  },
+  {
+    id: "choose_host",
+    scope: "app",
+    desktopOnly: true,
+    defaultBinding: "Mod+Shift+H",
+    labelKey: "切换主机",
+    descriptionKey: "聚焦主机选择器",
+  },
+  {
+    id: "open_teamwork",
+    scope: "app",
+    desktopOnly: true,
+    defaultBinding: "Mod+Shift+J",
+    labelKey: "打开工作流",
+    descriptionKey: "打开工作流页面",
+  },
+  {
     id: "show_app",
     scope: "global",
     defaultBinding: "Mod+Shift+T",
@@ -54,12 +98,9 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
   },
 ];
 
-export const DEFAULT_KEYBOARD_SHORTCUTS: Readonly<KeyboardShortcutMap> = Object.freeze({
-  voice_message: "Alt+Shift+V",
-  toggle_side: "Mod+Shift+K",
-  search_conversation: "Mod+F",
-  show_app: "Mod+Shift+T",
-});
+export const DEFAULT_KEYBOARD_SHORTCUTS = Object.freeze(
+  Object.fromEntries(SHORTCUT_DEFINITIONS.map(({ id, defaultBinding }) => [id, defaultBinding])) as Record<ShortcutId, string>,
+);
 
 const MODIFIER_ORDER = ["Mod", "Ctrl", "Alt", "Shift"] as const;
 type ModifierToken = (typeof MODIFIER_ORDER)[number];
@@ -160,6 +201,11 @@ export function isMacKeyboard(platform?: string): boolean {
   return false;
 }
 
+export function supportsDesktopQuickShortcuts(): boolean {
+  const platform = nativePlatform();
+  return platform === "macos" || platform === "windows";
+}
+
 function canonicalMainKey(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -184,7 +230,7 @@ function keyFromKeyboardEvent(event: Pick<KeyboardEvent, "key" | "code">): strin
   return null;
 }
 
-export function normalizeShortcut(raw: string): string | null {
+export function normalizeShortcut(raw: string | null): string | null {
   if (typeof raw !== "string" || !raw.trim() || raw.length > 80) return null;
   const parts = raw.split("+").map((p) => p.trim()).filter(Boolean);
   if (!parts.length) return null;
@@ -286,7 +332,7 @@ export function shortcutFromKeyboardEvent(
 
 export function matchesShortcut(
   event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing" | "keyCode">,
-  binding: string,
+  binding: string | null,
   isMac: boolean,
 ): boolean {
   if (event.isComposing || event.keyCode === 229) return false;
@@ -375,16 +421,37 @@ export function findShortcutConflict(
   binding: string,
   current: KeyboardShortcutMap,
   isMac: boolean = isMacKeyboard(),
+  includeDesktopDefaults = true,
 ): ShortcutId | null {
   const normalized = normalizeShortcut(binding);
   if (!normalized) return null;
   const sig = platformSignature(normalized, isMac);
   for (const def of SHORTCUT_DEFINITIONS) {
     if (def.id === id) continue;
+    if (!includeDesktopDefaults && def.desktopOnly && current[def.id] === def.defaultBinding) continue;
     const other = normalizeShortcut(current[def.id]);
     if (other && platformSignature(other, isMac) === sig) return def.id;
   }
   return null;
+}
+
+function resolveDesktopQuickShortcutDefaults(current: KeyboardShortcutMap, isMac: boolean): KeyboardShortcutMap {
+  const next = { ...current };
+  const used = new Set<string>();
+  for (const def of SHORTCUT_DEFINITIONS) {
+    const binding = next[def.id];
+    if (binding && (!def.desktopOnly || binding !== def.defaultBinding)) {
+      used.add(platformSignature(binding, isMac));
+    }
+  }
+  // Only uncustomized new actions yield their default keys to existing overrides.
+  for (const def of SHORTCUT_DEFINITIONS) {
+    if (!def.desktopOnly || (next[def.id] && next[def.id] !== def.defaultBinding)) continue;
+    const sig = platformSignature(def.defaultBinding, isMac);
+    next[def.id] = used.has(sig) ? null : def.defaultBinding;
+    used.add(sig);
+  }
+  return next;
 }
 
 function readStoredShortcuts(): KeyboardShortcutMap {
@@ -398,6 +465,7 @@ function readStoredShortcuts(): KeyboardShortcutMap {
     const isMac = isMacKeyboard();
     const seen = new Set<string>();
     for (const def of SHORTCUT_DEFINITIONS) {
+      if (def.desktopOnly) continue;
       const value = parsed[def.id];
       if (typeof value !== "string") continue;
       const valid = validateShortcutBinding(value, isMac);
@@ -408,14 +476,26 @@ function readStoredShortcuts(): KeyboardShortcutMap {
     }
     const used = new Set<string>();
     for (const def of SHORTCUT_DEFINITIONS) {
+      if (def.desktopOnly) continue;
       const sig = platformSignature(next[def.id], isMac);
       if (used.has(sig)) next[def.id] = def.defaultBinding;
       used.add(platformSignature(next[def.id], isMac));
     }
+    for (const def of SHORTCUT_DEFINITIONS) {
+      if (!def.desktopOnly) continue;
+      const value = parsed[def.id];
+      if (typeof value !== "string") continue;
+      const valid = validateShortcutBinding(value, isMac);
+      if (!valid.ok || valid.binding === def.defaultBinding) continue;
+      const sig = platformSignature(valid.binding, isMac);
+      if (used.has(sig)) continue;
+      next[def.id] = valid.binding;
+      used.add(sig);
+    }
+    return resolveDesktopQuickShortcutDefaults(next, isMac);
   } catch {
     return { ...DEFAULT_KEYBOARD_SHORTCUTS };
   }
-  return next;
 }
 
 export type GlobalShortcutRuntimeState = {
@@ -453,6 +533,10 @@ function sameMap(a: KeyboardShortcutMap, b: KeyboardShortcutMap): boolean {
   return SHORTCUT_DEFINITIONS.every((def) => a[def.id] === b[def.id]);
 }
 
+function copyShortcutBinding<Id extends ShortcutId>(id: Id, source: KeyboardShortcutMap, target: KeyboardShortcutMap): void {
+  target[id] = source[id];
+}
+
 function notify(): void {
   for (const listener of listeners) listener();
 }
@@ -482,13 +566,15 @@ function ensureStorageListener(): void {
   });
 }
 
-function commitShortcuts(next: KeyboardShortcutMap): void {
+function commitShortcuts(candidate: KeyboardShortcutMap, isMac: boolean = isMacKeyboard()): KeyboardShortcutMap {
+  const next = resolveDesktopQuickShortcutDefaults(candidate, isMac);
   replaceSnapshot(next);
   if (typeof localStorage !== "undefined") {
     try {
       const custom: Partial<KeyboardShortcutMap> = {};
       for (const def of SHORTCUT_DEFINITIONS) {
-        if (next[def.id] !== def.defaultBinding) custom[def.id] = next[def.id];
+        const binding = next[def.id];
+        if (binding && binding !== def.defaultBinding) custom[def.id] = binding;
       }
       if (Object.keys(custom).length === 0) localStorage.removeItem(KEYBOARD_SHORTCUTS_STORAGE_KEY);
       else localStorage.setItem(KEYBOARD_SHORTCUTS_STORAGE_KEY, JSON.stringify(custom));
@@ -497,6 +583,7 @@ function commitShortcuts(next: KeyboardShortcutMap): void {
     }
   }
   notify();
+  return next;
 }
 
 export function getKeyboardShortcuts(): KeyboardShortcutMap {
@@ -624,10 +711,11 @@ export async function updateKeyboardShortcut(
 ): Promise<ShortcutUpdateResult> {
   const validated = validateShortcutBinding(rawBinding, isMac);
   if (!validated.ok) return { ok: false, reason: validated.reason };
+  const includeDesktopDefaults = supportsDesktopQuickShortcuts();
 
   if (id !== "show_app") {
     const current = getKeyboardShortcuts();
-    const conflictWith = findShortcutConflict(id, validated.binding, current, isMac);
+    const conflictWith = findShortcutConflict(id, validated.binding, current, isMac, includeDesktopDefaults);
     if (conflictWith) return { ok: false, reason: "conflict", conflictWith };
     const candidateSig = platformSignature(validated.binding, isMac);
     if (pendingGlobalTarget && candidateSig === platformSignature(pendingGlobalTarget, isMac)) {
@@ -649,14 +737,12 @@ export async function updateKeyboardShortcut(
       }
     }
     if (current[id] === validated.binding) return { ok: true, shortcuts: current };
-    const next: KeyboardShortcutMap = { ...current, [id]: validated.binding };
-    commitShortcuts(next);
-    return { ok: true, shortcuts: next };
+    return { ok: true, shortcuts: commitShortcuts({ ...current, [id]: validated.binding }, isMac) };
   }
 
   return enqueueGlobalShortcutTask(async (): Promise<ShortcutUpdateResult> => {
     const current = getKeyboardShortcuts();
-    const conflictWith = findShortcutConflict(id, validated.binding, current, isMac);
+    const conflictWith = findShortcutConflict(id, validated.binding, current, isMac, includeDesktopDefaults);
     if (conflictWith) return { ok: false, reason: "conflict", conflictWith };
 
     // Do NOT short-circuit same-value retry when global registration previously failed or active binding diverges!
@@ -689,8 +775,7 @@ export async function updateKeyboardShortcut(
       });
       return { ok: false, reason: "registration_failed", activeBinding: outcome.activeBinding };
     }
-    const next: KeyboardShortcutMap = { ...latest, show_app: validated.binding };
-    commitShortcuts(next);
+    const next = commitShortcuts({ ...latest, show_app: validated.binding }, isMac);
     setGlobalRuntime({
       status: "ok",
       activeBinding: outcome.activeBinding ?? validated.binding,
@@ -717,8 +802,7 @@ export async function resetAllKeyboardShortcuts(): Promise<ShortcutUpdateResult>
       || globalRuntime.activeBinding !== DEFAULT_KEYBOARD_SHORTCUTS.show_app;
     const next: KeyboardShortcutMap = { ...DEFAULT_KEYBOARD_SHORTCUTS };
     if (!needsGlobalReset) {
-      commitShortcuts(next);
-      return { ok: true, shortcuts: next };
+      return { ok: true, shortcuts: commitShortcuts(next) };
     }
     const beforeStorage = readStoredShortcuts();
     const edits = new Set<ShortcutId>();
@@ -740,10 +824,10 @@ export async function resetAllKeyboardShortcuts(): Promise<ShortcutUpdateResult>
     for (const { id } of SHORTCUT_DEFINITIONS) {
       // A storage event from another window can arrive after the native reply.
       if (saved[id] !== beforeStorage[id]) {
-        latest[id] = saved[id];
+        copyShortcutBinding(id, saved, latest);
         edits.add(id);
       }
-      if (edits.has(id)) next[id] = latest[id];
+      if (edits.has(id)) copyShortcutBinding(id, latest, next);
     }
     if (!outcome.ok) {
       setGlobalRuntime({
@@ -757,16 +841,19 @@ export async function resetAllKeyboardShortcuts(): Promise<ShortcutUpdateResult>
     // If a later accepted edit uses another action's default, keep that
     // action's current binding too so reset cannot publish duplicate bindings.
     for (;;) {
-      const conflict = SHORTCUT_DEFINITIONS.find(({ id }) => next[id] !== latest[id] && findShortcutConflict(id, next[id], next));
+      const conflict = SHORTCUT_DEFINITIONS.find(({ id }) => {
+        const binding = next[id];
+        return binding && binding !== latest[id] && findShortcutConflict(id, binding, next);
+      });
       if (!conflict) break;
-      next[conflict.id] = latest[conflict.id];
+      copyShortcutBinding(conflict.id, latest, next);
     }
-    commitShortcuts(next);
+    const shortcuts = commitShortcuts(next);
     const activeBinding = outcome.activeBinding ?? DEFAULT_KEYBOARD_SHORTCUTS.show_app;
     setGlobalRuntime(activeBinding === next.show_app
       ? { status: "ok", activeBinding, failedBinding: null }
       : { status: "failed", activeBinding, failedBinding: next.show_app });
-    return { ok: true, shortcuts: next };
+    return { ok: true, shortcuts };
   });
 }
 

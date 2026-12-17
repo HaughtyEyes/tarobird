@@ -39,6 +39,7 @@ import { clearNativeInputDraft, hasNativeInputDraft, retireEditedNativeInputDraf
 import { useSceneMotion } from "./use-scene-motion.js";
 import { focusComposerBackground, useComposerPaste } from "./composer-paste.js";
 import { ComposerVoiceButton, ComposerVoiceRecording } from "./ComposerVoice.js";
+import { useDesktopQuickShortcuts } from "./use-desktop-quick-shortcuts.js";
 import { formatShortcut, isMacKeyboard, matchesShortcut, shortcutAriaKey, useKeyboardShortcuts } from "./keyboard-shortcuts.js";
 import { groupMentions } from "./group-mentions.js";
 import { GroupMentionLabelsContext } from "./group-mention-labels.js";
@@ -3051,8 +3052,15 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const workspaceHostEntries = shell?.hostSwitch?.hosts.map(host => ({ id: host.id, name: host.name, status: host.connection?.state.status ?? "offline", current: host.id === shell.host.id }));
   const selectWorkspaceHost = shell?.hostSwitch ? (id: string) => { closeMenu(); if (id !== shell.host.id) shell.hostSwitch!.select(id); } : undefined;
   const sidebarAdhdConfig = shell?.openAdhd ? { open: shell.openAdhd, disabled: paneBusy || shell.adhdBlocked, reason: paneBusy || shell.adhdBlocked ? t("请先完成各对话的发送、上传或录音。") : undefined } : undefined;
+  const newConversation = () => shell ? shell.create("direct") : setNewChat({ kind: "direct", ...(choosableBot ? { botId: choosableBot.id } : {}) });
+  useDesktopQuickShortcuts({
+    enabled: keyboardActive && groupedActions && !settings && !menu && !detailsHideSidebar && !panelHidesSidebar,
+    shortcuts, mac: macKeyboard, root: backRoot, composer, search: findInput,
+    collapsed: wideSidebarCollapsed, expand: toggleWideSidebar, create: newConversation,
+    teamwork: paneBusy || shell?.adhdBlocked ? undefined : shell?.openAgentBus,
+  });
   const createMenuNode = <DesktopMenu id={`${menuId}-create`} label={t("新建")} open={menu === "create"} close={closeMenu} trigger={createTrigger} placement="down-end" className="create-menu">{([
-    ["direct", MessageSquarePlus, t("新建对话"), t("为已有 Bot 开一个独立对话"), () => shell ? shell.create("direct") : setNewChat({ kind: "direct", ...(choosableBot ? { botId: choosableBot.id } : {}) })],
+    ["direct", MessageSquarePlus, t("新建对话"), t("为已有 Bot 开一个独立对话"), newConversation],
     ["bot", BotIcon, t("新建 Bot"), t("独立的工作区、人设与记忆"), () => shell ? shell.create("bot") : setNewBot(true)],
     ["group", Users, t("新建群组"), t("多个 Bot 同群，按话题分开讨论"), () => shell ? shell.create("group") : setNewChat({ kind: "group", ...(activeBot ? { botId: activeBot.id } : {}) })],
     ...(shell?.createTeamwork ? [["teamwork", Workflow, t("新建 Team work"), t("多个 Bot 按流程接力完成任务"), shell.createTeamwork] as const] : []),

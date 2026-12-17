@@ -9,6 +9,7 @@ import { WebSocket } from 'ws';
 import { hashSecret } from '../../../src/hub/auth.ts';
 import { HubServer } from '../../../src/hub/server.ts';
 import { clickAppAction } from '../../e2e/fixtures/desktop-actions.ts';
+import { waitForClientOnline } from '../../e2e/fixtures/mobile.ts';
 import { preparePairing } from '../../e2e/fixtures/pairing-invite.ts';
 import { buildPreload } from '../../scripts/electron-preload.mjs';
 import { electronRuntime } from '../../scripts/electron-runtime.mjs';
@@ -19,7 +20,7 @@ const expect = playwrightExpect.configure({ timeout: 15_000 });
 const [lab, cache, helper, ...scenarios] = process.argv.slice(2);
 if (!lab || !cache || !helper) throw new Error('Explicit isolated lab, runtime cache and helper required');
 const cases = ['single', 'cross-host', 'same-name'];
-if (scenarios.some(scenario => !cases.includes(scenario))) throw new Error('Unknown Teamwork sidebar test case');
+if (scenarios.some(scenario => scenario !== 'shortcuts' && !cases.includes(scenario))) throw new Error('Unknown Teamwork sidebar test case');
 const root = await isolatedRoot(lab);
 const executablePath = await electronRuntime(cache);
 const preload = await buildPreload(path.join(root, 'preload'));
@@ -81,7 +82,7 @@ async function pair(page, { hub, label }, add) {
   await hub.auth.approve(await code.innerText({ timeout: 10_000 }), 'local-owner');
   await page.getByRole('button', { name: '重新检查连接', exact: true }).click();
   await expect(code).toBeHidden({ timeout: 15_000 });
-  await expect(visible(page).locator('.connection-pill.online')).toBeVisible();
+  await waitForClientOnline(page);
 }
 
 const chatRow = (page, { chat }) => visible(page).locator(`.conversation-row[data-conversation-id="${chat.id}"]`);
@@ -113,6 +114,16 @@ for (const scenario of scenarios.length ? scenarios : cases) {
     await pair(page, a, false);
     if (b) await pair(page, b, true);
     await chatRow(page, a).click();
+    if (scenario === 'shortcuts') {
+      // Reuse the isolated native dual-host setup without starting any workflows.
+      const { checkQuickShortcuts } = await import('./desktop-quick-shortcuts.mjs');
+      await checkQuickShortcuts(app, page, visible(page));
+      expect(a.deliveries).toHaveLength(0);
+      expect(b.deliveries).toHaveLength(0);
+      expect(rendererErrors).toEqual([]);
+      console.log('Desktop shortcuts passed', process.platform, await app.evaluate(() => process.versions.electron));
+      continue;
+    }
     await visible(page).getByRole('button', { name: '按对话', exact: true }).click();
     await visible(page).getByRole('button', { name: '打开 Team work', exact: true }).click();
     const name = page.getByRole('textbox', { name: '工作流名称' });
