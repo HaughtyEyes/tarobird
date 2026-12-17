@@ -70,13 +70,14 @@ test("share review requires an explicit recipient and send, preserving the pinne
     await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/share.html");
     await page.getByRole("button", { name: "待发送分享 (1)", exact: true }).click();
     await expect(page.getByRole("button", { name: "发送分享", exact: true })).toBeDisabled();
-    await page.getByLabel("分享目标会话").selectOption("conv_one"); await page.getByLabel("分享内容", { exact: true }).fill("确认后的内容 <script>不应执行</script>");
+    await page.getByLabel("分享目标会话").click();
+    await page.locator('.share-option[value="conv_one"]').click(); await page.getByLabel("分享内容", { exact: true }).fill("确认后的内容 <script>不应执行</script>");
     expect(await page.evaluate(() => (window as unknown as {shareCalls: unknown[]}).shareCalls)).toEqual([]);
     expect(await page.evaluate(() => !window.dispatchEvent(new Event("tarocub-native-back", { cancelable: true })))).toBe(true);
     await expect(page.getByRole("dialog", { name: "收到的分享" })).toBeHidden();
     expect(await page.evaluate(() => !window.dispatchEvent(new Event("tarocub-native-back", { cancelable: true })))).toBe(false);
     await page.getByRole("button", { name: "待发送分享 (1)", exact: true }).click();
-    await expect(page.getByLabel("分享目标会话")).toHaveValue("conv_one");
+    await expect(page.getByLabel("分享目标会话")).toHaveAttribute("value", "conv_one");
     await expect(page.getByLabel("分享内容", { exact: true })).toHaveValue("确认后的内容 <script>不应执行</script>");
     await page.getByRole("button", { name: "发送分享", exact: true }).click(); await expect(page.getByRole("alert")).toContainText("fixture_offline");
     await expect(page.getByLabel("分享目标会话")).toBeDisabled(); await expect(page.getByLabel("分享内容", { exact: true })).toBeDisabled();
@@ -97,12 +98,14 @@ test("group and topic shares hide archived targets, require an explicit reply Bo
   await withShareFixture(page, "", async () => {
     await page.getByRole("button", { name: "待发送分享 (1)", exact: true }).click();
     const target = page.getByLabel("分享目标会话"), bots = page.getByRole("group", { name: "回复的 Bot" }), send = page.getByRole("button", { name: "发送分享", exact: true });
-    await expect(target.locator("option")).toHaveText(["选择会话", "工作助手", "研发群", "研发群 / 发布"]);
-    await target.selectOption("topic_open");
+    await expect(target).toContainText("选择会话");
+    await target.click();
+    await expect(page.locator(".share-option b")).toHaveText(["工作助手", "研发群", "研发群 / 发布"]);
+    await page.locator('.share-option[value="topic_open"]').click();
     await expect(page.getByText("请先选择回复的 Bot。")).toBeVisible(); await expect(send).toBeDisabled();
     await bots.getByRole("checkbox", { name: "Alpha" }).click(); await bots.getByRole("checkbox", { name: "Beta" }).click(); await bots.getByRole("checkbox", { name: "Alpha" }).click();
     await send.click(); await expect(page.getByRole("alert")).toContainText("fixture_offline");
-    await expect(target).toBeDisabled(); await expect(target).toHaveValue("topic_open");
+    await expect(target).toBeDisabled(); await expect(target).toHaveAttribute("value", "topic_open");
     await expect(bots.getByRole("checkbox", { name: "Beta" })).toBeChecked(); await expect(bots.getByRole("checkbox", { name: "Alpha" })).not.toBeChecked();
     for (const name of ["Alpha", "Beta"]) await expect(bots.getByRole("checkbox", { name })).toBeDisabled();
     await send.click(); await expect(page.getByRole("dialog", { name: "收到的分享" })).toHaveCount(0);
@@ -114,9 +117,9 @@ test("failed shares pinned to an archived chat or a topic of an archived group s
   await withShareFixture(page, "?scenario=archived", async () => {
     const pending = page.getByRole("button", { name: "待发送分享 (2)", exact: true }); await pending.click();
     const chat = page.locator("article.share-draft").nth(0), topic = page.locator("article.share-draft").nth(1);
-    await expect(chat.getByLabel("分享目标会话").locator("option:checked")).toHaveText("旧助手 · 已归档");
+    await expect(chat.getByLabel("分享目标会话").locator("b")).toHaveText("旧助手 · 已归档");
     await expect(chat.getByRole("alert")).toHaveText("已归档，历史记录仍可查看。恢复后可继续讨论。");
-    await expect(topic.getByLabel("分享目标会话").locator("option:checked")).toHaveText("旧群 / 复盘 · 已归档");
+    await expect(topic.getByLabel("分享目标会话").locator("b")).toHaveText("旧群 / 复盘 · 已归档");
     await expect(topic.getByRole("alert")).toHaveText("这个群组已归档，请先恢复群组。");
     await expect(topic.getByRole("checkbox", { name: "Beta" })).toBeChecked(); await expect(topic.getByRole("checkbox", { name: "Beta" })).toBeDisabled();
     for (const draft of [chat, topic]) await expect(draft.getByRole("button", { name: "发送分享", exact: true })).toBeDisabled();
@@ -172,5 +175,33 @@ test("share review traps focus, ignores IME Escape, and restores its trigger wit
     await text.dispatchEvent("keydown", { key: "Escape", keyCode: 229 }); await expect(dialog).toBeVisible();
     await page.keyboard.press("Escape"); await expect(dialog).toBeHidden(); await expect(trigger).toBeFocused();
     await trigger.click(); await expect(text).toHaveValue("keep my draft");
+  });
+});
+
+test("search by bot or title stays in the sheet and never sends or loses a draft", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  await withShareFixture(page, "?scenario=file", async () => {
+    await page.getByRole("button", { name: "待发送分享 (1)", exact: true }).click();
+    const target = page.getByLabel("分享目标会话"), search = page.getByRole("searchbox");
+    const text = page.getByLabel("分享内容", { exact: true });
+    await expect(page.locator(".share-files")).toContainText("4 KiB");
+    await text.fill("核对这一版");
+    await target.click();
+    await search.fill(" bETA ");
+    await expect(page.locator(".share-option b")).toHaveText(["研发群", "研发群 / 发布"]);
+    await search.fill("发布"); await page.locator(".share-option").click();
+    const reply = page.getByRole("checkbox", { name: "Beta" });
+    await reply.click(); await target.click();
+    await search.fill("absent");
+    await expect(page.locator(".share-option")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(target).toBeFocused(); await expect(reply).toBeChecked();
+    await target.click(); await page.locator(".share-option[aria-pressed=true]").click();
+    await expect(reply).toBeChecked();
+    await target.click(); await page.locator(".share-clear").click();
+    await expect(target).toHaveAttribute("value", "");
+    await expect(text).toHaveValue("核对这一版");
+    await expect(page.getByRole("button", { name: "发送分享", exact: true })).toBeDisabled();
+    expect(await recorded(page)).toEqual({ prepares: [], calls: [] });
   });
 });

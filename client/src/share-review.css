@@ -1,0 +1,95 @@
+/* The same sheet owns review and destination search, including Android Back. */
+.modal-scrim.share-scrim > .share-review {
+  display:flex; flex-direction:column; gap:0; min-height:0; max-width:100%;
+  overflow:hidden; padding:14px 18px max(14px,var(--app-safe-bottom,0px));
+  background:var(--bg); color:var(--text);
+}
+.share-scrim .share-review > header {
+  flex:none; display:flex; align-items:center; gap:8px; justify-content:start;
+  margin:0 0 10px; min-height:44px;
+}
+.share-scrim .share-review > header h2 { font-size:17px; margin:0; line-height:1.3; overflow-wrap:anywhere }
+.share-review > header .runtime-host-label {
+  font-size:12px; flex:1; min-width:0; text-overflow:ellipsis; white-space:nowrap;
+  color:var(--muted); overflow:hidden; margin:0; padding:0;
+}
+.share-review > header .share-icon {
+  flex:0 0 44px; width:44px; height:44px; min-width:0; padding:0; margin-inline-end:-8px;
+  border:0; border-radius:50%; background:none; color:var(--grey); box-shadow:none;
+}
+.share-review > header .share-icon:last-child { margin-inline-start:auto }
+.share-review > header .share-icon:first-child { margin-inline-start:-10px }
+.share-review > header .share-icon svg { display:block; margin:auto }
+.share-review .share-entries {
+  min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  margin-inline:-4px; padding:2px 4px;
+}
+.share-review [data-share-id][hidden] { display:none }
+.share-review .share-draft {
+  padding:0; border:none; display:flex; flex-direction:column; gap:12px;
+}
+.share-review [data-share-id]+[data-share-id] > .share-draft {
+  border-top:1px solid var(--border); margin-top:20px; padding-top:20px;
+}
+.share-review .share-draft p { margin:0; font-size:13px; overflow-wrap:anywhere }
+.share-review .share-files {
+  list-style:none; padding:0; margin:0; background:var(--surface); border-radius:13px;
+  max-height:clamp(92px,23dvh,192px); overflow:auto;
+}
+.share-review .share-files li { display:flex; align-items:center; gap:11px; margin:0; padding:12px }
+.share-review .share-files li+li { border-top:1px solid var(--border) }
+.share-review .share-files span,.share-review .share-option span:not(.profile-avatar) { min-width:0; text-align:start }
+.share-review :is(.share-files,.share-target,.share-option) b {
+  display:block; color:var(--text); font-size:14px; line-height:1.4;
+  font-weight:550; overflow-wrap:anywhere; white-space:normal; min-width:0; text-align:start;
+}
+.share-review :is(.share-files,.share-option) small {
+  display:block; font-size:12px; color:var(--muted); margin-top:2px; overflow-wrap:anywhere;
+}
+.share-review .share-target, .share-review .share-option,.share-review .share-clear {
+  display:flex; width:100%; min-height:48px; align-items:center; justify-content:flex-start;
+  gap:9px; padding:6px 2px; border:0; background:transparent; color:var(--muted);
+  box-shadow:none; font-size:14px; font-weight:400; white-space:normal;
+}
+.share-review .share-target > span:first-child { margin-inline-end:auto; flex:none; max-width:36%; text-align:start; overflow-wrap:anywhere }
+.share-review .share-destination { min-width:0; text-align:start }
+.share-review .share-destination small { display:block; font-size:12px; overflow-wrap:anywhere }
+.share-review .share-target b { font-size:15px }
+.share-review .share-target:disabled { opacity:1 }
+.share-review .share-target > svg, .share-review .share-option > svg, .share-review .profile-avatar { flex:none }
+.share-review .share-draft textarea.share-note {
+  flex:none; width:100%; min-width:0; box-sizing:border-box; min-height:64px;
+  max-height:clamp(96px,25dvh,230px); field-sizing:content; overflow:auto;
+  padding:10px 12px; border:1px solid var(--border); border-radius:12px;
+  background:var(--bg); box-shadow:none; resize:none; font-size:16px; line-height:1.45;
+}
+.share-review .share-draft p[role=status] { color:var(--muted); font-size:12px; margin-top:-5px; line-height:1.45 }
+.share-review .share-retention { color:var(--muted); font-size:12px; margin:10px 0 0; text-align:center; line-height:1.4 }
+.share-review .share-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+.share-review .share-actions button { padding:9px 14px; min-height:44px; border-radius:12px; font-size:14px; white-space:normal; overflow-wrap:anywhere }
+.share-review .share-actions button:not(.primary) { color:var(--grey); font-weight:450; background:transparent; border:none; box-shadow:none }
+.share-review .share-actions button.primary { flex:1 1 45%; min-width:0; font-weight:600 }
+.share-review .share-search { display:flex; align-items:center; gap:9px; padding:0 12px; background:var(--surface); border-radius:12px; color:var(--muted); margin-bottom:8px }
+.share-review .share-search input[type=search] {
+  background:transparent; color:var(--text); padding:0; flex:1; min-width:0; min-height:44px;
+  font-size:16px; box-shadow:none; border:none; outline:none;
+}
+.share-review .share-search:focus-within { box-shadow:0 0 0 1px var(--mono-mark,var(--accent)) }
+.share-review .share-results { overflow:auto; height:clamp(152px,41dvh,420px); max-height:calc(var(--shell-height,100dvh) - 180px); min-height:64px }
+.share-review .share-option { padding:8px 9px; min-height:53px; border-radius:12px; gap:12px; }
+.share-review .share-option > span:not(.profile-avatar) { flex:1 }
+.share-review .share-option[aria-pressed=true] { background:var(--accent-soft); color:var(--accent) }
+.share-review .share-clear { justify-content:center; font-size:13px }
+.share-review .share-results p { padding:22px 6px; text-align:center }
+@media(hover:hover) {
+  .share-review :is(.share-option,.share-target,.share-icon,.share-clear):hover:not(:disabled) { background:var(--surface) }
+}
+@media(max-height:400px) {
+  .modal-scrim.share-scrim > .share-review { padding-block:8px max(6px,var(--app-safe-bottom,0px)) }
+  .share-scrim .share-review > header { margin-bottom:2px }
+  .share-review .share-retention { margin-top:4px }
+}
+
+/* Keep the inbox entry in flow, with a single low-contrast surface. */
+button.share-inbox-button { border:0; border-radius:12px; background:var(--surface); color:var(--text); box-shadow:none }
+button.share-inbox-button > svg { color:var(--grey) }

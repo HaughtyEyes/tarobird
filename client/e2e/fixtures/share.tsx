@@ -15,6 +15,10 @@ let items: SharedItem[] = archived ? [
   { id: "884b9026-9029-4a6b-ad36-cd40b6f9a241", createdAt: 1, text: "归档前的分享", files: [{ name: "report.txt", type: "text/plain", size: 5 }], delivery: { ...pin, conversationId: "conv_archived", text: "归档前的分享" } },
   { id: "5b3f0f86-7c1e-4f53-9d43-2f4c1e0a9b11", createdAt: 2, text: "话题分享", files: [], delivery: { ...pin, conversationId: "topic_closed", text: "话题分享", mentions: ["bot_beta"] } },
 ] : [{ id: "884b9026-9029-4a6b-ad36-cd40b6f9a241", createdAt: Date.now(), text: "来自系统分享的草稿", files: [] }];
+if (new URLSearchParams(location.search).get("scenario") === "file") {
+  items[0]!.text = "";
+  items[0]!.files = [{ name: "example.zip", type: "application/zip", size: 4096 }];
+}
 if (foreign) items[0]!.delivery = { hubKey: "other-host", deviceId: "device_two", conversationId: "conv_one", text: items[0]!.text };
 const calls: ClientFrame[] = [], prepares: unknown[] = []; let failNext = !archived;
 // Late-response control: hold() parks the next list() with the inbox as it is now until release().
@@ -24,7 +28,7 @@ const native: ShareBridge = {
   prepare: async ({ id, delivery }) => { prepares.push(structuredClone(delivery)); const item = items.find((i) => i.id === id)!; item.delivery ??= structuredClone(delivery); return structuredClone(item); },
   readChunk: async () => { throw new Error("not_a_file"); }, remove: async ({ id }) => { items = items.filter((i) => i.id !== id); }, setMaxFileBytes: async () => undefined, clear: async () => { items = []; },
 };
-const connection = { cache, identity, state: { status: "online", bots: [{ id: "bot_alpha", name: "Alpha" }, { id: "bot_beta", name: "Beta" }] }, send: async (frame: ClientFrame) => { if (failNext) { failNext = false; throw new Error("fixture_offline"); } calls.push(frame); } } as unknown as HubConnection;
+const connection = { cache, identity, state: { status: "online", bots: [{ id: "bot_alpha", name: "Alpha", online: 1 }, { id: "bot_beta", name: "Beta", online: 1 }] }, send: async (frame: ClientFrame) => { if (failNext) { failNext = false; throw new Error("fixture_offline"); } calls.push(frame); } } as unknown as HubConnection;
 const conversation = (id: string, title: string, type: "direct" | "group", closed = false, parentId?: string): Conversation => ({ id, title, type, ownerId: "owner", ...(parentId ? { parentId } : {}), botIds: type === "direct" ? ["bot_alpha"] : ["bot_alpha", "bot_beta"], archived: closed, createdAt: 0 });
 let conversations: Conversation[] = [conversation("conv_one", "工作助手", "direct"), conversation("conv_archived", "旧助手", "direct", true), conversation("group_open", "研发群", "group"), conversation("topic_open", "发布", "group", false, "group_open"), conversation("group_closed", "旧群", "group", true), conversation("topic_closed", "复盘", "group", false, "group_closed")];
 const root = createRoot(document.getElementById("root")!);
