@@ -12,10 +12,12 @@ import { RuntimeHostContext } from "./RuntimeHost.js";
 import { subscribeMediaQuery } from "./global-event-hub.js";
 import { formatEngineDisplayName } from "./workspace-visuals.js";
 import "./phone-operations.css";
-import { useContext, useSyncExternalStore, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { queueRequest } from "./prompt-queue-request.js";
+import { useCallback, useContext, useSyncExternalStore, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { HubConnection, Bot } from "./connection.js";
 type Usage = { totalInputTokens: number; totalOutputTokens: number; totalCostUsd: number; requestCount: number; unmeteredRequestCount?: number };
 type OperationBot = Bot & { status?: { engine?: string; activeTurns: number; queued: number; approvals: number; usage: Usage | null; usageSource?: "current" | "last-good" | null } | null; restart?: BotRestartStatus };
+type UnconfirmedRestart = { botId: string; generation: string };
 type LocalRestartRequest = { previousGeneration?: string; phase?: "requesting" | "unconfirmed" };
 type Status = { hub: { uptimeSeconds: number; memoryBytes: number; routes: string[]; clients: number }; instances: OperationBot[] };
 
@@ -28,6 +30,39 @@ const blockerLabels: Record<RestartBlocker["type"], string> = {
 function restartInProgress(restart?: BotRestartStatus) {
   return !!restart && !["none", "replaced", "cancelled"].includes(restart.phase);
 }
+const pageVisible = () => document.visibilityState !== "hidden";
+function subscribeVisibility(notify: () => void) {
+  document.addEventListener("visibilitychange", notify);
+  return () => document.removeEventListener("visibilitychange", notify);
+}
+
+// /api/ops reads every worker. Follow only pending restarts, including collapsed phone cards.
+// Each accepted snapshot schedules the next read if still pending. Never repeat a mutation.
+function RestartMonitor({ connection, bot, apply }: {
+  connection: HubConnection; bot: OperationBot; apply: (id: string, next: BotRestartStatus, source: OperationBot) => void;
+}) {
+  useEffect(() => {
+    const lifetime = new AbortController();
+    let retryMs = 2_000;
+    const check = async () => {
+      const request = queueRequest([lifetime.signal], 10_000);
+      try {
+        const result = await request.wait(connection.http(`/api/bots/${bot.id}/restart`, { signal: request.signal }));
+        if (!lifetime.signal.aborted) apply(bot.id, botRestartStatusSchema.parse(result), bot);
+      } catch {
+        // Keep the last confirmed status during a temporary disconnect.
+        if (!lifetime.signal.aborted) {
+          timer = setTimeout(check, retryMs);
+          retryMs = Math.min(retryMs * 2, 15_000);
+        }
+      } finally { request.dispose(); }
+    };
+    let timer = setTimeout(check, 1_500);
+    return () => { clearTimeout(timer); lifetime.abort(); };
+  }, [connection, bot, apply]);
+  return null;
+}
+
 function RestartStatus({ restart, request }: { restart: BotRestartStatus; request?: LocalRestartRequest }) {
   const pending = restartInProgress(restart);
   const superseded = request && request.previousGeneration === restart.generation && !pending;
@@ -135,6 +170,7 @@ function UsageSummary({ usage, engine, phone }: { usage: Usage | null; engine: s
 export function OperationsPanel({ connection, close, initialBot, initialView }: { connection: HubConnection; close: () => void; initialBot?: { botId: string; name: string }; initialView?: "dashboard" }) {
   useLocale(); const labels = useBotLabels();
   const phone = useSyncExternalStore(subscribePhone, isPhone);
+  const visible = useSyncExternalStore(subscribeVisibility, pageVisible);
   const host = useContext(RuntimeHostContext) || connection.state.hostProfile?.name || connection.state.network?.host.name;
   const [expandedId, setExpandedId] = useState(initialBot?.botId);
   const panel = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null), closeRef = useRef(close); closeRef.current = close;
@@ -156,7 +192,10 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
   }, []);
   const [dashboard, setDashboard] = useState<{ botId: string; name: string } | undefined>(initialView === "dashboard" ? initialBot : undefined);
   const [diagnostic, setDiagnostic] = useState<{ botId: string | null; name: string }>();
-  const [status, setStatus] = useState<Status>(); const [error, setError] = useState(""); const [result, setResult] = useState(""); const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<Status>();
+  const [error, setError] = useState<string | UnconfirmedRestart>("");
+  const [result, setResult] = useState("");
+  const [busy, setBusy] = useState(false);
   const [actionBot, setActionBot] = useState<string>();
   const [restartRequests, setRestartRequests] = useState<Record<string, LocalRestartRequest>>({});
   useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; if (panel.current) panel.current.scrollTop = 0; }, [dashboard?.botId, diagnostic?.botId]);
@@ -170,11 +209,16 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
   const load = () => connection.http<Status>("/api/ops").then(setStatus);
   useEffect(() => { void load().catch((e: unknown) => setError(String(e))); }, [connection]);
   const act = async (work: () => Promise<void>, botId?: string) => { setActionBot(botId); setBusy(true); setError(""); setResult(""); try { await work(); } catch (e) { setError(e instanceof Error ? operationError(e.message) : t("操作失败")); } finally { setBusy(false); } };
+  const applyRestart = useCallback((botId: string, restart: BotRestartStatus, source?: OperationBot) => {
+    // A manual refresh or cancellation may have replaced this snapshot while the read was in flight.
+    setStatus(current => current && { ...current, instances: current.instances.map(bot =>
+      bot.id === botId && (!source || source === bot) ? { ...bot, restart } : bot) });
+  }, []);
   const readRestart = async (botId: string, generation?: string) => {
     const restart = botRestartStatusSchema.parse(await connection.http(`/api/bots/${botId}/restart`, generation
       ? { method: "DELETE", body: JSON.stringify({ generation }) }
       : undefined));
-    setStatus(current => current && { ...current, instances: current.instances.map(bot => bot.id === botId ? { ...bot, restart } : bot) });
+    applyRestart(botId, restart);
     return restart;
   };
   const restartBot = async (bot: OperationBot) => {
@@ -197,8 +241,14 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
         setResult(receipt.result?.text ?? t("已安排空闲后重启"));
       }
     } catch (error) {
-      markRequest(error instanceof Error && ["restart_confirmation_unavailable", "operation_interrupted"].includes(error.message) ? "unconfirmed" : undefined);
-      if (bot.restart) await readRestart(bot.id).catch(() => undefined);
+      const uncertain = error instanceof Error && ["restart_confirmation_unavailable", "operation_interrupted"].includes(error.message);
+      markRequest(uncertain ? "unconfirmed" : undefined);
+      const observed = bot.restart && await readRestart(bot.id).catch(() => undefined);
+      // Only a newly observed attempt can resolve a lost receipt. The previous success is unrelated.
+      if (uncertain && observed?.generation && observed.generation !== latest?.generation) {
+        setError({ botId: bot.id, generation: observed.generation });
+        return;
+      }
       throw error;
     }
   };
@@ -213,15 +263,20 @@ export function OperationsPanel({ connection, close, initialBot, initialView }: 
   const overview = phone && !dashboard && !diagnostic;
   const logs = () => void act(async () => setResult((await connection.http<{ text: string }>("/api/ops/logs")).text));
   const audit = () => setDiagnostic({ botId: null, name: "Hub" });
+  const confirmed = typeof error !== "string" && status?.instances.some(bot =>
+    bot.id === error.botId && bot.restart?.generation === error.generation &&
+    (bot.restart.phase === "replaced" || bot.restart.phase === "cancelled"));
   const feedback = <>
     {result && <pre className="operation-log">{result}</pre>}
-    {error && <p className="error-text" role="alert">{error}</p>}
+    {error && !confirmed && <p className="error-text" role="alert">{typeof error === "string" ? error : operationError("restart_confirmation_unavailable")}</p>}
   </>;
   const inlineFeedback = phone && actionBot && status?.instances.some(bot => bot.id === actionBot);
   const cards = !dashboard && !diagnostic && status?.instances.map(bot => {
     const expanded = !phone || expandedId === bot.id;
     const name = labels.get(bot.id) ?? bot.name;
     return <article className="operation-bot" key={bot.id}>
+      {visible && !busy && restartInProgress(bot.restart) &&
+        <RestartMonitor connection={connection} bot={bot} apply={applyRestart}/>}
       {phone ? <button type="button" className="op-toggle" aria-expanded={expanded} onClick={() => setExpandedId(expanded ? undefined : bot.id)}>
         <span className="op-identity">
           <strong>{name}</strong>

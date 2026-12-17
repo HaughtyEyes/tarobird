@@ -61,6 +61,18 @@ test("operations preserves recorded totals and distinguishes unreported tokens a
     await expect(bot("claude").locator(".op-usage")).toContainText("$0.1250");
     await page.screenshot({ path: info.outputPath("operations-phone.png") });
     const restart = { phase: "waiting", canCancel: true, blockers: [{ type: "queue", count: 1 }], generation: "sample" };
+    let reads = 0, release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/bots/claude/restart", async route => {
+      if (route.request().method() === "DELETE") {
+        expect(route.request().postDataJSON()).toEqual({ generation: restart.generation });
+        return route.fulfill({ json: { ...restart, phase: "cancelled", canCancel: false, blockers: null } });
+      }
+      expect(route.request().method()).toBe("GET");
+      if (++reads === 1) return route.fulfill({ status: 503, json: { error: "unavailable" } });
+      if (reads > 2) await held;
+      await route.fulfill({ json: { ...restart, waitedSeconds: 8 } });
+    });
     await page.route("**/api/ops", route => route.fulfill({ json: {
       hub: { uptimeSeconds: 60, memoryBytes: 1024, clients: 2 },
       instances: [
@@ -78,6 +90,20 @@ test("operations preserves recorded totals and distinguishes unreported tokens a
     await expect(bot("claude").getByText("取消等待并恢复派发")).toBeEnabled();
     await bot("codex").locator(".op-toggle").click();
     await expect(bot("codex").locator(".op-restart")).toBeDisabled();
+    // Retry a failed status read even while the card is collapsed, then cancel during a slow read.
+    await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+    await bot("claude").locator(".op-toggle").click();
+    await expect(bot("claude")).toContainText("已等待 8 秒");
+    await expect.poll(() => reads).toBe(3);
+    page.once("dialog", dialog => { void dialog.accept(); });
+    try {
+      await bot("claude").getByRole("button", { name: "取消等待并恢复派发" }).click();
+      await expect(bot("claude")).toContainText("已取消等待，恢复派发。");
+    } finally { release(); }
+    await page.waitForTimeout(2_000);
+    await expect(bot("claude").locator(".op-restart")).toHaveText("空闲后重启");
+    await expect(bot("claude").getByText("取消等待并恢复派发")).toHaveCount(0);
+    expect(reads).toBe(3);
     await page.getByRole("button", { name: "查看 Hub 审计", exact: true }).click();
     await expect(page.getByRole("button", { name: "刷新状态", exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => !window.dispatchEvent(new Event("tarocub-native-back", { cancelable: true })))).toBe(true);
