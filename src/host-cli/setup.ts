@@ -7,6 +7,7 @@ import { withFileMutex } from "../state/file-mutex.js";
 import { HubDatabase } from "../hub/database.js";
 import { HostProfile, HOST_PROFILE_KEY } from "../hub/host-profile.js";
 import { hostNameSchema, hostProfileSchema } from "../client-protocol/host-profile.js";
+import { BOT_MESSAGE_MESH_KEY, newMessageMesh } from "../hub/bot-message-mesh.js";
 import { HubStore } from "../hub/store.js";
 import { HubAuth } from "../hub/auth.js";
 import { inspectHubService } from "../hub/service.js";
@@ -84,8 +85,11 @@ export async function initializeHost(directory: string, name: string) {
       }
     }
     if (existingDatabase) await assertOfflineHostCompatible(directory, fileURLToPath(new URL("../index.js", import.meta.url)));
+    const freshHost = !existingDatabase && !await exists(path.join(directory, "identity.json"));
     const store = await HubStore.open(directory);
     try {
+      if (freshHost) await store.db.run("INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)",
+        [BOT_MESSAGE_MESH_KEY, JSON.stringify(newMessageMesh(true))]);
       const profile = await new HostProfile(store.db, requested).read();
       const auth = await HubAuth.open(store, directory);
       // The native desktop resume path already owns this flag.

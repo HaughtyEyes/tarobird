@@ -613,6 +613,8 @@ tarobot messages clear CONVERSATION --through MESSAGE_ID --yes --json
 
 App Bot 发送时使用本轮附加提示提供的 `--context-message CURRENT_INPUT_ID`，不要复制历史消息 ID。普通终端操作员在 **list、send、wait 三条命令上都加** `--source-bot LOCAL_BOT_ID`，不传 `--context-message`。这不是让 Bot 申请操作员权限的入口。
 
+主机所有者可用 `tarobot messages mesh` 查看「全网 Bot 互通」，加 `--enabled on` 开启，或加 `--enabled off` 关闭。新主机默认开启，升级保留原权限。开启后，本机现有和新建的普通 Bot 之间可查看直聊对话名称、互发消息和文件，也可与同一私有网络内同意互通的主机协作。双方各自开启全网互通或对该主机授权双向互通即可。关闭仅恢复本机原有的授权，不影响其他主机之间的通信。若仍有其他有效授权，单独撤销一条记录不会完全阻断消息。
+
 目标主机所有者可在普通终端执行 `messages allow --from SOURCE_HOST/SOURCE_BOT_ID --bot TARGET_BOT` 授权，撤销使用 `messages revoke`。来源主机已离网/被移出网络，或接收 Bot 已删除时，`messages revoke` 仍可撤销残留授权，请使用准确的 `hub_…` 主机 ID 与 Bot ID（名称只匹配当前成员表中仍列出的主机和未删除的 Bot）；没有现存授权时不新建记录。从 1.2.0 起，也可以在 App 的该主机「设置 → Bot 消息授权 → 跨主机」中按方向允许或撤销，包括已离网来源或已删除目标的残留授权；1.2.0 CLI 还新增 `messages grants --cross-host --json`，与 App 查看同一份记录。原 `messages grants` 继续只查看本机授权。Bot 不能自行授权。`wait` 超时后，用返回的 messageId 和主机/Bot/对话 ID 再次等待；`send` 断线且没有回执时，只能用相同 requestId、目标和内容核对恢复，不自动重发或换新编号。完整例子、队列语义与验收边界见[跨主机消息 MVP](client/cross-host-bot-messages-2026-10-17.md)。
 
 普通 `messages send` 默认排队，适用于新任务、审阅结果，或无法确定原始派单消息的情况。

@@ -166,8 +166,13 @@ export const HOST_CLI_HELP = `TaroBird — 同一台主机，桌面与命令行�
     首次立即查询，后续间隔 1.5、3、6 秒，最长 6 秒；完成状态可能有最多一个轮询间隔的延迟。
   messages allow|revoke --from SOURCE_HOST/SOURCE_BOT_ID --bot TARGET_BOT
   messages pair --host PEER_HOST_ID [--enabled on|off] [--json]
-    在两端分别同意后，双方现有和新建的普通 Bot 可互发消息。只设置本机，省略 --enabled 可查看本机同意状态。
-    Use the peer ID from messages grants --cross-host. Both owners must opt in. This command only controls local consent.
+    只设置本机对指定主机的单独同意。省略 --enabled 可查看。全网互通开启时，关闭单独同意不会阻止普通 Bot 直聊。
+    Use the peer ID from messages grants --cross-host. This controls manual consent only. Network-wide consent still applies.
+  messages mesh [--enabled on|off] [--json]
+    主人专用。省略 --enabled 查看设置。开启后本机普通 Bot 可自动直聊。同一私有网络内双方各自开启此开关或同意对应的双向互通。
+    关闭后仍可按现有主机配对和单独授权发消息。
+    Owner only. Omit --enabled to read. Enable automatic direct messaging for local ordinary Bots.
+    Across hosts in the same private network, enable on both ends or use manual consent for a peer. Existing pair and individual grants still apply when off.
   messages steering --bot BOT [--enabled on|off]
     主人专用：查看或修改「允许已授权的 Bot 补充当前任务」（默认开启，支持 Codex、Claude Code、OMP、OpenCode 和 Antigravity）；关闭后已授权的 Bot 仍可发消息，消息排到下一轮
   attachments list [--conversation ID [--sort size|time] [--offset N]]
@@ -430,7 +435,7 @@ export async function runHostCli(argv: string[]): Promise<void> {
     folders: ["enabled", "revision", "unfiled"],
     conversations: ["host", "bot", "source-bot", "ids", "yes", "folder", "new-folder", "unfiled", "revision", "request-id", "model", "thinking", "session", "enabled", "global", "engine", "title", "workspace"],
     widgets: ["html-file", "report-file", "title", "summary", "request-id", "enabled", "revision"],
-    messages: ["ids", "before", "through", "yes", "to", "source-bot", "text-file", "file", "new-conversation", "message", "timeout", "out", "request-id", "from", "bot", "context-message", "cross-host", "delivery", "follow-up-to", "enabled", ...(sub === "send" ? ["host", "engine", "model"] : sub === "pair" ? ["host"] : [])],
+    messages: sub === "mesh" ? ["enabled"] : ["ids", "before", "through", "yes", "to", "source-bot", "text-file", "file", "new-conversation", "message", "timeout", "out", "request-id", "from", "bot", "context-message", "cross-host", "delivery", "follow-up-to", "enabled", ...(sub === "send" ? ["host", "engine", "model"] : sub === "pair" ? ["host"] : [])],
     queue: ["bot", "message", "before", "last", "text", "text-file", "revision", "request-id"],
     tasks: ["bot", "task", "token", "yes", "request-id"],
     attachments: ["conversation", "ids", "sort", "offset", "yes"],
@@ -475,7 +480,7 @@ export async function runHostCli(argv: string[]): Promise<void> {
   if (v["cross-host"] && !(command === "messages" && sub === "grants")) throw new Error("--cross-host 仅支持 messages grants。");
   if (v["follow-up-to"] !== undefined && !(command === "messages" && sub === "send")) throw new Error("--follow-up-to 仅支持 messages send。");
   if (v.delivery !== undefined && !(command === "messages" && sub === "send")) throw new Error("--delivery 仅支持 messages send。");
-  if (command === "messages" && v.enabled !== undefined && sub !== "steering" && sub !== "pair") throw new Error("messages 只有 steering 和 pair 接受 --enabled。");
+  if (command === "messages" && v.enabled !== undefined && !["steering", "pair", "mesh"].includes(sub ?? "")) throw new Error("messages 只有 steering、pair 和 mesh 接受 --enabled。");
   if (command === "network" && v.tailscale && sub !== "local") throw new Error("--tailscale 仅支持 network local。");
   if (command === "network" && v.recover && sub !== "propose") throw new Error("--recover 仅支持 network propose。");
   if (command === "network" && sub === "local" && (v.name || v.from || v.out || v.yes)) throw new Error("network local 只读，不接受 --name/--from/--out/--yes。");
@@ -1059,8 +1064,8 @@ export async function runHostCli(argv: string[]): Promise<void> {
     }
   }
 
-  if (command === "conversations" && sub === "list" || command === "messages" && ["send", "wait", "allow", "revoke", "grants", "pair", "steering"].includes(sub ?? "")) {
-    if (argument || command === "conversations" && sub !== "list") throw new Error("请使用 conversations list 或 messages send|wait|allow|revoke|grants|pair|steering。");
+  if (command === "conversations" && sub === "list" || command === "messages" && ["send", "wait", "allow", "revoke", "grants", "pair", "mesh", "steering"].includes(sub ?? "")) {
+    if (argument || command === "conversations" && sub !== "list") throw new Error("请使用 conversations list 或 messages send|wait|allow|revoke|grants|pair|mesh|steering。");
     if (command === "conversations" && [v.ids, v.yes, v.folder, v["new-folder"], v.unfiled, v.revision, v["request-id"]].some(value => value !== undefined)) throw new Error("conversations list 不接受批量修改参数。");
     await output(await runBotMessagesCommand(directory, sub!, {
       host: v.host, bot: v.bot, engine: v.engine, model: v.model, to: v.to, "source-bot": v["source-bot"], "context-message": v["context-message"], "text-file": v["text-file"], file: v.file,

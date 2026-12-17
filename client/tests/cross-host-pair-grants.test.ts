@@ -150,6 +150,26 @@ it("recognizes mutual consent in Team work without creating or revoking a manual
   first.snapshot.hosts[0]!.pairScope = scope;
   first.snapshot.mutual!.sources = [];
   expect(await check()).toMatchObject({ status: "missing" });
+  second.snapshot.mutual!.sources = [];
+  first.snapshot.meshEnabled = true;
+  expect(await check()).toMatchObject({ status: "missing" });
+  second.snapshot.meshEnabled = true;
+  expect(await check()).toMatchObject({ status: "allowed", canToggle: false });
+  second.snapshot.bots[0]!.pairExcluded = true;
+  expect(await check()).toMatchObject({ status: "missing" });
+  delete second.snapshot.bots[0]!.pairExcluded;
+  first.snapshot.hosts[0]!.pairScope = "f".repeat(64);
+  expect(await check()).toMatchObject({ status: "missing" });
   expect(first.save).not.toHaveBeenCalled();
   expect(second.save).not.toHaveBeenCalled();
+});
+
+it("only changes the manual side when the peer already allows network-wide messaging", async () => {
+  const { a, b, receivers } = pair();
+  b.snapshot.meshEnabled = true;
+  expect((await saveHostPair(receivers, true, signal())).map(side => side.status)).toEqual(["enabled", "enabled"]);
+  expect((await saveHostPair(receivers, false, signal())).map(side => side.status)).toEqual(["disabled", "enabled"]);
+  expect(a.save).toHaveBeenCalledTimes(2);
+  expect(b.save).not.toHaveBeenCalled();
+  expect(b.snapshot.mutual!.sources).toEqual([]);
 });

@@ -1,4 +1,7 @@
 {
+  "全网 Bot 互通": "Network-wide Bot messaging",
+  "本机现有和新建的普通 Bot 可互看直聊名称、互发任务和文件，也能与同一私有网络中允许互通的主机协作。关闭后，本机恢复单独授权。": "Current and future regular Bots on this host can list direct chat names and exchange tasks and files with each other and with consenting hosts on the same private network. Turn off to use this host’s manual permissions.",
+  "全网互通已开启": "Network-wide messaging on",
   "不推理": "Off",
   "极低": "Min",
   "低": "Low",

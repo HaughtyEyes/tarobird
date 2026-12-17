@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Check, RefreshCw, Search } from "lucide-react";
-import { botMessageGrantsSnapshotSchema, type BotMessageGrantsSnapshot } from "../../src/client-protocol/bot-message-grants.js";
+import { botMessageMeshSnapshotSchema, type BotMessageMeshSnapshot, botMessageGrantsSnapshotSchema, type BotMessageGrantsSnapshot } from "../../src/client-protocol/bot-message-grants.js";
 import type { HubConnection } from "./connection.js";
 import { Avatar } from "./Avatar.js";
 import { HubHttpError } from "./http-error.js";
@@ -26,20 +26,95 @@ export function errorText(error: unknown): string {
 type GrantsProps = {
   connection: HubConnection; initialBotId?: string; active: boolean; online: boolean; onDirty: (value: boolean) => void; onBusy: (value: boolean) => void;
 };
+const meshRoute = "/api/bot-messages/mesh";
+function useMessageMesh({ connection, active, online }: GrantsProps, locked: boolean) {
+  // null denotes an older Host. A failed read must never look like an opt-out.
+  const [view, setView] = useState<BotMessageMeshSnapshot | null>();
+  const [saving, setSaving] = useState(false), [error, setError] = useState("");
+  const request = useRef<AbortController | undefined>(undefined);
+  const write = useRef<AbortController | undefined>(undefined);
+  const read = useCallback(async (signal: AbortSignal) =>
+    botMessageMeshSnapshotSchema.parse(await connection.http(meshRoute, { signal })), [connection]);
+  const refresh = useCallback(async () => {
+    if (!active || !online || locked || write.current || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      const fresh = await read(controller.signal);
+      if (!controller.signal.aborted) { setView(fresh); setError(""); }
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (failure instanceof HubHttpError && failure.status === 404) { setView(null); setError(""); }
+      else setError(errorText(failure));
+    } finally {
+      if (request.current === controller) request.current = undefined;
+    }
+  }, [active, online, locked, read]);
+  useLayoutEffect(() => {
+    if (!active || !online || locked) return;
+    void refresh();
+    const visible = () => { if (!document.hidden) void refresh(); };
+    window.addEventListener("focus", visible);
+    const timer = setInterval(visible, 30_000);
+    return () => {
+      clearInterval(timer); window.removeEventListener("focus", visible);
+      request.current?.abort(); request.current = undefined;
+    };
+  }, [refresh, active, online, locked]);
+  useLayoutEffect(() => {
+    setSaving(false);
+    return () => { write.current?.abort(); write.current = undefined; };
+  }, [active, online, connection]);
+  const toggle = async () => {
+    if (!active || !online || locked || !view || error || write.current) return;
+    request.current?.abort(); request.current = undefined;
+    const controller = new AbortController();
+    write.current = controller; setSaving(true);
+    try {
+      const receipt = await connection.saveBotMessageMesh({ operation: "bot-message-mesh", revision: view.revision, enabled: !view.enabled }, controller.signal);
+      const current = await read(controller.signal);
+      if (controller.signal.aborted) return;
+      setView(current);
+      if (current.revision !== receipt.revision || current.enabled === view.enabled) setError(t("授权又发生了变化，请重新载入后核对。"));
+    } catch (failure) {
+      // An interrupted write needs a readback. Never resend it on its own.
+      if (!controller.signal.aborted) setError(errorText(failure));
+    } finally {
+      if (write.current === controller) { write.current = undefined; setSaving(false); }
+    }
+  };
+  return { view, saving, error, refresh, toggle };
+}
+
 export function BotMessageGrants(props: GrantsProps) {
   const [scope, setScope] = useState<'local' | 'cross'>('local');
   const [dirty, setDirty] = useState(false), [busy, setBusy] = useState(false);
   const dirtyChanged = useCallback((value: boolean) => { setDirty(value); props.onDirty(value); }, [props.onDirty]);
-  const busyChanged = useCallback((value: boolean) => { setBusy(value); props.onBusy(value); }, [props.onBusy]);
+  const mesh = useMessageMesh(props, dirty || busy), meshId = useId();
+  useLayoutEffect(() => { props.onBusy(busy || mesh.saving); }, [busy, mesh.saving, props.onBusy]);
   // Owner-picked mockup 28 B: no reserved blank line under the tabs; the reason sits on the locked tab instead,
   // next to the 「有未保存的修改」 mark beside 发起方 Bot.
   const lockHint = t("保存或放弃修改后，可以切换授权范围。");
-  return <div className="message-grants-settings">
-    <div className="message-grants-scopes" role="group" aria-label={t("授权范围")}>
-      <button type="button" aria-pressed={scope === 'local'} disabled={busy || dirty && scope !== 'local'} title={dirty && scope !== 'local' ? lockHint : undefined} onClick={() => setScope('local')}>{t("本机")}</button>
-      <button type="button" aria-pressed={scope === 'cross'} disabled={busy || dirty && scope !== 'cross'} title={dirty && scope !== 'cross' ? lockHint : undefined} onClick={() => setScope('cross')}>{t("跨主机")}</button>
-    </div>
-    {scope === 'local' ? <LocalBotMessageGrants {...props} onDirty={dirtyChanged} onBusy={busyChanged}/> : <CrossHostMessageGrants {...props} onDirty={dirtyChanged} onBusy={busyChanged}/>}
+  return <div className="message-grants-settings" aria-busy={mesh.saving}>
+    {mesh.view && <div className="message-grants-network">
+      <div>
+        <strong id={meshId}>{t("全网 Bot 互通")}</strong>
+        <p id={meshId + "-hint"} className="message-grants-hint">{t("本机现有和新建的普通 Bot 可互看直聊名称、互发任务和文件，也能与同一私有网络中允许互通的主机协作。关闭后，本机恢复单独授权。")}</p>
+      </div>
+      <button type="button" className="model-brand-toggle" role="switch" aria-labelledby={meshId} aria-describedby={meshId + "-hint"}
+        aria-checked={mesh.view.enabled} disabled={!props.online || busy || dirty || mesh.saving || !!mesh.error}
+        onClick={() => void mesh.toggle()}><span className="model-brand-toggle-track" aria-hidden="true"/></button>
+    </div>}
+    {mesh.saving && <p role="status" className="message-grants-hint">{t("正在保存并核对…")}</p>}
+    {mesh.error && <p role="alert" className="message-grants-hint">{mesh.error} <button type="button" disabled={!props.online || busy || dirty} onClick={() => void mesh.refresh()}>{t("重新载入")}</button></p>}
+    {mesh.view === undefined && !mesh.error && <p role="status" className="message-grants-hint">{props.online ? t("正在读取…") : t("无法核对主机权限，请恢复连接后重试。")}</p>}
+    {!mesh.saving && (dirty || busy || (mesh.view !== undefined && !mesh.view?.enabled && !mesh.error)) && <>
+      <div className="message-grants-scopes" role="group" aria-label={t("授权范围")}>
+        <button type="button" aria-pressed={scope === 'local'} disabled={mesh.saving || busy || dirty && scope !== 'local'} title={dirty && scope !== 'local' ? lockHint : undefined} onClick={() => setScope('local')}>{t("本机")}</button>
+        <button type="button" aria-pressed={scope === 'cross'} disabled={mesh.saving || busy || dirty && scope !== 'cross'} title={dirty && scope !== 'cross' ? lockHint : undefined} onClick={() => setScope('cross')}>{t("跨主机")}</button>
+      </div>
+      {scope === 'local' ? <LocalBotMessageGrants {...props} onDirty={dirtyChanged} onBusy={setBusy}/> : <CrossHostMessageGrants {...props} onDirty={dirtyChanged} onBusy={setBusy}/>}
+    </>}
   </div>;
 }
 

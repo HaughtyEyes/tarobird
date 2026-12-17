@@ -115,7 +115,7 @@ import { screenViewerRtcAvailable } from "./mobile-screen-viewer-transport.js";
 import { canReceiveScreenRtc, type ScreenRtcSignaling } from "./screen-rtc-receiver.js";
 import { randomNonce, signChallenge, signDeviceAction, verifyHub, verifyRevocation } from "./identity.js";
 import { boundDeviceActionStatement, deviceActionSchema } from "../../src/client-protocol/device-actions.js";
-import { botMessageGrantsCommandSchema, botMessageGrantsSnapshotSchema, type BotMessageGrantsCommand, crossHostMessageGrantsCommandSchema, crossHostMessageGrantsSnapshotSchema, type CrossHostMessageGrantsCommand, crossHostPairGrantCommandSchema, type CrossHostPairGrantCommand } from "../../src/client-protocol/bot-message-grants.js";
+import { botMessageMeshCommandSchema, botMessageMeshSnapshotSchema, type BotMessageMeshCommand, botMessageGrantsCommandSchema, botMessageGrantsSnapshotSchema, type BotMessageGrantsCommand, crossHostMessageGrantsCommandSchema, crossHostMessageGrantsSnapshotSchema, type CrossHostMessageGrantsCommand, crossHostPairGrantCommandSchema, type CrossHostPairGrantCommand } from "../../src/client-protocol/bot-message-grants.js";
 import { botMessageSteeringCommandSchema, botMessageSteeringProofPayload, botMessageSteeringSnapshotSchema, type BotMessageSteeringCommand } from "../../src/client-protocol/bot-message-delivery.js";
 import { HubHttpError } from "./http-error.js";
 /** Bound for `screenStatus` / `screenOpen` / `screenStop` only. */
@@ -2387,6 +2387,9 @@ export class HubConnection {
     });
   }
 
+  async saveBotMessageMesh(raw: BotMessageMeshCommand, signal?: AbortSignal) {
+    return this.duringMutation(async () => botMessageMeshSnapshotSchema.parse(await this.performMessageGrantRequest("/api/bot-messages/mesh", botMessageMeshCommandSchema.parse(raw), signal)));
+  }
   async saveBotMessageGrants(raw: BotMessageGrantsCommand, signal?: AbortSignal, submitting?: () => void) {
     return this.duringMutation(async () => botMessageGrantsSnapshotSchema.parse(await this.performMessageGrantRequest("/api/bot-messages/grants", botMessageGrantsCommandSchema.parse(raw), signal, submitting)));
   }
@@ -2404,7 +2407,7 @@ export class HubConnection {
     const command = botMessageSteeringCommandSchema.parse(raw);
     return this.duringMutation(async () => botMessageSteeringSnapshotSchema.parse(await this.performMessageGrantRequest("/api/bot-messages/steering", command, signal, undefined, botMessageSteeringProofPayload(command))));
   }
-  private async performMessageGrantRequest(route: string, command: BotMessageGrantsCommand | CrossHostMessageGrantsCommand | CrossHostPairGrantCommand | CrossHostDispatchGrantCommand | BotMessageSteeringCommand, signal?: AbortSignal, submitting?: () => void, payload = networkCanonical(command)) {
+  private async performMessageGrantRequest(route: string, command: BotMessageMeshCommand | BotMessageGrantsCommand | CrossHostMessageGrantsCommand | CrossHostPairGrantCommand | CrossHostDispatchGrantCommand | BotMessageSteeringCommand, signal?: AbortSignal, submitting?: () => void, payload = networkCanonical(command)) {
     const token = this.token, epoch = this.httpEpoch;
     const current = () => { if (!token || this.closed || this.token !== token || this.httpEpoch !== epoch || epoch.signal.aborted || signal?.aborted) throw new HubHttpError(409, "device_action_cancelled"); };
     current();

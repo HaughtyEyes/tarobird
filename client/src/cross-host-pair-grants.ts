@@ -1,4 +1,4 @@
-import { crossHostMessageGrantsSnapshotSchema, type CrossHostMessageGrantsSnapshot } from "../../src/client-protocol/bot-message-grants.js";
+import { consentsToBotPair, crossHostMessageGrantsSnapshotSchema, type CrossHostMessageGrantsSnapshot } from "../../src/client-protocol/bot-message-grants.js";
 import { botMessageHostId } from "./bot-message-hosts.js";
 import type { HubConnection } from "./connection.js";
 import { HubHttpError } from "./http-error.js";
@@ -33,7 +33,7 @@ export function pairDirectionFromSnapshot(receiver: PairReceiver, snapshot?: Cro
     return { status: "network-changed" };
   }
   if (!source.pairScope) return { status: "unsupported" };
-  return { status: snapshot.mutual.sources.includes(receiver.sourceId) ? "enabled" : "disabled", snapshot, scope: source.pairScope };
+  return { status: consentsToBotPair(snapshot, receiver.sourceId) ? "enabled" : "disabled", snapshot, scope: source.pairScope };
 }
 
 export async function readPairDirection(receiver: PairReceiver, signal: AbortSignal): Promise<PairDirection> {
@@ -78,7 +78,7 @@ export async function saveHostPair(receivers: HostPair, enabled: boolean, signal
   const status = enabled ? "enabled" : "disabled";
   const changes = receivers.flatMap((receiver, index) => {
     const side = before[index]!;
-    if (side.status === status || !side.snapshot?.mutual || pairConnectionStatus(receiver)) return [];
+    if (side.snapshot?.meshEnabled || side.status === status || !side.snapshot?.mutual || pairConnectionStatus(receiver)) return [];
     return [{ receiver, revision: side.snapshot.revision, networkId: side.snapshot.mutual.networkId }];
   });
   if (!changes.length) return before;

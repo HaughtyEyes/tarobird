@@ -28,7 +28,7 @@ export function localMeshCounts(view: BotMessageGrantsSnapshot): { bots: number;
 /** Whether the one-click local mesh action has at least one directed pair to manage
  * (≥1 Bot on Hosts supporting self-targets; ≥2 Bots on older Hosts). */
 export function canShowLocalMesh(view?: BotMessageGrantsSnapshot): boolean {
-  return !!view && localMeshCounts(view).total > 0;
+  return !!view && !view.meshEnabled && localMeshCounts(view).total > 0;
 }
 
 /** Apply the plan from the confirmed snapshot, advancing the revision after each signed write.
@@ -38,6 +38,7 @@ export async function applyLocalMesh(
   save: (command: BotMessageGrantsCommand) => Promise<BotMessageGrantsSnapshot>,
   onSourceComplete?: (view: BotMessageGrantsSnapshot) => void,
 ) {
+  if (initial.meshEnabled) throw new Error("grants_changed");
   let current = initial;
   for (const { sourceBot, targets } of missingLocalGrants(initial)) {
     const includesOwn = targets.includes(sourceBot);

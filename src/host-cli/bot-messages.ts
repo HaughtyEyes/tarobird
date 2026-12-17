@@ -1,4 +1,4 @@
-import { crossHostMessageGrantsSnapshotSchema, crossHostPairGrantCommandSchema, messageHostIdSchema } from "../client-protocol/bot-message-grants.js";
+import { botMessageMeshCommandSchema, botMessageMeshSnapshotSchema, crossHostMessageGrantsSnapshotSchema, crossHostPairGrantCommandSchema, messageHostIdSchema } from "../client-protocol/bot-message-grants.js";
 import { networkCanonical } from "../client-protocol/private-network.js";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -152,7 +152,7 @@ function replyFilename(id: string, value: string): string {
 export async function runBotMessagesCommand(directory: string, command: string, options: BotMessageOptions, signal: AbortSignal = new AbortController().signal) {
   const allow: Record<string, string[]> = {
     list: ["host", "bot", "source-bot"], send: ["to", "host", "engine", "model", "source-bot", "text-file", "file", "new-conversation", "request-id", "context-message", "delivery", "follow-up-to"],
-    wait: ["to", "source-bot", "message", "timeout", "out"], allow: ["from", "bot"], revoke: ["from", "bot"], grants: ["cross-host"], pair: ["host", "enabled"], steering: ["bot", "enabled"],
+    wait: ["to", "source-bot", "message", "timeout", "out"], allow: ["from", "bot"], revoke: ["from", "bot"], grants: ["cross-host"], pair: ["host", "enabled"], mesh: ["enabled"], steering: ["bot", "enabled"],
   };
   if (!allow[command]) throw new Error("unknown_bot_message_command");
   for (const [key, value] of Object.entries(options)) if (value !== undefined && !allow[command]!.includes(key)) throw new Error(`unsupported_option_${key}`);
@@ -191,7 +191,30 @@ export async function runBotMessagesCommand(directory: string, command: string, 
       if (after.mutual?.networkId !== current.mutual.networkId || !after.hosts.some(h => h.id === sourceHost && h.pairScope === peer.pairScope)) {
         throw new Error("bot_message_grants_changed");
       }
-      return { host: after.host.id, peer: sourceHost, localConsent: after.mutual.sources.includes(sourceHost), requiresPeerConsent: true };
+      return { host: after.host.id, peer: sourceHost, localConsent: after.mutual.sources.includes(sourceHost), ...(after.meshEnabled ? { meshEnabled: true } : {}), requiresPeerConsent: true };
+    } finally { owner.close(); }
+  }
+  if (command === "mesh") {
+    if (process.env.TAROBOT_INSTANCE || process.env.TAROBOT_ACTIVE_INSTANCE) throw new Error("bot_message_grant_requires_owner_controller");
+    if (options.enabled !== undefined && options.enabled !== "on" && options.enabled !== "off") throw new Error("enabled_must_be_on_or_off");
+    const owner = await LocalHostClient.connect(directory);
+    const route = "/api/bot-messages/mesh";
+    try {
+      const read = async () => botMessageMeshSnapshotSchema.parse(await owner.request(route));
+      const current = await read();
+      const enabled = options.enabled === "on";
+      if (options.enabled === undefined || current.enabled === enabled) return current;
+      const change = botMessageMeshCommandSchema.parse({ operation: "bot-message-mesh", enabled, revision: current.revision });
+      const proof = await owner.deviceAction({ operation: "bot-message-grant", target: createHash("sha256").update(networkCanonical(change)).digest("hex") });
+      await owner.request(route, "POST", { command: change, proof });
+      const after = await read();
+      if (after.enabled !== enabled) throw new Error("bot_message_mesh_unconfirmed: 请运行 tarobot messages mesh 查看当前设置。 / Run tarobot messages mesh to check the current setting.");
+      return after;
+    } catch (error) {
+      if (error instanceof HostCliError && error.status === 404 && error.code === "not_found") {
+        throw new Error("请先更新这台主机，再设置私有网络内的 Bot 互发。 / Update this host to configure automatic Bot messaging in the private network.");
+      }
+      throw error;
     } finally { owner.close(); }
   }
   if (command === "steering") {
