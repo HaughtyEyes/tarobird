@@ -46,6 +46,22 @@ it.runIf(process.platform !== "win32")("close() stops a running probe, waits for
   expect(await cacheEntries(state)).toEqual([]);
 });
 
+it.runIf(process.platform !== "win32")("yields between engine lookups and can close before publishing discovery", async () => {
+  const { state, env } = await fixture();
+  const settings = new HubEngineSettings(state, () => env);
+  const warm = settings.warmDiscovery({ probeShell: false }).catch((error: unknown) => error);
+  try {
+    // No shell is running: the event-loop turn comes from the engine diagnosis.
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(settings.hasDiscoverySnapshot).toBe(false);
+  } finally {
+    await settings.close();
+    await warm;
+  }
+  expect(await warm).toMatchObject({ message: "engine_discovery_aborted" });
+  expect(await cacheEntries(state)).toEqual([]);
+});
+
 it.runIf(process.platform !== "win32")("close() waits for a cache write already in progress and leaves it complete", async () => {
   const { state, env } = await fixture();
   const file = engineDiscoveryCacheFile(state);

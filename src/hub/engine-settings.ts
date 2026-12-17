@@ -19,6 +19,7 @@ import {
   readEngineDiscoveryCache,
   readHostEngineSettings,
   resolveDiscoveredEngines,
+  resolveDiscoveredEnginesAsync,
   storedEngineSettingsSchema,
   writeEngineDiscoveryCache,
   type LiveEngineDiscovery,
@@ -77,6 +78,8 @@ export class HubEngineSettings {
     try { return readHostEngineSettings(this.directory); }
     catch (error) { if (error instanceof EngineSettingsReadError) throw new HubError(error.message, 503); throw error; }
   }
+  assertReadable(): void { this.read(); }
+
   async refresh(force = true): Promise<void> {
     await refreshWindowsRegistryPath(this.base(), { force });
   }
@@ -160,18 +163,19 @@ export class HubEngineSettings {
       try { settings = readHostEngineSettings(this.directory); }
       catch { settings = { format: 1, revision: "default", paths: {}, receipts: [] }; }
       const cache = readEngineDiscoveryCache(this.directory, platform);
-      const resolved = resolveDiscoveredEngines({
+      const resolved = await resolveDiscoveredEnginesAsync({
         directory: this.directory,
         base,
         settings,
         cache,
         probe,
         platform,
-      });
+      }, this.stopDiscovery.signal);
       const snapshot: LiveEngineDiscovery = {
         dirs: resolved.discoveredDirs,
         paths: resolved.discoveredPaths,
       };
+      if (this.stopDiscovery.signal.aborted) throw new DiscoveryAbortedError();
       await this.publishDiscovery(snapshot, sequence, platform);
       return snapshot;
     })());

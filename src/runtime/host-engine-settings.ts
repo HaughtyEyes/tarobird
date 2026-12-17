@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants, openSync, closeSync, fstatSync, lstatSync, readSync } from "node:fs";
 import { open, rename, unlink } from "node:fs/promises";
 import path from "node:path";
+import { setImmediate as yieldToIo } from "node:timers/promises";
 import { z } from "zod";
 import {
   enginePathSchema,
@@ -10,6 +11,7 @@ import {
   type HostEngine,
 } from "../client-protocol/engine-settings.js";
 import {
+  DiscoveryAbortedError,
   diagnoseExecutableCandidates,
   discoverEngineDirectories,
   lookupEnvCaseInsensitive,
@@ -285,12 +287,10 @@ export function hostEngineEnvironment(
     } else if (!lookupEnvCaseInsensitive(base, envKey, platform)) {
       // Only fall back to remembered/discovered auto paths when normal PATH + known-directory
       // resolution does not already find the command, avoiding stale binary pinning.
-      const baselineCmd = engineCommandFor(engine, baselineEnv, platform);
-      const foundInBaseline = !!resolveEngineExecutable(baselineCmd, baselineEnv, platform);
-      if (!foundInBaseline) {
-        const candidates = [opts.liveDiscovery?.paths?.[engine], cache.paths[engine]].filter(
-          (candidate): candidate is string => isSafeAbsoluteFile(candidate, platform),
-        );
+      const candidates = [opts.liveDiscovery?.paths?.[engine], cache.paths[engine]].filter(
+        (candidate): candidate is string => isSafeAbsoluteFile(candidate, platform),
+      );
+      if (candidates.length && !resolveEngineExecutable(engineCommandFor(engine, baselineEnv, platform), baselineEnv, platform)) {
         const chosen = candidates.find(candidate => !!resolveEngineExecutable(candidate, probeEnv, platform));
         if (chosen) {
           env[envKey] = chosen;
@@ -348,24 +348,25 @@ function dedupDanglingLinks(links: readonly DanglingLinkInfo[]): DanglingLinkInf
   return out;
 }
 
-/** Shared discovery resolution used by HubEngineSettings, BotManager warm-up,
- * and `tarobot doctor` so every engine follows identical precedence, rule
- * labeling, dangling-symlink reporting, and fallback semantics. */
-export function resolveDiscoveredEngines(options: {
+type DiscoveryResolutionOptions = {
   directory: string;
   base: NodeJS.ProcessEnv;
   settings: StoredEngineSettings;
   cache: EngineDiscoveryCache;
   probe: EnvironmentDiscoveryResult;
   platform?: NodeJS.Platform;
-}): {
+};
+type DiscoveryResolution = {
   hostTaggedDirs: TaggedDirectory[];
   discoveredDirs: string[];
   mergedDirs: TaggedDirectory[];
   enhancedEnv: NodeJS.ProcessEnv;
   engines: ResolvedDiscoveredEngine[];
   discoveredPaths: Partial<Record<HostEngine, string>>;
-} {
+};
+
+/** Shared precedence, diagnostics and fallback rules for both discovery paths. */
+function* scanDiscoveredEngines(options: DiscoveryResolutionOptions): Generator<void, DiscoveryResolution> {
   const { directory, base, settings, cache, probe } = options;
   const platform = options.platform ?? process.platform;
   const windows = platform === "win32", sep = windows ? ";" : ":", p = windows ? path.win32 : path.posix;
@@ -400,7 +401,8 @@ export function resolveDiscoveredEngines(options: {
   enhancedEnv.PATH = mergedDirs.map(item => item.dir).join(sep);
 
   const discoveredPaths: Partial<Record<HostEngine, string>> = {};
-  const engines: ResolvedDiscoveredEngine[] = hostEngineSchema.options.map(id => {
+  const engines: ResolvedDiscoveredEngine[] = [];
+  for (const id of hostEngineSchema.options) {
     const explicit = id === "deepseek"
       ? deepseekExecutableOverride(base, platform) !== undefined
       : !!lookupEnvCaseInsensitive(base, ENGINE_ENV_KEYS[id], platform);
@@ -409,13 +411,14 @@ export function resolveDiscoveredEngines(options: {
     const remembered = !hasManual && !explicit ? cache.paths[id] : undefined;
     const rememberedValid = remembered && resolveEngineExecutable(remembered, enhancedEnv, platform) ? remembered : undefined;
 
+    // The extra baseline walk is only used to compare a terminal hit.
+    const shellCmdHit = probe.shell.resolvedCommands[defaultCmd];
     let hostBaselineExecutable: string | null = null;
-    if (!hasManual && !explicit) {
+    if (shellCmdHit && !hasManual && !explicit) {
       const baselineCommand = engineCommandFor(id, baselineEnv, platform);
       hostBaselineExecutable = resolveEngineExecutable(baselineCommand, baselineEnv, platform) ?? null;
     }
 
-    const shellCmdHit = probe.shell.resolvedCommands[defaultCmd];
     const terminalExecutable = shellCmdHit && resolveEngineExecutable(shellCmdHit, enhancedEnv, platform)
       ? shellCmdHit
       : null;
@@ -443,6 +446,9 @@ export function resolveDiscoveredEngines(options: {
       // Always scan mergedDirs for defaultCmd first so fresh discovery outranks stale cache
       // and dangling symlinks remain visible across reads.
       const pathDiagnosed = diagnoseExecutableCandidates(defaultCmd, mergedDirs, enhancedEnv, platform);
+      // Diagnostics inspect broken links as well. Let pending I/O run before
+      // trying engine-specific install locations on the same mounted paths.
+      yield;
       const autoCmd = engineCommandFor(id, enhancedEnv, platform);
       command = autoCmd;
 
@@ -481,7 +487,7 @@ export function resolveDiscoveredEngines(options: {
       ? !executable && terminalExecutable !== command
       : !explicit && hostBaselineExecutable !== terminalExecutable);
 
-    return {
+    engines.push({
       id,
       override: settings.paths[id] ?? null,
       source: hasManual ? "setting" : explicit ? "environment" : "auto",
@@ -494,8 +500,28 @@ export function resolveDiscoveredEngines(options: {
       terminalExecutable: support.supported ? terminalExecutable : null,
       showTerminalDiff,
       ...(cacheablePath ? { cacheablePath } : {}),
-    };
-  });
+    });
+    yield;
+  }
 
   return { hostTaggedDirs, discoveredDirs, mergedDirs, enhancedEnv, engines, discoveredPaths };
+}
+
+export function resolveDiscoveredEngines(options: DiscoveryResolutionOptions): DiscoveryResolution {
+  const scan = scanDiscoveredEngines(options);
+  for (;;) {
+    const result = scan.next();
+    if (result.done) return result.value;
+  }
+}
+
+/** Let the Hub answer sockets between engine lookups on slow filesystems. */
+export async function resolveDiscoveredEnginesAsync(options: DiscoveryResolutionOptions, signal: AbortSignal): Promise<DiscoveryResolution> {
+  const scan = scanDiscoveredEngines(options);
+  for (;;) {
+    if (signal.aborted) throw new DiscoveryAbortedError();
+    const result = scan.next();
+    if (result.done) return result.value;
+    await yieldToIo();
+  }
 }

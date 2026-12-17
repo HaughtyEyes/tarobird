@@ -164,7 +164,13 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
       setCatalogLoading(false);
       return;
     }
-    let alive = true; setCatalogError(undefined); setCatalogLoading(true);
+    if (!online) {
+      setCatalogError("offline");
+      setCatalogLoading(false);
+      return;
+    }
+    const request = new AbortController();
+    setCatalogError(undefined); setCatalogLoading(true);
     const refresh = refreshEngine.current; refreshEngine.current = undefined;
     const redetect = redetectEngines.current; redetectEngines.current = false;
     const query = new URLSearchParams({ includePi: "1", includeOmp: "1", includeOpenCode: "1", includeCustomAgents: "1", [BOT_CATALOG_FAILURE_REASON_QUERY]: "1", [BOT_CATALOG_WORKSPACE_METADATA_QUERY]: "1" });
@@ -173,7 +179,7 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
     if (workspace.trim()) query.set("workspace", workspace.trim());
     if (refresh) query.set("refresh", refresh);
     if (redetect) query.set("redetect", "1");
-    void connection.http<BotCatalog>(`/api/bots/catalog?${query}`).then((value) => { if (alive) {
+    void connection.http<BotCatalog>(`/api/bots/catalog?${query}`, { signal: request.signal }).then((value) => { if (!request.signal.aborted) {
       if (deepseekSource === "desktop" && value.deepseekConfigSource !== "desktop") throw new HubHttpError(404, "deepseek_source_unsupported");
       setCatalog(value);
       const keep = selectionOnRefresh.current ?? (catalog && loadedCatalog.current?.connection === connection ? { connection, engine, customAgentId } : undefined);
@@ -189,14 +195,14 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
       }
       selectionOnRefresh.current = undefined;
     } }).catch((e: unknown) => {
-      if (!alive) return;
+      if (request.signal.aborted) return;
       const offline = e instanceof HubHttpError ? e.status === 0 : e instanceof TypeError;
       // A Hub that never had Bot creation (404) or runs without a Bot manager
       // will not recover by retrying; other failures are transient.
       const unsupported = e instanceof HubHttpError && (e.status === 404 || e.code === "bot_creation_unavailable");
       setCatalogError(e instanceof HubHttpError && e.code === "engine_settings_unavailable" ? "settingsUnavailable" : e instanceof HubHttpError && e.status === 403 ? "forbidden" : unsupported ? "unsupported" : offline ? "offline" : "failed");
-    }).finally(() => { if (alive) setCatalogLoading(false); });
-    return () => { alive = false; };
+    }).finally(() => { if (!request.signal.aborted) setCatalogLoading(false); });
+    return () => request.abort();
   }, [connection, catalogAttempt, online, deepseekSource, deepseekCatalogPending]);
   const catalogMessage = catalogError === "settingsUnavailable" ? t(ENGINE_SETTINGS_REPAIR_HINT) : catalogError === "forbidden" ? t("只有管理员可以创建 Bot。") : catalogError === "unsupported" ? t("此 Hub 暂未启用 Bot 创建，请更新 Hub 后重试。") : catalogError === "offline" ? t("连接中断，恢复后会自动重新读取可用引擎。") : catalogError === "failed" ? t("暂时无法读取可用引擎，请重试。") : "";
   const creationBlocked = busy || pathsBusy || pathsDirty || catalogLoading || deepseekCatalogPending || !!catalogError || deepSeekCatalogBlocked(engine, options?.catalogStatus) || !name.trim() || !options?.available || !validSelection || !online;
