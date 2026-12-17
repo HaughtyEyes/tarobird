@@ -70,7 +70,7 @@ function EngineSummary({ engine, open, locked, controls, toggle }: {
   </button>;
 }
 
-export function EngineSettings({ connection, active, overview = false, onBusy, onDirty, onSaved, onDetected }: { connection: HubConnection; active: boolean; overview?: boolean; onBusy?: (busy: boolean) => void; onDirty?: (dirty: boolean) => void; onSaved?: () => void; /** Engines the host reported as present in a completed read (not a save). */ onDetected?: (available: HostEngine[]) => void }) {
+export function EngineSettings({ connection, active, overview = false, allowBackgroundReads = false, onBusy, onDirty, onSaved, onDetected }: { connection: HubConnection; active: boolean; overview?: boolean; allowBackgroundReads?: boolean; onBusy?: (busy: boolean) => void; onDirty?: (dirty: boolean) => void; onSaved?: () => void; /** Engines the host reported as present in a completed read (not a save). */ onDetected?: (available: HostEngine[]) => void }) {
   useLocale(); const host = useContext(RuntimeHostContext);
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
   const owner = state.user?.role === "owner", online = state.status === "online", supported = state.engineSettingsAvailable === true;
@@ -78,13 +78,16 @@ export function EngineSettings({ connection, active, overview = false, onBusy, o
   const region = useId();
   const [expanded, setExpanded] = useState<Partial<Record<HostEngine, boolean>>>({});
   const [confirmAdopt, setConfirmAdopt] = useState<HostEngine>();
-  const [busy, setBusy] = useState(false), [customBusy, setCustomBusy] = useState(false), [error, setError] = useState(""), [needsRead, setNeedsRead] = useState(false), [saved, setSaved] = useState(false);
+  const [operation, setOperation] = useState<"read" | "save">();
+  const busy = operation !== undefined;
+  const [customBusy, setCustomBusy] = useState(false), [error, setError] = useState(""), [needsRead, setNeedsRead] = useState(false), [saved, setSaved] = useState(false);
   const [feedbackEngine, setFeedbackEngine] = useState<HostEngine>();
   const inputRef = useRef<HTMLInputElement>(null), editButtons = useRef(new Map<HostEngine, HTMLButtonElement>());
   const refreshButton = useRef<HTMLButtonElement>(null), recoveryButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HostEngine | "refresh" | "recovery">(undefined);
   useEffect(() => {
-    if (!active || busy) return;
+    if (!active) { returnFocus.current = undefined; return; }
+    if (busy) return;
     const target = returnFocus.current;
     const button = target === "recovery" ? recoveryButton.current : editing ? inputRef.current : target === "refresh" ? refreshButton.current : target ? editButtons.current.get(target) : undefined;
     // Focus the replacement control in the same card/foot of the list. Browser
@@ -96,13 +99,16 @@ export function EngineSettings({ connection, active, overview = false, onBusy, o
   // A read can finish after the parent re-rendered; always call its latest callback.
   const detected = useRef(onDetected); detected.current = onDetected;
   const dirty = owner && supported && editing !== undefined && draft.trim() !== (view?.engines.find(engine => engine.id === editing)?.override ?? "");
-  useEffect(() => { onBusy?.(busy || customBusy); return () => onBusy?.(false); }, [busy, customBusy, onBusy]);
+  // Preferences can keep reading in a hidden section. New Bot needs the
+  // result before it can safely use its catalog. Saves include receipt verification.
+  const blockParent = customBusy || (busy && (!allowBackgroundReads || operation === "save"));
+  useEffect(() => { onBusy?.(blockParent); return () => onBusy?.(false); }, [blockParent, onBusy]);
   useEffect(() => { onDirty?.(dirty); return () => onDirty?.(false); }, [dirty, onDirty]);
-  useEffect(() => { generation.current++; flight.current = undefined; setBusy(false); setExpanded({}); setView(undefined); setEditing(undefined); setConfirmAdopt(undefined); setDraft(""); returnFocus.current = undefined; setError(""); setNeedsRead(false); setSaved(false); setFeedbackEngine(undefined); return () => { generation.current++; flight.current = undefined; }; }, [connection, owner, supported]);
+  useEffect(() => { generation.current++; flight.current = undefined; setOperation(undefined); setExpanded({}); setView(undefined); setEditing(undefined); setConfirmAdopt(undefined); setDraft(""); returnFocus.current = undefined; setError(""); setNeedsRead(false); setSaved(false); setFeedbackEngine(undefined); return () => { generation.current++; flight.current = undefined; }; }, [connection, owner, supported]);
   const read = (requestId?: string, forceRefresh?: boolean) => connection.http(`/api/settings/engines?includePi=1&includeOmp=1&includeOpenCode=1${requestId ? `&requestId=${encodeURIComponent(requestId)}` : ""}${forceRefresh ? "&refresh=1" : ""}`, { signal: timeoutSignal(20_000) }).then(engineSettingsSchema.parse);
   async function refresh(focusAfter?: HostEngine | "refresh", forceRefresh = false) {
     if (flight.current || !owner || !online || !supported) return;
-    const current = generation.current, token = Symbol(); flight.current = token; setBusy(true); setSaved(false); setConfirmAdopt(undefined); setFeedbackEngine(focusAfter === "refresh" ? undefined : focusAfter);
+    const current = generation.current, token = Symbol(); flight.current = token; setOperation("read"); setSaved(false); setConfirmAdopt(undefined); setFeedbackEngine(focusAfter === "refresh" ? undefined : focusAfter);
     try {
       const value = await read(undefined, forceRefresh);
       if (current !== generation.current) return;
@@ -115,13 +121,13 @@ export function EngineSettings({ connection, active, overview = false, onBusy, o
       if (focusAfter && focusAfter !== "refresh") setExpanded(prev => ({ ...prev, [focusAfter]: true }));
       returnFocus.current = focusAfter; setEditing(undefined); setError(""); setNeedsRead(false); detected.current?.(value.engines.filter(engine => engine.available).map(engine => engine.id)); }
     catch (cause) { if (current === generation.current) { setError(cause instanceof HubHttpError && cause.code === "engine_settings_unavailable" ? ENGINE_SETTINGS_REPAIR_HINT : "读取失败，请重新读取。"); setNeedsRead(true); returnFocus.current = focusAfter ? "recovery" : undefined; } }
-    finally { if (flight.current === token) { flight.current = undefined; if (current === generation.current) setBusy(false); } }
+    finally { if (flight.current === token) { flight.current = undefined; if (current === generation.current) setOperation(undefined); } }
   }
   useEffect(() => { if (active && !view && !needsRead) void refresh(); }, [connection, active, online, supported, owner, view, needsRead]);
   async function save(engine: HostEngine, value: string | null) {
     if (!view || flight.current || !online || !owner || needsRead) return;
     const current = generation.current, token = Symbol(), command = { engine, path: value, revision: view.revision, requestId: crypto.randomUUID() };
-    flight.current = token; setBusy(true); setSaved(false); setError(""); setFeedbackEngine(engine);
+    flight.current = token; setOperation("save"); setSaved(false); setError(""); setFeedbackEngine(engine);
     try {
       await connection.http("/api/settings/engines?includePi=1&includeOmp=1&includeOpenCode=1", { method: "PUT", signal: timeoutSignal(15_000), body: JSON.stringify(command) });
       const next = await read(command.requestId);
@@ -135,10 +141,10 @@ export function EngineSettings({ connection, active, overview = false, onBusy, o
       else if (code === "engine_path_absolute_required") setError("请填写主机上的完整绝对路径，不要填写命令参数或添加引号。");
       else if (code === "engine_path_unavailable") setError("该路径不是主机上可执行的文件，请检查位置和执行权限。");
       else { setError("保存结果未确认或设置已变化，请重新读取后再操作。"); setNeedsRead(true); returnFocus.current = "recovery"; }
-    } finally { if (flight.current === token) { flight.current = undefined; if (current === generation.current) setBusy(false); } }
+    } finally { if (flight.current === token) { flight.current = undefined; if (current === generation.current) setOperation(undefined); } }
   }
   const recoveryFor = (engine: HostEngine) => error && feedbackEngine === engine && <div className="engine-path-recovery"><p className="settings-warning" role="alert">{t(error)}</p>{needsRead && <button ref={recoveryButton} type="button" className="secondary" disabled={busy || !online} onClick={() => void refresh(engine)}>{t(editing === engine ? "放弃修改并重新读取" : "重新读取")}</button>}</div>;
-  const refreshControl = (!error || feedbackEngine === undefined) && <button ref={error ? recoveryButton : refreshButton} type="button" className="secondary engine-refresh" disabled={busy || !online || (dirty && !needsRead)} onClick={() => void refresh("refresh", true)}>{overview && <RefreshCw size={15} aria-hidden="true"/>}{t(error ? "重新读取" : "重新检测")}</button>;
+  const refreshControl = (!error || feedbackEngine === undefined) && <button ref={error ? recoveryButton : refreshButton} type="button" className="secondary engine-refresh" disabled={busy || !online || (dirty && !needsRead)} onClick={() => void refresh("refresh", true)}>{overview && <RefreshCw size={15} aria-hidden="true"/>}{allowBackgroundReads && operation === "read" && view ? t("正在读取…") : t(error ? "重新读取" : "重新检测")}</button>;
   const toolbar = overview && <div className="engine-toolbar">
     <h3>{t("引擎程序")}</h3>
     {host && <span className="engine-host muted"><Monitor size={15} aria-hidden="true"/><span title={host}>{host}</span></span>}
@@ -230,6 +236,6 @@ export function EngineSettings({ connection, active, overview = false, onBusy, o
       {!overview && error && feedbackEngine === undefined && <p className="settings-warning" role="alert">{t(error)}</p>}
       {!overview && refreshControl}
     </>}
-    <CustomAgentsSettings connection={connection} active={active} onBusy={setCustomBusy} onSaved={onSaved}/>
+    <CustomAgentsSettings connection={connection} active={active} allowBackgroundReads={allowBackgroundReads} onBusy={setCustomBusy} onSaved={onSaved}/>
   </div>;
 }

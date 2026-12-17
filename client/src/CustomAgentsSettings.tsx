@@ -75,12 +75,14 @@ export function CustomAgentRegistrationDialog({ connection, onSaved, close }: {
 export function CustomAgentsSettings({
   connection,
   active,
+  allowBackgroundReads = false,
   onBusy,
   onSaved,
   registration,
 }: {
   connection: HubConnection;
   active: boolean;
+  allowBackgroundReads?: boolean;
   onBusy?: (busy: boolean) => void;
   onSaved?: () => void;
   registration?: { onSaved: (agentId: string) => void; close: () => void };
@@ -93,7 +95,9 @@ export function CustomAgentsSettings({
   const supported = state.customAgentsAvailable === true;
 
   const [view, setView] = useState<CustomAgentsState>();
-  const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [acting, setActing] = useState(false);
+  const busy = reading || acting;
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [id, setId] = useState("");
@@ -106,11 +110,15 @@ export function CustomAgentsSettings({
   const [status, setStatus] = useState("");
   const duplicateIdHint = useId();
   const generation = useRef(0);
+  const loadingGeneration = useRef<number | undefined>(undefined);
 
+  // A conflict can re-read the list as part of saving. Keep the action
+  // guard until the whole operation has finished.
+  const blockParent = acting || (reading && !allowBackgroundReads);
   useEffect(() => {
-    onBusy?.(busy);
+    onBusy?.(blockParent);
     return () => onBusy?.(false);
-  }, [busy, onBusy]);
+  }, [blockParent, onBusy]);
 
   useEffect(() => {
     setError("");
@@ -119,7 +127,8 @@ export function CustomAgentsSettings({
 
   useLayoutEffect(() => {
     setView(undefined);
-    setBusy(false);
+    setReading(false);
+    setActing(false);
     setAdding(false);
     setProbe(null);
     setError("");
@@ -130,7 +139,10 @@ export function CustomAgentsSettings({
   const load = async (requestId?: string) => {
     if (!owner || !online || !supported) return;
     const gen = generation.current;
-    setBusy(true);
+    // Switching away and back reuses a pending read for this host only.
+    if (loadingGeneration.current === gen) return;
+    loadingGeneration.current = gen;
+    setReading(true);
     try {
       const data = await connection.http(
         `/api/settings/custom-agents${requestId ? `?requestId=${encodeURIComponent(requestId)}` : ""}`,
@@ -142,13 +154,16 @@ export function CustomAgentsSettings({
     } catch {
       if (gen === generation.current) setError(t("无法读取自定义 ACP Agent 列表，请稍后重试。"));
     } finally {
-      if (gen === generation.current) setBusy(false);
+      if (gen === generation.current) {
+        loadingGeneration.current = undefined;
+        setReading(false);
+      }
     }
   };
 
   useEffect(() => {
     if (active && owner && online && supported && !view) void load();
-  }, [active, owner, online, supported, view]);
+  }, [connection, active, owner, online, supported, view]);
 
   if (!owner || !supported) return null;
 
@@ -158,7 +173,7 @@ export function CustomAgentsSettings({
   const runProbe = async () => {
     if (!executable.trim() || !online || busy) return;
     const gen = generation.current;
-    setBusy(true);
+    setActing(true);
     setError("");
     setStatus("");
     setProbe(null);
@@ -179,7 +194,7 @@ export function CustomAgentsSettings({
       const msg = cause instanceof HubHttpError ? cause.code : "probe_failed";
       setError(probeFailureMessage(msg));
     } finally {
-      if (gen === generation.current) setBusy(false);
+      if (gen === generation.current) setActing(false);
     }
   };
 
@@ -190,7 +205,7 @@ export function CustomAgentsSettings({
       return;
     }
     const gen = generation.current;
-    setBusy(true);
+    setActing(true);
     setError("");
     setStatus("");
     try {
@@ -242,14 +257,14 @@ export function CustomAgentsSettings({
         setError(t("保存自定义 ACP Agent 失败，请检查配置后重试。"));
       }
     } finally {
-      if (gen === generation.current) setBusy(false);
+      if (gen === generation.current) setActing(false);
     }
   };
 
   const removeAgent = async (agent: CustomAgentEntry) => {
     if (!view || !online || busy) return;
     const gen = generation.current;
-    setBusy(true);
+    setActing(true);
     setError("");
     setStatus("");
     try {
@@ -266,7 +281,7 @@ export function CustomAgentsSettings({
     } catch {
       if (gen === generation.current) setError(t("移除自定义 Agent 失败，请刷新后重试。"));
     } finally {
-      if (gen === generation.current) setBusy(false);
+      if (gen === generation.current) setActing(false);
     }
   };
 
