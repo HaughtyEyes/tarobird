@@ -196,10 +196,10 @@ for (const width of [1360, 390, 320]) for (const english of [false, true]) test(
     await page.getByRole("button", { name: f.text("重新读取模型"), exact: true }).click();
     await expect(model).toHaveValue(choices[3]!.id); await expect(effort).toHaveValue("off");
     await page.getByLabel(f.text("Bot 名称"), { exact: true }).fill("Synthetic model Bot");
-    await expect(page.getByRole("button", { name: f.text("创建 Bot"), exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: f.text(width <= 760 ? "仅创建" : "创建 Bot"), exact: true })).toBeEnabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath("deepseek-create.png"), fullPage: true });
-    await page.getByRole("button", { name: f.text("创建 Bot"), exact: true }).click();
+    await page.getByRole("button", { name: f.text(width <= 760 ? "仅创建" : "创建 Bot"), exact: true }).click();
     await expect.poll(() => f.creates.length).toBe(1); expect(f.creates[0]).toMatchObject({ engine: "deepseek", model: choices[3]!.id, effort: "off" });
     await expect(page.getByRole("alert").filter({ hasText: f.text("所选模型已不在主机目录中。请重新读取并选择可用模型；已保存的设置不会被清除。") })).toBeVisible();
     await page.getByRole("button", { name: f.text("关闭新建对话"), exact: true }).click();
@@ -221,7 +221,7 @@ test("DeepSeek creation retains selection on failed and empty refresh without al
   await page.setViewportSize({ width: 390, height: 900 }); const f = await fixture(page, false);
   try {
     await newBot(page, f); await page.getByLabel("Bot 名称", { exact: true }).fill("Synthetic draft");
-    const model = page.getByLabel("模型", { exact: true }), effort = page.getByLabel("推理强度（effort）", { exact: true }), create = page.getByRole("button", { name: "创建 Bot", exact: true });
+    const model = page.getByLabel("模型", { exact: true }), effort = page.getByLabel("推理强度（effort）", { exact: true }), create = page.getByRole("button", { name: "仅创建", exact: true });
     await model.selectOption(choices[3]!.id); await effort.selectOption("off"); await expect(create).toBeEnabled();
     await page.getByText("高级设置", { exact: true }).click();
     await page.getByLabel("工作区（可选）", { exact: true }).fill("/fixture/workspace");
@@ -288,7 +288,7 @@ for (const english of [false, true]) test(`DeepSeek without a usable default ask
   try {
     f.settings = { ...f.settings, choices: withoutDefault };
     await newBot(page, f); await page.getByLabel(f.text("Bot 名称"), { exact: true }).fill("Synthetic draft");
-    const model = page.getByLabel(f.text("模型"), { exact: true }), create = page.getByRole("button", { name: f.text("创建 Bot"), exact: true });
+    const model = page.getByLabel(f.text("模型"), { exact: true }), create = page.getByRole("button", { name: f.text("仅创建"), exact: true });
     const notice = page.getByRole("status").filter({ hasText: f.text("主机上的 DeepSeek Harness 未设置可用的默认模型，无法跟随默认。请选择具体模型；不会自动替你选择。") });
     // The draft stays on follow-default; nothing is chosen for the user, and the refused request cannot be sent.
     await expect(notice).toBeVisible(); await expect(model).toHaveValue("");
@@ -503,14 +503,14 @@ for (const width of [1360, 390]) test(`DeepSeek source in create and edit · ${w
     f.desktopUnavailable = true;
     await source.selectOption("desktop");
     await expect(page.getByText(/主机上找不到可用的 DeepSeek Desktop 配置/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "创建 Bot", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: width <= 760 ? "仅创建" : "创建 Bot", exact: true })).toBeDisabled();
     f.desktopUnavailable = false;
     await page.getByRole("button", { name: "重新读取模型", exact: true }).click();
     await expect(models).toHaveValue("");
     await expect(models.locator('option[value="alpha/org/shared"]')).toHaveCount(0);
     await models.selectOption("desktop/desktop/model");
     await page.getByLabel("Bot 名称", { exact: true }).fill("Desktop fixture");
-    await page.getByRole("button", { name: "创建 Bot", exact: true }).click();
+    await page.getByRole("button", { name: width <= 760 ? "仅创建" : "创建 Bot", exact: true }).click();
     await expect.poll(() => f.creates).toContainEqual(expect.objectContaining({ deepseekConfigSource: "desktop", model: "desktop/desktop/model" }));
     await page.getByRole("button", { name: "关闭新建对话", exact: true }).click();
 

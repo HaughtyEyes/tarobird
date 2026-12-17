@@ -37,7 +37,7 @@ export function NewBot({ hostName, localHost = false, desktopPicker = false, hos
   nameDraft?: { value: string; change: (value: string) => void };
   connection: HubConnection;
   close: () => void;
-  chat: (bot: Bot) => void;
+  chat: (bot: Bot) => void | Promise<void>;
   chatBusy?: boolean;
   chatError?: string;
   setup?: (bot: Bot, features: IntegrationFeature[]) => void;
@@ -62,6 +62,9 @@ export function NewBot({ hostName, localHost = false, desktopPicker = false, hos
   const dispatcherAvailable = !!state.dispatchAvailable && engine !== "pi" && engine !== "omp" && engine !== "custom-acp";
   const [busy, setBusy] = useState(false), [error, setError] = useState(""); const [created, setCreated] = useState<Bot>();
   const pending = useRef<CreateBotInput>(undefined);
+  const creating = useRef(false);
+  const phoneActions = !!hostRail && !desktopPicker;
+  const openAfterCreate = useRef(false);
   const [workspaceSaveFailure, setWorkspaceSaveFailure] = useState<{ path: string; message: string }>();
   const selectionOnRefresh = useRef<{ connection: HubConnection; engine: CreateBotInput["engine"]; customAgentId?: string }>(undefined);
   // Set only by "Refresh models": the Hub then reads that engine again instead of serving its last unanswered read.
@@ -256,18 +259,25 @@ export function NewBot({ hostName, localHost = false, desktopPicker = false, hos
     try {
       await savedWorkspaces.add(folderPath);
       setWorkspaceSaveFailure(undefined);
+      return true;
     } catch (error) {
       setWorkspaceSaveFailure({ path: folderPath, message: savedWorkspaceAddError(error) });
+      return false;
     }
   };
   const retryWorkspaceSave = async () => {
     if (!workspaceSaveFailure || busy || !canBrowseWorkspaces) return;
     setBusy(true);
-    try { await saveWorkspace(workspaceSaveFailure.path); }
+    try {
+      if (await saveWorkspace(workspaceSaveFailure.path) && openAfterCreate.current && created) await chat(created);
+    }
     finally { setBusy(false); }
   };
-  const submit = async () => {
-    if (creationBlocked) return; setBusy(true); setError("");
+  const submit = async (openChat: boolean) => {
+    if (creating.current || creationBlocked || created) return;
+    creating.current = true;
+    if (!pending.current) openAfterCreate.current = phoneActions && openChat;
+    setBusy(true); setError("");
     const selection = engine === "custom-acp"
       ? { model: selectedCustomAgent?.capabilities?.modelSelection ? model : "", effort: "" as CreateBotInput["effort"] }
       : selectModelEffort(selectedModel, model, displayedEffort)!;
@@ -284,16 +294,20 @@ export function NewBot({ hostName, localHost = false, desktopPicker = false, hos
     try {
       const request = pending.current;
       const nextBot = await connection.createBot(request);
-      if (saveAsWorkspace && request.workspace && !alreadySavedWorkspace) {
-        await saveWorkspace(nextBot.workspacePath || request.workspace);
-      }
+      // A successful Bot create is final. Never re-submit it to recover a
+      // failed optional workspace save or a failed first conversation.
+      const workspaceSaved = !saveAsWorkspace || !request.workspace || alreadySavedWorkspace
+        || await saveWorkspace(nextBot.workspacePath || request.workspace);
+      // Wait for the first chat before showing the standalone success view.
+      // The parent surfaces chat errors here, with a chat-only retry.
+      if (workspaceSaved && openAfterCreate.current) await chat(nextBot);
       setCreated(nextBot);
     }
     catch (e) {
       if (e instanceof HubHttpError && e.status >= 400 && e.status < 500) pending.current = undefined;
       const code = e instanceof Error ? e.message : "";
       setError(deepSeekCreationErrorText(e) ?? (code === "engine_settings_unavailable" ? t(ENGINE_SETTINGS_REPAIR_HINT) : code === "bot_engine_unsupported" ? t("当前主机系统暂不支持所选引擎。") : code === "bot_engine_unavailable" ? t("运行主机未检测到所选引擎的 CLI。请在该主机安装并完成登录或 API 密钥配置后重试。") : code === "bot_workspace_unavailable" ? t("工作区不存在，请填写运行 Bot 的主机上的文件夹路径。") : code === "permissions_incompatible" ? t("当前引擎不支持此权限模式，请重新读取可用选项。") : code === "bot_effort_incompatible" ? t("所选模型不支持这个 effort，请重新选择。") : t("暂未收到创建结果，请重试。重试会继续同一次创建。")));
-    } finally { setBusy(false); }
+    } finally { creating.current = false; setBusy(false); }
   };
   const bot = state.bots.find((b) => b.id === created?.id) ?? created;
   useEffect(() => { if (!bot || bot.online) { setSlowStart(false); return; } const timer = setTimeout(() => setSlowStart(true), 15_000); return () => clearTimeout(timer); }, [bot?.id, bot?.online]);
@@ -305,13 +319,16 @@ export function NewBot({ hostName, localHost = false, desktopPicker = false, hos
   const [dispatcherIntro, dispatcherEnd] = desktopPicker
     ? t("拆分任务并调用本机 CLI。仅创建时可选，{0}", "{0}").split("{0}")
     : [];
-  return <CreationDialog className={`bot-setup${bot ? "" : " conversation-creation"}`} title={t("新建 Bot")} close={close} busy={busy || pathsBusy || chatBusy} hostRail={!bot && desktopPicker ? hostRail : undefined} hostLocked={fieldsLocked || pathsDirty || !!registrationHost}>{bot ? <div className="bot-created"><Avatar kind="bot" id={bot.id} name={bot.name} size={64}/><h3>{t("{0} 已创建", bot.name)}</h3><p>{bot.engine} · {bot.model || t("引擎默认")} · {bot.effort || t("引擎默认")}</p><p role="status">{bot.online ? t("Bot 已上线，可以开始对话。") : slowStart ? t("Bot 已创建但尚未上线，可在运行状态中查看详情并重试启动。") : t("Bot 正在启动，进入对话后可以先写消息。")}</p>
+  return <CreationDialog className={`bot-setup${bot ? "" : " conversation-creation"}`} title={t("新建 Bot")} close={close} busy={busy || pathsBusy || chatBusy} hostRail={bot ? undefined : hostRail} inlineHost={!desktopPicker && !!hostRail} hostLocked={fieldsLocked || pathsDirty || !!registrationHost}>{bot ? <div className="bot-created"><Avatar kind="bot" id={bot.id} name={bot.name} size={64}/><h3>{t("{0} 已创建", bot.name)}</h3><p>{bot.engine} · {bot.model || t("引擎默认")} · {bot.effort || t("引擎默认")}</p><p role="status">{bot.online ? t("Bot 已上线，可以开始对话。") : slowStart ? t("Bot 已创建但尚未上线，可在运行状态中查看详情并重试启动。") : t("Bot 正在启动，进入对话后可以先写消息。")}</p>
     {workspaceSaveFailure && <div className="new-bot-alert is-warning">
       <p role="alert">{t("Bot 已创建，目录尚未收藏。{0}", workspaceSaveFailure.message)}</p>
       <button type="button" disabled={busy || chatBusy || !canBrowseWorkspaces} onClick={() => { void retryWorkspaceSave(); }}>{t("重试收藏工作区")}</button>
     </div>}
     {chatError && <p className="error-text" role="alert">{chatError}</p>}
-    {recommend && <IntegrationRecommendations connection={connection} disabled={chatBusy || state.status !== "online"} prepare={features => setup!(bot, features)}/>}<button className={recommend ? "full" : "primary full"} disabled={chatBusy} onClick={() => chat(bot)}>{recommend ? t("跳过，开始对话") : t("开始对话")}</button></div> : <form className="new-bot-form" aria-busy={busy || undefined} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    {recommend && <IntegrationRecommendations connection={connection} disabled={chatBusy || state.status !== "online"} prepare={features => setup!(bot, features)}/>}<button className={recommend ? "full" : "primary full"} disabled={busy || chatBusy} onClick={() => void chat(bot)}>{phoneActions && chatError ? t("重试打开对话") : recommend ? t("跳过，开始对话") : t("开始对话")}</button></div> : <form className="new-bot-form" aria-busy={busy || undefined} onSubmit={(e) => {
+      e.preventDefault();
+      void submit((e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "chat");
+    }}>
     <p className="new-bot-lead">{t("设置一次，开对话、开群和开话题都能直接选用。")}</p>
     {/* Engine catalog problems lead the form, outside the disabled fieldset, so their cause and retry are seen first. */}
     {catalogError && <div role="alert" className="error-text new-bot-alert new-bot-catalog"><p>{catalogMessage}</p>{catalogError !== "forbidden" && catalogError !== "unsupported" && <button type="button" disabled={!online} onClick={() => setCatalogAttempt(value => value + 1)}>{t("重新读取")}</button>}</div>}
@@ -319,7 +336,7 @@ export function NewBot({ hostName, localHost = false, desktopPicker = false, hos
     {state.engineSettingsAvailable && <fieldset className="engine-path-gate" disabled={busy || !!pending.current}><details className="new-bot-engine-settings" onToggle={event => setPathsOpen(event.currentTarget.open)}><summary>{t("找不到引擎？检查 CLI 路径")}</summary><EngineSettings key={connection.identity.hubPublicKey} connection={connection} active={pathsOpen} onBusy={setPathsBusy} onDirty={setPathsDirty} onSaved={reloadCatalog} onDetected={pathsDetected}/></details></fieldset>}
     <fieldset disabled={fieldsLocked} className="bot-fields">
     <div className="new-bot-block">
-      <label>{t("Bot 名称")}<input autoFocus required maxLength={100} value={name} placeholder={t("例如：研究助手、代码助手")} onChange={(e) => setName(e.target.value)}/></label>
+      <label>{t("Bot 名称")}<input autoFocus={!phoneActions} required maxLength={100} value={name} placeholder={t("例如：研究助手、代码助手")} onChange={(e) => setName(e.target.value)}/></label>
       <p className="new-bot-hint bot-avatar-hint">{t("创建后会自动分配一个精灵头像，可在 Bot 设置中更换。")}</p>
     </div>
     <div className="new-bot-block" role="group" aria-labelledby={`${cliHelp}-model`}>
@@ -477,7 +494,12 @@ export function NewBot({ hostName, localHost = false, desktopPicker = false, hos
       {catalogLoading && <p role="status" className="new-bot-status"><LoaderCircle className="spin" size={14} aria-hidden="true"/>{t("正在读取可用引擎…")}</p>}
       {error && <p role="alert" className="error-text new-bot-alert">{error}</p>}
       {pathsDirty && <p role="status" id={pathsReason} className="new-bot-status">{t("CLI 路径有未保存的修改。请先在「找不到引擎？检查 CLI 路径」中保存或取消，再创建 Bot。")}</p>}
-      <button className="primary full new-bot-submit" disabled={creationBlocked} aria-describedby={pathsDirty ? pathsReason : undefined}>{busy ? <LoaderCircle className="spin" size={17}/> : <BotIcon size={17}/>} {busy ? t("正在创建 Bot…") : pending.current ? t("重试创建") : t("创建 Bot")}</button>
+      {phoneActions && !pending.current ? <div className="phone-create-actions">
+        <button type="submit" value="only" disabled={creationBlocked} aria-describedby={pathsDirty ? pathsReason : undefined}>{t("仅创建")}</button>
+        <button type="submit" value="chat" className="primary" disabled={creationBlocked} aria-describedby={pathsDirty ? pathsReason : undefined}>{t("创建并对话")}</button>
+      </div> : (
+        <button className="primary full new-bot-submit" disabled={creationBlocked} aria-describedby={pathsDirty ? pathsReason : undefined}>{busy ? <LoaderCircle className="spin" size={17}/> : <BotIcon size={17}/>} {chatBusy ? t("正在打开…") : busy ? t("正在创建 Bot…") : pending.current ? t("重试创建") : t("创建 Bot")}</button>
+      )}
     </div>
   </form>}
   {canRegister && registrationHost === connection && <CustomAgentRegistrationDialog connection={connection} close={closeRegistration} onSaved={selectRegisteredAgent}/>}

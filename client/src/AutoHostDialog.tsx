@@ -82,7 +82,7 @@ export function AutoHostDialog({
   recentAssignments,
   onAssigned,
   onManualHost,
-  desktop,
+  picker,
   onCreated,
   close,
 }: {
@@ -91,7 +91,7 @@ export function AutoHostDialog({
   recentAssignments: readonly string[];
   onAssigned: (hostId: string) => void;
   onManualHost: (hostId: string) => void;
-  desktop?: { rail: React.ReactNode; manual: () => void; title: string; setTitle: (value: string) => void };
+  picker?: { rail: React.ReactNode; phone: boolean; manual: () => void; title: string; setTitle: (value: string) => void };
   onCreated: (hostId: string, conversation: Conversation) => void;
   close: () => void;
 }) {
@@ -102,10 +102,10 @@ export function AutoHostDialog({
     hostPreferences: { ...(loadBalancing?.hostPreferences ?? {}) },
     botTemplate: { ...defaultLoadBalancingPreferences.botTemplate, ...(loadBalancing?.botTemplate ?? {}) },
   }), [loadBalancing]);
-  const [mode, setMode] = useState<"auto" | "manual">(desktop || prefs.enabled ? "auto" : "manual");
+  const [mode, setMode] = useState<"auto" | "manual">(picker || prefs.enabled ? "auto" : "manual");
   const [engine, setEngine] = useState<CreateBotInput["engine"]>("claude");
   const [localTitle, setLocalTitle] = useState("");
-  const title = desktop?.title ?? localTitle, setTitle = desktop?.setTitle ?? setLocalTitle;
+  const title = picker?.title ?? localTitle, setTitle = picker?.setTitle ?? setLocalTitle;
   const [model, setModel] = useState("");
   const [evaluating, setEvaluating] = useState(false);
   const [hostProbes, setHostProbes] = useState<HostProbe[] | undefined>(undefined);
@@ -393,10 +393,10 @@ export function AutoHostDialog({
   };
 
   const uncertain = pendingBotRequestsRef.current.size > 0 || pendingConvActionsRef.current.size > 0;
-  const chooseManual = () => desktop ? !uncertain && desktop.manual() : setMode("manual");
+  const chooseManual = () => picker ? !uncertain && picker.manual() : setMode("manual");
   return <CreationDialog className="lb-create-dialog" title={t("新建对话")} close={close} busy={busy}
-    hostRail={desktop?.rail} hostLocked={uncertain} movable={!!desktop}>
-    {!desktop && <div className="lb-mode-tabs" role="tablist" aria-label={t("主机选择方式")}>
+    hostRail={picker?.rail} inlineHost={picker?.phone} hostLocked={uncertain} movable={!!picker && !picker.phone}>
+    {!picker && <div className="lb-mode-tabs" role="tablist" aria-label={t("主机选择方式")}>
       <button type="button" role="tab" aria-selected={mode === "auto"} disabled={busy} className={mode === "auto" ? "is-active" : undefined} onClick={() => { if (!busy) setMode("auto"); }}>
         <Scale size={14} aria-hidden="true"/>
         <span>{t("自动选择主机")}</span>
@@ -464,7 +464,7 @@ export function AutoHostDialog({
                     <RefreshCw size={12}/>
                     <span>{t("重新选择")}</span>
                   </button>
-                  <button type="button" className="lb-inline-btn" disabled={busy || (!!desktop && uncertain)} onClick={() => { if (!busy) chooseManual(); }}>
+                  <button type="button" className="lb-inline-btn" disabled={busy || (!!picker && uncertain)} onClick={() => { if (!busy) chooseManual(); }}>
                     <span>{t("改为手动")}</span>
                   </button>
                 </div>
@@ -493,7 +493,7 @@ export function AutoHostDialog({
                   <li key={item.hostId}><span>{item.hostName}</span><small>{exclusionLabel(item.reason)}</small></li>
                 ))}
               </ul>}
-              <button type="button" className="lb-inline-btn" disabled={busy || (!!desktop && uncertain)} onClick={() => { if (!busy) chooseManual(); }}>{t("手动选择主机")}</button>
+              <button type="button" className="lb-inline-btn" disabled={busy || (!!picker && uncertain)} onClick={() => { if (!busy) chooseManual(); }}>{t("手动选择主机")}</button>
             </div>
           )}
         </div>

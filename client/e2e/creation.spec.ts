@@ -146,7 +146,7 @@ for (const { engine, mobile } of [{ engine: "codex", mobile: false }, { engine: 
         await expect(page.getByLabel("模型", { exact: true })).toHaveValue("gemini-4-argon-medium");
         await expect(page.getByLabel("模型", { exact: true }).locator("option:checked")).toHaveText("Gemini 4 Argon");
         await expect(page.getByLabel("推理强度（effort）")).toHaveValue("medium");
-        await expect(page.getByLabel("模型", { exact: true }).locator("option")).toHaveText(["跟随引擎默认模型", "Gemini 4 Argon", "Gemini 3.8 Flash", "Gemini 3.7 Flash", "Gemini 3.1 Pro", "GPT-OSS 120B"]);
+        await expect(page.getByLabel("模型", { exact: true }).locator("option")).toHaveText(["跟随引擎默认模型", "Gemini 4 Hydrogen", "Gemini 4 Neon", "Gemini 4 Carbon", "Orchestrator", "Gemini 4 Argon", "Gemini 3.8 Flash", "Gemini 3.7 Flash", "Gemini 3.1 Pro", "GPT-OSS 120B"]);
         await page.getByLabel("模型", { exact: true }).selectOption("gemini-3.1-pro-high");
         await expect(page.getByLabel("推理强度（effort）").locator("option")).toHaveText(["low", "high"]);
         await page.getByLabel("模型", { exact: true }).selectOption("gpt-oss-120b-medium");
@@ -169,7 +169,7 @@ for (const { engine, mobile } of [{ engine: "codex", mobile: false }, { engine: 
       await expect(page.getByLabel("权限与批准", { exact: true }).locator('option[value="bypass"]')).toContainText("默认");
       await page.getByLabel("权限与批准", { exact: true }).selectOption(engine === "claude" ? "claude-auto" : "normal");
       await page.getByLabel("模型", { exact: true }).selectOption(engine === "antigravity" ? "gemini-4-argon-medium" : selectedModel); await page.getByLabel("推理强度（effort）").selectOption(selectedEffort); await page.screenshot({ path: info.outputPath("new-bot-settings.png"), fullPage: true, animations: "disabled" });
-      await page.getByRole("button", { name: "创建 Bot", exact: true }).click(); await expect(page.getByText("Bot 已上线，可以开始对话。", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: mobile ? "仅创建" : "创建 Bot", exact: true }).click(); await expect(page.getByText("Bot 已上线，可以开始对话。", { exact: true })).toBeVisible();
       await expect(page.locator(".bot-created [data-preset] img")).toBeVisible();
       await expect(page.locator(".bot-created [data-preset]")).toHaveAttribute("data-preset", "pastel-fox");
       // A browser/phone controlling a host must not show native first-host setup.

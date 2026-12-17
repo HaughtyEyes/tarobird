@@ -168,9 +168,9 @@ for (const viewport of [
             await row.click();
             await expect(row).toHaveAttribute("aria-pressed", "true");
           } else {
-            const chooser = page.getByRole("dialog", { name: "选择运行主机", exact: true });
-            await chooser.getByRole("button", { name: new RegExp(`^${host}`) }).click();
-            await expect(draft).toContainText(`运行于 ${host}`);
+            const selector = draft.getByRole("combobox", { name: "运行主机", exact: true });
+            await selector.selectOption({ label: host });
+            await expect(selector.locator("option:checked")).toHaveText(host);
           }
         };
         await chooseHost("ACP Host");
@@ -234,7 +234,7 @@ for (const viewport of [
         await save.click();
         await expect(registration).toBeHidden();
         await engine.expectValue("custom-acp:draft-bridge");
-        await expect(draft.getByRole("button", { name: "创建 Bot", exact: true })).toBeEnabled();
+        await expect(draft.getByRole("button", { name: viewport.label === "phone" ? "仅创建" : "创建 Bot", exact: true })).toBeEnabled();
         await expect(name).toHaveValue("Draft ACP Bot");
         await expect(workspace).toHaveValue(f.root);
         expect(f.hub.customAgents.list().agents.map(agent => agent.id)).toEqual(["draft-bridge"]);
@@ -270,7 +270,7 @@ for (const viewport of [
         await registration.getByRole("button", { name: "取消", exact: true }).click();
         await engine.expectValue("custom-acp:draft-bridge");
 
-        await draft.getByRole("button", { name: "创建 Bot", exact: true }).click();
+        await draft.getByRole("button", { name: viewport.label === "phone" ? "仅创建" : "创建 Bot", exact: true }).click();
         await expect(draft.getByText("Draft ACP Bot 已创建", { exact: true })).toBeVisible();
         expect(await f.hub.store.db.all("SELECT name, engine FROM bots")).toEqual([{ name: "Draft ACP Bot", engine: "custom-acp" }]);
         expect(await other.store.db.all("SELECT id FROM bots")).toEqual([]);
@@ -342,7 +342,7 @@ for (const viewport of [
       await page.getByLabel("Bot 名称", { exact: true }).fill("GA Worker");
       await newBotEngine(page).selectOption("custom-acp:genericagent");
       await expect(page.locator(".bot-setup .custom-agent-caps")).toContainText("不支持会话恢复");
-      await page.getByRole("button", { name: "创建 Bot", exact: true }).click();
+      await page.getByRole("button", { name: viewport.label === "phone" ? "仅创建" : "创建 Bot", exact: true }).click();
 
       await expect(page.getByText("GA Worker 已创建", { exact: true })).toBeVisible({ timeout: 20_000 });
       await expect(page.getByText("Bot 已上线，可以开始对话。", { exact: true })).toBeVisible({ timeout: 30_000 });
