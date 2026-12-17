@@ -7,6 +7,7 @@ import { timeoutSignal } from "./abort-signals.js";
 import { googleDocsErrorText } from "./google-docs-errors.js";
 import { nativePlatform } from "./native.js";
 import { t, useLocale } from "./i18n.js";
+import googleMark from "./assets/google-g.svg";
 import "./google-docs-settings.css";
 
 export function GoogleDocsSettings({ connection, phone }: { connection: HubConnection; phone: boolean }) {
@@ -35,24 +36,31 @@ export function GoogleDocsSettings({ connection, phone }: { connection: HubConne
   </div>;
   return <div className="google-docs-settings">
     <SettingsGroupHeading scope="host" host={host}>{t("Google 文档")}</SettingsGroupHeading>
-    <p className="settings-note muted">{t("把消息导出到主机授权的 Google 账号。需要 OAuth 登录授权，不使用普通 API Key。")}</p>
-    {owner ? <>
-      <button type="button" disabled={busy || state.status !== "online"} onClick={() => void check()}>{busy ? t("正在检查…") : t("检查 Google 文档配置")}</button>
-      {view && <p role="status" className="settings-note">{view.error ? googleDocsErrorText(view.error, "status") : view.authorized ? t("授权已保存；实际可用性将在导出时验证。") : t("配置文件已导入，尚未完成 Google 授权。")}</p>}
-      {error && <p role="alert" className="settings-note error-text">{googleDocsErrorText(error, "status")}</p>}
-    </> : <p className="settings-note muted">{t("请联系主机所有者配置 Google 文档。")}</p>}
-    <details className="google-docs-guide settings-note">
-      <summary>{t("如何配置 Google 文档")}</summary>
-      <p>{t("配置在当前连接的主机上完成；手机或其他电脑无需各自配置。当前入口提供状态检查和步骤，OAuth 登录仍在主机终端发起。")}</p>
-      <ol>
-        <li>{t("在 Google Cloud 创建或选择项目，启用 Google Docs API，并设置 OAuth 同意屏幕；测试模式下添加自己的 Google 账号。")}</li>
-        <li>{t("创建「桌面应用」类型的 OAuth 客户端，下载 JSON 文件到主机。")}</li>
-        <li>{t("在主机终端导入文件，再发起授权：")}<pre><code>{'tarobot gdocs configure --client-file "/absolute/path/client.json"\ntarobot gdocs auth\ntarobot gdocs status'}</code></pre></li>
-        <li>{t("用同一台主机的浏览器打开终端给出的链接，登录并授权，然后返回这里检查配置。")}</li>
-      </ol>
-      <p>{t("如果主机使用自定义数据目录，请为每条命令加上 --state-dir。配置文件保存在主机，授权令牌保存在系统钥匙串；不要把它们发送到聊天。")}</p>
-      <p>{t("当前支持 Mac 或配有 Secret Service 的 Linux 主机；Windows 主机暂不支持此授权方式。")}</p>
-      <a href="https://developers.google.com/workspace/docs/api/quickstart/python#authorize_credentials_for_a_desktop_application" target="_blank" rel="noopener noreferrer">{t("Google 官方配置说明")}</a>
-    </details>
+    <div className="settings-group google-docs-card">
+      <div className="settings-row">
+        <img src={googleMark} width={18} height={18} alt="" draggable={false}/>
+        <div className="settings-row-text">
+          <span>{t("导出消息到 Google 文档")}</span>
+          <small>{owner ? t("将鼠标移到消息上，点「转发」旁的 G，即可导出到主机授权的 Google 账号。") : t("请联系主机所有者配置 Google 文档。")}</small>
+          {owner && view && <small role="status">{view.error ? googleDocsErrorText(view.error, "status") : view.authorized ? t("授权已保存；实际可用性将在导出时验证。") : t("配置文件已导入，尚未完成 Google 授权。")}</small>}
+          {owner && error && <small role="alert" className="error-text">{googleDocsErrorText(error, "status")}</small>}
+        </div>
+        {owner && <button type="button" aria-label={t("检查 Google 文档配置")} disabled={busy || state.status !== "online"} onClick={() => void check()}>{busy ? t("正在检查…") : t("检查配置")}</button>}
+      </div>
+      <details className="google-docs-guide">
+        <summary>{t("如何配置 Google 文档")}</summary>
+        <p>{t("配置在当前连接的主机上完成；手机或其他电脑无需各自配置。当前入口提供状态检查和步骤，OAuth 登录仍在主机终端发起。")}</p>
+        <p>{t("需要 OAuth 登录授权，不能使用普通 API Key。")}</p>
+        <ol>
+          <li>{t("在 Google Cloud 创建或选择项目，启用 Google Docs API，并设置 OAuth 同意屏幕；测试模式下添加自己的 Google 账号。")}</li>
+          <li>{t("创建「桌面应用」类型的 OAuth 客户端，下载 JSON 文件到主机。")}</li>
+          <li>{t("在主机终端导入文件，再发起授权：")}<pre><code>{'tarobot gdocs configure --client-file "/absolute/path/client.json"\ntarobot gdocs auth\ntarobot gdocs status'}</code></pre></li>
+          <li>{t("用同一台主机的浏览器打开终端给出的链接，登录并授权，然后返回这里检查配置。")}</li>
+        </ol>
+        <p>{t("如果主机使用自定义数据目录，请为每条命令加上 --state-dir。配置文件保存在主机，授权令牌保存在系统钥匙串；不要把它们发送到聊天。")}</p>
+        <p>{t("当前支持 Mac 或配有 Secret Service 的 Linux 主机；Windows 主机暂不支持此授权方式。")}</p>
+        <a href="https://developers.google.com/workspace/docs/api/quickstart/python#authorize_credentials_for_a_desktop_application" target="_blank" rel="noopener noreferrer">{t("Google 官方配置说明")}</a>
+      </details>
+    </div>
   </div>;
 }

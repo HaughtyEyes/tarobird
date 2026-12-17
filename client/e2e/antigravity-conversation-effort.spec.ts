@@ -152,7 +152,7 @@ for (const mode of ["acp", "print"] as const) {
       const toggleGlobal = async () => {
         await page.getByRole("button", { name: "设置", exact: true }).click();
         const preferences = page.locator("dialog.preferences-dialog");
-        await preferences.getByRole("switch", { name: "全局修改", exact: true }).click();
+        await preferences.getByRole("switch", { name: "Bot 全局修改", exact: true }).click();
         await preferences.getByRole("button", { name: "关闭设置", exact: true }).click();
       };
       await toggleGlobal();

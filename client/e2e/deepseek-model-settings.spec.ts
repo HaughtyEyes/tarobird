@@ -320,7 +320,7 @@ test("DeepSeek without a usable default lets an existing Bot be corrected in qui
 
     await page.getByRole("button", { name: "设置", exact: true }).click();
     const settings = page.locator("dialog.preferences-dialog");
-    const globalChanges = settings.getByRole("switch", { name: "全局修改", exact: true });
+    const globalChanges = settings.getByRole("switch", { name: "Bot 全局修改", exact: true });
     await expect(globalChanges).toHaveAttribute("aria-checked", "false");
     await globalChanges.click();
     await expect(globalChanges).toHaveAttribute("aria-checked", "true");

@@ -148,7 +148,7 @@ test("quick menus clamp to small windows, support keyboard and reset incompatibl
     // Enable Settings -> Global changes so picking an incompatible model atomically resets Bot default effort across all conversations.
     await page.getByRole("button", { name: "设置", exact: true }).click();
     const settingsDialog = page.locator("dialog.preferences-dialog");
-    await settingsDialog.getByRole("switch", { name: "全局修改", exact: true }).click();
+    await settingsDialog.getByRole("switch", { name: "Bot 全局修改", exact: true }).click();
     await settingsDialog.getByRole("button", { name: "关闭设置", exact: true }).click();
 
     await selectConversation(page,f.direct.title);

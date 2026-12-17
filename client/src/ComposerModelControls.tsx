@@ -92,7 +92,7 @@ export function ComposerModelControls({
       : perConversationModel
         ? (globalChanges
           ? t("全局修改已开启：修改将更新此 Bot 默认模型并同步到该 Bot 的所有对话")
-          : t("仅影响当前对话（运行中修改将在下次任务生效）；开启设置中的「全局修改」可同步更改此 Bot 的全部对话"))
+          : t("仅影响当前对话。任务进行中修改，下次任务生效。开启「Bot 全局修改」可同步到该 Bot 的所有对话。"))
         : bot.engine === "pi"
           ? t("修改 Bot 默认会用于后续任务；/model 只调整当前对话")
           : t("此 Bot 的所有对话、群聊和话题共用");
@@ -103,7 +103,7 @@ export function ComposerModelControls({
       ? (globalChanges
         ? bot.engine === "antigravity" ? t("全局修改已开启：此 Bot 的所有对话都将使用所选强度，并保留各自的模型家族")
           : t("全局修改已开启：修改将更新此 Bot 默认思考强度并同步到该 Bot 的所有对话")
-        : t("仅影响当前对话（运行中修改将在下次任务生效）；开启设置中的「全局修改」可同步更改此 Bot 的全部对话"))
+        : t("仅影响当前对话。任务进行中修改，下次任务生效。开启「Bot 全局修改」可同步到该 Bot 的所有对话。"))
       : modelTitle;
 
   function open(next: Picker) {
@@ -333,7 +333,7 @@ function ConversationModelMenu({ id, connection, conversation, bot, online, glob
       <p className="quick-setting-scope">
         {globalChanges
           ? t("全局修改已开启：将更新此 Bot 默认模型并同步到该 Bot 的所有对话")
-          : t("仅影响当前对话（运行中修改将在下次任务生效）；开启设置中的「全局修改」可同步更改此 Bot 的全部对话")}
+          : t("仅影响当前对话。任务进行中修改，下次任务生效。开启「Bot 全局修改」可同步到该 Bot 的所有对话。")}
       </p>
     </DesktopMenu>
   </DesktopMenuPortalContext.Provider>;
@@ -445,7 +445,7 @@ function ConversationEffortMenu({ id, connection, conversation, bot, online, glo
         {globalChanges
           ? agy ? t("全局修改已开启：此 Bot 的所有对话都将使用所选强度，并保留各自的模型家族")
             : t("全局修改已开启：将更新此 Bot 默认思考强度并同步到该 Bot 的所有对话")
-          : t("仅影响当前对话（运行中修改将在下次任务生效）；开启设置中的「全局修改」可同步更改此 Bot 的全部对话")}
+          : t("仅影响当前对话。任务进行中修改，下次任务生效。开启「Bot 全局修改」可同步到该 Bot 的所有对话。")}
       </p>
     </DesktopMenu>
   </DesktopMenuPortalContext.Provider>;

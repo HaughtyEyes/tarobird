@@ -41,7 +41,7 @@ import { RuntimeHostActiveContext } from "./RuntimeHost.js";
 import { useBackAction } from "./back-navigation.js";
 import { useDialogDrag } from "./dialog-drag.js";
 import { FileTypeIcon } from "./FileTypeIcon.js";
-import { Check, ChevronDown, Download, FileText, FolderOpen, LoaderCircle } from "lucide-react";
+import { Check, ChevronDown, Download, FolderOpen, LoaderCircle } from "lucide-react";
 import type { Block, CardElement, Json, Message } from "../../src/client-protocol/index.js";
 import type { HubConnection } from "./connection.js";
 import "katex/dist/katex.min.css";
@@ -58,12 +58,13 @@ import { HtmlReader } from "./HtmlReader.js";
 import { voiceCardElements } from "../../src/client-protocol/voice-presentation.js";
 import { VoiceTranscript, voiceTranscriptElement } from "./VoiceTranscript.js";
 import "./file-delivery.css";
+import googleMark from "./assets/google-g.svg";
 
 export function GoogleExport({ connection, messageId }: { connection: HubConnection; messageId: string }) {
   useLocale();
   const { exported, send } = useMessageExport(connection, messageId);
   const { busy, url, error } = exported ?? {};
-  return <><button aria-label={t("导出到 Google 文档")} title={t("导出到 Google 文档")} disabled={busy} onClick={() => { void send(); }}>{busy ? <LoaderCircle size={13} className="spin"/> : <FileText size={13}/>}</button>{url && <a href={url} target="_blank" rel="noopener noreferrer">{t("打开 Google 文档")}</a>}{error && <span role="alert" className="error-text">{error}</span>}</>;
+  return <><button aria-label={t("导出到 Google 文档")} title={t("导出到 Google 文档")} disabled={busy} onClick={() => { void send(); }}>{busy ? <LoaderCircle size={13} className="spin"/> : <img src={googleMark} width={15} height={15} alt="" draggable={false}/>}</button>{url && <a href={url} target="_blank" rel="noopener noreferrer">{t("打开 Google 文档")}</a>}{error && <span role="alert" className="error-text">{error}</span>}</>;
 }
 
 function Audio({ connection, id }: { connection: HubConnection; id: string }) {

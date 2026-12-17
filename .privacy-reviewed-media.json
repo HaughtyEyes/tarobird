@@ -3110,6 +3110,13 @@
       "note": "Decoded font name tables inspected; upstream public font names, authors and required copyright attribution only. No owner or machine identifiers."
     },
     {
+      "path": "client/src/assets/google-g.svg",
+      "sha256": "ed9087d76cdc6d1c53698f6068f79872e77e87c8d012c0cfdad13b05b6ccb37c",
+      "reviewer": "codex",
+      "method": "visual-review",
+      "note": "Inspected SVG paths and rendered Google mark for Docs export. Static artwork only, no private metadata or remote content. Source https://www.gstatic.com/images/branding/productlogos/googleg/v6/24px.svg"
+    },
+    {
       "path": "client/src/assets/model-brands/claude.svg",
       "sha256": "365a70a7eb3956d9b9a96086058ebe04e1dbd8e291a756ad964e8a283fbd6d38",
       "reviewer": "codex",

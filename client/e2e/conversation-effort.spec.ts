@@ -42,12 +42,12 @@ test("per-conversation model & effort with Settings Global changes switch work o
   await writeFile(path.join(codexHome, "auth.json"), JSON.stringify({ OPENAI_API_KEY: "fixture" }));
   process.env.CODEX_HOME = codexHome;
   process.env.CODEX_EXECUTABLE = path.resolve("../tests/fixtures/codex-picker-probe.mjs");
-  process.env.CLAUDE_EXECUTABLE = path.join(root, "missing-claude");
+  process.env.CLAUDE_EXECUTABLE = path.resolve("../tests/fixtures/claude-models.mjs");
   process.env.TAROBOT_MODEL_DISCOVERY = "1";
   await mkdir(path.join(codexDir, "workspace"), { recursive: true });
   await mkdir(haikuDir, { recursive: true });
   const codexInitial = { engine: "codex", model: "gpt-6.1-sol", effort: "medium", locale: "zh" };
-  const haikuInitial = { engine: "claude", model: "haiku", locale: "zh" };
+  const haikuInitial = { engine: "claude", model: "claude-haiku-4-5-20251001", locale: "zh" };
   await writeFile(path.join(codexDir, "config.json"), JSON.stringify(codexInitial));
   await writeFile(path.join(haikuDir, "config.json"), JSON.stringify(haikuInitial));
 
@@ -56,7 +56,7 @@ test("per-conversation model & effort with Settings Global changes switch work o
   const codexSecret = randomBytes(32).toString("base64url");
   const haikuSecret = randomBytes(32).toString("base64url");
   await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine,model,effort) VALUES(?,?,?,'codex','gpt-6.1-sol','medium')", ["codex_bot", "Codex Bot", hashSecret(codexSecret)]);
-  await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine,model,effort) VALUES(?,?,?,'claude','haiku','')", ["haiku_bot", "Haiku Bot", hashSecret(haikuSecret)]);
+  await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine,model,effort) VALUES(?,?,?,'claude','claude-haiku-4-5-20251001','')", ["haiku_bot", "Haiku Bot", hashSecret(haikuSecret)]);
 
   const gwCodex = await attachGateway({
     stateDir: codexDir,
@@ -75,7 +75,7 @@ test("per-conversation model & effort with Settings Global changes switch work o
     secret: haikuSecret,
     botId: "haiku_bot",
     engine: "claude",
-    model: "haiku",
+    model: "claude-haiku-4-5-20251001",
     effort: "",
     runtime: createCoreServiceRuntime(),
     bridge: { handleAuthorizedMessage: async () => ({ text: "ok" }) },
@@ -94,7 +94,7 @@ test("per-conversation model & effort with Settings Global changes switch work o
     await page.getByRole("button", { name: "设置", exact: true }).click();
     const settingsDialog = page.locator("dialog.preferences-dialog");
     await expect(settingsDialog).toBeVisible();
-    const toggle = settingsDialog.getByRole("switch", { name: "全局修改", exact: true });
+    const toggle = settingsDialog.getByRole("switch", { name: "Bot 全局修改", exact: true });
     await expect(toggle).toHaveAttribute("aria-checked", expectedNext ? "false" : "true");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", expectedNext ? "true" : "false");
@@ -153,7 +153,7 @@ test("per-conversation model & effort with Settings Global changes switch work o
     await expect(modelBtn).not.toHaveAttribute("data-conversation-override", "true");
     await expect(effortBtn).not.toHaveAttribute("data-conversation-override", "true");
 
-    // Unsupported model (Claude haiku) offers no adjustable levels and does not mutate Bot config.
+    // Pin Haiku 4.5 because the rolling haiku alias supports effort. This model offers no adjustable levels and does not mutate Bot config.
     await openChat(desktopPage, chatHaiku.title);
     await effortBtn.click();
     const haikuMenu = desktopPage.getByRole("group", { name: "此对话思考强度", exact: true });
