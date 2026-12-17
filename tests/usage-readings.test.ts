@@ -198,8 +198,8 @@ describe("retry backoff and age formatting (#137)", () => {
   });
 });
 
-it("turns amber at a fifth left and red at a twentieth", () => {
-  expect([100, 21, 20, 6, 5, 0].map(usageTone)).toEqual(["ok", "ok", "low", "low", "empty", "empty"]);
+it("turns orange at 20% remaining and red at 10%", () => {
+  expect([100, 21, 20, 11, 10, 9, 5, 0].map(usageTone)).toEqual(["ok", "ok", "low", "low", "empty", "empty", "empty", "empty"]);
 });
 it("shortens token counts", () => {
   expect([0, 999, 1000, 1240, 9949, 76_000, 199_600, 1_000_000, 1_250_000].map(shortTokens)).toEqual(["0", "999", "1k", "1.2k", "9.9k", "76k", "200k", "1M", "1.3M"]);

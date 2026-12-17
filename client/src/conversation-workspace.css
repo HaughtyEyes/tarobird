@@ -665,7 +665,7 @@
 :root:not([data-platform=ios], [data-platform=android]) .workspace-quota-details .usage-bar > i[data-tone=ok] {
   background: var(--green);
 }
-.workspace-memory-bar i.is-low { background: var(--orange); }
+.workspace-memory-bar i.is-low { background: var(--usage-warning); }
 .workspace-memory-bar i.is-empty { background: var(--red); }
 
 .workspace-memory-pct {
@@ -676,7 +676,7 @@
   flex: none;
 }
 
-.workspace-memory-pct.is-low { color: var(--orange); }
+.workspace-memory-pct.is-low { color: var(--usage-warning-text); }
 .workspace-memory-pct.is-empty { color: var(--red); }
 
 /* Label | bar | number | details button: both rows use these columns (display: contents keeps iOS 15 working). */

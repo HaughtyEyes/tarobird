@@ -62,6 +62,51 @@ async function fixture(page: Page) {
   return { hub, readings, both, dispose: async () => { await page.close(); for (const gateway of gateways) await gateway.disconnect(); await hub.close(); await rm(root, { recursive: true, force: true }); } };
 }
 
+test("usage colors: orange and red across the composer, details and workspace, no charge at zero", async ({ page }) => {
+  const f = await fixture(page);
+  try {
+    await selectConversation(page, "读不到");
+    f.readings.value = { context: { used: 178_000, window: 200_000 }, limits: [
+      { id: "primary", used: 91, period: 18_000, resetHours: 2 },
+      { id: "secondary", used: 80, period: 604_800, resetHours: 120 },
+    ] };
+    await selectConversation(page, "有读数");
+    const ws = workspace(page), indicators = ws.locator(".usage-indicators");
+    const ring = indicators.locator("[data-usage=context]"), battery = indicators.locator("[data-usage=quota]");
+    await expect(ring).toHaveText("11%");
+    await expect(battery).toHaveText("9%");
+    await ws.getByRole("button", { name: "会话工作区", exact: true }).click();
+    const bars = page.locator("aside.conversation-workspace-rail .workspace-memory-bar i");
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+      const orange = theme === "light" ? "rgb(217, 90, 9)" : "rgb(255, 163, 93)";
+      const red = theme === "light" ? "rgb(193, 53, 59)" : "rgb(242, 115, 122)";
+      await expect(ring.locator(".usage-ring-left")).toHaveCSS("stroke", orange);
+      await expect(ring).toHaveCSS("color", theme === "light" ? "rgb(183, 73, 0)" : orange);
+      await expect(battery).toHaveCSS("color", red);
+      await expect(battery.locator(".usage-battery-body").first()).toHaveCSS("stroke", red);
+      await expect(battery.locator(".usage-battery-left")).toHaveCSS("fill", red);
+      await expect(bars.nth(0)).toHaveCSS("background-color", orange);
+      await expect(bars.nth(1)).toHaveCSS("background-color", red);
+      await indicators.click();
+      const windows = page.locator(".usage-panel .usage-window .usage-bar > i");
+      await expect(windows.first()).toHaveCSS("background-color", red);
+      await expect(windows.last()).toHaveCSS("background-color", orange);
+      await page.keyboard.press("Escape");
+      await expect(windows).toHaveCount(0);
+    }
+    await selectConversation(page, "读不到");
+    f.readings.value = { context: { used: 180_000, window: 200_000 },
+      limits: [{ id: "primary", used: 100, period: 18_000, resetHours: 2 }] };
+    await selectConversation(page, "有读数");
+    await expect(ring).toHaveText("10%");
+    await expect(ring).toHaveAttribute("data-tone", "empty");
+    await expect(battery).toHaveText("0%");
+    await expect(battery.locator(".usage-battery-body").first()).toBeVisible();
+    await expect(battery.locator(".usage-battery-left")).toHaveAttribute("width", "0");
+  } finally { await f.dispose(); }
+});
+
 test("desktop: ring and battery sit left of the model controls, each only when readable, with every window in the details", async ({ page }, info) => {
   const f = await fixture(page);
   try {
@@ -119,7 +164,7 @@ test("desktop: ring and battery sit left of the model controls, each only when r
     await expect(ring).toHaveText("62%"); await expect(battery).toHaveCount(0);
     await expect(indicators).toHaveAccessibleName("上下文可用 62%");
 
-    // Amber at a fifth left, red at a twentieth; the battery shows the tighter window.
+    // Orange at 20% left, red at 10%; the battery shows the tighter window.
     f.readings.value = nearlyGone();
     await selectConversation(page, "有读数");
     await expect(ring).toHaveText("12%"); await expect(battery).toHaveText("1%");

@@ -12,8 +12,8 @@ export const QUOTA_BACKGROUND_POLL_MS = 5 * 60_000;
 /** Exponential backoff delays after failed background quota refresh attempts. */
 export const QUOTA_RETRY_BACKOFF_MS = [60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000] as const;
 
-/** At or below these shares of what is left the symbol turns amber, then red. */
-export const USAGE_LOW_PERCENT = 20, USAGE_EMPTY_PERCENT = 5;
+/** At or below these shares of what is left the symbol turns orange, then red. */
+export const USAGE_LOW_PERCENT = 20, USAGE_EMPTY_PERCENT = 10;
 export type UsageTone = "ok" | "low" | "empty";
 export const usageTone = (left: number): UsageTone => left <= USAGE_EMPTY_PERCENT ? "empty" : left <= USAGE_LOW_PERCENT ? "low" : "ok";
 const percent = (value: number) => Math.max(0, Math.min(100, Math.round(value)));

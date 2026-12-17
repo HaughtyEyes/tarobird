@@ -125,7 +125,7 @@ dialog.preferences-dialog.desktop-preferences[open]::backdrop { background: tran
 .desktop-preferences :is(.quota-overview-bot small,.quota-overview-age,.quota-overview-window) { font-size: 12.5px; color: var(--muted); }
 .desktop-preferences .quota-overview-value { display: flex; align-items: baseline; gap: 8px; grid-area: amount; flex-wrap: wrap; }
 .desktop-preferences .quota-overview-pct { font-size: 17px; color: var(--text); line-height: 1.25; }
-.desktop-preferences .quota-overview-pct[data-tone=low] { color: var(--orange); }
+.desktop-preferences .quota-overview-pct[data-tone=low] { color: var(--usage-warning-text); }
 .desktop-preferences .quota-overview-pct[data-tone=empty] { color: var(--red); }
 .desktop-preferences .quota-overview-row .quota-meter { grid-area: meter; height: 6px; background: var(--surface); }
 .desktop-preferences .quota-overview-row .quota-meter > span[data-tone=ok] { background: #689cf0; }
