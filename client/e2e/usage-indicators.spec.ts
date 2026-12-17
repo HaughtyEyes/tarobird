@@ -607,7 +607,7 @@ test("stale low/empty quota progress bars render grey, cold offline reload shows
   } finally { await f.dispose(); }
 });
 
-test("workspace env card: quota row beside the context row, plain latency, and a small status tag", async ({ page }) => {
+test("workspace env card: quota row beside the context row, signal bars beside latency, and a small status tag", async ({ page }) => {
   const f = await fixture(page);
   try {
     await selectConversation(page, "有读数");
@@ -630,7 +630,10 @@ test("workspace env card: quota row beside the context row, plain latency, and a
     expect(title?.split("\n")).toHaveLength(2);
     expect(title).toContain("剩 80%"); expect(title).toContain("剩 90%"); expect(title).toContain("后重置");
     // Latency is just a number (or a connection word), never an adjective.
-    await expect(card.locator(".workspace-env-signal")).toHaveText(/^(\d+ms|已连上)$/);
+    const signal = card.locator(".workspace-env-signal");
+    await expect(signal.locator(".ws-signal-bars")).toBeVisible();
+    await expect(signal.locator(".ws-signal-bars i")).toHaveCount(4);
+    await expect(signal).toHaveText(/^(\d+ms|已连上)$/);
     // The workspace picker's 32px chip rule no longer leaks into the card's status tag.
     const chip = await card.locator(".workspace-env-meta .workspace-chip.is-online").evaluate(node => { const style = getComputedStyle(node); return { height: node.getBoundingClientRect().height, minHeight: style.minHeight }; });
     expect(chip.minHeight).not.toBe("32px"); expect(chip.height).toBeLessThan(24);
