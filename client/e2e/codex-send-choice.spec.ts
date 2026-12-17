@@ -48,6 +48,36 @@ for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'}: Codex s
   } finally { await page.close(); await f.close(); }
 });
 
+test('desktop action pair keeps independent targets for text, queue and attachment-only drafts', async ({ page }) => {
+  const f = await codexSendChoiceFixture();
+  try {
+    const input = await open(page, f);
+    const actions = page.locator('.composer-actions'), stop = actions.locator('.composer-stop'), send = actions.locator('.send-button');
+    await expect(stop).toBeVisible(); await expect(send).toHaveCount(0);
+    await expect(stop.locator('svg')).toHaveCSS('width', '15px');
+    const empty = (await stop.boundingBox())!;
+    expect(empty.width).toBeGreaterThanOrEqual(32);
+    await input.fill('   '); await expect(send).toHaveCount(0);
+    await input.fill('更新这张图');
+    await expect(send).toBeEnabled();
+    await expect(send.locator('svg')).toHaveCSS('width', '16px');
+    const left = (await stop.boundingBox())!, right = (await send.boundingBox())!;
+    expect(left.width).toBeGreaterThanOrEqual(32);
+    expect(right.width).toBeGreaterThanOrEqual(32);
+    expect(left.x + left.width).toBe(right.x);
+    expect(right.x + right.width).toBe(empty.x + empty.width);
+    await stop.click({ trial: true }); await send.click({ trial: true });
+    await input.fill(''); await expect(send).toHaveCount(0);
+    await page.locator('input.attachment-picker-input').setInputFiles({ name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
+    await expect(send).toBeEnabled();
+    await expect(send).toHaveAttribute('title', '等待当前任务结束后再处理');
+    await expect(send.locator('.lucide-list-ordered')).toBeVisible();
+    await expect(stop).toBeEnabled();
+    expect(f.inputs).toHaveLength(0);
+    expect(f.turns).toHaveLength(1);
+  } finally { await f.close(); }
+});
+
 test('selection stays in its conversation; attachments and quotes force queue and commands keep their route', async ({ page }) => {
   const f = await codexSendChoiceFixture();
   try {

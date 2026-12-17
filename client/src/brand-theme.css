@@ -842,7 +842,7 @@ summary[data-disclosure-icon]::-webkit-details-marker{display:none}
     .composer-toolbar:has(>.composer-model-controls){flex-wrap:wrap;row-gap:2px}
     .composer-toolbar>.composer-model-controls{order:-1;flex:1 0 100%;max-width:none;flex-wrap:nowrap}
     .composer-toolbar:has(>.composer-model-controls)>.usage-indicators{margin-inline-start:auto}
-    .composer-toolbar:has(>.composer-model-controls)>.send-button{margin-inline-start:4px}
+    .composer-toolbar:has(>.composer-model-controls)>:is(.send-button,.composer-actions){margin-inline-start:4px}
   }
   @container chat-composer (max-width:340px){
     /* The narrowest chat column: trim chrome so each row still fits. */
@@ -879,6 +879,28 @@ summary[data-disclosure-icon]::-webkit-details-marker{display:none}
 .send-button:active:not(:disabled) svg{transform:none;transition-duration:0s}
 /* Disabled Send is a flat recessed pill, as on phones: never an outlined secondary. */
 .send-button:disabled{opacity:1;background-color:var(--surface-alt);color:var(--muted);box-shadow:none}
+/* Desktop direct messages. A shared surface keeps the two focusable hit
+   targets adjacent without overlaps or negative margins. */
+.composer-toolbar > .composer-actions {
+  display:inline-flex; flex:none; align-items:center; margin-inline-start:6px;
+  border-radius:999px;
+}
+.composer-actions:has(> .composer-stop + .send-button) {
+  background:var(--pair-surface,var(--surface));
+}
+.composer-toolbar .composer-actions > .send-button { margin:0; box-shadow:none }
+.composer-toolbar .composer-actions > .icon-button.composer-stop {
+  padding:0; width:32px; height:32px; flex:none;
+}
+:root .composer-toolbar .composer-actions > .icon-button.composer-stop.is-live {
+  background-color:var(--stop-surface,var(--surface));
+}
+:root .composer-toolbar .composer-actions > .icon-button.composer-stop.is-live:not(:only-child) {
+  width:37px; background-color:transparent;
+}
+:root .composer-toolbar .composer-actions > .icon-button.composer-stop.is-live:is(:hover,:active):not(:disabled) {
+  background-color:var(--surface-alt); color:var(--text);
+}
 .recording{background-color:var(--red-soft);color:var(--red)}
 .reply-preview{margin:0 20px;padding:6px 6px 6px 14px;border:0;border-radius:var(--radius-xl) var(--radius-xl) 0 0;background:var(--surface);box-shadow:inset 0 0 0 1px var(--border)}
 .reply-preview strong{font-weight:600;color:var(--text)}

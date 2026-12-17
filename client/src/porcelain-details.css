@@ -468,6 +468,21 @@
   --mono-summary-bg:#e7e2dc;
   --mono-summary-ink:#514c45;
 }
+/* Keep the 15px Stop canvas legible (8.1px square) and borrow the
+   light finish of the selected warm-grey control for the shared surface. */
+:root:is(:not([data-palette]),[data-palette^=white-],[data-palette=mono]) .composer-actions .composer-stop svg>rect { transform:scale(2.16) }
+:root[data-palette=mono][data-mono-accent=warm-gray] .composer-actions {
+  --stop-surface:var(--mono-control-bg);
+  --pair-surface:color-mix(in srgb,var(--mono-control-bg) 48%,var(--raised));
+}
+:root[data-theme=dark][data-mono-accent=warm-gray] .composer-actions {
+  --stop-surface:var(--surface-alt); --pair-surface:var(--surface);
+}
+@media(prefers-color-scheme:dark) {
+  :root[data-theme=system][data-mono-accent=warm-gray] .composer-actions {
+    --stop-surface:var(--surface-alt); --pair-surface:var(--surface);
+  }
+}
 /* Sage uses a pale grey-green fill with dark ink, like the light warm-grey
    option above. Preserve the readable marker/recording/chart shades. */
 :root[data-palette=mono][data-theme][data-mono-accent=sage]{
