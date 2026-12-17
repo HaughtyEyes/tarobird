@@ -78,3 +78,27 @@ it("rejects hidden, archived and orphaned conversations and fences shortcuts aft
     await deleteDB(name);
   }
 });
+
+it("deduplicates Bot and conversation shortcuts independently across windows", async () => {
+  const name = crypto.randomUUID();
+  const first = new ClientCache(name);
+  const second = new ClientCache(name);
+  const owner = identityFor("a");
+  try {
+    await first.saveIdentity(owner);
+    await first.saveConversations([chat]);
+    await first.setDesktopConversationShortcut(owner, chat.id, true);
+    await Promise.all([
+      first.setDesktopConversationShortcut(owner, chat.id, true, "bot"),
+      second.setDesktopConversationShortcut(owner, chat.id, true, "bot"),
+    ]);
+    expect((await second.desktopConversationShortcuts(owner)).map(item => item.kind ?? "conversation")).toEqual(["conversation", "bot"]);
+    await expect(first.setDesktopConversationShortcut(identityFor("b"), chat.id, false, "bot")).rejects.toThrow("host_cache_identity_mismatch");
+    await second.setDesktopConversationShortcut(owner, chat.id, false, "bot");
+    expect(await first.desktopConversationShortcuts(owner)).toMatchObject([{ id: chat.id }]);
+    expect((await first.conversations()).map(item => item.id)).toEqual([chat.id]);
+  } finally {
+    first.close(); second.close();
+    await deleteDB(name);
+  }
+});

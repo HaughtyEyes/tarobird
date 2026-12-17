@@ -19,7 +19,7 @@ import { DesktopRailFrame } from "./DesktopNavRail.js";
 import { useDesktopRail } from "./use-desktop-rail.js";
 import { DesktopViewTitleMenu } from "./DesktopViewTitleMenu.js";
 import { DesktopConversationShortcutList } from "./DesktopConversationShortcutList.js";
-import { DesktopConversationShortcutsContext, useDesktopConversationShortcuts } from "./desktop-conversation-shortcuts.js";
+import { DesktopConversationShortcutsContext, useDesktopConversationShortcuts, type BotShortcutTarget } from "./desktop-conversation-shortcuts.js";
 import { Sidebar } from "./Sidebar.js";
 import { AdhdWorkspaceTools, type AdhdToolActions } from "./AdhdWorkspaceTools.js";
 import { BrandName } from "./BrandScenes.js";
@@ -40,11 +40,11 @@ export type AdhdSidebarOptions = {
   select: (pane: AdhdPaneRef) => void;
 };
 export type AdhdHost = ConnectedHost & { directory?: HostDirectory; blocked?: boolean; local?: boolean };
-type Props = { openTeamwork?: () => void; navigationRejected?: (serial: number) => void; busNavigation?: AgentBusNavigation; obscured?: boolean; compact: boolean; agentBus: boolean; activeHostId: string; navigation?: { hostId: string; conversationId: string; messageId?: string; serial: number }; hosts: AdhdHost[]; registry: HostRegistry; preferences: Preferences; updatePreferences: (value: Preferences) => void; Workspace: ComponentType<WorkspaceProps>; sidebarControls: ReactNode; tools: AdhdToolActions; renderConversations: (options: AdhdSidebarOptions) => ReactNode; exit: (layout?: SidebarLayout, focused?: AdhdPaneRef, overview?: boolean) => void; /** Offer 全览 in the view switch (wide windows). */ overview?: boolean; open: (hostId: string, conversationId: string) => void };
+type Props = { openTeamwork?: () => void; navigationRejected?: (serial: number) => void; busNavigation?: AgentBusNavigation; obscured?: boolean; compact: boolean; agentBus: boolean; activeHostId: string; navigation?: { hostId: string; conversationId: string; messageId?: string; serial: number }; hosts: AdhdHost[]; registry: HostRegistry; preferences: Preferences; updatePreferences: (value: Preferences) => void; Workspace: ComponentType<WorkspaceProps>; sidebarControls: ReactNode; tools: AdhdToolActions; renderConversations: (options: AdhdSidebarOptions) => ReactNode; revealDesktopBot: (target: BotShortcutTarget) => void; exit: (layout?: SidebarLayout, focused?: AdhdPaneRef, overview?: boolean) => void; /** Offer 全览 in the view switch (wide windows). */ overview?: boolean; open: (hostId: string, conversationId: string) => void };
 
 /** Layout is device-local; each mounted pane reuses the owning host connection
  * and the ordinary conversation UI. No extra transports or message semantics. */
-export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obscured = false, compact, agentBus, activeHostId, navigation, hosts, registry, preferences, updatePreferences, Workspace, sidebarControls, tools, renderConversations, exit, overview, open }: Props) {
+export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obscured = false, compact, agentBus, activeHostId, navigation, hosts, registry, preferences, updatePreferences, Workspace, sidebarControls, tools, renderConversations, exit, revealDesktopBot, overview, open }: Props) {
   useLocale();
   const [board, setBoard] = useState<AdhdBoardState>(emptyAdhdBoard), current = useRef(board); current.current = board;
   const [ready, setReady] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
@@ -392,7 +392,8 @@ export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obs
           shortcuts={<DesktopConversationShortcutList shortcuts={shortcuts.shortcuts} currentHostId={focusedPane?.hostId ?? activeHostId}
             currentConversationId={focusedPane?.conversationId ?? ""} showHostName={hosts.length > 1}
             dropTarget={dropTarget} collapsed={railCollapsed} inboxAvatars={preferences.sidebarLayout !== "bots"}
-            unpin={item => shortcuts.setPinned(item.host.connection, item.conversation.id, false).catch(error => {
+            revealBot={target => guard(() => revealDesktopBot(target))}
+            unpin={item => shortcuts.setPinned(item.host.connection, item.id, false, item.kind).catch(error => {
               setNotice(t("无法保存固定对话，请重试。")); throw error;
             })}/>}/>
         <div className="sidebar-list-column" ref={setListNode}>

@@ -182,11 +182,12 @@ export const ConversationList = memo(function ConversationList({ connection, hos
     [inboxFilter, conversations, activity, globalPins, retainedConversationId, showTickets],
   );
   const boardSelection = selection?.selected;
+  const revealedBotId = layout === "bots" && shortcuts?.revealedBot?.connection === connection ? shortcuts.revealedBot.id : undefined;
   // A selected topic may remain in a manually folded group. Mode changes and
   // mounted hidden sidebars must not overwrite the owner's disclosure choice.
   const listed = useMemo(
-    () => navigationItems({ connection, bots, conversations: unreadMatch ? unreadMatch.conversations : conversations, activity }, showDisconnectedBots, boardSelection),
-    [connection, bots, conversations, activity, unreadMatch, showDisconnectedBots, boardSelection, showTickets, state.status, state.navigationGraceUntil, state.readOnly, state.closed],
+    () => navigationItems({ connection, bots, conversations: unreadMatch ? unreadMatch.conversations : conversations, activity }, showDisconnectedBots, boardSelection, revealedBotId),
+    [connection, bots, conversations, activity, unreadMatch, showDisconnectedBots, boardSelection, revealedBotId, showTickets, state.status, state.navigationGraceUntil, state.readOnly, state.closed],
   );
   const hiddenBots = listed.bots.length < bots.length;
   const hasHiddenMatches = hasHiddenInboxFilterMatches(inboxFilter, unreadMatch, listed.conversations, activity);
@@ -286,6 +287,24 @@ export const ConversationList = memo(function ConversationList({ connection, hos
       : undefined,
     [layout, slice, hostName, connection, listed.conversations, bots, pins, globalPins, activity, unreadMatch, showTickets, state.status, state.navigationGraceUntil, state.readOnly, state.closed],
   );
+  const reveal = shortcuts?.reveal;
+  useLayoutEffect(() => {
+    if (!reveal || reveal.connection !== connection || !visible || layout !== "bots"
+      || (slice && (slice.kind !== "bot" || slice.id !== reveal.id))) return;
+    const tree = listRef.current?.querySelector<HTMLElement>(`.bot-tree[data-bot-id="${CSS.escape(reveal.id)}"]`);
+    const heading = tree?.querySelector<HTMLElement>(".bot-identity");
+    if (!tree || !heading || heading.closest("[hidden],[inert]")) return;
+    // Wait for the rows to mount. Scrolling only the collapsed heading can
+    // leave all of its conversations below the bottom of a long sidebar.
+    if (botFolds.ready && botFolds.collapsed.has(reveal.id)) {
+      botFolds.set(reveal.id, false);
+      return;
+    }
+    tree.scrollIntoView({ block: "start", inline: "nearest" });
+    heading.focus({ preventScroll: true });
+    reveal.located();
+  }, [reveal, connection, visible, effectiveFiltered, layout, slice, botIds, botFolds.ready, botFolds.collapsed]);
+
   const botRow = (id: string) => {
       const bot = botsById.get(id), name = labels.get(id) ?? bot?.name ?? id;
       const chats = directByBot.get(id) ?? [];
@@ -304,7 +323,7 @@ export const ConversationList = memo(function ConversationList({ connection, hos
       return <div className="bot-tree" key={id} data-bot-id={id} data-bot-fold-scope={foldScope} data-collapsed={folded || undefined}>
         <div className="bot-tree-heading">
           {children.length ? <button type="button" className="bot-tree-toggle" disabled={!botFolds.ready || effectiveFiltered} aria-label={foldLabel} title={foldLabel} aria-expanded={!folded} aria-controls={`${prefix}_bot_chats_${id}`} aria-describedby={folded ? `${prefix}_bot_summary_${id}` : undefined} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setMenu(undefined); botFolds.set(id, !folded); }} onKeyDown={event => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); event.stopPropagation(); setMenu(undefined); botFolds.set(id, event.key === "ArrowLeft"); } }}><ChevronRight size={14} aria-hidden="true"/></button> : <span className="bot-tree-disclosure-space" aria-hidden="true"/>}
-          <button className={`bot-identity${currentHidden ? " is-collapsed-current" : ""}`} aria-current={currentHidden ? "page" : undefined} aria-describedby={folded ? `${prefix}_bot_summary_${id}` : undefined} aria-haspopup="menu" aria-expanded={botMenu?.id === id} aria-controls={botMenu?.id === id ? `${prefix}_bot_actions` : undefined} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openBotMenu(id, event.currentTarget, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined); }} onKeyDown={event => { if (event.key === "ContextMenu" || event.key === "F10" && event.shiftKey) { event.preventDefault(); event.stopPropagation(); openBotMenu(id, event.currentTarget); } }} aria-label={t("打开 {0}", name)} title={[bot?.engine, bot?.model].filter(Boolean).join(" · ") || undefined} onClick={openChat}><AgentAvatar signal={botAgentSignal({ conversations: chats, activity }, id)} size={botAvatarSize} className="avatar" dispatcher={isDispatcher(bot)} tickets={isDispatcher(bot) ? { connection, botId: id } : undefined}><Avatar kind="bot" id={id} name={name} size={botAvatarSize}/><i className={state.status === "online" && bot?.online ? "online" : ""}/></AgentAvatar><span><strong><BotName id={id} name={name} bot={bot}/></strong></span></button>
+          <button data-shortcut-drag-bot-id={id} className={`bot-identity${currentHidden ? " is-collapsed-current" : ""}`} aria-current={currentHidden ? "page" : undefined} aria-describedby={folded ? `${prefix}_bot_summary_${id}` : undefined} aria-haspopup="menu" aria-expanded={botMenu?.id === id} aria-controls={botMenu?.id === id ? `${prefix}_bot_actions` : undefined} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openBotMenu(id, event.currentTarget, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined); }} onKeyDown={event => { if (event.key === "ContextMenu" || event.key === "F10" && event.shiftKey) { event.preventDefault(); event.stopPropagation(); openBotMenu(id, event.currentTarget); } }} aria-label={t("打开 {0}", name)} title={[bot?.engine, bot?.model].filter(Boolean).join(" · ") || undefined} onClick={openChat}><AgentAvatar signal={botAgentSignal({ conversations: chats, activity }, id)} size={botAvatarSize} className="avatar" shortcutDragAvatar={!!bot && !bulk?.active && !selection && shortcuts?.pinState(connection, id, "bot") !== undefined} dispatcher={isDispatcher(bot)} tickets={isDispatcher(bot) ? { connection, botId: id } : undefined}><Avatar kind="bot" id={id} name={name} size={botAvatarSize}/><i className={state.status === "online" && bot?.online ? "online" : ""}/></AgentAvatar><span><strong><BotName id={id} name={name} bot={bot}/></strong></span></button>
           {sourceHost}
           {folded && <><span className="bot-fold-signals" aria-hidden="true" title={summary}>{attention > 0 && <span className="folder-attention"/>}{unread > 0 ? <b className="unread-badge">{unread > 99 ? "99+" : unread}</b> : <span className="bot-fold-count">{children.length}</span>}</span><span id={`${prefix}_bot_summary_${id}`} hidden>{summary}</span></>}
           <button className="icon-button" aria-label={t("为 {0} 新建对话", name)} title={t("为 {0} 新建对话", name)} disabled={bulk?.active} onClick={createChat}><Plus size={16}/></button>

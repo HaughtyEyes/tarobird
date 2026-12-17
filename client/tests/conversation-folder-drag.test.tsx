@@ -1310,7 +1310,7 @@ it("pins the dragged Host's exact conversation after 4px without waiting or movi
     dispatchPointer(document, "pointerup", { clientX: 30, clientY: 120 });
     dispatchClick(avatar);
   });
-  expect(setPinned).toHaveBeenCalledExactlyOnceWith(peer, chat.id, true);
+  expect(setPinned).toHaveBeenCalledExactlyOnceWith(peer, chat.id, true, "conversation");
   expect(onSelect).not.toHaveBeenCalled();
   expect(first.changeMock).not.toHaveBeenCalled();
   expect(peer.changeMock).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-import type { ConversationShortcutHost } from "./desktop-conversation-shortcuts.js";
+import { botConversationsPassFilter, type BotShortcutReveal, type BotShortcutTarget, type ConversationShortcutHost } from "./desktop-conversation-shortcuts.js";
 import { BotMessageHostsContext, LocalHostKeyContext } from "./bot-message-hosts.js";
 import { RELAY_CERT_ALERT_CONVERSATION_ID } from "../../src/client-protocol/relay-cert-alerts.js";
 import { WorkbenchLibraryContext, type WorkbenchFileRequest, type WorkbenchFileTarget, type WorkbenchLibraryHost } from "./workbench-library-context.js";
@@ -126,6 +126,9 @@ export type ManagedWorkspace = {
   changeInboxFilter: (value: InboxFilter | undefined) => void;
   /** This host's coalesced DirectoryObserver result, once its first read completed. */
   directory?: HostDirectory;
+  revealDesktopBot?: (target: BotShortcutTarget) => void;
+  desktopBotReveal?: BotShortcutReveal;
+  revealedDesktopBot?: BotShortcutTarget;
   desktopShortcutHosts?: (current: HostDirectory) => ConversationShortcutHost[];
   mobileHosts: (current: HostDirectory) => MobileHost[];
   mobileTab: MobileTab;
@@ -541,6 +544,37 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     setCommands((old) => ({ ...old, [id]: { ...value, serial: ++sequence.current } }));
   };
   const conversationsArchived = (id: string, ids: string[]) => setCommands(old => ({ ...old, [id]: { kind: "archive-selection", conversationIds: ids, serial: ++sequence.current } }));
+  const [desktopBotReveal, setDesktopBotReveal] = useState<BotShortcutReveal>();
+  const [revealedDesktopBot, setRevealedDesktopBot] = useState<BotShortcutTarget>();
+  useEffect(() => {
+    if (preferences.sidebarLayout !== "bots" || preferences.sidebarOverview || adhd) setRevealedDesktopBot(undefined);
+  }, [preferences.sidebarLayout, preferences.sidebarOverview, adhd]);
+  const revealDesktopBot = (target: BotShortcutTarget) => {
+    const host = entriesRef.current.find(entry => entry.connection === target.connection);
+    if (!host || host.host.state !== "ready" || networkHostBlocked(host, localHostKey)
+      || target.connection.isClosed || target.connection.isReadOnly) return;
+    const directory = directoriesRef.current[host.host.id];
+    const bot = (target.connection.state.status === "online" ? target.connection.state.bots : directory?.bots)
+      ?.find(bot => bot.id === target.id);
+    if (!bot || bot.deletedAt || target.connection.state.deletedBots?.some(bot => bot.id === target.id)) return;
+    const reveal: BotShortcutReveal = {
+      ...target,
+      located: () => setDesktopBotReveal(current => current === reveal ? undefined : current),
+    };
+    setDesktopBotReveal(reveal);
+    setRevealedDesktopBot(target);
+    setAdhd(false);
+    setOverviewExpanded(false);
+    setFilter(current => current === host.host.id ? current : "");
+    if (inboxFilter) {
+      const match = directory && filterUnreadHostItems(directory.conversations, directory.activity, directory.globalPins,
+        retainedOpen?.hostId === host.host.id ? retainedOpen.conversationId : undefined, inboxFilter);
+      if (!directory || !match || !botConversationsPassFilter(target.id, directory.conversations, directory.globalPins, chat => match.matchingIds.has(chat.id))) {
+        changeInboxFilter(undefined);
+      }
+    }
+    setPreferences(old => ({ ...old, sidebarLayout: "bots", sidebarOverview: false }));
+  };
   const exitBoard = (layout?: SidebarLayout, pane?: AdhdPaneRef, overview?: boolean) => {
     // ADHD's own view switch also offers 全览 (owner, 2026-11-29). Picking 按 Bot / 按对话 there leaves 全览 too,
     // so a board entered from 全览 does not return to it.
@@ -1104,7 +1138,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         const data = dataFor(entry.host.id);
         return entry.connection && data ? [{ id: entry.host.id, name: entry.host.name, connection: entry.connection, ...data, viewingHistory: viewingHistory(entry) }] : [];
       });
-      return bulkScope(<div className="host-directory-content"><Suspense fallback={null}><CombinedSidebar showDisconnectedBots={preferences.showDisconnectedBots} filtered={!!query} inboxFilter={activeInboxFilter} retainedOpen={unreadFilterActive ? retainedOpen : undefined} leadingSection={leadingSection} hosts={ready} layout={layout} retained={board ? id => board.selection(id, entries.find(entry => entry.host.id === id)!.host.registrationId).selected : undefined} render={render}/></Suspense>{entries.filter(entry => !entry.connection || !dataFor(entry.host.id)).map(entry => <div key={entry.host.id}>{unavailable(entry)}</div>)}</div>);
+      return bulkScope(<div className="host-directory-content"><Suspense fallback={null}><CombinedSidebar revealedBot={layout === "bots" ? revealedDesktopBot : undefined} showDisconnectedBots={preferences.showDisconnectedBots} filtered={!!query} inboxFilter={activeInboxFilter} retainedOpen={unreadFilterActive ? retainedOpen : undefined} leadingSection={leadingSection} hosts={ready} layout={layout} retained={board ? id => board.selection(id, entries.find(entry => entry.host.id === id)!.host.registrationId).selected : undefined} render={render}/></Suspense>{entries.filter(entry => !entry.connection || !dataFor(entry.host.id)).map(entry => <div key={entry.host.id}>{unavailable(entry)}</div>)}</div>);
     }
     const unreadMatchesByHost = new Map(entries.flatMap(entry => {
       const data = dataFor(entry.host.id);
@@ -1116,7 +1150,8 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       const match = unreadMatchesByHost.get(entry.host.id);
       const host = { id: entry.host.id, name: entry.host.name, connection: entry.connection, ...data, conversations: match ? match.conversations : data.conversations, viewingHistory: viewingHistory(entry) };
       const boardSelection = board?.selection(entry.host.id, entry.host.registrationId).selected;
-      return [{ ...host, ...navigationItems(host, preferences.showDisconnectedBots, boardSelection) }];
+      return [{ ...host, ...navigationItems(host, preferences.showDisconnectedBots, boardSelection,
+        layout === "bots" && revealedDesktopBot?.connection === host.connection ? revealedDesktopBot.id : undefined) }];
     });
     const listedRows = buildConversationRows(listedHosts).filter(row => {
       const match = unreadMatchesByHost.get(row.hostId);
@@ -1217,7 +1252,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     {!!error && <div className="host-error" role="alert"><span className="host-error-text">{error}</span><span className="host-error-actions"><button type="button" onClick={() => setError("")}>{t("关闭")}</button></span></div>}
     {adhd && !pairingVisible && <Suspense fallback={<div className="loading-screen">{t("正在读取面板…")}</div>}><AdhdBoard openTeamwork={desktopBoard ? () => openTeamwork() : undefined} navigationRejected={serial => setWorkbenchFileRequest(old => old?.serial === serial ? undefined : old)} busNavigation={busNavigation} obscured={teamworkOpen} compact={!adhdBoard} agentBus={desktopBoard} activeHostId={activeId} navigation={boardNavigation} registry={registry} preferences={preferences} updatePreferences={setPreferences} Workspace={Workspace} sidebarControls={controls} tools={{ manageHosts: openNetwork, manageConnections: openConnections, addHost: () => { setAdhd(false); setPairing(true); }, createBot: hostId => { setAdhd(false); command(hostId, { kind: "bot" }); } }} renderConversations={options => navigation(activeId, { ...(directories[activeId] ?? { conversations: [], bots: [], pins: [], activity: {} }), selected: selected[activeId] ?? "" }, options)}
       hosts={allHosts.map(entry => ({ ...entry, directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, blocked: networkHostBlocked(entry, localHostKey), local: isDesktop() && entry.host.publicKey === localHostKey }))}
-      exit={exitBoard} overview={overviewWide} open={(hostId, conversationId) => { setAdhd(false); command(hostId, { kind: "select", conversationId }); }}/></Suspense>}
+      exit={exitBoard} revealDesktopBot={revealDesktopBot} overview={overviewWide} open={(hostId, conversationId) => { setAdhd(false); command(hostId, { kind: "select", conversationId }); }}/></Suspense>}
     {teamworkOpen && !pairingVisible && <TeamworkErrorBoundary close={() => setTeamworkOpen(false)}><Suspense fallback={<div ref={phoneTeamworkView ? mobileTeamworkLoading : undefined} className="loading-screen" role="status">{t("正在打开 Team work…")}</div>}><TeamworkWorkspace
       hosts={allHosts.map(entry => ({ ...entry, directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, blocked: networkHostBlocked(entry, localHostKey), local: isDesktop() && entry.host.publicKey === localHostKey }))}
       browserUnavailablePeers={state.browserUnavailablePeers}
@@ -1261,7 +1296,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     })()}
     {/* While the board is open, retain only workspaces with live or sleeping plugin tabs. */}
     {allHosts.filter((entry) => entry.connection && visited.includes(entry.host.id)
-      && (!adhd || workspaceLocks[entry.host.registrationId]?.panels)).map((entry) => <section key={entry.host.registrationId} hidden={adhd || pairingVisible || activeId !== entry.host.id || overviewBoardOpen || teamworkOpen || wideMobileTeamworkListOpen} style={adhd || pairingVisible || activeId !== entry.host.id ? { display: "none" } : undefined} className="host-workspace" data-active-host={entry.host.id}><Workspace connection={entry.connection!} forget={async () => { setManaging(true); }} shell={{ host: entry.host, lifecycleChanged, updateFooterVisibility, openAgentBus: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined) : undefined, createTeamwork: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined, true, sidebarCreationSource?.target.key) : undefined, openUsageOverview: !networkHostBlocked(entry, localHostKey) ? () => { setOverviewExpanded(false); setUsageOverviewOpen(true); } : undefined, closeUsageOverview: () => setUsageOverviewOpen(false), usageOverviewOpen: usageOverviewOpen && !pairingVisible && activeId === entry.host.id, usageOverviewHosts, adhdBlocked: workspaceLocked, openAdhd: adhdBoard && !networkHostBlocked(entry, localHostKey) ? enterBoard : undefined, sidebarCollapsed, toggleSidebar: () => setSidebarCollapsed(old => !old), localHost: isDesktop() && !!localHostKey && entry.host.publicKey === localHostKey, active: !adhd && !pairingVisible && activeId === entry.host.id && !overviewBoardOpen && !teamworkOpen && !wideMobileTeamworkListOpen, command: commands[entry.host.id], directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, networkNotice: networkHostBlocked(entry, localHostKey) ? <div className="network-change-notice" role="status"><span>{t("这是已停用连接的本机历史。历史和草稿保留。")}</span><button onClick={() => setConnections(true)}>{t("此设备的连接")}</button></div> : networkNotice, controls, navigation: (current, query) => navigation(entry.host.id, current, undefined, query), unreadCount, pendingCount, workingCount, inboxFilter, changeInboxFilter, desktopShortcutHosts: current => hosts.flatMap(other => {
+      && (!adhd || workspaceLocks[entry.host.registrationId]?.panels)).map((entry) => <section key={entry.host.registrationId} hidden={adhd || pairingVisible || activeId !== entry.host.id || overviewBoardOpen || teamworkOpen || wideMobileTeamworkListOpen} style={adhd || pairingVisible || activeId !== entry.host.id ? { display: "none" } : undefined} className="host-workspace" data-active-host={entry.host.id}><Workspace connection={entry.connection!} forget={async () => { setManaging(true); }} shell={{ host: entry.host, lifecycleChanged, updateFooterVisibility, openAgentBus: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined) : undefined, createTeamwork: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined, true, sidebarCreationSource?.target.key) : undefined, openUsageOverview: !networkHostBlocked(entry, localHostKey) ? () => { setOverviewExpanded(false); setUsageOverviewOpen(true); } : undefined, closeUsageOverview: () => setUsageOverviewOpen(false), usageOverviewOpen: usageOverviewOpen && !pairingVisible && activeId === entry.host.id, usageOverviewHosts, adhdBlocked: workspaceLocked, openAdhd: adhdBoard && !networkHostBlocked(entry, localHostKey) ? enterBoard : undefined, sidebarCollapsed, toggleSidebar: () => setSidebarCollapsed(old => !old), localHost: isDesktop() && !!localHostKey && entry.host.publicKey === localHostKey, active: !adhd && !pairingVisible && activeId === entry.host.id && !overviewBoardOpen && !teamworkOpen && !wideMobileTeamworkListOpen, command: commands[entry.host.id], directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, networkNotice: networkHostBlocked(entry, localHostKey) ? <div className="network-change-notice" role="status"><span>{t("这是已停用连接的本机历史。历史和草稿保留。")}</span><button onClick={() => setConnections(true)}>{t("此设备的连接")}</button></div> : networkNotice, controls, navigation: (current, query) => navigation(entry.host.id, current, undefined, query), unreadCount, pendingCount, workingCount, inboxFilter, changeInboxFilter, revealDesktopBot, desktopBotReveal, revealedDesktopBot, desktopShortcutHosts: current => hosts.flatMap(other => {
         if (other.host.state !== "ready" || !other.connection) return [];
         const data = other.host.registrationId === entry.host.registrationId ? current
           : directories[other.host.id]?.registration === other.host.registrationId ? directories[other.host.id] : undefined;
