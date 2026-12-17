@@ -261,14 +261,14 @@ test("DeepSeek quick menus block incomplete catalogs and preserve opaque IDs", a
     await expect.poll(() => new URL(f.modelReads.at(-1)!).searchParams.get("refresh")).toBe("1");
     expect(new URL(f.modelReads.at(-1)!).searchParams.get("interactiveDeepseek")).toBe("1");
     await menu.getByRole("button", { name: /provider\/team \/ Other model/ }).click();
-    await expect(menu).toHaveCount(0);
-    await controls.getByRole("button", { name: /^此对话思考强度：/ }).click();
+    await expect(menu).toBeVisible();
     const levels = page.getByRole("group", { name: "此对话思考强度", exact: true });
-    const off = levels.getByRole("button", { name: "关闭推理（off）", exact: true });
+    const off = levels.getByRole("button", { name: "off", exact: true });
     await expect(off).toBeEnabled();
     await page.screenshot({ path: info.outputPath("deepseek-quick-effort.png") });
     await off.click();
-    await expect(levels).toHaveCount(0);
+    await expect(levels).toBeVisible();
+    await expect(off).toHaveAttribute("aria-pressed", "true");
     expect(await f.hub.store.conversation("owner", f.conversation.id)).toMatchObject({
       modelOverrides: { deepseek_fixture: choices[3]!.id },
       effortOverrides: { deepseek_fixture: "off" },
@@ -312,11 +312,11 @@ test("DeepSeek without a usable default lets an existing Bot be corrected in qui
     // Quick menus offer only the concrete models while the Bot still follows the missing default.
     await page.locator(".conversation-row").filter({ has: page.getByText("DeepSeek model fixture", { exact: true }) }).click();
     const controls = page.locator(".host-workspace:not([hidden]) .composer-model-controls");
-    await controls.getByRole("button", { name: /^此对话思考强度：/ }).click();
-    const levels = page.getByRole("group", { name: "此对话思考强度", exact: true });
-    await expect(levels.getByRole("status")).toContainText("未设置可用的默认模型");
-    await expect(levels.getByRole("button", { name: "关闭推理（off）", exact: true })).toHaveCount(0);
-    await page.keyboard.press("Escape"); await levels.waitFor({ state: "hidden" });
+    await controls.getByRole("button", { name: /^此对话模型：/ }).click();
+    const localMenu = page.getByRole("group", { name: "此对话模型", exact: true });
+    await expect(localMenu.getByRole("status").filter({ hasText: "未设置可用的默认模型" })).toBeVisible();
+    await expect(localMenu.getByRole("group", { name: "此对话思考强度", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape"); await localMenu.waitFor({ state: "hidden" });
 
     await page.getByRole("button", { name: "设置", exact: true }).click();
     const settings = page.locator("dialog.preferences-dialog");
@@ -332,7 +332,10 @@ test("DeepSeek without a usable default lets an existing Bot be corrected in qui
     await expect(menu.getByRole("status")).toContainText("未设置可用的默认模型");
     await expect(menu.getByRole("button", { name: /^引擎默认模型\s+未设置$/ })).toBeDisabled();
     await menu.getByRole("button", { name: /beta \/ Shared model/ }).click();
-    await expect(menu).toHaveCount(0);
+    await expect(menu).toBeVisible();
+    await expect.poll(() => f.gatewayWrites.length).toBe(1);
+    await expect(menu.getByRole("button", { name: /beta \/ Shared model/ })).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
     expect(f.gatewayWrites).toEqual([{ revision: "a".repeat(64), model: choices[2]!.id, effort: "" }]);
     expect(await f.readConfig()).toEqual({ engine: "deepseek", locale: "zh", model: choices[2]!.id });
     expect((await f.hub.store.bots("owner")).find(bot => bot.id === "deepseek_fixture")).toMatchObject({ model: choices[2]!.id, effort: "" });

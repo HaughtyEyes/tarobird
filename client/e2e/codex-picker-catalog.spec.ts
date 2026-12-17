@@ -14,7 +14,7 @@ import { preparePairing } from "./fixtures/pairing-invite.js";
 test.use({ serviceWorkers: "block" });
 const menu = (page: Page) => page.locator(".composer-settings-menu");
 const trigger = (page: Page) => page.locator(".host-workspace:not([hidden]) .composer-model-trigger");
-const alternatives = (page: Page) => menu(page).locator("button[aria-pressed]:enabled");
+const alternatives = (page: Page) => menu(page).locator(".composer-model-list button[aria-pressed]:enabled");
 const choice = (page: Page, model: string) => menu(page).getByRole("button", { name: new RegExp(`^${model}(?: |$)`) });
 const routePattern = /\/api\/(?:bots\/alpha\/codex-model|conversations\/[^/?]+\/model)(?:\?|$)/;
 
@@ -39,7 +39,8 @@ test("a held first read opens a quiet cold Codex menu and submits no speculative
     release.resolve();
     await expect(choice(page, "fixture-alpha-model")).toBeEnabled();
     await choice(page, "gpt-6-luna").click();
-    await expect(menu(page)).toHaveCount(0);
+    await expect(menu(page)).toBeVisible();
+    await expect(trigger(page).locator(".composer-model-name")).toHaveText("gpt-6-luna");
     expect((await f.hub.store.conversation("owner", f.direct.id)).modelOverrides?.alpha).toBe("gpt-6-luna");
     expect(await f.config("alpha")).toMatchObject({model:"gpt-6.1-sol", effort:"high"});
     expect({writes, inactive}).toEqual({writes:1, inactive:0});
@@ -79,7 +80,8 @@ test("a saved provider catalog is usable in a new chat and after reloading with 
     await expect(page.getByRole("heading", {name:chat.title, exact:true, level:1})).toBeVisible();
     await trigger(page).click();
     await choice(page, "fixture-alpha-model").click();
-    await expect(menu(page)).toHaveCount(0);
+    await expect(menu(page)).toBeVisible();
+    await expect(trigger(page).locator(".composer-model-name")).toHaveText("fixture-alpha-model");
     expect((await f.hub.store.conversation("owner", chat.id)).modelOverrides?.alpha).toBe("fixture-alpha-model");
     expect(await f.config("alpha")).toMatchObject({model:"gpt-6.1-sol"});
     expect(await f.probes()).toBe(1);
@@ -116,7 +118,8 @@ test("an opaque account gets a fresh catalog in each composer and can still save
     release.resolve();
     await expect(choice(page, "fixture-alpha-model")).toBeEnabled();
     await choice(page, "fixture-alpha-model").click();
-    await expect(menu(page)).toHaveCount(0);
+    await expect(menu(page)).toBeVisible();
+    await expect(trigger(page).locator(".composer-model-name")).toHaveText("fixture-alpha-model");
     expect((await f.hub.store.conversation("owner", chat.id)).modelOverrides?.alpha).toBe("fixture-alpha-model");
     expect(await f.config("alpha")).toMatchObject({model:"gpt-6.1-sol"});
   } finally { release.resolve(); await f.dispose(); }
@@ -268,12 +271,12 @@ test("a held warm read cannot overwrite a confirmed save", async ({page}) => {
     await trigger(page).click();
     await started.promise;
     await choice(page, "gpt-6-luna").click();
-    await expect(menu(page)).toHaveCount(0);
+    await expect(menu(page)).toBeVisible();
+    await expect(trigger(page).locator(".composer-model-name")).toHaveText("gpt-6-luna");
     expect((await f.hub.store.conversation("owner", f.direct.id)).modelOverrides?.alpha).toBe("gpt-6-luna");
     expect(await f.config("alpha")).toMatchObject({model:"gpt-6.1-sol"});
     release.resolve();
     await returned.promise;
-    await trigger(page).click();
     await expect(choice(page, "gpt-6-luna")).toHaveAttribute("aria-pressed", "true");
     expect(await f.probes()).toBe(1);
   } finally { release.resolve(); await f.dispose(); }

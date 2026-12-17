@@ -105,7 +105,7 @@ test("model logos follow real Gateway configuration updates on desktop and phone
         const name = page === phone ? mobileHome(phone).locator('[data-bot-name="agy"]').first() : desktop.locator('.header-bot-name [data-bot-name="agy"]');
         if (brand) await expect(name).toHaveAttribute("data-model-brand", brand); else await expect(name.locator(".bot-brand-icon")).toHaveCount(0);
       }
-      await expect(trigger).toHaveText(model!);
+      await expect(trigger.locator(".composer-model-name")).toHaveText(model!);
       if (brand) {
         await expect(trigger).toHaveAttribute("data-model-brand", brand);
         await expect(pickerMark).toBeVisible();

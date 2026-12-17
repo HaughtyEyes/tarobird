@@ -117,45 +117,48 @@ test("per-conversation model & effort with Settings Global changes switch work o
     await openChat(desktopPage, chatA.title);
     const controls = desktopPage.locator(".host-workspace:not([hidden]) .composer-model-controls");
     const modelBtn = controls.locator(".composer-model-trigger");
-    const effortBtn = controls.locator(".composer-effort-trigger");
-    await expect(modelBtn).toHaveText("gpt-6.1-sol");
-    await expect(effortBtn).toHaveText("medium");
+    const modelName = modelBtn.locator(".composer-model-name");
+    const effortValue = modelBtn.locator(".composer-effort-value");
+    await expect(modelName).toHaveText("gpt-6.1-sol");
+    await expect(effortValue).toHaveText("medium");
     await expect(modelBtn).not.toHaveAttribute("data-conversation-override", "true");
-    await expect(effortBtn).not.toHaveAttribute("data-conversation-override", "true");
+    await expect(modelName).not.toHaveAttribute("data-conversation-override", "true");
+    await expect(effortValue).not.toHaveAttribute("data-conversation-override", "true");
 
     await modelBtn.click();
     const modelMenu = desktopPage.getByRole("group", { name: "此对话模型", exact: true });
     await expect(modelMenu).toContainText("仅影响当前对话");
-    await expect(modelMenu.getByRole("button", { name: /^使用 Bot 默认/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(modelMenu.locator(".composer-model-list").getByRole("button", { name: /^使用 Bot 默认/ })).toHaveAttribute("aria-pressed", "true");
     await modelMenu.getByRole("button", { name: /^gpt-6-astra\b/ }).click();
-    await expect(modelMenu).toHaveCount(0);
-    await expect(modelBtn).toHaveText("gpt-6-astra");
+    await expect(modelMenu).toBeVisible();
+    await expect(modelName).toHaveText("gpt-6-astra");
     await expect(modelBtn).toHaveAttribute("data-conversation-override", "true");
+    await expect(modelName).toHaveAttribute("data-conversation-override", "true");
 
-    await effortBtn.click();
     const effortMenu = desktopPage.getByRole("group", { name: "此对话思考强度", exact: true });
-    await expect(effortMenu).toContainText("仅影响当前对话");
-    await expect(effortMenu.getByRole("button", { name: /^使用 Bot 默认/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(effortMenu.getByRole("button", { name: "使用 Bot 默认", exact: true })).toHaveAttribute("aria-pressed", "true");
     await effortMenu.getByRole("button", { name: "high", exact: true }).click();
-    await expect(effortMenu).toHaveCount(0);
-    await expect(effortBtn).toHaveText("high");
-    await expect(effortBtn).toHaveAttribute("data-conversation-override", "true");
+    await expect(effortMenu).toBeVisible();
+    await expect(effortValue).toHaveText("high");
+    await expect(effortValue).toHaveAttribute("data-conversation-override", "true");
     // The override shows as bold text, not a ring that stays after focus has moved on.
-    await effortBtn.evaluate(button => (button as HTMLButtonElement).blur());
-    await expect(effortBtn).toHaveCSS("box-shadow", "none");
-    await expect(effortBtn).toHaveCSS("font-weight", "600");
+    await desktopPage.keyboard.press("Escape");
+    await modelBtn.blur();
+    await expect(modelBtn).toHaveCSS("box-shadow", "none");
+    await expect(effortValue).toHaveCSS("font-weight", "600");
 
     // Bot config.json is untouched; Chat B still shows Bot defaults (gpt-6.1-sol / medium).
     expect(JSON.parse(await readFile(path.join(codexDir, "config.json"), "utf8"))).toEqual(codexInitial);
     await openChat(desktopPage, chatB.title);
-    await expect(modelBtn).toHaveText("gpt-6.1-sol");
-    await expect(effortBtn).toHaveText("medium");
+    await expect(modelName).toHaveText("gpt-6.1-sol");
+    await expect(effortValue).toHaveText("medium");
     await expect(modelBtn).not.toHaveAttribute("data-conversation-override", "true");
-    await expect(effortBtn).not.toHaveAttribute("data-conversation-override", "true");
+    await expect(modelName).not.toHaveAttribute("data-conversation-override", "true");
+    await expect(effortValue).not.toHaveAttribute("data-conversation-override", "true");
 
     // Pin Haiku 4.5 because the rolling haiku alias supports effort. This model offers no adjustable levels and does not mutate Bot config.
     await openChat(desktopPage, chatHaiku.title);
-    await effortBtn.click();
+    await modelBtn.click();
     const haikuMenu = desktopPage.getByRole("group", { name: "此对话思考强度", exact: true });
     await expect(haikuMenu).toContainText("当前模型不支持调节思考强度");
     await expect(haikuMenu.getByRole("button", { name: "high", exact: true })).toHaveCount(0);
@@ -188,15 +191,16 @@ test("per-conversation model & effort with Settings Global changes switch work o
 
     // Desktop live-receives model reset on Chat A -> model returns to gpt-6.1-sol while effort stays high!
     await openChat(desktopPage, chatA.title);
-    await expect(modelBtn).toHaveText("gpt-6.1-sol");
+    await expect(modelName).toHaveText("gpt-6.1-sol");
     await expect(modelBtn).not.toHaveAttribute("data-conversation-override", "true");
-    await expect(effortBtn).toHaveText("high");
-    await expect(effortBtn).toHaveAttribute("data-conversation-override", "true");
+    await expect(modelName).not.toHaveAttribute("data-conversation-override", "true");
+    await expect(effortValue).toHaveText("high");
+    await expect(effortValue).toHaveAttribute("data-conversation-override", "true");
 
     // Put gpt-6-astra back on Chat A so A has BOTH model & effort overrides before testing Global changes ON!
     await modelBtn.click();
     await desktopPage.getByRole("group", { name: "此对话模型", exact: true }).getByRole("button", { name: /^gpt-6-astra\b/ }).click();
-    await expect(modelBtn).toHaveText("gpt-6-astra");
+    await expect(modelName).toHaveText("gpt-6-astra");
 
     // 3. Turn Settings -> Global changes ON:
     await toggleGlobalChanges(desktopPage, true);
@@ -206,40 +210,42 @@ test("per-conversation model & effort with Settings Global changes switch work o
     await openChat(desktopPage, chatB.title);
     await modelBtn.click();
     const globalModelMenu = desktopPage.getByRole("group", { name: "选择模型（全局修改）", exact: true });
-    await expect(globalModelMenu).toContainText("全局修改已开启");
+    await expect(globalModelMenu).toContainText("Bot 全局修改");
     await globalModelMenu.getByRole("button", { name: /^gpt-6\.1-sol\b/ }).first().click();
-    await expect(globalModelMenu).toHaveCount(0);
+    await expect(globalModelMenu).toBeVisible();
+    await expect.poll(async () => (await hub.store.conversation("owner", chatA.id)).modelOverrides?.codex_bot).toBeUndefined();
     await openChat(desktopPage, chatA.title);
-    await expect(modelBtn).toHaveText("gpt-6.1-sol");
+    await expect(modelName).toHaveText("gpt-6.1-sol");
     await expect(modelBtn).not.toHaveAttribute("data-conversation-override", "true");
-    await expect(effortBtn).toHaveText("high");
-    await expect(effortBtn).toHaveAttribute("data-conversation-override", "true");
+    await expect(modelName).not.toHaveAttribute("data-conversation-override", "true");
+    await expect(effortValue).toHaveText("high");
+    await expect(effortValue).toHaveAttribute("data-conversation-override", "true");
 
     // 3b. Give Chat A a local model override again, then with Global ON set effort=low from B:
     await hub.store.updateConversationModel("owner", chatA.id, "codex_bot", "gpt-6-astra");
     await openChat(desktopPage, chatB.title);
-    await effortBtn.click();
+    await modelBtn.click();
     const globalEffortMenu = desktopPage.getByRole("group", { name: "思考强度（全局修改）", exact: true });
-    await expect(globalEffortMenu).toContainText("全局修改已开启");
     await globalEffortMenu.getByRole("button", { name: "low", exact: true }).click();
-    await expect(globalEffortMenu).toHaveCount(0);
+    await expect(globalEffortMenu).toBeVisible();
+    await expect(effortValue).toHaveText("low");
 
     // Bot default effort is now "low"; Chat A kept model=gpt-6-astra and its effort became "low" (override cleared)!
     expect(JSON.parse(await readFile(path.join(codexDir, "config.json"), "utf8"))).toMatchObject({ model: "gpt-6.1-sol", effort: "low" });
     await openChat(desktopPage, chatA.title);
-    await expect(modelBtn).toHaveText("gpt-6-astra");
-    await expect(effortBtn).toHaveText("low");
-    await expect(effortBtn).not.toHaveAttribute("data-conversation-override", "true");
+    await expect(modelName).toHaveText("gpt-6-astra");
+    await expect(effortValue).toHaveText("low");
+    await expect(effortValue).not.toHaveAttribute("data-conversation-override", "true");
 
     // 3c. Turn Global changes OFF -> local edit on Chat B does NOT resurrect Chat A's old effort=high!
     await toggleGlobalChanges(desktopPage, false);
     await openChat(desktopPage, chatB.title);
-    await effortBtn.click();
+    await modelBtn.click();
     await desktopPage.getByRole("group", { name: "此对话思考强度", exact: true }).getByRole("button", { name: "high", exact: true }).click();
-    await expect(effortBtn).toHaveText("high");
+    await expect(effortValue).toHaveText("high");
     await openChat(desktopPage, chatA.title);
-    await expect(effortBtn).toHaveText("low");
-    await expect(effortBtn).not.toHaveAttribute("data-conversation-override", "true");
+    await expect(effortValue).toHaveText("low");
+    await expect(effortValue).not.toHaveAttribute("data-conversation-override", "true");
   } finally {
     await desktopCtx.close();
     await phoneCtx.close();

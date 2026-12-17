@@ -1,4 +1,12 @@
 {
+  "不推理": "Off",
+  "极低": "Min",
+  "低": "Low",
+  "中": "Med",
+  "高": "High",
+  "超高": "XHigh",
+  "持续模式": "Persistent",
+  "仅影响当前对话": "This conversation only",
   "导出消息到 Google 文档": "Export messages to Google Docs",
   "将鼠标移到消息上，点「转发」旁的 G，即可导出到主机授权的 Google 账号。": "Hover over a message and click the G next to Forward to export it to the Google account linked to this host.",
   "检查配置": "Check setup",

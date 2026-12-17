@@ -294,15 +294,17 @@ for (const en of [false, true]) {
       await expect.poll(() => reads).toBe(3);
       await expect(refreshBtn).toHaveCount(0);
       await menu.getByRole("button", { name: /^GPT-6\.2 Sol · openai / }).click();
+      await expect(menu).toBeVisible();
+      await expect.poll(() => savedPayload).toMatchObject({ revision: rev(3), model: "openai/gpt-6.2-sol", effort: "" });
+      await expect(modelTrigger).toBeEnabled();
+      await page.keyboard.press("Escape");
       await expect(menu).toHaveCount(0);
-      expect(savedPayload).toMatchObject({ revision: rev(3), model: "openai/gpt-6.2-sol", effort: "" });
 
-      // 4. Effort quick menu also exposes refresh when catalogStatus is "unavailable" and recovers levels on click.
+      // 4. The shared refresh recovers the effort levels when catalogStatus goes from "unavailable" to "ready".
       reads = 1; // responses[1] is "unavailable", responses[2] is "ready"
-      const effortTrigger = group.getByRole("button", { name: en ? /^Reasoning effort:/ : /^思考强度：/ });
-      await effortTrigger.click();
-      const effortMenu = page.getByRole("group", { name: en ? "Quick reasoning effort" : "快捷选择思考强度", exact: true });
-      const effortRefresh = effortMenu.getByRole("button", { name: en ? "Refresh setting" : "重新读取", exact: true });
+      await modelTrigger.click();
+      const effortMenu = menu.getByRole("group", { name: en ? "Quick reasoning effort" : "快捷选择思考强度", exact: true });
+      const effortRefresh = refreshBtn;
       await expect(effortRefresh).toBeVisible();
       await effortRefresh.click();
       await expect.poll(() => reads).toBe(3);
