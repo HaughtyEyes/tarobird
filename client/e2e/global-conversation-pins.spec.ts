@@ -622,6 +622,7 @@ test("desktop rail Bot shortcuts locate the right live directory without opening
       await page.mouse.down();
       await page.mouse.move(startX - 6, startY);
       await expect(page.locator(".desktop-shortcut-drag-preview")).toBeVisible();
+      await expect(page.locator(".desktop-shortcut-drag-preview .profile-avatar")).toHaveCSS("width", "32px");
       await page.mouse.move(railDrop ? destination.x + destination.width / 2 : startX,
         railDrop ? destination.y + destination.height / 2 : startY, { steps: 5 });
       await page.mouse.up();
@@ -655,6 +656,21 @@ test("desktop rail Bot shortcuts locate the right live directory without opening
     await mode(page, "按对话").click();
     await mouseDrag(desktopRow(page, a, "shared").locator("[data-shortcut-drag-avatar]"));
     await expect(pinned(a, "conversation", "shared")).toBeVisible();
+    // Switching views must not resize the pinned avatars or move later shortcuts.
+    const geometry = () => rail.locator(".desktop-rail-shortcut .profile-avatar").evaluateAll(avatars =>
+      avatars.map(avatar => {
+        const { width, height, top } = avatar.getBoundingClientRect();
+        return [width, height, top];
+      }));
+    const inboxGeometry = await geometry();
+    expect(inboxGeometry.map(([width, height]) => [width, height])).toEqual(Array(4).fill([32, 32]));
+    await mode(page, "按 Bot").click();
+    await expect(source(a, "shared").locator(".profile-avatar")).toHaveCSS("width", "32px");
+    expect(await geometry()).toEqual(inboxGeometry);
+    await mode(page, "按对话").click();
+    await expect(desktopRow(page, a, "shared").locator(".profile-avatar")).toHaveCSS("width", "32px");
+    expect(await geometry()).toEqual(inboxGeometry);
+
     const hostFilter = sidebar(page).getByRole("combobox", { name: "筛选运行主机" });
     const search = sidebar(page).getByRole("textbox", { name: "查找会话或搜索消息" });
     await hostFilter.selectOption(hostKey(a));

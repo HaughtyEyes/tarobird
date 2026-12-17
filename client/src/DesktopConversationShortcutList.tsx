@@ -1,26 +1,25 @@
-import { useContext, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { Avatar, AvatarProvider, ConversationAvatar } from "./Avatar.js";
 import { DesktopMenu } from "./DesktopMenu.js";
-import { CompactSidebarAvatarContext, sidebarConversationAvatarSize } from "./Sidebar.js";
+import { modernSidebarAvatarSize } from "./Sidebar.js";
 import { agentSignal } from "./agent-state.js";
 import { botAgentSignal } from "./conversation-inbox.js";
 import type { BotShortcutTarget, ConversationShortcut } from "./desktop-conversation-shortcuts.js";
 import { isDispatcher } from "./dispatcher.js";
 import { t } from "./i18n.js";
 
-export function DesktopConversationShortcutList({ shortcuts, currentHostId, currentConversationId, showHostName, dropTarget, collapsed, inboxAvatars, unpin, revealBot }: {
+export function DesktopConversationShortcutList({ shortcuts, currentHostId, currentConversationId, showHostName, dropTarget, collapsed, unpin, revealBot }: {
   shortcuts: ConversationShortcut[];
   currentHostId: string;
   currentConversationId: string;
   showHostName: boolean;
   dropTarget: RefObject<HTMLDivElement | null>;
   collapsed: boolean;
-  inboxAvatars: boolean;
   revealBot: (bot: BotShortcutTarget) => void;
   unpin: (item: ConversationShortcut) => Promise<void>;
 }) {
-  const size = sidebarConversationAvatarSize(useContext(CompactSidebarAvatarContext), inboxAvatars);
+  const size = modernSidebarAvatarSize;
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ up: false, down: false });
