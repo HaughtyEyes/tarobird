@@ -220,8 +220,10 @@ native Windows taskbar appearance remains a separate acceptance check.
 
 The Windows main window uses Electron's title bar overlay with native
 caption controls above the right edge of the app header. `window-options.mjs`
-keeps the Windows frame and `desktop-window-chrome.ts` and its CSS reserve
-the reported caption area and follow app theme and compact layout changes. Its menu bar is hidden by default and available with Alt;
+keeps the Windows frame and a 32px control strip at every window width.
+`desktop-window-chrome.ts` follows the app theme. Its CSS reserves the native
+controls while keeping the wide app header at least 48px tall. The menu bar
+is hidden by default and available with Alt;
 `electron/lifecycle.mjs` supplies consistently localized Windows menu labels
 while preserving native editing/window roles and accelerators. macOS/Linux
 menu layouts and headless CLI behavior are unchanged. Lifecycle tests cover

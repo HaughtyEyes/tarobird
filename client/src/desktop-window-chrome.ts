@@ -13,25 +13,22 @@ const DRAG_DIALOG_ROWS = ".file-center>.file-center-header, .file-preview:not(.i
 // Full-page screens drag only from their own background, so text stays selectable.
 const DRAG_PAGES = ".pairing-page, .loading-screen, .app-lock-screen, .startup-failure";
 
-// Follow the app theme even if it differs from the OS. Only send two flags
-// across the native boundary, never renderer-supplied window options.
+// Only the theme crosses the native boundary. Window controls keep their
+// native size when the renderer switches between compact and wide layouts.
 function installWindowsCaption(root: HTMLElement) {
   const system = matchMedia("(prefers-color-scheme: dark)");
-  const narrow = matchMedia("(max-width: 760px)");
   const sync = () => {
     const theme = root.dataset.theme;
     const dark = theme === "dark" || (theme !== "light" && system.matches);
-    void invoke("desktop_window_caption", { dark, compact: narrow.matches }).catch(() => {});
+    void invoke("desktop_window_caption", { dark }).catch(() => {});
   };
   const appearance = new MutationObserver(sync);
   appearance.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
   system.addEventListener("change", sync);
-  narrow.addEventListener("change", sync);
   sync();
   return () => {
     appearance.disconnect();
     system.removeEventListener("change", sync);
-    narrow.removeEventListener("change", sync);
   };
 }
 

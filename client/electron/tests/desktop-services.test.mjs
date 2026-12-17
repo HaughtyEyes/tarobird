@@ -332,7 +332,7 @@ test('window blur pauses screen viewer input without releasing control, while hi
   } finally { service.dispose(); }
 });
 
-test('only Windows accepts compact and theme hints for the native caption', async () => {
+test('Windows theme changes preserve the compact native caption at every width', async () => {
   const calls = [];
   for (const platform of ['darwin', 'linux', 'win32']) {
     const window = Object.assign(new EventEmitter(), { isDestroyed: () => false, webContents: { send() {} },
@@ -340,14 +340,14 @@ test('only Windows accepts compact and theme hints for the native caption', asyn
     const service = new DesktopServices(window, {}, { platform });
     const caption = (args, active = true) => service.request('desktop_window_caption', args, () => active);
     try {
-      await caption({ dark: true, compact: true });
-      await caption({ dark: false, compact: false });
-      await assert.rejects(caption({ dark: true, compact: true, height: 0 }), /invalid_desktop_args/);
-      await assert.rejects(caption({ dark: 'system', compact: true }), /invalid_desktop_args/);
-      await assert.rejects(caption({ dark: true, compact: false }, false), /native_document_retired/);
+      await caption({ dark: true });
+      await caption({ dark: false });
+      await assert.rejects(caption({ dark: true, height: 0 }), /invalid_desktop_args/);
+      await assert.rejects(caption({ dark: 'system' }), /invalid_desktop_args/);
+      await assert.rejects(caption({ dark: true }, false), /native_document_retired/);
     } finally { service.dispose(); }
   }
-  assert.deepEqual(calls, [{ symbolColor: '#f2f2f2', height: 32 }, { symbolColor: '#252525', height: 48 }]);
+  assert.deepEqual(calls, [{ symbolColor: '#f2f2f2', height: 32 }, { symbolColor: '#252525', height: 32 }]);
 });
 
 test('Mac notification clicks use the window lifecycle reveal path and still deliver the action once', t => {

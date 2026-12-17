@@ -33,7 +33,7 @@ describe("Desktop window chrome lifecycle", () => {
     expect(document.querySelector("[data-tauri-drag-region]")).toBeNull(); expect(native.onResized).not.toHaveBeenCalled();
   });
 
-  it("links the Windows overlay to app theme and compact layout only in Electron", async () => {
+  it("syncs the Windows overlay theme without resizing the controls on layout changes", async () => {
     const invoke = vi.fn(async () => ({ fullscreen: false }));
     const compact = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
     const dark = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
@@ -44,13 +44,12 @@ describe("Desktop window chrome lifecycle", () => {
     await tick();
     expect(document.documentElement.dataset.windowChrome).toBe("windows-overlay");
     expect(document.querySelector(".conversation-header")!.hasAttribute("data-tauri-drag-region")).toBe(true);
-    expect(invoke).toHaveBeenCalledWith("desktop_window_caption", { dark: true, compact: false });
-    compact.matches = true;
+    expect(invoke).toHaveBeenCalledWith("desktop_window_caption", { dark: true });
+    expect(compact.addEventListener).not.toHaveBeenCalled();
     document.documentElement.dataset.theme = "light";
-    compact.addEventListener.mock.calls[0]![1]();
-    expect(invoke).toHaveBeenCalledWith("desktop_window_caption", { dark: false, compact: true });
+    dark.addEventListener.mock.calls[0]![1]();
+    expect(invoke).toHaveBeenCalledWith("desktop_window_caption", { dark: false });
     cleanup();
-    expect(compact.removeEventListener).toHaveBeenCalledOnce();
     expect(dark.removeEventListener).toHaveBeenCalledOnce();
     expect(document.documentElement.hasAttribute("data-window-chrome")).toBe(false);
   });
