@@ -65,9 +65,14 @@ for (const mode of ["acp", "print"] as const) {
     const phone = await browser.newContext({ locale: "zh-CN", serviceWorkers: "block", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await desktop.newPage(), mobile = await phone.newPage();
     const controls = page.locator(".host-workspace:not([hidden]) .composer-model-controls");
-    const model = controls.locator(".composer-model-trigger"), effort = controls.locator(".composer-effort-trigger");
+    const model = controls.locator(".composer-model-trigger"), effort = model.locator(".composer-effort-value"), modelName = model.locator(".composer-model-name");
     const modelMenu = page.getByRole("group", { name: "此对话模型", exact: true });
     const effortMenu = page.getByRole("group", { name: "此对话思考强度", exact: true });
+    const expectLevels = async (names: string[]) => {
+      const buttons = effortMenu.getByRole("button");
+      await expect(buttons).toHaveCount(names.length);
+      for (const [index, name] of names.entries()) await expect(buttons.nth(index)).toHaveAccessibleName(name);
+    };
     const turn = async (tab: Page, text: string, selected: string) => {
       const reply = tab.getByText(`Selected ${selected}`, { exact: true });
       const count = await reply.count();
@@ -77,7 +82,7 @@ for (const mode of ["acp", "print"] as const) {
       await expect(tab.locator(".composer-stop")).toHaveCount(0);
     };
     const chooseModel = async (name: string) => {
-      await model.click();
+      if (!(await modelMenu.isVisible())) await model.click();
       await modelMenu.getByRole("button", { name, exact: true }).click();
     };
     const config = async () => JSON.parse(await readFile(configPath, "utf8"));
@@ -95,18 +100,19 @@ for (const mode of ["acp", "print"] as const) {
       for (const [family, level] of [["Hydrogen", "medium"], ["Neon", "low"]]) {
         const prefix = `gemini-4-${family!.toLowerCase()}`;
         await chooseModel(`Gemini 4 ${family}`);
-        await expect(model).toHaveText(`${prefix}-high`);
+        await expect(modelName).toHaveText(`${prefix}-high`);
         await expect(effort).toHaveText("high");
-        await effort.click();
-        await expect(effortMenu.getByRole("button")).toHaveText(["使用当前模型预设high", "low", "medium", "high", "xhigh"]);
+        await expectLevels(["low", "medium", "high", "xhigh", "使用当前模型预设"]);
         await expect(effortMenu).not.toContainText("当前模型不支持调节思考强度");
         await effortMenu.getByRole("button", { name: level, exact: true }).click();
         await expect(effort).toHaveText(level!);
-        await expect(model).toHaveText(`${prefix}-${level}`);
+        await expect(modelName).toHaveText(`${prefix}-${level}`);
+        await page.keyboard.press("Escape");
         await turn(page, `${family} ${level} turn`, `${prefix}-${level}`);
-        await effort.click();
-        await effortMenu.getByRole("button", { name: /^使用当前模型预设/ }).click();
+        await model.click();
+        await effortMenu.getByRole("button", { name: "使用当前模型预设", exact: true }).click();
         await expect(effort).toHaveText("high");
+        await page.keyboard.press("Escape");
         await turn(page, `${family} restored preset`, `${prefix}-high`);
       }
       const binding = await nativeSession();
@@ -126,18 +132,16 @@ for (const mode of ["acp", "print"] as const) {
       expect(await nativeSession()).toBe(binding);
 
       await chooseModel("Gemini 4 Neon");
-      await expect(model).toHaveText("gemini-4-neon-xhigh");
+      await expect(modelName).toHaveText("gemini-4-neon-xhigh");
       await chooseModel("Gemini 4 Hydrogen");
-      await expect(model).toHaveText("gemini-4-hydrogen-xhigh");
+      await expect(modelName).toHaveText("gemini-4-hydrogen-xhigh");
       await chooseModel("Gemini 4 Carbon");
       await expect(effort).toHaveText("medium");
-      await expect(model).toHaveText("gemini-4-carbon-medium");
-      await effort.click();
-      await expect(effortMenu.getByRole("button")).toHaveText(["使用当前模型预设medium", "low", "medium", "high"]);
+      await expect(modelName).toHaveText("gemini-4-carbon-medium");
+      await expectLevels(["low", "medium", "high", "使用当前模型预设"]);
       await page.keyboard.press("Escape");
       await chooseModel("Orchestrator");
       await expect(effort).toHaveText("跟随默认");
-      await effort.click();
       await expect(effortMenu).toContainText("当前模型不支持调节思考强度");
       await page.keyboard.press("Escape");
       await turn(page, "Unadjustable model", "gemini-pro-orchestrator");
@@ -145,18 +149,18 @@ for (const mode of ["acp", "print"] as const) {
       expect(await retained("Hydrogen medium turn")).toBeTruthy();
 
       await selectConversation(page, second.title);
-      await expect(model).toHaveText(initial.model);
+      await expect(modelName).toHaveText(initial.model);
       await expect(effort).toHaveText("xhigh");
       await turn(page, "Independent conversation", initial.model);
 
       const toggleGlobal = async () => {
         await page.getByRole("button", { name: "设置", exact: true }).click();
         const preferences = page.locator("dialog.preferences-dialog");
-        await preferences.getByRole("switch", { name: "全局修改", exact: true }).click();
+        await preferences.getByRole("switch", { name: "Bot 全局修改", exact: true }).click();
         await preferences.getByRole("button", { name: "关闭设置", exact: true }).click();
       };
       await toggleGlobal();
-      await effort.click();
+      await model.click();
       const globalMenu = page.getByRole("group", { name: "思考强度（全局修改）", exact: true });
       await expect(globalMenu.getByRole("button", { name: "medium", exact: true })).toBeDisabled();
       const device = testDevice("fixture-api");
@@ -174,21 +178,21 @@ for (const mode of ["acp", "print"] as const) {
       await toggleGlobal();
       await selectConversation(page, first.title);
       await chooseModel("Gemini 4 Hydrogen");
-      await expect(model).toHaveText("gemini-4-hydrogen-high");
-      await effort.click();
+      await expect(modelName).toHaveText("gemini-4-hydrogen-high");
       await effortMenu.getByRole("button", { name: "low", exact: true }).click();
-      await expect(model).toHaveText("gemini-4-hydrogen-low");
+      await expect(modelName).toHaveText("gemini-4-hydrogen-low");
       await selectConversation(page, second.title);
       await toggleGlobal();
-      await effort.click();
+      await model.click();
       await globalMenu.getByRole("button", { name: "medium", exact: true }).click();
-      await expect(model).toHaveText("gemini-4-neon-medium");
+      await expect(modelName).toHaveText("gemini-4-neon-medium");
       await expect(effort).toHaveText("medium");
       expect(await config()).toMatchObject({ model: "gemini-4-neon-medium" });
       expect((await config()).effort).toBeUndefined();
+      await page.keyboard.press("Escape");
       await turn(page, "New Bot default", "gemini-4-neon-medium");
       await selectConversation(page, first.title);
-      await expect(model).toHaveText("gemini-4-hydrogen-medium");
+      await expect(modelName).toHaveText("gemini-4-hydrogen-medium");
       await expect(effort).toHaveText("medium");
       await turn(page, "Global effort in an overridden family", "gemini-4-hydrogen-medium");
       expect(await nativeSession()).toBe(binding);
@@ -200,7 +204,7 @@ for (const mode of ["acp", "print"] as const) {
       await page.reload();
       await waitForClientOnline(page);
       await selectConversation(page, archived.title);
-      await expect(model).toHaveText("gemini-4-neon-medium");
+      await expect(modelName).toHaveText("gemini-4-neon-medium");
       await expect(effort).toHaveText("medium");
       await turn(page, "Reopened conversation", "gemini-4-neon-medium");
       await selectConversation(page, first.title);
@@ -219,24 +223,28 @@ for (const mode of ["acp", "print"] as const) {
           body: JSON.stringify({ revision, model, effort: "" }) });
         expect(changed.ok).toBe(true);
       };
-      await effort.click();
+      await model.click();
       await effortMenu.getByRole("button", { name: "low", exact: true }).click();
-      await updateBotModel("gemini-4-hydrogen-high");
-      await expect(model).toHaveText("gemini-4-hydrogen-low");
       await expect(effort).toHaveText("low");
+      await updateBotModel("gemini-4-hydrogen-high");
+      await expect(modelName).toHaveText("gemini-4-hydrogen-low");
+      await expect(effort).toHaveText("low");
+      await page.keyboard.press("Escape");
       await turn(page, "Compatible Bot family change", "gemini-4-hydrogen-low");
-      await effort.click();
+      await model.click();
       await effortMenu.getByRole("button", { name: "xhigh", exact: true }).click();
-      await expect(model).toHaveText("gemini-4-hydrogen-xhigh");
+      await expect(modelName).toHaveText("gemini-4-hydrogen-xhigh");
       await updateBotModel("gemini-4-carbon-medium");
-      await expect(model).toHaveText("gemini-4-carbon-medium");
+      await expect(modelName).toHaveText("gemini-4-carbon-medium");
       await expect(effort).toHaveText("medium");
       expect((await hub.store.conversation("owner", second.id)).effortOverrides).toBeUndefined();
+      await page.keyboard.press("Escape");
       await turn(page, "Bot family changed independently", "gemini-4-carbon-medium");
-      await effort.click();
+      await model.click();
       await effortMenu.getByRole("button", { name: "high", exact: true }).click();
+      await expect(effort).toHaveText("high");
       await updateBotModel("gemini-pro-orchestrator");
-      await expect(model).toHaveText("gemini-pro-orchestrator");
+      await expect(modelName).toHaveText("gemini-pro-orchestrator");
       await expect(effort).toHaveText("跟随默认");
       expect((await hub.store.conversation("owner", second.id)).effortOverrides).toBeUndefined();
     } finally {

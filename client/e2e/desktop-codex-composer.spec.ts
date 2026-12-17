@@ -50,10 +50,10 @@ test('desktop composer controls stay inside the input and receive separate click
     const input = composer.locator('textarea');
     const send = composer.locator('.send-button');
     const queue = page.locator('.prompt-queue-trigger');
-    const modelControls = ['.composer-model-trigger', '.composer-effort-trigger', '.composer-speed-trigger'].map(selector => composer.locator(selector));
+    const modelControls = ['.composer-model-trigger', '.composer-speed-trigger'].map(selector => composer.locator(selector));
     await expect(composer.locator('.usage-indicators')).toContainText('62%');
     await expect(composer.locator('.usage-indicators')).toContainText('80%');
-    await expect(modelControls[2]!).toHaveClass(/is-active/);
+    await expect(modelControls[1]!).toHaveClass(/is-active/);
 
     const clickAtCenter = async (control: Locator) => {
       await expect(control).toBeInViewport();

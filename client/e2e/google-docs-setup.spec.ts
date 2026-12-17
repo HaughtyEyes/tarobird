@@ -22,7 +22,13 @@ for (const device of ["desktop", "phone", "ios-wide", "android-wide"] as const) 
     await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
     await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" }); await waitForClientOnline(page); await showDisconnectedBots(page);
     await selectConversation(page, chat.title);
-    await messageAction(page, page.locator(`[data-message-id="${message.id}"]`), "导出到 Google 文档");
+    const row = page.locator(`[data-message-id="${message.id}"]`);
+    if (device === "desktop") {
+      const action = row.getByRole("button", { name: "导出到 Google 文档", exact: true });
+      await expect(action).toHaveAttribute("title", "导出到 Google 文档");
+      await expect.poll(() => action.locator("img").evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    }
+    await messageAction(page, row, "导出到 Google 文档");
     await expect(page.getByRole("alert")).toContainText("尚未配置 Google 文档");
     await expect(page.getByText("internal_error", { exact: true })).toHaveCount(0);
     if (phone) await page.getByRole("button", { name: "关闭消息操作", exact: true }).click();
@@ -37,6 +43,8 @@ for (const device of ["desktop", "phone", "ios-wide", "android-wide"] as const) 
       await expect(panel).toContainText("请在主机的桌面版完成配置，配置后即可在手机上导出。");
       await expect(panel.locator("button, details, pre")).toHaveCount(0);
     } else {
+      await expect(panel).toContainText("点「转发」旁的 G");
+      await expect(panel.locator("details")).not.toHaveAttribute("open");
       await panel.getByRole("button", { name: "检查 Google 文档配置" }).click();
       await expect(panel.getByRole("status")).toContainText("尚未配置 Google 文档");
       await panel.locator("summary").click();

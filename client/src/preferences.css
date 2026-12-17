@@ -57,3 +57,7 @@
   .mono-accent-option>input{position:static;inset:auto;appearance:auto;opacity:1;width:18px;height:18px;min-height:0}
   .mono-accent-swatch{display:none}
 }
+
+.settings-content .general-message-settings .settings-row-text { gap: 3px; }
+.settings-content .general-message-settings .settings-row-text small { overflow-wrap: anywhere; }
+.settings-content .general-message-settings .settings-row:has([role=switch]) { flex-wrap: nowrap; }

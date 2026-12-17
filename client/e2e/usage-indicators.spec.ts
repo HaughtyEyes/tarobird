@@ -161,7 +161,7 @@ test("desktop: in the narrowest chat column the composer toolbar keeps two rows,
     const rows = await ws.locator(".composer-toolbar").evaluate(node => {
       const middle = (selector: string) => { const box = node.querySelector(selector)!.getBoundingClientRect(); return Math.round(box.top + box.height / 2); };
       return { composer: Math.round(node.closest(".composer")!.getBoundingClientRect().width), model: middle(".composer-model-controls"), tools: middle(".composer-attachment-menu"), usage: middle(".usage-indicators"), send: middle(".send-button"),
-        overflow: node.scrollWidth - node.clientWidth, clipped: [...node.querySelectorAll(".composer-model-controls>button>span, .usage-indicators")].map(item => item.scrollWidth - item.clientWidth) };
+        overflow: node.scrollWidth - node.clientWidth, clipped: [...node.querySelectorAll(".composer-model-controls>button>span, .composer-model-name, .composer-effort-value, .usage-indicators")].map(item => item.scrollWidth - item.clientWidth) };
     });
     expect(rows.composer, JSON.stringify(rows)).toBeLessThanOrEqual(340);
     expect(rows.model, JSON.stringify(rows)).toBeLessThan(rows.tools - 10);

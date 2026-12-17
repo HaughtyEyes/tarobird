@@ -373,15 +373,15 @@ test("the control follows actual main-pane room across desktop, iPad, large phon
       // Composer actions stay touch-friendly and model/effort sit grouped beside Send on the right.
       const toolbar = await page.evaluate(() => {
         const send = document.querySelector(".composer-toolbar .send-button")!.getBoundingClientRect();
-        const effort = document.querySelector(".composer-toolbar .composer-effort-trigger")!.getBoundingClientRect();
+        const model = document.querySelector(".composer-toolbar .composer-model-trigger")!.getBoundingClientRect();
         const attach = document.querySelector(".composer-toolbar .icon-button")!.getBoundingClientRect();
-        return { sendW: Math.round(send.width), sendH: Math.round(send.height), effortH: Math.round(effort.height), effortNearSend: send.left - effort.right, attachToEffort: effort.left - attach.right };
+        return { sendW: Math.round(send.width), sendH: Math.round(send.height), modelH: Math.round(model.height), modelNearSend: send.left - model.right, attachToModel: model.left - attach.right };
       });
       expect(toolbar.sendW).toBeGreaterThanOrEqual(44);
       expect(toolbar.sendH).toBeGreaterThanOrEqual(44);
-      expect(toolbar.effortH).toBeGreaterThanOrEqual(44);
-      expect(toolbar.effortNearSend).toBeLessThan(32);
-      expect(toolbar.attachToEffort).toBeGreaterThan(100);
+      expect(toolbar.modelH).toBeGreaterThanOrEqual(44);
+      expect(toolbar.modelNearSend).toBeLessThan(32);
+      expect(toolbar.attachToModel).toBeGreaterThan(100);
       await page.screenshot({ path: info.outputPath("ipad-13-landscape-sidebar-open.png"), animations: "disabled" });
 
       // Collapse sidebar: chat pane grows to full landscape width and widened reply expands with it.

@@ -521,14 +521,20 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
           <WidgetSettings key={connection.identity.hubPublicKey} connection={connection} active={section === "general" && (!phone || !overview)} onBusy={setWidgetBusy}/>
           <GoogleDocsSettings key={`gdocs:${connection.identity.hubPublicKey}`} connection={connection} phone={phone}/>
           <SettingsGroupHeading scope="device">{t("消息")}</SettingsGroupHeading>
-          <div className="settings-group">
-            <div className="settings-row"><label htmlFor="link-preview-style">{t("链接预览样式")}</label><select id="link-preview-style" aria-describedby="link-preview-style-note link-preview-style-scope" value={preferences.linkPreviewStyle} onChange={event => update({ ...preferences, linkPreviewStyle: event.target.value as Preferences["linkPreviewStyle"] })}><option value="card">{t("卡片（默认）")}</option><option value="inline">{t("标题")}</option></select></div>
-          </div>
-          <p id="link-preview-style-note" className="settings-note muted">{t("卡片显示标题、摘要和封面（网页提供时）；标题仅显示标题和域名。")}</p>
-          <p id="link-preview-style-scope" className="settings-note muted">{t("用于此设备新发送的链接，已发送消息保持原样。")}</p>
-          <div className="settings-group">
+          <div className="settings-group general-message-settings">
             <div className="settings-row">
-              <span id="global-model-changes-setting">{t("全局修改")}</span>
+              <div className="settings-row-text">
+                <label htmlFor="link-preview-style">{t("链接预览样式")}</label>
+                <small id="link-preview-style-note">{t("卡片显示标题、摘要和封面（网页提供时）；标题仅显示标题和域名。")}</small>
+                <small id="link-preview-style-scope">{t("仅应用于此设备新发送的链接。")}</small>
+              </div>
+              <select id="link-preview-style" aria-describedby="link-preview-style-note link-preview-style-scope" value={preferences.linkPreviewStyle} onChange={event => update({ ...preferences, linkPreviewStyle: event.target.value as Preferences["linkPreviewStyle"] })}><option value="card">{t("卡片（默认）")}</option><option value="inline">{t("标题")}</option></select>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-text">
+                <span id="global-model-changes-setting">{t("Bot 全局修改")}</span>
+                <small id="global-model-changes-note">{t("默认只改当前对话。开启后，更改模型或思考强度时，会更新该 Bot 的对应默认值，并应用到它的所有对话。")}</small>
+              </div>
               <button
                 type="button"
                 className="model-brand-toggle"
@@ -541,10 +547,14 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
                 <span className="model-brand-toggle-track" aria-hidden="true"/>
               </button>
             </div>
+            {state.dispatchAvailable && <div className="settings-row">
+              <div className="settings-row-text">
+                <span id="ticket-conversations-setting">{t("在列表里显示工单对话")}</span>
+                <small id="ticket-conversations-note">{t("在接收工单的主机上开启后，可从对话列表打开工单，处理审批或回答问题。")}</small>
+              </div>
+              <button type="button" className="model-brand-toggle" role="switch" aria-labelledby="ticket-conversations-setting" aria-describedby="ticket-conversations-note" aria-checked={preferences.showTicketConversations === true} onClick={() => update({ ...preferences, showTicketConversations: preferences.showTicketConversations !== true })}><span className="model-brand-toggle-track" aria-hidden="true"/></button>
+            </div>}
           </div>
-          <p id="global-model-changes-note" className="settings-note muted">{t("关闭（默认）时，在对话中修改模型或思考强度仅影响当前对话；开启后，修改模型或思考强度会同步更新该 Bot 默认值并应用到该 Bot 的所有对话（按字段独立生效）。仅切换此开关不会修改已有设置。")}</p>
-          {state.dispatchAvailable && <><div className="settings-group"><div className="settings-row"><span id="ticket-conversations-setting">{t("在列表里显示工单对话")}</span><button type="button" className="model-brand-toggle" role="switch" aria-labelledby="ticket-conversations-setting" aria-describedby="ticket-conversations-note" aria-checked={preferences.showTicketConversations === true} onClick={() => update({ ...preferences, showTicketConversations: preferences.showTicketConversations !== true })}><span className="model-brand-toggle-track" aria-hidden="true"/></button></div></div>
-          <p id="ticket-conversations-note" className="settings-note muted">{t("在接收主机开启此选项，然后从会话列表打开同名工单，在互动卡片上处理审批或回答问题。")}</p></>}
           <SettingsGroupHeading scope="device">{t("外观")}</SettingsGroupHeading>
           <div className="settings-group">
             {!phone && isDesktopDevice(nativePlatform()) && <div className="settings-row">

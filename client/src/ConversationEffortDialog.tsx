@@ -414,7 +414,7 @@ function ModelDialogBody({ connection, conversation, bot, online, globalChanges 
       <p className="quick-setting-scope">
         {globalChanges
           ? t("全局修改已开启：将更新此 Bot 默认模型并同步到该 Bot 的所有对话（支持该思考强度的对话会保留原思考强度）")
-          : t("仅影响当前对话（运行中修改将在下次任务生效）；开启设置中的「全局修改」可同步更改此 Bot 的全部对话")}
+          : t("仅影响当前对话。任务进行中修改，下次任务生效。开启「Bot 全局修改」可同步到该 Bot 的所有对话。")}
       </p>
     </div>
   </CreationDialog>;
@@ -516,7 +516,7 @@ function EffortDialogBody({ connection, conversation, bot, online, globalChanges
         {globalChanges
           ? agy ? t("全局修改已开启：此 Bot 的所有对话都将使用所选强度，并保留各自的模型家族")
             : t("全局修改已开启：将更新此 Bot 默认思考强度并同步到该 Bot 的所有对话（各对话的模型保持不变）")
-          : t("仅影响当前对话（运行中修改将在下次任务生效）；开启设置中的「全局修改」可同步更改此 Bot 的全部对话")}
+          : t("仅影响当前对话。任务进行中修改，下次任务生效。开启「Bot 全局修改」可同步到该 Bot 的所有对话。")}
       </p>
     </div>
   </CreationDialog>;

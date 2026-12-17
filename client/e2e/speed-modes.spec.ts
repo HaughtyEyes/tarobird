@@ -257,15 +257,20 @@ const desktopControls = (page: Page) => page.locator(".host-workspace:not([hidde
 test("desktop chat speed control enforces cost disclosure, preserves model/effort, isolates OMP conversations, and handles fallbacks & older workers", async ({ page }) => {
   const f = await setupSpeedFixture(page);
   try {
+    // This scenario verifies changes to the Bot configuration, not a single chat override.
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    const prefs = page.locator("dialog.preferences-dialog");
+    await prefs.getByRole("switch", { name: "Bot 全局修改", exact: true }).click();
+    await prefs.getByRole("button", { name: "关闭设置", exact: true }).click();
     // 1. Codex: default untouched, native tiers (Fast + Ultrafast), cost confirmation + Cancel -> 0 writes, Confirm -> Ultrafast active!
     await selectConversation(page, f.codexChat.title);
     const speedBtn = desktopControls(page).getByRole("button", { name: /^速度模式：/ });
-    const modelBtn = desktopControls(page).getByRole("button", { name: /^模型设置：/ });
-    const effortBtn = desktopControls(page).getByRole("button", { name: /^思考强度：/ });
+    const modelBtn = desktopControls(page).getByRole("button", { name: /^此对话模型：/ });
+    const effortValue = modelBtn.locator(".composer-effort-value");
     await expect(speedBtn).toBeVisible();
     await expect(speedBtn).toHaveAccessibleName("速度模式：标准");
-    await expect(modelBtn).toHaveText("gpt-6.2-sol");
-    await expect(effortBtn).toHaveText("high");
+    await expect(modelBtn.locator(".composer-model-name")).toHaveText("gpt-6.2-sol");
+    await expect(effortValue).toHaveText("high");
 
     // Verify toolbar fits cleanly at narrow desktop width 780px!
     await page.setViewportSize({ width: 780, height: 900 });
@@ -303,9 +308,9 @@ test("desktop chat speed control enforces cost disclosure, preserves model/effor
     // Close menu, switch model from gpt-6.2-sol -> gpt-6.2-astra -> speed control IMMEDIATELY reflects fallback!
     await page.keyboard.press("Escape");
     await modelBtn.click();
-    const modelMenu = page.getByRole("group", { name: "快捷选择模型", exact: true });
+    const modelMenu = page.getByRole("group", { name: "选择模型（全局修改）", exact: true });
     await modelMenu.getByRole("button", { name: /^gpt-6\.2-astra/ }).click();
-    await expect(modelBtn).toHaveText("gpt-6.2-astra");
+    await expect(modelBtn.locator(".composer-model-name")).toHaveText("gpt-6.2-astra");
     await expect(speedBtn).toHaveAccessibleName("速度模式：已回退");
 
     await speedBtn.click();
@@ -349,7 +354,7 @@ test("desktop chat speed control enforces cost disclosure, preserves model/effor
 
     // Switch Claude model to sonnet -> speed immediately shows fallback & disables Fast!
     await modelBtn.click();
-    await page.getByRole("group", { name: "快捷选择模型", exact: true }).getByRole("button", { name: /Sonnet 5\.5/ }).click();
+    await page.getByRole("group", { name: "选择模型（全局修改）", exact: true }).getByRole("button", { name: /Sonnet 5\.5/ }).click();
     await expect(speedBtn).toHaveAccessibleName("速度模式：已回退");
     await speedBtn.click();
     await expect(speedMenu.locator('[data-tier="fast"]')).toBeDisabled();
