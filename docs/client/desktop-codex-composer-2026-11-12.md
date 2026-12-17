@@ -6,10 +6,12 @@ queue capsule, a raised selected mode, and existing theme accents for the count
 and live stop control. The queue preview yields before the controls; constrained
 chat panes can wrap the row. Send keeps its existing size and interaction.
 
-The `is-codex-direct` marker on `composer-accessories` is presentation-only.
+The `is-capsule-row` marker on `composer-accessories` is presentation-only.
+Desktop direct chats that already offer a send-mode selector share the same
+geometry across engines. Codex keeps its queue-only and browser phone styles.
 Desktop/browser rules explicitly exclude native iOS and Android platform hints
-and `conversation-pane` shells. Native phone, expanded iPhone/Duo, Claude, other
-engines and ADHD panes retain their existing rules. A simple desktop Codex task
+and `conversation-pane` shells. Native phone, expanded iPhone/Duo and
+ADHD panes retain their existing rules. A simple desktop task
 entry can share the row; background progress keeps its separate arrangement.
 The queue preview is capped on wide windows and withdraws when its own slot is
 narrow. Paused/offline status and the help control retain their space. The CLI

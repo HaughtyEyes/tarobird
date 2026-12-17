@@ -283,7 +283,13 @@ for (const { width, board } of [{ width:1360, board:false }, { width:900, board:
     }
     await input.press('Enter'); await expect(input).toHaveValue('');
     const pending=wrap.getByRole('button',{name:'管理待执行消息，共 1 条',exact:true}); await expect(pending).toBeVisible();
-    expect((await pending.boundingBox())!.y).toBeLessThan((await choice.boundingBox())!.y);
+    const queueBox = (await pending.boundingBox())!, choiceBox = (await choice.boundingBox())!;
+    if (board) {
+      expect(queueBox.y + queueBox.height).toBeLessThanOrEqual(choiceBox.y + 1);
+    } else {
+      expect(Math.abs(queueBox.y + queueBox.height / 2 - choiceBox.y - choiceBox.height / 2)).toBeLessThan(2);
+      expect(queueBox.x + queueBox.width).toBeLessThanOrEqual(choiceBox.x);
+    }
     await choice.getByRole('button',{name:'说明发送方式',exact:true}).click();
     await expect(page.getByRole('dialog',{name:'发送方式',exact:true})).toContainText('等待当前任务结束后再处理');
     await page.getByRole('button',{name:'关闭发送方式说明',exact:true}).click();
