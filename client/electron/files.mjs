@@ -21,6 +21,21 @@ const sameFile = (a, b) => !a && !b || a && b && a.dev === b.dev && a.ino === b.
 
 async function unavailableQuarantine() { throw new Error('saved_file_quarantine_unavailable'); }
 
+// All app windows share one main process. Serialize only the final check and
+// replacement, including for case or Unicode aliases on insensitive volumes.
+// The actual check always uses the exact path chosen in the dialog.
+const destinationCommits = new Map();
+async function commitAtDestination(target, commit) {
+  const key = target.normalize('NFC').toLowerCase();
+  const previous = destinationCommits.get(key) ?? Promise.resolve();
+  const pending = previous.then(commit, commit);
+  destinationCommits.set(key, pending);
+  try { return await pending; }
+  finally {
+    if (destinationCommits.get(key) === pending) destinationCommits.delete(key);
+  }
+}
+
 /** A save dialog grants one destination. Untrusted bytes go to an exclusive,
  * quarantined sibling; the old destination is preserved until complete commit.
  * Neither arbitrary paths nor fs handles can be supplied by a renderer. */
@@ -130,22 +145,24 @@ export class DesktopFiles {
       // downloads retain the private default until explicitly shared.
       if (entry.before && this.platform !== 'win32') await entry.handle.chmod(entry.before.mode & 0o777);
       await entry.handle.sync(); await entry.handle.close();
-      const current = await exists(entry.target);
-      if (!active()) throw new Error('native_document_retired');
-      if (!entry.before && current) throw new Error('saved_file_name_conflict');
-      if (!sameFile(entry.before, current)) throw new Error('saved_file_destination_changed');
-      try { await rename(entry.temporary, entry.target); }
-      catch (error) {
-        // Windows also returns EPERM when another process opened the target
-        // without delete sharing. This does not establish a permission failure.
-        if (entry.before && this.platform === 'win32' && ['EPERM', 'EACCES'].includes(error?.code)) {
-          throw new Error('saved_file_replace_blocked');
+      const saved = await commitAtDestination(entry.target, async () => {
+        const current = await exists(entry.target);
+        if (!active()) throw new Error('native_document_retired');
+        if (!entry.before && current) throw new Error('saved_file_name_conflict');
+        if (!sameFile(entry.before, current)) throw new Error('saved_file_destination_changed');
+        try { await rename(entry.temporary, entry.target); }
+        catch (error) {
+          // Windows also returns EPERM when another process opened the target
+          // without delete sharing. This does not establish a permission failure.
+          if (entry.before && this.platform === 'win32' && ['EPERM', 'EACCES'].includes(error?.code)) {
+            throw new Error('saved_file_replace_blocked');
+          }
+          // EEXIST for the temporary sibling would not imply a destination conflict.
+          if (['EEXIST', 'EISDIR', 'ENOTEMPTY'].includes(error?.code)) throw new Error('saved_file_name_conflict');
+          throw error;
         }
-        // EEXIST for the temporary sibling would not imply a destination conflict.
-        if (['EEXIST', 'EISDIR', 'ENOTEMPTY'].includes(error?.code)) throw new Error('saved_file_name_conflict');
-        throw error;
-      }
-      const saved = await lstat(entry.target);
+        return lstat(entry.target);
+      });
       this.#pending.delete(args.token); this.#grants.delete(entry.target); this.#grants.set(entry.target, true);
       // Keep a bounded set of the most recent user-selected save capabilities.
       if (this.#grants.size > 512) this.#grants.delete(this.#grants.keys().next().value);
