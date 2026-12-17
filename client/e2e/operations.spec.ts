@@ -49,6 +49,26 @@ test("operations preserves recorded totals and distinguishes unreported tokens a
     await expect(bot("kimi")).toContainText("60 tokens · $0.0100 · 2 次用量未知");
     await expect(bot("kimi")).toContainText("累计记录不包含未上报的用量或费用");
     await page.screenshot({ path: info.outputPath("operations-desktop.png") });
+
+    // Use the original pointer coordinates. Locator.click() would scroll a lost close button back into view.
+    const panel = page.getByRole("dialog", { name: "运行状态", exact: true });
+    const close = panel.getByRole("button", { name: "关闭运行状态", exact: true });
+    const start = (await close.boundingBox())!;
+    const viewport = (await panel.boundingBox())!;
+    const lastAction = panel.locator(".operation-bot .op-restart").last();
+    await expect(lastAction).not.toBeInViewport();
+    await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
+    await page.mouse.wheel(0, 4000);
+    await expect(lastAction).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath("operations-desktop-bottom.png") });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    expect(await close.boundingBox()).toEqual(start);
+    await expect(panel.getByRole("heading", { name: "运行状态", exact: true })).toBeInViewport();
+    await page.mouse.click(start.x + start.width / 2, start.y + start.height / 2);
+    await expect(panel).toHaveCount(0);
+    await clickAppAction(page, "运行状态");
+    await expect(panel.getByRole("button", { name: "刷新状态" })).toBeInViewport();
+
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("dialog", { name: "运行状态" })).toBeInViewport();
     await expect(page.locator(".op-toggle")).toHaveCount(4);

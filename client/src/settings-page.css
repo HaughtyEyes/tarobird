@@ -1,5 +1,12 @@
 .settings-page-header>.settings-page-back{display:none}
-.operations-body{display:contents}
+/* Keep the title and close control outside the scrolling Bot list. */
+.settings-panel.operations-panel{display:flex;flex-direction:column;overflow:hidden}
+.operations-panel>.settings-page-header{flex:none}
+.operations-body{min-height:0;overflow:auto;overscroll-behavior:contain}
+/* Leave room for keyboard focus outlines and a non-overlay scrollbar. */
+@media (width > 760px) and (not ((hover:none) and (pointer:coarse))){
+  .operations-body{margin:-4px -16px -4px -4px;padding:4px 16px 4px 4px}
+}
 .operations-body>h3{margin:22px 0 10px;padding-top:18px;border-top:1px solid var(--border);font-size:13px;font-weight:600}
 .operations-body>button{min-height:32px;padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--raised);font-size:12.5px;font-weight:550}
 .operations-body>button:hover:not(:disabled){background:var(--hover);color:var(--text)}
@@ -27,7 +34,7 @@
   :root .settings-page-header h2{margin:0;font-size:17px;line-height:1.4;overflow-wrap:anywhere}
   .settings-page-header .capabilities-eyebrow{display:none}
   :root .settings-page-header>.runtime-host-label{grid-column:2;max-width:100%;margin:0;font-size:11px}
-  :root .operations-panel>.operations-body{display:block;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 16px 24px}
+  :root .operations-panel>.operations-body{flex:1;padding:16px 16px 24px}
   .operations-body>button{min-height:44px}
   :root .mobile-settings-page>.capabilities-context{margin:8px 16px}
   :root .mobile-settings-page>.capabilities-tabbar{margin:0 16px}
