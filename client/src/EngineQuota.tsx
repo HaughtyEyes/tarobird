@@ -1,4 +1,5 @@
-import { useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { ChevronRight, Info, LoaderCircle, Monitor, RefreshCw } from "lucide-react";
 import { quotaReadingExpired, type QuotaAuthMode, type QuotaConstraint, type QuotaEngine, type QuotaPool, type QuotaReason, type QuotaScope, type QuotaSnapshot, type QuotaWindow } from "../../src/client-protocol/engine-quota.js";
 import type { HubConnection } from "./connection.js";
@@ -233,6 +234,8 @@ export function EngineQuota({ connection, active, desktopPage = false }: { conne
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
   const owner = state.user?.role === "owner" && !connection.isReadOnly, online = state.status === "online", supported = state.engineQuotaAvailable === true, unsupported = state.engineQuotaAvailable === false;
   const quota = useEngineQuota(connection, { userId: state.user?.id, owner, online, supported, unsupported, active });
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const listId = useId();
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
     if (!active || !quota.visible) return;
@@ -258,7 +261,16 @@ export function EngineQuota({ connection, active, desktopPage = false }: { conne
     { id: "unsupported", title: t("暂不支持"), scopes: overview.unsupported },
   ].filter(group => group.scopes.length > 0) : [];
   const cardOf = new Map(cards.flatMap((card, index) => card.scopes.map(item => [item.id, index] as const)));
-  const jumpTo = (scope: QuotaScope) => { const index = cardOf.get(scope.id); if (index !== undefined) document.getElementById(`quota-card-${index}`)?.scrollIntoView({ block: "start", behavior: "smooth" }); };
+  const jumpTo = (scope: QuotaScope) => {
+    const index = cardOf.get(scope.id);
+    if (index === undefined) return;
+    // Mount the cards before locating the account selected in the overview.
+    if (desktopPage && !detailsOpen) flushSync(() => setDetailsOpen(true));
+    // In the full-window layout the outer dialog must not scroll with the content pane.
+    const options: ScrollIntoViewOptions & { container?: "nearest" } = { block: "start", behavior: "smooth" };
+    if (desktopPage) options.container = "nearest";
+    document.getElementById(`${listId}-${index}`)?.scrollIntoView(options);
+  };
   const cardScopes = (scope: QuotaScope) => cards[cardOf.get(scope.id) ?? -1]?.scopes ?? [scope];
   const rowStale = (scope: QuotaScope) => !online || !!quota.error || quota.cachedScopeIds.has(scope.id)
     || cardScopes(scope).some(member => !!quota.errors[member.id])
@@ -355,8 +367,12 @@ export function EngineQuota({ connection, active, desktopPage = false }: { conne
           {unreadTargets.length > 0 && <button type="button" className="secondary" disabled={readDisabled} onClick={() => void readUnread()}>{t("读取")}</button>}
         </div>}
       </section>}
-      {desktopPage && cards.length > 0 && <h4 className="quota-detail-title">{t("账号明细")}</h4>}
-      <div className="quota-list">{cards.map((card, cardIndex) => {
+      {desktopPage && cards.length > 0 && <h4 className="quota-detail-title">
+        <button type="button" aria-expanded={detailsOpen} aria-controls={listId} onClick={() => setDetailsOpen(open => !open)}>
+          <ChevronRight size={16} aria-hidden="true"/>{t("账号明细")}
+        </button>
+      </h4>}
+      <div className="quota-list" id={listId}>{(!desktopPage || detailsOpen) && cards.map((card, cardIndex) => {
         const scope = card.primary;
         const cardError = card.scopes.some(item => !!quota.errors[item.id]);
         // Gateway/window expiry (60s TTL or resets) marks a reading "待更新"; genuinely old (>= 30m), cached, or offline readings show "旧读数 · <age>".
@@ -388,7 +404,7 @@ export function EngineQuota({ connection, active, desktopPage = false }: { conne
           ? `${engines[card.engine]} · ${card.bots.map(bot => bot.label).join(", ")}`
           : `${scope.label} · ${engines[scope.engine]}`;
 
-        return <section className="quota-card" id={`quota-card-${cardIndex}`} key={card.key} aria-label={regionLabel} aria-busy={busy || undefined}>
+        return <section className="quota-card" id={`${listId}-${cardIndex}`} key={card.key} aria-label={regionLabel} aria-busy={busy || undefined}>
           <header className="quota-card-heading">
             <div className="quota-card-identity">
               <div className="quota-card-title-row">
