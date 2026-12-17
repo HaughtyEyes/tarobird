@@ -307,8 +307,6 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const conversationIdSet = useMemo(() => new Set(conversations.map(c => c.id)), [conversations]);
   // Opening uses the full cache (a ticket panel may open a hidden worker chat); lists and pickers use listedChats.
   const showTickets = useTicketConversationsVisible(), listedChats = useMemo(() => listedConversations(conversations), [conversations, showTickets]);
-  // Panes never own the device share inbox; the entry sits in the notice slots below.
-  const share = useShareInbox({ connection, conversations: listedChats, active: visible, enabled: !pane, hosts: shell?.shareHosts });
   const requestedSelected = pane?.conversationId ?? normalSelected;
   // A hidden ADHD pane retains state through a bounded flush. A different Host
   // or revoked/deleted identity loses authority immediately, without a grace period.
@@ -2453,6 +2451,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const forwardHosts = shell?.forwardHosts
     ? shell.forwardHosts({ conversations, activity, pins, globalPins, bots: navigationBots })
     : pane?.forwardHosts;
+  // Only the main workspace owns the native share inbox. Reuse the full paired directory, independent of list filters.
+  const share = useShareInbox({ connection, conversations: listedChats, active: visible, enabled: !pane, hosts: shell?.shareHosts, destinations: forwardHosts });
   const openCrossHostTarget = shell?.openForwardedConversation ?? pane?.openForwardedConversation;
   const forwardHostsRef = useRef(forwardHosts); forwardHostsRef.current = forwardHosts;
   const openCrossHostTargetRef = useRef(openCrossHostTarget); openCrossHostTargetRef.current = openCrossHostTarget;
