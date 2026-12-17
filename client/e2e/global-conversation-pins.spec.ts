@@ -7,7 +7,7 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { ConversationFolders } from "../../src/hub/conversation-folders.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
-import { mobileHome, openMobileHome, openMobileSearch, setListOption, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobileHome, openMobileSearch, expectListOption, setListOption, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { closeSettings, openSettings } from "./fixtures/settings.js";
 import { createServer } from "./fixtures/vite.js";
 import type { multipleHosts } from "./fixtures/multiple-hosts.js";
@@ -30,6 +30,28 @@ const rowCss = (hub: HubServer, id: string) => `[data-host-id="${hostKey(hub)}"]
 const phoneCss = (hub: HubServer, id: string) => `.mh-row[data-host-id="${hostKey(hub)}"][data-conversation-id="${id}"]`;
 const desktopRow = (page: Page, hub: HubServer, id: string) => sidebar(page).locator(rowCss(hub, id));
 const phoneRow = (page: Page, hub: HubServer, id: string) => mobileHome(page).locator(phoneCss(hub, id));
+
+// Selecting a layout updates React before the host registry finishes the
+// IndexedDB write. Check both persistence and restoration across a reload.
+async function reloadConversationLayout(page: Page) {
+  await expect.poll(() => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("tarocub-hosts-v1");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      const raw = await new Promise<string | undefined>((resolve, reject) => {
+        const read = db.transaction("meta").objectStore("meta").get("preferences");
+        read.onsuccess = () => resolve(read.result);
+        read.onerror = () => reject(read.error);
+      });
+      return raw && JSON.parse(raw).sidebarLayout;
+    } finally { db.close(); }
+  })).toBe("conversations");
+  await page.reload();
+  await expect(mode(page, "按对话")).toHaveAttribute("aria-pressed", "true");
+}
 
 async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await hub.profile.update({ name, revision: (await hub.profile.read()).revision });
@@ -216,14 +238,14 @@ test("one cross-host global section precedes every host and folder in combined, 
 
     await setListOption(page, "按主机分组", true);
     await expect(sidebar(page).locator(".host-heading")).toHaveCount(2);
-    await expectLayout(["A/same", "B/b_note"], { "A:unfiled": ["a_note"], "B:-": ["same"] });
+    await expectLayout(["A/same", "B/b_note"], { "A:unfiled": ["a_note"], "B:unfiled": ["same"] });
     await expect(region.locator(".host-source-badge")).toHaveCount(2);
     await page.screenshot({ path: info.outputPath("desktop-grouped.png") });
     const filter = sidebar(page).getByRole("combobox", { name: "筛选运行主机" });
     await filter.selectOption(hostKey(a));
     await expectLayout(["A/same"], { "A:unfiled": ["a_note"] });
     await filter.selectOption(hostKey(b));
-    await expectLayout(["B/b_note"], { "B:-": ["same"] });
+    await expectLayout(["B/b_note"], { "B:unfiled": ["same"] });
     await filter.selectOption("");
 
     await mode(page, "按 Bot").click();
@@ -248,7 +270,7 @@ test("one cross-host global section precedes every host and folder in combined, 
     await desktopAction(page, desktopRow(page, a, "same"), "取消全局置顶", true);
     await expectLayout(["B/b_note"], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:unfiled": ["same"] });
     await expect.soft(desktopRow(page, a, "same"), "keyboard focus follows the row back into its folder").toBeFocused();
-    await page.reload(); await expect(mode(page, "按对话")).toHaveAttribute("aria-pressed", "true");
+    await reloadConversationLayout(page);
     await expectLayout(["B/b_note"], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:unfiled": ["same"] });
 
     await page.setViewportSize({ width: 390, height: 844 }); await openMobileHome(page);
@@ -256,10 +278,10 @@ test("one cross-host global section precedes every host and folder in combined, 
     await expect(globalRegion(mobileHome(page))).toContainText("主机乙");
     await setListOption(page, "按主机分组", true);
     await expect(mobileHome(page).locator(".mh-folder-host-title")).toHaveCount(2);
-    await expectLayout(["B/b_note"], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:-": ["same"] }, true);
+    await expectLayout(["B/b_note"], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:unfiled": ["same"] }, true);
     await page.screenshot({ path: info.outputPath("phone-grouped.png"), animations: "disabled" });
     await phoneAction(page, phoneRow(page, b, "b_note"), "取消全局置顶");
-    await expectLayout([], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:-": ["same", "b_note"] }, true);
+    await expectLayout([], { "A:work": ["same"], "A:unfiled": ["a_note"], "B:unfiled": ["same", "b_note"] }, true);
   } finally { await page.close(); await a.close(); await b.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -291,16 +313,16 @@ test("a globally pinned topic leaves its parent without double-counted unread an
     await expect.poll(() => layout(page, H).then(value => ({ ...value, groups: {} }))).toEqual(placed(["H/" + release.id], {}));
 
     await mode(page, "按对话").click();
-    await expect.poll(() => layout(page, H)).toEqual(placed(["H/" + release.id], { "H:-": [parent.id, "other"] }));
+    await expect.poll(() => layout(page, H)).toEqual(placed(["H/" + release.id], { "H:unfiled": [parent.id, "other"] }));
     await expect(row(release.id).locator(".unread-badge")).toHaveText("2");
     await expect(row(parent.id).locator(".unread-badge")).toHaveText("1");
-    await page.reload(); await expect(mode(page, "按对话")).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => layout(page, H)).toEqual(placed(["H/" + release.id], { "H:-": [parent.id, "other"] }));
+    await reloadConversationLayout(page);
+    await expect.poll(() => layout(page, H)).toEqual(placed(["H/" + release.id], { "H:unfiled": [parent.id, "other"] }));
     await page.screenshot({ path: info.outputPath("desktop-topic-extracted.png") });
 
     await page.setViewportSize({ width: 390, height: 844 }); await openMobileHome(page);
     const extracted = phoneRow(page, hub, release.id);
-    await expect.poll(() => layout(page, H, true)).toEqual(placed(["H/" + release.id], { "H:-": [parent.id, "other"] }));
+    await expect.poll(() => layout(page, H, true)).toEqual(placed(["H/" + release.id], { "H:unfiled": [parent.id, "other"] }));
     await expect(extracted.locator(".mh-row-tag")).toHaveText("产品群");
     await expect(extracted.locator(".mh-badge")).toHaveText("2");
     await expect(phoneRow(page, hub, parent.id).locator(".mh-badge")).toHaveText("1");
@@ -562,4 +584,121 @@ test("desktop rail shortcuts keep the directory intact through mouse drag, scrol
     await expect(row).toBeVisible();
     await expect(rail.locator(".desktop-rail-shortcut")).toHaveCount(10);
   } finally { await hub.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("desktop rail Bot shortcuts locate the right live directory without opening a chat", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1200, height: 680 });
+  const root = await mkdtemp(path.join(os.tmpdir(), "desktop-bot-shortcuts-"));
+  const a = await HubServer.start({ stateDir: path.join(root, "a"), clientDir: path.resolve("dist") });
+  const b = await HubServer.start({ stateDir: path.join(root, "b"), origins: [a.url] });
+  try {
+    for (const hub of [a, b]) await bot(hub, "shared", "同名助手");
+    await bot(a, "other", "另一个助手");
+    await bot(b, "empty", "暂无对话助手", 0);
+    await direct(a, "shared", "甲的一号对话", 50, "shared");
+    await direct(a, "a2", "甲的二号对话", 40, "shared");
+    await direct(a, "untouched", "现有对话", 60, "other");
+    await direct(b, "shared", "乙的一号对话", 20, "shared");
+    // Put both shortcut targets below the fold, including when collapsed.
+    for (let i = 0; i < 12; i++) {
+      await bot(a, `more-${i}`, `其他助手 ${i}`);
+      await direct(a, `note-${i}`, `其他会话 ${i}`, 100 + i, `more-${i}`);
+    }
+    await pair(page, a, "主机甲");
+    await pair(page, b, "主机乙", true);
+    await mode(page, "按 Bot").click();
+    const tree = (hub: HubServer, id: string) => sidebar(page).locator(`[data-host-id="${hostKey(hub)}"] .bot-tree[data-bot-id="${id}"]`);
+    const rail = sidebar(page).locator(".desktop-rail-shortcuts");
+    const pinned = (hub: HubServer, name: "bot" | "conversation", id: string) =>
+      rail.locator(`[data-shortcut-host-id="${hostKey(hub)}"][data-shortcut-${name}-id="${id}"]`);
+    const mouseDrag = async (source: Locator, railDrop = true) => {
+      await source.scrollIntoViewIfNeeded();
+      await expect(source).toBeVisible();
+      const { x, y, width, height } = (await source.boundingBox())!;
+      const destination = (await rail.boundingBox())!;
+      const startX = x + width / 2, startY = y + height / 2;
+      await page.mouse.move(startX, startY);
+      await page.mouse.down();
+      await page.mouse.move(startX - 6, startY);
+      await expect(page.locator(".desktop-shortcut-drag-preview")).toBeVisible();
+      await page.mouse.move(railDrop ? destination.x + destination.width / 2 : startX,
+        railDrop ? destination.y + destination.height / 2 : startY, { steps: 5 });
+      await page.mouse.up();
+    };
+    const source = (hub: HubServer, id: string) => tree(hub, id).locator(".bot-identity [data-shortcut-drag-avatar]");
+    // Keep a conversation active on the same host, then do a canceled drag
+    // over a different Bot with zero chats. Its regular click would create one.
+    await desktopRow(page, b, "shared").click();
+    await mouseDrag(source(b, "empty"), false);
+    await expect(pinned(b, "bot", "empty")).toHaveCount(0);
+    await expect(desktopRow(page, b, "shared")).toHaveAttribute("aria-current", "page");
+    await mouseDrag(source(a, "shared"));
+    await mouseDrag(source(a, "shared"));
+    await mouseDrag(source(b, "shared"));
+    await mouseDrag(source(b, "empty"));
+    await expect(rail.locator("[data-shortcut-bot-id]")).toHaveCount(3);
+    await expect(tree(a, "shared")).toBeVisible();
+    await expect(tree(b, "empty").locator(".conversation-row")).toHaveCount(0);
+
+    const collapse = (hub: HubServer) => tree(hub, "shared").locator(".bot-tree-toggle");
+    await collapse(a).click();
+    await collapse(b).click();
+    await pinned(a, "bot", "shared").click();
+    await expect(collapse(a)).toHaveAttribute("aria-expanded", "true");
+    await expect(collapse(b)).toHaveAttribute("aria-expanded", "false");
+    await expect(tree(a, "shared").locator(".bot-identity")).toBeInViewport();
+    await expect(tree(a, "other")).toBeVisible();
+    await expect(tree(a, "shared").locator(".conversation-row")).toHaveCount(2);
+    await expect(desktopRow(page, a, "a2")).toBeInViewport({ ratio: .9 });
+
+    await mode(page, "按对话").click();
+    await mouseDrag(desktopRow(page, a, "shared").locator("[data-shortcut-drag-avatar]"));
+    await expect(pinned(a, "conversation", "shared")).toBeVisible();
+    const hostFilter = sidebar(page).getByRole("combobox", { name: "筛选运行主机" });
+    const search = sidebar(page).getByRole("textbox", { name: "查找会话或搜索消息" });
+    await hostFilter.selectOption(hostKey(a));
+    await search.fill("同名助手");
+    await pinned(a, "bot", "shared").click();
+    await expect(hostFilter).toHaveValue(hostKey(a));
+    await expect(search).toHaveValue("同名助手");
+    await search.fill("不会匹配");
+    await pinned(b, "bot", "shared").click();
+    await expect(mode(page, "按 Bot")).toHaveAttribute("aria-pressed", "true");
+    await expect(collapse(b)).toHaveAttribute("aria-expanded", "true");
+    await expect(hostFilter).toHaveValue("");
+    await expect(search).toHaveValue("");
+    await expect(tree(b, "shared").locator(".bot-identity")).toBeFocused();
+    await expect(desktopRow(page, b, "shared")).toBeInViewport({ ratio: .9 });
+    await expect(tree(a, "other")).toBeVisible();
+    await setListOption(page, "显示未连接 Bot", false);
+    await expect(tree(b, "empty")).toHaveCount(0);
+    await pinned(b, "bot", "empty").click();
+    await expect(tree(b, "empty").locator(".bot-identity")).toBeFocused();
+    await expect(tree(b, "empty").locator(".conversation-row")).toHaveCount(0);
+    await expectListOption(page, "显示未连接 Bot", false);
+
+    await setListOption(page, "显示未连接 Bot", true);
+    await pinned(a, "conversation", "shared").click();
+    await expect(pinned(a, "conversation", "shared")).toHaveAttribute("aria-current", "page");
+    await tree(a, "shared").getByRole("button", { name: "为 同名助手 新建对话" }).click();
+    const creation = page.getByRole("dialog", { name: "新建对话", exact: true });
+    await creation.getByRole("textbox", { name: "对话名称（可选）" }).fill("甲的三号对话");
+    await creation.getByRole("button", { name: "创建对话", exact: true }).click();
+    await expect(tree(a, "shared").locator(".conversation-row")).toHaveCount(3);
+    await page.reload();
+    await expect(rail.locator(".desktop-rail-shortcut")).toHaveCount(4);
+    await pinned(a, "bot", "shared").click();
+    await expect(tree(a, "shared").locator(".conversation-row")).toHaveCount(3);
+    await pinned(a, "bot", "shared").press("Shift+F10");
+    await page.getByRole("menu", { name: "Bot 操作" }).getByRole("menuitem", { name: "取消固定" }).press("Enter");
+    await expect(pinned(a, "bot", "shared")).toHaveCount(0);
+    await expect(pinned(a, "conversation", "shared")).toBeVisible();
+    await expect(pinned(b, "bot", "shared")).toBeVisible();
+    await expect(tree(a, "shared").locator(".conversation-row")).toHaveCount(3);
+  } finally {
+    await page.close();
+    await Promise.all([a.close(), b.close()]);
+    await rm(root, { recursive: true, force: true });
+  }
 });

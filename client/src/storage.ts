@@ -1,4 +1,4 @@
-import { isShortcutConversation, type SavedConversationShortcut } from "./desktop-conversation-shortcut-model.js";
+import { isShortcutConversation, type SavedConversationShortcut, type ShortcutKind } from "./desktop-conversation-shortcut-model.js";
 import { workbenchHostCopyLinkSchema, type WorkbenchHostCopyLink } from "../../src/client-protocol/workbench-host-copy.js";
 import { createDesignBackup, type DesignBackupContent } from "./workbench-design-backup.js";
 import { isRecordedVoiceFile, markRecordedVoiceFile } from "./voice-recording-marker.js";
@@ -218,7 +218,7 @@ function parseDesktopConversationShortcuts(raw: unknown): SavedConversationShort
   if (typeof raw !== "string") return [];
   try {
     const items: unknown = JSON.parse(raw);
-    return Array.isArray(items) ? items.filter(item => typeof item?.id === "string" && Number.isSafeInteger(item.addedAt)) : [];
+    return Array.isArray(items) ? items.filter(item => typeof item?.id === "string" && Number.isSafeInteger(item.addedAt) && (item.kind === undefined || item.kind === "conversation" || item.kind === "bot")) : [];
   } catch { return []; }
 }
 function parseRecentTabs(raw: unknown): Array<{ id: string; at: number }> {
@@ -1358,22 +1358,23 @@ export class ClientCache {
     if (!owner || draftOwner(owner as Identity) !== draftOwner(identity) || resetting || currentGeneration !== generation) return [];
     return parseDesktopConversationShortcuts(saved);
   }
-  async setDesktopConversationShortcut(identity: Identity, id: string, pinned: boolean): Promise<void> {
+  async setDesktopConversationShortcut(identity: Identity, id: string, pinned: boolean, kind: ShortcutKind = "conversation"): Promise<void> {
     const tx = await this.write(["settings", "conversations"]);
     const settings = tx.objectStore("settings"), conversations = tx.objectStore("conversations");
     const owner = await settings.get("identity") as Identity | undefined;
     if (!owner || draftOwner(owner) !== draftOwner(identity)) { await tx.done; throw new Error("host_cache_identity_mismatch"); }
     const saved = await settings.get("desktopConversationShortcuts");
     const shortcuts = parseDesktopConversationShortcuts(saved);
-    const exists = shortcuts.some(item => item.id === id);
+    const matches = (item: SavedConversationShortcut) => item.id === id && (item.kind ?? "conversation") === kind;
+    const exists = shortcuts.some(matches);
     if (pinned && !exists) {
-      const conversation = await conversations.get(id);
+      const conversation = kind === "conversation" ? await conversations.get(id) : undefined;
       const parent = conversation?.parentId ? await conversations.get(conversation.parentId) : undefined;
-      if (isShortcutConversation(conversation, parent)) {
-        await settings.put(JSON.stringify([...shortcuts, { id, addedAt: Date.now() }]), "desktopConversationShortcuts");
+      if (kind === "bot" || isShortcutConversation(conversation, parent)) {
+        await settings.put(JSON.stringify([...shortcuts, { id, addedAt: Date.now(), ...(kind === "bot" ? { kind } : {}) }]), "desktopConversationShortcuts");
       }
     } else if (!pinned && exists) {
-      await settings.put(JSON.stringify(shortcuts.filter(item => item.id !== id)), "desktopConversationShortcuts");
+      await settings.put(JSON.stringify(shortcuts.filter(item => !matches(item))), "desktopConversationShortcuts");
     }
     await tx.done;
     if (exists !== pinned) this.desktopConversationShortcutsChanged();

@@ -1,4 +1,4 @@
-import { AvatarProvider, ConversationAvatar } from "./Avatar.js";
+import { Avatar, AvatarProvider, ConversationAvatar } from "./Avatar.js";
 import { DesktopConversationShortcutsContext } from "./desktop-conversation-shortcuts.js";
 import { useConversationBulk } from './ConversationBulkSelection.js';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
@@ -150,9 +150,11 @@ export function FolderListOptions({ children, options, hosts, defaultConnection,
   const dragHint = activeDrag?.overRail ? { status: "valid", label: t("固定到侧边栏") }
     : activeDrag ? folderDropHint(activeDrag.target) : undefined;
   const dragHost = activeDrag?.avatarSize ? hosts.find(host => host.id === activeDrag.hostId) : undefined;
-  const dragConversation = dragHost?.conversations.find(item => item.id === activeDrag?.conversationId);
-  const dragAvatar = dragHost && dragConversation && <AvatarProvider connection={dragHost.connection} conversations={dragHost.conversations}>
-    <ConversationAvatar conversation={dragConversation} size={activeDrag?.avatarSize}/>
+  const dragConversation = dragHost?.conversations.find(item => item.id === activeDrag?.itemId);
+  const dragAvatar = dragHost && activeDrag && (activeDrag.kind === "bot" || dragConversation) && <AvatarProvider connection={dragHost.connection} conversations={dragHost.conversations}>
+    {activeDrag.kind === "bot"
+      ? <Avatar kind="bot" id={activeDrag.itemId} name={activeDrag.title} size={activeDrag.avatarSize}/>
+      : dragConversation && <ConversationAvatar conversation={dragConversation} size={activeDrag.avatarSize}/>}
   </AvatarProvider>;
   // Moving toward the rail starts over the source folder. Avoid flashing a
   // large folder card there, but retain the long-press folder affordance.

@@ -5,6 +5,7 @@ import { conversationFolderLookup } from "./conversation-folder-visibility.js";
 import { dragSelectLock } from "./drag-select-lock.js";
 import { addGlobalListener, subscribeMediaQuery } from "./global-event-hub.js";
 import { t } from "./i18n.js";
+import type { ShortcutKind } from "./desktop-conversation-shortcut-model.js";
 import type { ShortcutActions } from "./desktop-conversation-shortcuts.js";
 
 export const FOLDER_DRAG_HOLD_MS = 280;
@@ -37,9 +38,10 @@ export type FolderDropTarget = {
 };
 
 export type ActiveFolderDrag = {
+  kind: ShortcutKind;
   hostId: string;
   sourceHostName: string;
-  conversationId: string;
+  itemId: string;
   title: string;
   currentFolderId: string | null;
   target: FolderDropTarget | undefined;
@@ -207,6 +209,7 @@ export function folderDropHint(target: FolderDropTarget | undefined): { status: 
 }
 
 type PendingHold = {
+  kind: ShortcutKind;
   pointerId: number;
   startX: number;
   startY: number;
@@ -215,7 +218,7 @@ type PendingHold = {
   rowTop: number;
   row: HTMLElement;
   hostId: string;
-  conversationId: string;
+  itemId: string;
   buttonsReliable: boolean;
   connection: HubConnection;
   folderDrag: boolean;
@@ -224,12 +227,13 @@ type PendingHold = {
 };
 
 type ActiveSession = {
+  kind: ShortcutKind;
   pointerId: number;
   row: HTMLElement;
   scroller: HTMLElement | null;
   hostId: string;
   sourceHostName: string;
-  conversationId: string;
+  itemId: string;
   title: string;
   currentFolderId: string | null;
   initialX: number;
@@ -377,7 +381,7 @@ export function useConversationFolderDrag({
       a?.element === b?.element && a?.hostId === b?.hostId && a?.folderId === b?.folderId && a?.status === b?.status && a?.folderName === b?.folderName;
 
     const railTarget = (session: ActiveSession) => {
-      if (!session.shortcut || latest.current.shortcuts?.pinState(session.connection, session.conversationId) === undefined) return null;
+      if (!session.shortcut || latest.current.shortcuts?.pinState(session.connection, session.itemId, session.kind) === undefined) return null;
       const element = latest.current.shortcuts.dropTarget();
       if (!element?.isConnected || element.closest("[hidden],[inert]")) return null;
       const hit = document.elementFromPoint(session.x, session.y);
@@ -453,13 +457,13 @@ export function useConversationFolderDrag({
       if (!session.row.isConnected || !container.contains(session.row) || session.row.closest("[hidden],[inert]")) return undefined;
       const host = latest.current.hosts.find(item => item.id === session.hostId);
       if (!host || host.connection !== session.connection) return undefined;
-      const conversation = host.conversations.find(item => item.id === session.conversationId);
-      if (!conversation || conversation.archived) return undefined;
-      const folderValid = session.folderDrag && latest.current.folderDrag
+      const conversation = session.kind === "conversation" ? host.conversations.find(item => item.id === session.itemId) : undefined;
+      if (session.kind === "conversation" && (!conversation || conversation.archived)) return undefined;
+      const folderValid = conversation && session.folderDrag && latest.current.folderDrag
         && host.connection.state.status === "online" && host.connection.state.foldersAvailable
         && conversationFolderLookup(host.connection.state.conversationFolders)(conversation) === session.currentFolderId;
       const shortcutValid = session.shortcut && latest.current.shortcuts?.dropTarget()
-        && latest.current.shortcuts.pinState(host.connection, session.conversationId) !== undefined;
+        && latest.current.shortcuts.pinState(host.connection, session.itemId, session.kind) !== undefined;
       if (session.folderDrag ? !folderValid : !shortcutValid) return undefined;
       return host;
     };
@@ -526,20 +530,20 @@ export function useConversationFolderDrag({
       if (!held || active || savingRef.current || !latest.current.enabled) return;
       if (!isDesktopFolderDragViewport() || document.hidden || hasOpenModalDialog()) return;
       if (!held.row.isConnected || !container.contains(held.row) || held.row.closest("[hidden],[inert]")) return;
-      if (held.row.dataset.conversationId !== held.conversationId) return;
+      if (dragId(held.row, held.kind) !== held.itemId) return;
       if (Math.abs(held.row.getBoundingClientRect().top - held.rowTop) > FOLDER_DRAG_MOVE_CANCEL_PX) return;
 
       const host = latest.current.hosts.find(item => item.id === held.hostId);
       if (!host || host.connection !== held.connection) return;
-      const conversation = host.conversations.find(item => item.id === held.conversationId);
-      if (!conversation || conversation.archived) return;
-      const folderDrag = held.folderDrag && latest.current.folderDrag
+      const conversation = held.kind === "conversation" ? host.conversations.find(item => item.id === held.itemId && !item.archived) : undefined;
+      if (held.kind === "conversation" && !conversation) return;
+      const folderDrag = !!conversation && held.folderDrag && latest.current.folderDrag
         && host.connection.state.status === "online" && !!host.connection.state.foldersAvailable;
-      const rail = held.quickMouse && latest.current.shortcuts?.pinState(host.connection, conversation.id) !== undefined
+      const rail = held.quickMouse && latest.current.shortcuts?.pinState(host.connection, held.itemId, held.kind) !== undefined
         ? latest.current.shortcuts?.dropTarget() ?? null : null;
       if (!folderDrag && !rail) return;
 
-      const currentFolderId = conversationFolderLookup(host.connection.state.conversationFolders)(conversation);
+      const currentFolderId = conversation ? conversationFolderLookup(host.connection.state.conversationFolders)(conversation) : null;
       const showTempUnfiled = folderDrag && currentFolderId !== null && !hasVisibleUnfiledSection(container, host.id, latest.current.hosts);
       const scroller = findFolderScrollContainer(container, held.row);
 
@@ -549,8 +553,9 @@ export function useConversationFolderDrag({
         scroller,
         hostId: host.id,
         sourceHostName: host.name,
-        conversationId: conversation.id,
-        title: conversation.title,
+        kind: held.kind,
+        itemId: held.itemId,
+        title: conversation?.title ?? held.row.textContent?.trim() ?? held.itemId,
         currentFolderId,
         initialX: held.x,
         initialY: held.y,
@@ -592,7 +597,8 @@ export function useConversationFolderDrag({
       setActiveDrag({
         hostId: session.hostId,
         sourceHostName: session.sourceHostName,
-        conversationId: session.conversationId,
+        kind: session.kind,
+        itemId: session.itemId,
         title: session.title,
         currentFolderId: session.currentFolderId,
         target: session.target,
@@ -628,7 +634,7 @@ export function useConversationFolderDrag({
       void host.connection
         .changeConversationFolders({
           type: "move",
-          conversationId: session.conversationId,
+          conversationId: session.itemId,
           folderId: target.folderId,
         })
         .then(
@@ -652,6 +658,8 @@ export function useConversationFolderDrag({
         });
     };
 
+    const dragId = (row: HTMLElement, kind: ShortcutKind) => kind === "bot" ? row.dataset.shortcutDragBotId : row.dataset.conversationId;
+
     const onPointerDown = (event: PointerEvent) => {
       suppressClickPointer = undefined;
       suppressClickUntil = 0;
@@ -666,21 +674,22 @@ export function useConversationFolderDrag({
 
       const avatar = event.target.closest<HTMLElement>("[data-folder-drag-avatar],[data-shortcut-drag-avatar]");
       if (!avatar || !container.contains(avatar)) return;
-      const row = avatar.closest<HTMLElement>(".conversation-row[data-conversation-id]");
+      const row = avatar.closest<HTMLElement>(".conversation-row[data-conversation-id],.bot-identity[data-shortcut-drag-bot-id]");
       if (!row || !container.contains(row) || row.closest("[hidden],[inert]") || (row as HTMLButtonElement).disabled) return;
-      const conversationId = row.dataset.conversationId;
-      if (!conversationId) return;
+      const kind = row.dataset.shortcutDragBotId ? "bot" : "conversation";
+      const itemId = dragId(row, kind);
+      if (!itemId) return;
       const hostId = resolveElementHostId(row, latest.current.hosts);
       if (!hostId) return;
       const host = latest.current.hosts.find(item => item.id === hostId);
       if (!host) return;
-      const conversation = host.conversations.find(item => item.id === conversationId);
-      if (!conversation || conversation.archived) return;
-      const folderDrag = latest.current.folderDrag && avatar.hasAttribute("data-folder-drag-avatar")
+      const conversation = kind === "conversation" ? host.conversations.find(item => item.id === itemId && !item.archived) : undefined;
+      if (kind === "conversation" && !conversation) return;
+      const folderDrag = !!conversation && latest.current.folderDrag && avatar.hasAttribute("data-folder-drag-avatar")
         && !conversation.parentId && host.connection.state.status === "online" && !!host.connection.state.foldersAvailable;
       const shortcut = latest.current.shortcuts;
       const quickMouse = event.pointerType === "mouse" && !!shortcut
-        && (folderDrag || !!shortcut.dropTarget() && shortcut.pinState(host.connection, conversation.id) !== undefined);
+        && (folderDrag || !!shortcut.dropTarget() && shortcut.pinState(host.connection, itemId, kind) !== undefined);
       if (!folderDrag && !quickMouse) return;
 
       pending = {
@@ -692,7 +701,8 @@ export function useConversationFolderDrag({
         rowTop: row.getBoundingClientRect().top,
         row,
         hostId: host.id,
-        conversationId: conversation.id,
+        kind,
+        itemId,
         buttonsReliable: !!(event.buttons & 1),
         connection: host.connection,
         folderDrag,
@@ -764,7 +774,7 @@ export function useConversationFolderDrag({
         : undefined;
       stopActive(event.type === "pointerup" ? "commit" : "cancel");
       if (pinShortcut) {
-        void pinShortcut.setPinned(session.connection, session.conversationId, true).catch(() => {
+        void pinShortcut.setPinned(session.connection, session.itemId, true, session.kind).catch(() => {
           if (aliveRef.current) setError(t("无法保存固定对话，请重试。"));
         });
       } else if (shouldCommit) commitDrop(session, finalTarget);

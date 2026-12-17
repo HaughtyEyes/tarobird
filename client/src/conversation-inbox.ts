@@ -30,10 +30,11 @@ export function retainsOfflineNavigation(connection: HubConnection): boolean {
 /** A view-only filter. Brief link loss retains last-known visible Bots, without
  * changing their offline status or treating cached presence as reachability.
  * Keep groups/topics and memberless history; never mutate the canonical cache. */
-export function navigationItems(host: Pick<InboxHost, 'connection' | 'bots' | 'conversations' | 'viewingHistory'> & { activity?: InboxHost['activity'] }, showDisconnectedBots = false, retained?: ReadonlySet<string>) {
+export function navigationItems(host: Pick<InboxHost, 'connection' | 'bots' | 'conversations' | 'viewingHistory'> & { activity?: InboxHost['activity'] }, showDisconnectedBots = false, retained?: ReadonlySet<string>, revealedBotId?: string) {
   const conversations = listedConversations(host.conversations, host.activity);
   if (showDisconnectedBots || host.viewingHistory) return { bots: host.bots, conversations };
-  const bots = host.connection.state.status === 'online' || retainsOfflineNavigation(host.connection) ? host.bots.filter(bot => !!bot.online) : [];
+  const online = host.connection.state.status === 'online' || retainsOfflineNavigation(host.connection);
+  const bots = host.bots.filter(bot => bot.id === revealedBotId || online && !!bot.online);
   const connected = new Set(bots.map(bot => bot.id));
   return {
     bots,

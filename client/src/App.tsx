@@ -22,7 +22,7 @@ import { ConnectionNotice } from "./ConnectionNotice.js";
 import { RELAY_CERT_ALERT_CONVERSATION_ID } from "../../src/client-protocol/relay-cert-alerts.js";
 import { RelayCertBanner } from "./RelayCertBanner.js";
 import { routeDiagnosisMessage } from "./route-diagnostics.js";
-import { conversationPendingQuestionTotal, conversationUnreadTotal, isUnreadSelectionTarget, sidebarWorkingTotal, type InboxFilter } from './conversation-unread.js';
+import { conversationPendingQuestionTotal, conversationUnreadTotal, isUnreadSelectionTarget, sidebarWorkingTotal, filterUnreadHostItems, type InboxFilter } from './conversation-unread.js';
 import { WidgetComposeProvider, widgetComposeText, appendWidgetDraft } from "./widget-compose.js";
 import { useWidgetStateSelection } from "./use-widget-state-selection.js";
 import { useClaudeSendChoice } from "./use-claude-send-choice.js";
@@ -53,7 +53,7 @@ import { TeamworkEntryBadge, TeamworkFlowGlyph } from "./teamwork/TeamworkEntryI
 import { useDesktopRail } from "./use-desktop-rail.js";
 import { DesktopNavRail } from "./DesktopNavRail.js";
 import { DesktopConversationShortcutList } from "./DesktopConversationShortcutList.js";
-import { DesktopConversationShortcutsContext, useDesktopConversationShortcuts } from "./desktop-conversation-shortcuts.js";
+import { DesktopConversationShortcutsContext, useDesktopConversationShortcuts, botConversationsPassFilter, type BotShortcutReveal, type BotShortcutTarget } from "./desktop-conversation-shortcuts.js";
 import { DesktopViewTitleMenu } from "./DesktopViewTitleMenu.js";
 import { DesktopUpdateSidebarStatus } from "./DesktopUpdates.js";
 import { isDesktopDevice, normalizeDesktopLayout } from "./desktop-layout.js";
@@ -2984,10 +2984,49 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const railCollapsed = modernDesktop && preferences.desktopRailCollapsed === true;
   const railShortcutDropTarget = useRef<HTMLDivElement>(null);
   const railShortcutEnabled = modernDesktop && visible && !sidebarEffectivelyCollapsed;
-  const railShortcuts = useDesktopConversationShortcuts(railShortcutEnabled,
-    !railShortcutEnabled ? [] : shell?.desktopShortcutHosts?.({ conversations, activity, pins, bots: navigationBots })
-      ?? [{ id: "local", name: hostName, connection, conversations, activity, bots: navigationBots, open: selectStandaloneChat }]);
+  const shortcutHosts = !railShortcutEnabled ? [] : shell?.desktopShortcutHosts?.({ conversations, activity, pins, bots: navigationBots })
+    ?? [{ id: "local", name: hostName, connection, conversations, activity, bots: navigationBots, globalPins, open: selectStandaloneChat }];
+  const railShortcuts = useDesktopConversationShortcuts(railShortcutEnabled, shortcutHosts);
+  const [standaloneBotReveal, setStandaloneBotReveal] = useState<BotShortcutReveal>();
+  const [standaloneRevealedBot, setStandaloneRevealedBot] = useState<BotShortcutTarget>();
+  const desktopBotReveal = shell ? shell.desktopBotReveal : standaloneBotReveal;
+  useEffect(() => {
+    if (preferences.sidebarLayout !== "bots" || preferences.sidebarOverview) setStandaloneRevealedBot(undefined);
+  }, [preferences.sidebarLayout, preferences.sidebarOverview]);
+  useLayoutEffect(() => {
+    if (!desktopBotReveal || !visible || !findQuery.trim()) return;
+    const host = shortcutHosts.find(host => host.connection === desktopBotReveal.connection);
+    if (host) {
+      const matches = new Set(conversationsMatching(host.conversations, host.bots, findQuery, host.name).map(chat => chat.id));
+      if (botConversationsPassFilter(desktopBotReveal.id, host.conversations, host.globalPins, chat => matches.has(chat.id))) return;
+    }
+    setFindText("");
+    setFindQuery("");
+  }, [desktopBotReveal, visible]);
+  const revealDesktopBot = (target: BotShortcutTarget) => {
+    if (shell?.revealDesktopBot) {
+      shell.revealDesktopBot(target);
+      return;
+    }
+    const bot = navigationBots.find(bot => bot.id === target.id);
+    if (target.connection !== connection || !bot || bot.deletedAt) return;
+    const reveal: BotShortcutReveal = {
+      ...target,
+      located: () => setStandaloneBotReveal(current => current === reveal ? undefined : current),
+    };
+    setStandaloneBotReveal(reveal);
+    setStandaloneRevealedBot(target);
+    if (localInboxFilter) {
+      const match = filterUnreadHostItems(conversations, activity, globalPins, localRetainedOpen, localInboxFilter);
+      if (!botConversationsPassFilter(target.id, conversations, globalPins, chat => match.matchingIds.has(chat.id))) {
+        changeLocalInboxFilter(undefined);
+      }
+    }
+    setLocalPreferences(old => ({ ...old, sidebarLayout: "bots", sidebarOverview: false }));
+  };
   const railShortcutActions = railShortcutEnabled ? {
+    reveal: desktopBotReveal,
+    revealedBot: shell ? shell.revealedDesktopBot : standaloneRevealedBot,
     pinState: railShortcuts.pinState,
     setPinned: railShortcuts.setPinned,
     dropTarget: () => railCollapsed ? null : railShortcutDropTarget.current,
@@ -3134,7 +3173,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       shortcuts={<DesktopConversationShortcutList shortcuts={railShortcuts.shortcuts} currentHostId={shell?.host.id ?? "local"}
         currentConversationId={usageOverviewOpen ? "" : selected} showHostName={!!shell?.multiHost}
         dropTarget={railShortcutDropTarget} collapsed={railCollapsed} inboxAvatars={preferences.sidebarLayout !== "bots"}
-        unpin={item => railShortcuts.setPinned(item.host.connection, item.conversation.id, false).catch(err => {
+        revealBot={revealDesktopBot}
+        unpin={item => railShortcuts.setPinned(item.host.connection, item.id, false, item.kind).catch(err => {
           setError(t("无法保存固定对话，请重试。"));
           throw err;
         })}/>}

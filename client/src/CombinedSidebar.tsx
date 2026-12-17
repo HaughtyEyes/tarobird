@@ -12,10 +12,11 @@ import { t } from "./i18n.js";
 
 /** Only presentation is combined. Every rendered item keeps its host's
  * connection, avatars and action handlers, including when IDs coincide. */
-export function CombinedSidebar({ hosts, layout, showDisconnectedBots = false, filtered = false, inboxFilter, retainedOpen, leadingSection, retained, render }: {
+export function CombinedSidebar({ hosts, layout, revealedBot, showDisconnectedBots = false, filtered = false, inboxFilter, retainedOpen, leadingSection, retained, render }: {
   hosts: InboxHost[];
   layout: SidebarLayout;
   showDisconnectedBots?: boolean;
+  revealedBot?: import("./desktop-conversation-shortcuts.js").BotShortcutTarget;
   filtered?: boolean;
   inboxFilter?: InboxFilter;
   retainedOpen?: { hostId: string; conversationId: string };
@@ -33,7 +34,7 @@ export function CombinedSidebar({ hosts, layout, showDisconnectedBots = false, f
       ? filterUnreadHostItems(host.conversations, host.activity, host.globalPins, retainedOpen?.hostId === host.id ? retainedOpen.conversationId : undefined, inboxFilter)
       : undefined;
     if (match) matchByHost.set(host.id, match);
-    return { ...host, ...navigationItems(match ? { ...host, conversations: match.conversations } : host, showDisconnectedBots, retained?.(host.id)) };
+    return { ...host, ...navigationItems(match ? { ...host, conversations: match.conversations } : host, showDisconnectedBots, retained?.(host.id), revealedBot?.connection === host.connection ? revealedBot.id : undefined) };
   });
   const visibleHosts = hosts.map((host, i) => ({ ...host, conversations: listed[i]!.conversations }));
   const hiddenBots = listed.some((host, i) => host.bots.length < hosts[i]!.bots.length);
