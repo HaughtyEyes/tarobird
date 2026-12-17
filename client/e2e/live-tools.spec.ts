@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { mobileChatAction, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
@@ -66,7 +67,7 @@ child.on('exit', (code) => process.exit(code ?? 1));
     await pair(page);
     await clickAppAction(page, "新建 Bot", page.getByRole("button", { name: "新建 Bot", exact: true }));
     await page.getByLabel("Bot 名称", { exact: true }).fill("真实工具验收助手");
-    await page.getByLabel("引擎", { exact: true }).selectOption(engine);
+    await newBotEngine(page).selectOption(engine);
     await page.getByLabel("模型", { exact: true }).selectOption(model);
     await page.getByLabel("推理强度（effort）").selectOption("low");
     await page.getByText("高级设置", { exact: true }).click(); await page.getByLabel("工作区（可选）", { exact: true }).fill(workspace);

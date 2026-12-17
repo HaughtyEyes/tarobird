@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { archiveAcceptanceThreads } from "../../tests/helpers/codex-acceptance.js";
@@ -50,7 +51,7 @@ child.on('error', () => process.exit(1)); child.on('exit', (code) => process.exi
     await pair(page);
     await clickAppAction(page, "新建 Bot", page.getByRole("button", { name: "新建 Bot", exact: true }));
     await page.getByLabel("Bot 名称", { exact: true }).fill("Codex 异步提问验收");
-    await page.getByLabel("引擎", { exact: true }).selectOption("codex");
+    await newBotEngine(page).selectOption("codex");
     await page.getByLabel("模型", { exact: true }).selectOption("gpt-6-astra");
     await page.getByLabel("推理强度（effort）").selectOption("low");
     await page.getByText("高级设置", { exact: true }).click(); await page.getByLabel("工作区（可选）", { exact: true }).fill(workspace);

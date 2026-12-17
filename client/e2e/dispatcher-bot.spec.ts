@@ -31,21 +31,25 @@ async function expectStar(wrapper: Locator) {
 
 test("create a dispatcher Bot from New Bot; it gets a star and supports multiple conversations", async ({ page }) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "dispatcher-create-")), missing = path.join(root, "missing-cli");
-  const hub = await HubServer.start({ stateDir: root, clientDir: clientDir(), managedBots: { entrypoint: path.resolve("../tests/fixtures/managed-bot-worker.mjs"), env: { ...process.env, CODEX_EXECUTABLE: process.execPath, CLAUDE_EXECUTABLE: process.execPath, KIMI_EXECUTABLE: missing, DSH_EXECUTABLE: missing, ANTIGRAVITY_EXECUTABLE: missing } } });
+  const hub = await HubServer.start({ stateDir: root, clientDir: clientDir(), managedBots: { entrypoint: path.resolve("../tests/fixtures/managed-bot-worker.mjs"), env: { ...process.env, CODEX_EXECUTABLE: process.execPath, CLAUDE_EXECUTABLE: process.execPath, KIMI_EXECUTABLE: missing, DSH_EXECUTABLE: missing, ANTIGRAVITY_EXECUTABLE: missing, OPENCODE_EXECUTABLE: missing, OMP_EXECUTABLE: missing, PI_EXECUTABLE: missing } } });
   try {
     await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('alpha','研究助手','fixture'),('beta','写作助手','fixture')");
     await pair(page, hub); await waitForClientOnline(page);
     await clickAppAction(page, "新建 Bot");
     const dialog = page.getByRole("dialog", { name: "新建 Bot", exact: true });
     await dialog.getByLabel("Bot 名称", { exact: true }).fill("调度员");
-    await expect(dialog.getByText("只能在创建时选择", { exact: false })).toBeVisible();
-    await expect(dialog.getByRole("checkbox", { name: "作为幕僚长", exact: true })).toHaveAccessibleDescription(/刚开始建议先建普通 Bot，这里不勾选。/);
+    const chief = dialog.getByRole("checkbox", { name: "作为幕僚长", exact: true });
+    const desktop = (page.viewportSize()?.width ?? 0) > 760;
+    const adviceText = desktop ? "首次使用建议不勾选。" : "刚开始建议先建普通 Bot，这里不勾选。";
+    await expect(dialog.getByText(desktop ? "仅创建时可选" : "只能在创建时选择", { exact: false })).toBeVisible();
+    await expect(chief).not.toBeChecked();
+    await expect(chief).toHaveAccessibleDescription(new RegExp(adviceText));
     const advice = dialog.locator(".new-bot-role-advice");
-    await expect(advice).toHaveText("刚开始建议先建普通 Bot，这里不勾选。");
+    await expect(advice).toHaveText(adviceText);
     const [adviceStyle, hintColor] = await Promise.all([advice.evaluate(node => { const style = getComputedStyle(node); return { weight: Number(style.fontWeight), color: style.color, display: style.display }; }), advice.evaluate(node => getComputedStyle(node.parentElement!).color)]);
-    expect(adviceStyle.weight).toBeGreaterThanOrEqual(600); expect(adviceStyle.display).toBe("block"); expect(adviceStyle.color).not.toBe(hintColor);
+    expect(adviceStyle.weight).toBeGreaterThanOrEqual(600); expect(adviceStyle.display).toBe(desktop ? "inline" : "block"); expect(adviceStyle.color).not.toBe(hintColor);
     await expect(dialog.getByText("幕僚长设置", { exact: true })).toHaveCount(0);
-    await dialog.getByRole("checkbox", { name: "作为幕僚长", exact: true }).check();
+    await chief.check();
     await expect(dialog.getByText("上面的引擎、模型和推理强度是它自己思考用的；派出去的每张工单可以各自选择。", { exact: true })).toBeVisible();
     // Collapsed by default; every ordinary Bot is allowed until one is unticked.
     const settings = dialog.locator("details").filter({ has: page.getByText("幕僚长设置", { exact: true }) });

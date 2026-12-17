@@ -99,9 +99,9 @@ test('one approved device discovers three real TLS Hubs, keeps keys and messages
     await expect.poll(async()=> (await b.store.snapshot('owner','same_chat')).messages.some(m=>m.authorType==='user')).toBe(true);
     for(const other of [a,c]) expect((await other.store.snapshot('owner','same_chat')).messages.some(m=>m.authorType==='user')).toBe(false);
     await clickAppAction(page,'新建 Bot');
-    const chooser=page.getByRole('dialog',{name:'选择运行主机',exact:true});
+    const chooser=page.getByRole('dialog',{name:'新建 Bot',exact:true}).locator('.creation-host-rail');
     await chooser.getByRole('button',{name:/主机三/}).click();
-    await expect(page.getByRole('dialog',{name:'新建 Bot',exact:true})).toContainText('运行于 主机三');
+    await expect(chooser.getByRole('button',{name:/主机三/})).toHaveAttribute('aria-pressed','true');
     await page.keyboard.press('Escape');
     await page.screenshot({path:info.outputPath('three-host-network.png')});
     await page.reload();
@@ -428,7 +428,7 @@ test('a phone first paired to C keeps A/B and its drafts after C leaves, then ex
     await expect(visible(page).locator('.message-blocks').filter({ hasText: 'C 退出后仍能收到 A 的回复' })).toBeVisible();
     for (const name of ['主机 A', '主机 B']) {
       await clickAppAction(page, '新建 Bot');
-      const chooser = page.getByRole('dialog', { name: '选择运行主机', exact: true });
+      const chooser = page.getByRole('dialog', { name: '新建 Bot', exact: true }).locator('.creation-host-rail');
       await expect(chooser.getByRole('button', { name: /主机 C/ })).toHaveCount(0);
       await chooser.getByRole('button', { name: new RegExp(name) }).click();
       const creation = page.getByRole('dialog', { name: '新建 Bot', exact: true });

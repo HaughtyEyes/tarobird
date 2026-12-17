@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
@@ -38,7 +39,7 @@ test("real DeepSeek chooses native batch delivery for ten images and a PDF with 
     await pair(page);
     await clickAppAction(page, "新建 Bot", page.getByRole("button", { name: "新建 Bot", exact: true }));
     await page.getByLabel("Bot 名称", { exact: true }).fill("原生图集验收");
-    await page.getByLabel("引擎", { exact: true }).selectOption("deepseek");
+    await newBotEngine(page).selectOption("deepseek");
     await page.getByLabel("推理强度（effort）").selectOption("low");
     await page.getByText("高级设置", { exact: true }).click(); await page.getByLabel("工作区（可选）", { exact: true }).fill(workspace);
     await page.getByRole("button", { name: "创建 Bot", exact: true }).click();

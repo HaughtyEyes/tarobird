@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { test, expect } from "@playwright/test";
 import path from "node:path";
 import { blocksText } from "../../src/client-protocol/index.js";
@@ -18,7 +19,7 @@ for (const choice of ["skip", "configure", "configure-delayed"] as const) test(`
     await waitForClientOnline(page);
     await clickAppAction(page, "新建 Bot");
     await page.getByLabel("Bot 名称", { exact: true }).fill("本机助手");
-    await page.getByLabel("引擎", { exact: true }).selectOption("codex");
+    await newBotEngine(page).selectOption("codex");
     await page.getByRole("button", { name: "创建 Bot", exact: true }).click();
     const card = page.locator(".bot-created .integration-recommendations");
     await expect(card).toBeVisible();

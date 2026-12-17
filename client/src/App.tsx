@@ -403,7 +403,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const [menu, setMenu] = useState<"create" | "workspace" | "chat" | "recipients">();
   const closeMenu = () => setMenu(undefined), toggleMenu = (kind: NonNullable<typeof menu>) => setMenu((open) => open === kind ? undefined : kind);
   const menuId = useId(), createTrigger = useRef<HTMLButtonElement>(null), workspaceTrigger = useRef<HTMLButtonElement>(null), recipientTrigger = useRef<HTMLButtonElement>(null);
-  const chatVisible = visible && (!phone || !sidebar) && !usageOverviewOpen; const [scheduledTasks, setScheduledTasks] = useState<"create" | "list">(); const [newBot, setNewBot] = useState(false); const [newChat, setNewChat] = useState<ConversationCreation>();
+  const chatVisible = visible && (!phone || !sidebar) && !usageOverviewOpen; const [scheduledTasks, setScheduledTasks] = useState<"create" | "list">(); const [newBot, setNewBot] = useState(false); const [newChat, showNewChat] = useState<ConversationCreation>();
+  const setNewChat = (request: ConversationCreation | undefined) => {
+    if (request?.kind === "direct" && shell?.createDirect) shell.createDirect(request.botId);
+    else showNewChat(request);
+  };
   const { messages, deletedClientMsgIds, readRevision: historyRevision, ready: messagesReady, failed: messageReadFailed, retry: retryMessageRead } = useConversationMessages(connection, selected, chatVisible, true);
   const [individualMessageRecords, setIndividualMessageRecords] = useState(false);
   const backgroundGroups = useMemo(() => groupBackgroundTasks(messages, state.runGroupsAvailable !== false && !individualMessageRecords), [messages, state.runGroupsAvailable, individualMessageRecords]);
@@ -1169,6 +1173,10 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     else if (action.kind === "archive-selection") { const next = selectionAfterArchive(selected, action.conversationIds ?? [], conversations, navigationItems({ connection, bots: state.bots, conversations }, preferences.showDisconnectedBots).conversations, activity); if (next !== undefined) { setSelected(next); if (!pane) shell?.selection(next); setFocusTarget(undefined); closeSearch(); } }
     else if (action.kind === "connection-settings") { setSettingsSection("connection"); setSettings(true); }
     else if (action.kind === "app-settings") { setSettingsFromMenu(false); setSettingsSection("general"); setSettings(true); }
+    else if (action.kind === "bot-capabilities" && action.integrations) {
+      const { bot, features } = action.integrations;
+      setCapabilityHelp({ bot, request: { botId: bot.id, kind: "integrations", features } });
+    }
     else if (action.kind === "bot-capabilities" && action.botId) { setDetailBot(action.botId); setCapabilities(true); }
     else if (action.kind === "bot-operations" && action.botId) { const bot = state.bots.find(bot => bot.id === action.botId); if (bot) { setOperationBot({ botId: bot.id, name: labels.get(bot.id) ?? bot.name, view: "dashboard" }); setOperations(true); } }
     else if (action.kind === "bot-settings" && action.botId) { setSidebar(true); setMobileTab("bots"); showBotSettings([action.botId], null); }

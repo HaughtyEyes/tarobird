@@ -1,0 +1,94 @@
+/* Only the desktop host picker uses two independent scroll areas. */
+dialog.creation-dialog.new-chat-panel.has-creation-rail[open] {
+  width: min(754px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+dialog.has-creation-rail > header {
+  flex: none;
+  margin: 0;
+  padding: 19px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.creation-columns {
+  display: grid;
+  grid-template-columns: min(200px, 27%) minmax(0, 1fr);
+  min-height: 0;
+}
+.creation-dialog .creation-host-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 20px 12px 16px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.creation-host-rail > legend {
+  float: left;
+  padding: 0 10px 4px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--text);
+}
+.creation-host-list { display: grid; gap: 5px; }
+.creation-host-rail button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  min-height: 54px;
+  padding: 9px 11px;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--text);
+  background: transparent;
+}
+.creation-host-rail button > svg { flex: none; }
+.creation-host-rail button > span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.creation-host-rail button strong { font-weight: 550; }
+.creation-host-rail button small { font-size: 12px; color: var(--grey); }
+.creation-host-rail button[aria-pressed=true] { background: var(--surface-alt); border-color: var(--border); }
+.creation-host-rail button:enabled:hover { background: var(--surface-alt); }
+.creation-auto-host { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
+.creation-auto-host button { min-height: 44px; color: var(--muted); overflow-wrap: anywhere; }
+.creation-content {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 17px 24px 20px;
+}
+.has-creation-rail .new-bot-form .new-bot-block + .new-bot-block { margin-top: 16px; }
+.has-creation-rail .new-bot-block > * + * { margin-top: 9px; }
+.has-creation-rail .new-bot-lead { display: none; }
+@media (max-width: 680px) {
+  .creation-columns { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  .creation-dialog .creation-host-rail { padding: 8px; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  .creation-host-list { display: flex; }
+  .creation-host-rail > legend { position: absolute; clip-path: inset(50%); }
+  .creation-host-rail button { width: max-content; max-width: 172px; }
+  .creation-auto-host { margin: 0; border: 0; padding: 0; }
+  .creation-content { padding: 14px 16px; }
+}
+/* A dragged desktop window may narrow while a draft is open. Keep the draft
+   mounted and return to the same flush edges as the compact sheet. */
+@media (max-width: 760px) {
+  dialog.creation-dialog.new-chat-panel.has-creation-rail[open] { width: 100%; max-width: 100%; max-height: 90dvh; }
+}

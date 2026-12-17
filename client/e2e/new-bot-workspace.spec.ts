@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -104,7 +105,7 @@ for (const width of [1360, 320]) {
 
       await pair(page, hub, phone);
       const dialog = await openNewBot(page, phone);
-      await expect(dialog.getByLabel("引擎", { exact: true })).toHaveValue("codex");
+      await newBotEngine(dialog).expectValue("codex");
 
       // 1. Default private workspace is selected initially; saved and other Bots' workspaces are one-tap choices.
       const defaultChip = dialog.getByRole("button", { name: "Bot 自带工作区", exact: true });
@@ -120,7 +121,7 @@ for (const width of [1360, 320]) {
       await expect(botChip).toHaveAttribute("aria-pressed", "true");
       await expect(dialog.locator(".new-bot-shared-workspace")).toContainText("Codex Bot 也在使用这个工作区；同时改同一批文件可能互相覆盖。");
       await dialog.getByLabel("Bot 名称", { exact: true }).fill("DeepSeek Shared");
-      await dialog.getByLabel("引擎", { exact: true }).selectOption("deepseek");
+      await newBotEngine(dialog).selectOption("deepseek");
       await expect(dialog.getByRole("button", { name: "创建 Bot", exact: true })).toBeEnabled();
 
       // A manually typed alias identifies the same workspace before browsing.

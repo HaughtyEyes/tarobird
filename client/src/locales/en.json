@@ -1,4 +1,12 @@
 {
+  "运行主机": "Host",
+  "搜索 Bot 名称或模型": "Search by Bot name or model",
+  "共 {0} 个": "{0} total",
+  "找到 {0} 个": "{0} found",
+  "已选 Bot 不在搜索结果中。请清除搜索或选择其他 Bot。": "The selected Bot is hidden. Clear the search or choose another Bot.",
+  "添加其他 CLI": "Add another CLI",
+  "拆分任务并调用本机 CLI。仅创建时可选，{0}": "Delegates tasks to local CLIs. You can only choose this when creating a Bot. {0}",
+  "首次使用建议不勾选。": "Leave this unchecked the first time.",
   "全网 Bot 互通": "Network-wide Bot messaging",
   "本机现有和新建的普通 Bot 可互看直聊名称、互发任务和文件，也能与同一私有网络中允许互通的主机协作。关闭后，本机恢复单独授权。": "Current and future regular Bots on this host can list direct chat names and exchange tasks and files with each other and with consenting hosts on the same private network. Turn off to use this host’s manual permissions.",
   "全网互通已开启": "Network-wide messaging on",
