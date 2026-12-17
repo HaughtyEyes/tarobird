@@ -87,8 +87,11 @@ it("keeps the full widget recipe on demand for native tools and out of unrelated
 
 it("minimal widget facts are shared without changing frozen tool definitions", async () => {
   const recipe = appCapabilityInstructions('widgets');
-  // Only facts needed for a widget that runs: publication, runtime limits, theme variables and contracts.
-  for (const fact of ['Only tool-call fences execute', '128 KiB', 'run in a Worker against a virtual DOM', 'has no network: nothing external loads', 'fetch, XMLHttpRequest, EventSource and WebSocket are blocked', '2,048 elements', 'tarobot.state.set', 'tarobot.prompt.compose', 'returns true only if inserted', "tarobot:theme", '--cat-1 to --cat-8', 'up to 720 px', 'SVG paints black unless given a fill', 'gets a light canvas (dark if', 'Report schema']) expect(recipe).toContain(fact);
+  // Only facts needed for a widget that runs: publication, runtime limits, theme behaviour and contracts.
+  for (const fact of ['Only tool-call fences execute', '128 KiB', 'run in a Worker against a virtual DOM', 'has no network: nothing external loads', 'fetch, XMLHttpRequest, EventSource and WebSocket are blocked', '2,048 elements', 'tarobot.state.set', 'tarobot.prompt.compose', 'returns true only if inserted', "tarobot:theme", 'light-dark()', 'prefers-color-scheme', 'up to 720 px', 'SVG paints black unless given a fill', 'gets a light canvas (dark if', 'Report schema']) expect(recipe).toContain(fact);
+  // Keep the built-in palette available to existing widgets without suggesting it to authors.
+  expect(recipe).toContain('Choose the visual style and colours freely to suit the content.');
+  expect(recipe).not.toMatch(/--(?:cat-|accent\b|card\b|primary-bg\b|surface\b)/);
   // Style, layout, colour, interaction and usage advice is left to the author.
   for (const retired of ['Use an interactive widget when', 'Start with at most one short factual conclusion', 'Use colour generously', 'Never put text on a solid', 'Interaction recipes', 'Round percentages', 'Honor reduced motion', 'Derive totals', 'Reserve saturated color', 'Avoid repeated titles']) expect(recipe).not.toContain(retired);
   const sum = widgetGuidance.length + reportCompatibilityGuidance.length;
