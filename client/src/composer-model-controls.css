@@ -30,6 +30,12 @@
   --picker-ink:var(--data-accent,var(--accent));
   --picker-fill:color-mix(in srgb,var(--picker-ink) 86%,var(--text));
 }
+/* A warm catalog can arrive in one frame. Delay only the loading notice,
+   never the actual choices or an error. */
+.desktop-menu.desktop-menu-floating.composer-settings-menu.is-reading-catalog{
+  animation:composer-catalog-notice 0s linear var(--t-fast,120ms) backwards;
+}
+@keyframes composer-catalog-notice{from{visibility:hidden}}
 .composer-picker-heading,.composer-picker-heading strong,.effort-heading,.effort-options{display:flex;align-items:center;justify-content:space-between}
 .composer-picker-heading{padding:7px 10px 6px;color:var(--muted);font-size:11.5px}
 .composer-picker-heading strong{color:var(--text);font-size:13px;font-weight:600;gap:6px}

@@ -7,7 +7,7 @@ import type { Bot, HubConnection } from "./connection.js";
 import { DesktopMenu, DesktopMenuPortalContext } from "./DesktopMenu.js";
 import { useModelPickerCatalog, type PreparedConversationCatalog } from "./use-model-picker-catalog.js";
 import { modelSettingsErrorText } from "./ModelControl.js";
-import { botEffortLabel, conversationModelChoice, modelOptionLabel, modelOptions, selectedModelOption, selectedModelEffort, selectModel, selectModelEffort } from "./model-selection.js";
+import { botEffortLabel, conversationModelChoice, modelEffortPreset, modelOptionLabel, modelOptions, selectedModelOption, selectedModelEffort, selectModel, selectModelEffort } from "./model-selection.js";
 import {
   conversationEffortPicker,
   conversationEffortErrorText,
@@ -84,7 +84,10 @@ export function ComposerModelControls({
   const { override: effortOverride, effective: effortLabel } = effectiveConversationEffort(perConversationEffort ? conversation : undefined, bot);
   const canReset = !globalChanges && ((perConversationModel && !!modelOverride) || (!split && perConversationEffort && !!effortOverride));
   const brand = composerModelBrand(bot.engine, effectiveModel);
-  const displayedModel = effectiveModel || t("引擎默认模型");
+  // Keep the concrete preset ID for selection and delivery. Only the combined
+  // trigger already displays its matching effort in a separate span.
+  const preset = !split && modelEffortPreset(bot.engine, effectiveModel);
+  const displayedModel = preset && preset.effort === effortLabel ? preset.model : effectiveModel || t("引擎默认模型");
 
   const modelTitle = !owner
     ? t("仅拥有者可修改 Bot 设置")
@@ -251,12 +254,15 @@ function ConversationModelMenu({ lastManual, field, id, connection, conversation
     }
   }
 
+  // Before the first read, an override alone can render a reset button and
+  // the wrong default level. Keep dismissal active while the catalog loads.
+  const readingCatalog = online && !settings && error === undefined && !saving;
   return <DesktopMenuPortalContext.Provider value={true}>
-    <DesktopMenu id={id} label={field === "effort" ? effortLabel : globalChanges ? t("选择模型（全局修改）") : t("此对话模型")} open close={() => { if (!saving) close(); }} trigger={trigger} placement="up-end" className="composer-settings-menu">
-      <div className="composer-picker-heading">
+    <DesktopMenu id={id} label={field === "effort" ? effortLabel : globalChanges ? t("选择模型（全局修改）") : t("此对话模型")} open close={() => { if (!saving) close(); }} trigger={trigger} placement="up-end" className={readingCatalog ? "composer-settings-menu is-reading-catalog" : "composer-settings-menu"}>
+      {!readingCatalog && <div className="composer-picker-heading">
         <strong>{modelBrand && <BrandIcon brand={modelBrand}/>}{settings ? NEW_BOT_ENGINE_LABELS[settings.engine] : bot.engine}</strong>
         <span>{globalChanges ? t("Bot 全局修改") : t("仅影响当前对话")}</span>
-      </div>
+      </div>}
       {(engine === "pi" || engine === "omp" || engine === "opencode") && settings && (
         <>
           <input
@@ -272,7 +278,7 @@ function ConversationModelMenu({ lastManual, field, id, connection, conversation
         </>
       )}
       {engine === "deepseek" && settings && <DeepSeekModelCatalogNotice status={settings.catalogStatus} defaultUnavailable={defaultUnavailable}/>}
-      {field !== "effort" && <div className="composer-model-list">
+      {!readingCatalog && field !== "effort" && <div className="composer-model-list">
         {(settings || override) && (
           <button
             type="button"
@@ -306,7 +312,7 @@ function ConversationModelMenu({ lastManual, field, id, connection, conversation
         })}
         {settings && !shownOptions.length && !catalogBlocked && <p className="desktop-menu-note" role="status">{t("没有匹配的模型")}</p>}
       </div>}
-      {busy && <p className={saving ? "screen-reader-only" : "desktop-menu-note"} role="status">{(saving || !catalog) && <LoaderCircle size={14} className="spin"/>}{saving ? t("保存中…") : t("正在读取…")}</p>}
+      {(busy || readingCatalog) && <p className={saving ? "screen-reader-only" : "desktop-menu-note"} role="status">{(saving || !catalog) && <LoaderCircle size={14} className="spin"/>}{saving ? t("保存中…") : t("正在读取…")}</p>}
       {error !== undefined && (
         <>
           <p className="quick-setting-error" role="alert">{(catalog && codexCatalogError(error)) ?? (effortFailed ? conversationEffortErrorText(error) : conversationModelErrorText(error))}</p>
@@ -317,7 +323,7 @@ function ConversationModelMenu({ lastManual, field, id, connection, conversation
         <button type="button" data-menu-keep="" disabled={busy || !online} onClick={() => { setEffortFailed(false); void load(true); }}>{t("重新读取")}</button>
       )}
       {!online && <p className="desktop-menu-note" role="status">{t("连接恢复后即可操作")}</p>}
-      {field !== "model" && (settings || effort.override) && !catalogBlocked && !(defaultUnavailable && !effort.targetModelId) && <>
+      {!readingCatalog && field !== "model" && (settings || effort.override) && !catalogBlocked && !(defaultUnavailable && !effort.targetModelId) && <>
         <ComposerEffortSlider key={effortKey} label={effortLabel} memory={lastManual} memoryKey={effortKey}
           levels={effort.levels} selected={effort.levelPressed} value={effortValue}
           disabled={busy || !online || error !== undefined} incompatible={effort.globalIncompatibleLevel}

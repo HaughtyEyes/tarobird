@@ -68,6 +68,11 @@ for (const mode of ["acp", "print"] as const) {
     const model = controls.locator(".composer-model-trigger"), effort = model.locator(".composer-effort-value"), modelName = model.locator(".composer-model-name");
     const modelMenu = page.getByRole("group", { name: "此对话模型", exact: true });
     const effortMenu = page.getByRole("group", { name: "此对话思考强度", exact: true });
+    const expectPreset = async (family: string, level: string) => {
+      await expect(modelName).toHaveText(family);
+      await expect(effort).toHaveText(level);
+      await expect(model).toHaveAccessibleName(`此对话模型：${family} · 思考强度：${level}`);
+    };
     const expectLevels = async (names: string[]) => {
       const buttons = effortMenu.getByRole("button");
       await expect(buttons).toHaveCount(names.length);
@@ -100,13 +105,11 @@ for (const mode of ["acp", "print"] as const) {
       for (const [family, level] of [["Hydrogen", "medium"], ["Neon", "low"]]) {
         const prefix = `gemini-4-${family!.toLowerCase()}`;
         await chooseModel(`Gemini 4 ${family}`);
-        await expect(modelName).toHaveText(`${prefix}-high`);
-        await expect(effort).toHaveText("high");
+        await expectPreset(prefix, "high");
         await expectLevels(["low", "medium", "high", "xhigh", "使用当前模型预设"]);
         await expect(effortMenu).not.toContainText("当前模型不支持调节思考强度");
         await effortMenu.getByRole("button", { name: level, exact: true }).click();
-        await expect(effort).toHaveText(level!);
-        await expect(modelName).toHaveText(`${prefix}-${level}`);
+        await expectPreset(prefix, level!);
         await page.keyboard.press("Escape");
         await turn(page, `${family} ${level} turn`, `${prefix}-${level}`);
         await model.click();
@@ -132,12 +135,11 @@ for (const mode of ["acp", "print"] as const) {
       expect(await nativeSession()).toBe(binding);
 
       await chooseModel("Gemini 4 Neon");
-      await expect(modelName).toHaveText("gemini-4-neon-xhigh");
+      await expectPreset("gemini-4-neon", "xhigh");
       await chooseModel("Gemini 4 Hydrogen");
-      await expect(modelName).toHaveText("gemini-4-hydrogen-xhigh");
+      await expectPreset("gemini-4-hydrogen", "xhigh");
       await chooseModel("Gemini 4 Carbon");
-      await expect(effort).toHaveText("medium");
-      await expect(modelName).toHaveText("gemini-4-carbon-medium");
+      await expectPreset("gemini-4-carbon", "medium");
       await expectLevels(["low", "medium", "high", "使用当前模型预设"]);
       await page.keyboard.press("Escape");
       await chooseModel("Orchestrator");
@@ -149,8 +151,7 @@ for (const mode of ["acp", "print"] as const) {
       expect(await retained("Hydrogen medium turn")).toBeTruthy();
 
       await selectConversation(page, second.title);
-      await expect(modelName).toHaveText(initial.model);
-      await expect(effort).toHaveText("xhigh");
+      await expectPreset("gemini-4-neon", "xhigh");
       await turn(page, "Independent conversation", initial.model);
 
       const toggleGlobal = async () => {
@@ -178,22 +179,20 @@ for (const mode of ["acp", "print"] as const) {
       await toggleGlobal();
       await selectConversation(page, first.title);
       await chooseModel("Gemini 4 Hydrogen");
-      await expect(modelName).toHaveText("gemini-4-hydrogen-high");
+      await expectPreset("gemini-4-hydrogen", "high");
       await effortMenu.getByRole("button", { name: "low", exact: true }).click();
-      await expect(modelName).toHaveText("gemini-4-hydrogen-low");
+      await expectPreset("gemini-4-hydrogen", "low");
       await selectConversation(page, second.title);
       await toggleGlobal();
       await model.click();
       await globalMenu.getByRole("button", { name: "medium", exact: true }).click();
-      await expect(modelName).toHaveText("gemini-4-neon-medium");
-      await expect(effort).toHaveText("medium");
+      await expectPreset("gemini-4-neon", "medium");
       expect(await config()).toMatchObject({ model: "gemini-4-neon-medium" });
       expect((await config()).effort).toBeUndefined();
       await page.keyboard.press("Escape");
       await turn(page, "New Bot default", "gemini-4-neon-medium");
       await selectConversation(page, first.title);
-      await expect(modelName).toHaveText("gemini-4-hydrogen-medium");
-      await expect(effort).toHaveText("medium");
+      await expectPreset("gemini-4-hydrogen", "medium");
       await turn(page, "Global effort in an overridden family", "gemini-4-hydrogen-medium");
       expect(await nativeSession()).toBe(binding);
       expect((await hub.store.conversation("owner", first.id)).effortOverrides).toBeUndefined();
@@ -204,8 +203,7 @@ for (const mode of ["acp", "print"] as const) {
       await page.reload();
       await waitForClientOnline(page);
       await selectConversation(page, archived.title);
-      await expect(modelName).toHaveText("gemini-4-neon-medium");
-      await expect(effort).toHaveText("medium");
+      await expectPreset("gemini-4-neon", "medium");
       await turn(page, "Reopened conversation", "gemini-4-neon-medium");
       await selectConversation(page, first.title);
       expect(await retained("Phone changed the preset")).toBeTruthy();
@@ -227,16 +225,14 @@ for (const mode of ["acp", "print"] as const) {
       await effortMenu.getByRole("button", { name: "low", exact: true }).click();
       await expect(effort).toHaveText("low");
       await updateBotModel("gemini-4-hydrogen-high");
-      await expect(modelName).toHaveText("gemini-4-hydrogen-low");
-      await expect(effort).toHaveText("low");
+      await expectPreset("gemini-4-hydrogen", "low");
       await page.keyboard.press("Escape");
       await turn(page, "Compatible Bot family change", "gemini-4-hydrogen-low");
       await model.click();
       await effortMenu.getByRole("button", { name: "xhigh", exact: true }).click();
-      await expect(modelName).toHaveText("gemini-4-hydrogen-xhigh");
+      await expectPreset("gemini-4-hydrogen", "xhigh");
       await updateBotModel("gemini-4-carbon-medium");
-      await expect(modelName).toHaveText("gemini-4-carbon-medium");
-      await expect(effort).toHaveText("medium");
+      await expectPreset("gemini-4-carbon", "medium");
       expect((await hub.store.conversation("owner", second.id)).effortOverrides).toBeUndefined();
       await page.keyboard.press("Escape");
       await turn(page, "Bot family changed independently", "gemini-4-carbon-medium");
