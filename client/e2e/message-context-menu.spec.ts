@@ -33,7 +33,12 @@ test("message right-click quotes and forwards rich content, with selection, keyb
       const after = (await viewport.boundingBox())!; expect(after.y).toBe(before.y); expect(after.height).toBe(before.height);
       await page.keyboard.press("Escape");await expect(menu).toHaveCount(0);await expect(row).toBeFocused();
     }
-    await row.locator("td").first().click({button:"right"});await page.screenshot({path:info.outputPath("message-context-desktop.png")});
+    await row.locator("td").first().click({button:"right"});
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "回复", exact: true })).toHaveCSS("height", "29px");
+    await expect(menu.locator("hr + .message-delete-action")).toHaveCount(1);
+    await expect(menu.locator("button:has(.lucide-forward) + hr")).toHaveCount(0);
+    await page.screenshot({path:info.outputPath("message-context-desktop.png")});
     await menu.getByRole("menuitem",{name:"回复",exact:true}).click();await expect(menu).toHaveCount(0);await expect(composer).toBeFocused();await expect(composer).toHaveValue("保留的草稿");
     await expect(page.locator(".reply-preview")).toContainText(name);
     await composer.fill("请结合引用的行程安排");await page.getByRole("button",{name:"发送消息",exact:true}).click();

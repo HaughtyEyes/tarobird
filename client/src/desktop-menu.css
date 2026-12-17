@@ -40,6 +40,12 @@
 .desktop-menu.desktop-menu-context{position:fixed;z-index:80;display:grid;min-width:188px;max-width:calc(100vw - 16px);padding:5px;border-radius:var(--radius-xl,10px);background:var(--raised,var(--bg));box-shadow:var(--elev-2,var(--shadow));color:var(--text);text-align:left}
 .desktop-menu-context>button{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-height:36px;padding:8px 10px;border-radius:var(--radius,6px);font-size:13px}
 .desktop-menu-context>button>kbd{margin-left:auto;color:var(--muted);font:11px var(--font-mono,monospace)}
+/* Desktop messages only. Allow wrapping when a translation or history note needs room. */
+.desktop-menu.message-context-menu{min-width:min(166px,calc(100vw - 16px));gap:1px;border-radius:13px}
+.desktop-menu.message-context-menu>button{min-height:29px;padding-block:4px;border-radius:8px;overflow-wrap:anywhere}
+.desktop-menu.message-context-menu>button>svg{stroke-width:1.65}
+.desktop-menu.message-context-menu>hr{margin:3px 6px}
+.desktop-menu.message-context-menu>button.text-danger:hover:not(:disabled){background:color-mix(in srgb,var(--red) 9%,var(--raised))}
 .rename-conversation form>label{display:flex;flex-direction:column;gap:8px;font-size:13px}
 .rename-conversation input{width:100%;min-height:44px}
 .rename-conversation-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
