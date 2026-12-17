@@ -58,11 +58,11 @@ be hard to read in dark themes.
 
 ### Guidance
 
-The on-demand widget guidance (`src/gateway/widget-guidance.ts`) now states
-only facts a model needs for a working widget: publication, runtime limits
-of the sanitized Worker DOM, frame size, optional state/composer APIs, the
-theme variables and default canvas, and the report and chart-tab contracts.
-Usage, layout, colour, interaction and data-presentation advice was removed.
+The on-demand widget guidance (`src/gateway/widget-guidance.ts`) leaves
+visual style and colours to the author. It describes how to follow the chat
+theme and how the default canvas is chosen, without listing a palette.
+The variables documented above remain available to new and existing widgets.
+The App and headless CLI share this guidance.
 
 ## Compatibility
 
