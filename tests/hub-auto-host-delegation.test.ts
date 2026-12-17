@@ -1777,3 +1777,34 @@ describe("Issue #88: selection reasons, pre-start Host redirect, and Bot-to-Bot 
     hubA.dispatch.remote!.callPeer = origCallPeer;
   }, 45_000);
 });
+
+it("uses real TLS for automatic messaging and leaves the other two Hosts connected after one opts out", async () => {
+  const { hubA, hubB, hubC, idB, idC } = await startThreeHostNetwork();
+  const guard = async () => undefined;
+  const set = async (hub: HubServer, enabled: boolean) => {
+    const { revision } = await hub.botMessages.readMesh("owner", guard);
+    return hub.botMessages.updateMesh("owner", "device_test", { operation: "bot-message-mesh", enabled, revision }, guard, guard);
+  };
+  for (const hub of [hubA, hubB, hubC]) {
+    await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine) VALUES('regular','Regular','fixture','codex')");
+  }
+  const resolve = (hub: HubServer, host: string) => hub.botMessages.local({
+    operation: "resolve", host, bot: "regular", requestId: randomBytes(12).toString("hex"), data: {},
+  }, "regular", guard, true) as Promise<{ conversationId: string; hostId: string }>;
+  // A has legacy state. B and C were initialized from scratch with real TLS routes.
+  await expect(resolve(hubA, idB)).rejects.toThrow("not_authorized");
+  const target = await resolve(hubB, idC);
+  expect(target.hostId).toBe(idC);
+  const sent = await hubB.botMessages.local({ operation: "send", host: idC, bot: "regular", conversation: target.conversationId,
+    requestId: "mesh_tls_send", data: { text: "Please check this.", attachments: [] } }, "regular", guard, true);
+  expect(sent).toMatchObject({ status: "queued", hostId: idC });
+  expect(await hubC.store.pendingForBot("regular")).toHaveLength(1);
+  expect(await resolve(hubC, idB)).toMatchObject({ hostId: idB });
+  await set(hubA, true);
+  expect(await resolve(hubA, idB)).toMatchObject({ hostId: idB });
+  expect(await resolve(hubA, idC)).toMatchObject({ hostId: idC });
+  await set(hubB, false);
+  await expect(resolve(hubA, idB)).rejects.toThrow("not_authorized");
+  await expect(resolve(hubB, idC)).rejects.toThrow("not_authorized");
+  expect(await resolve(hubA, idC)).toMatchObject({ hostId: idC });
+}, 15_000);

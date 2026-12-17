@@ -91,3 +91,9 @@
 .bot-message-grants > .message-grants-intro { align-items: center; }
 .bot-message-grants > .message-grants-intro p { margin: 0; }
 .bot-message-grants > .message-grants-scope { margin: 2px 0 14px; }
+
+.message-grants-network{display:flex;align-items:flex-start;gap:12px;margin:0 0 14px;padding:8px 0 14px;border-bottom:1px solid var(--border)}
+.message-grants-network>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.message-grants-network strong{font-size:14px;font-weight:600;line-height:24px}
+.message-grants-network .message-grants-hint{margin:4px 0 0}
+.message-grants-network>button.model-brand-toggle[role=switch]{display:flex;justify-content:center;align-items:center;width:44px;min-height:44px;flex:none;margin:-10px 0 0;padding:0;background:transparent;border:0;box-shadow:none}

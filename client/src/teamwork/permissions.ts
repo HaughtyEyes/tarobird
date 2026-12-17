@@ -1,4 +1,5 @@
 import {
+  consentsToBotPair,
   crossHostMessageGrantsSnapshotSchema,
   type CrossHostMessageGrantsCommand,
   type CrossHostMessageGrantsSnapshot,
@@ -118,7 +119,7 @@ export async function checkTeamworkCrossHostPermissions(
   const senders = new Set<string>();
   for (const d of directions) {
     const snapshot = snapshots.get(d.targetHostPublicKey)?.snapshot;
-    if (snapshot?.mutual?.sources.includes(await computeMessageHostId(d.sourceHostPublicKey)) && !snapshots.has(d.sourceHostPublicKey)) {
+    if (snapshot && consentsToBotPair(snapshot, await computeMessageHostId(d.sourceHostPublicKey)) && !snapshots.has(d.sourceHostPublicKey)) {
       senders.add(d.sourceHostPublicKey);
     }
   }
@@ -145,9 +146,9 @@ export async function checkTeamworkCrossHostPermissions(
     );
     const sender = snapshots.get(direction.sourceHostPublicKey)?.snapshot;
     const scope = snap.hosts.find(h => h.id === sourceMessageHostId && h.available)?.pairScope;
-    const paired = !!scope && !!snap.mutual?.sources.includes(sourceMessageHostId)
+    const paired = !!scope && !!snap.mutual && consentsToBotPair(snap, sourceMessageHostId)
       && sender?.host.id === sourceMessageHostId && snap.host.id === await computeMessageHostId(direction.targetHostPublicKey)
-      && sender.mutual?.networkId === snap.mutual.networkId && sender.mutual.sources.includes(snap.host.id)
+      && sender.mutual?.networkId === snap.mutual.networkId && consentsToBotPair(sender, snap.host.id)
       && sender.hosts.some(h => h.id === snap.host.id && h.available && h.pairScope === scope)
       && sender.bots.some(b => b.id === direction.sourceBotId && !b.deleted && !b.pairExcluded)
       && snap.bots.some(b => b.id === direction.targetBotId && !b.deleted && !b.pairExcluded);

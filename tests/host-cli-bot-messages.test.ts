@@ -59,6 +59,9 @@ it("uses the authenticated CLI to send a 27,547,560-byte attachment and download
 }, 30_000);
 
 it("accepts both automatic engine spellings through the executable with the same filtered delivery", async () => {
+  // Exercise the existing per-Bot allow-list after opting out on a newly initialized Host.
+  expect(JSON.parse((await cli("mesh", "--json")).stdout)).toMatchObject({ enabled: true });
+  expect(JSON.parse((await cli("mesh", "--enabled", "off", "--json")).stdout)).toMatchObject({ enabled: false });
   const model = "example/review-model";
   await hub.store.db.run("UPDATE bots SET online=1,model=? WHERE id='receiver'", [model]);
   await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine,model,online) VALUES('ungranted','Other reviewer','fixture','codex','ungranted-model',1)");

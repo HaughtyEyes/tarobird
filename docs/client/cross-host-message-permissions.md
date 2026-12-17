@@ -4,8 +4,28 @@ Available from TaroBird 1.2.0, this guide covers the
 App Cross-host scope and CLI `messages grants --cross-host`. Existing released
 versions can use the receiving owner’s `messages allow` / `messages revoke`.
 
-Open the **receiving host** in the App, then **Settings → Bot message permissions
-→ Cross-host**. Bot settings opens the same permission page with that Bot as
+## Network-wide messaging
+
+In **Settings → Bot message permissions**, use **Network-wide Bot messaging**
+to let current and future regular Bots exchange tasks and files. This includes
+other local Bots and active peers on the same private network. Each host must
+consent through this setting or a saved pairing for that peer. A phone or a
+computer that only shares your Wi-Fi does not qualify. This access allows
+listing direct conversation names and retrieving replies to the sender's own
+tasks. It does not cover self-messaging, group chats, topics, ticket sessions,
+workers or dispatchers.
+
+New hosts start with the setting on. An existing host keeps its previous
+access and starts with the setting off, even if it had no individual grants.
+Turning it off on one host restores its saved pair and per-Bot permissions.
+It does not change the other hosts, remove existing grants or cancel work.
+Only the owner can change the setting. In a terminal, use
+`tarobot messages mesh` to check it or add `--enabled on` or `--enabled off`.
+
+## Manual permissions
+
+With network-wide messaging off, open the **receiving host** in the App,
+then **Settings → Bot message permissions → Cross-host**. Bot settings opens the same permission page with that Bot as
 the recipient. The Local scope continues to manage messages within one host.
 
 1. Join the hosts to the same TaroBird network in Devices & Network.
@@ -33,14 +53,14 @@ exact Bot ID can be entered with an explicit unverified-name notice. The
 receiving host cannot independently verify the remote Bot's role or existence;
 manual IDs retain the existing owner-controlled CLI semantics.
 
-Authorization is one-way. It allows listing the receiving Bot's conversation
+An individual grant is one-way. It allows listing the receiving Bot's conversation
 names and sending collaboration messages and files. The sender can retrieve
 only replies to its own tasks; receiving the original task result does not need
-a reverse grant. Joining a network or connecting the App does not grant Bot
-message access automatically. Bots cannot approve their own access.
+a reverse grant. Bots cannot approve their own access.
 
-Existing CLI permissions appear in the same list. Clearing a permission blocks
-subsequent sends and result queries without cancelling work already submitted.
+Existing CLI permissions appear in the same list. Clearing the last applicable
+permission blocks subsequent sends and result queries without cancelling work
+already submitted.
 Sources that have left the network, deleted recipients and known internal
 sources appear under **Revoke-only permissions**, each with its own
 **Revoke access**; they can't receive new permissions.

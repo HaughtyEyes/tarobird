@@ -22,6 +22,9 @@ let root: string, bDir: string, a: HubServer, b: HubServer, source: BotMessages,
 let authority: { key: string; privateKey: KeyObject };
 const guard = async () => undefined;
 const secret = "test-".repeat(10);
+const mesh = (hub: HubServer) => hub.botMessages.readMesh("owner", guard);
+const setMesh = async (hub: HubServer, enabled: boolean) =>
+  hub.botMessages.updateMesh("owner", "device_test", { operation: "bot-message-mesh", enabled, revision: (await mesh(hub)).revision }, guard, guard);
 const read = () => b.botMessages.readCrossHostGrants("owner", guard);
 const command = async (changes: Change[], sourceBot = "source", sourceHost = macId): Promise<CrossHostMessageGrantsCommand> =>
   ({ operation: "cross-host-message-grants", sourceHost, sourceBot, revision: (await read()).revision, changes });
@@ -60,6 +63,9 @@ beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), "cross-host-grants-")); bDir = path.join(root, "b");
   await initializeHost(bDir, "Windows");
   a = await HubServer.start({ stateDir: path.join(root, "a") }); b = await HubServer.start({ stateDir: bDir });
+  // The existing manual-grant suite runs with both Hosts in individual mode.
+  expect((await mesh(b)).enabled).toBe(true);
+  await setMesh(b, false);
   await a.profile.update({ name: "Mac", revision: 0 }); await b.profile.update({ name: "Windows", revision: 0 });
   for (const hub of [a, b]) for (const [id, name] of [["source", "Source"], ["target", "Target"], ["other", "Other"]]) await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine) VALUES(?,?,?,'codex')", [id!, name!, hashSecret(secret)]);
   const nonce = randomBytes(32).toString("base64url");
@@ -495,4 +501,92 @@ it("uses the same local owner consent from the headless CLI and never claims a p
     vi.stubEnv("TAROBOT_INSTANCE", "target");
     await expect(runBotMessagesCommand(bDir, "pair", { host: macId, enabled: "on" })).rejects.toThrow("requires_owner_controller");
   });
+});
+
+it("never enables legacy Hosts with a missing setting, retains opt-outs across init and restart", async () => {
+  expect((await mesh(a)).enabled).toBe(false);
+  const old = await mesh(b);
+  await b.close();
+  await initializeHost(bDir, "Windows");
+  b = await HubServer.start({ stateDir: bDir });
+  expect(await mesh(b)).toEqual(old);
+  expect((await b.store.db.run("DELETE FROM meta WHERE key=?", ["bot-messages:mesh:v1"])).changes).toBe(1);
+  expect((await mesh(b)).revision).toBe("0".repeat(64));
+  await b.close();
+  await initializeHost(bDir, "Windows");
+  b = await HubServer.start({ stateDir: bDir });
+  expect((await mesh(b)).enabled).toBe(false);
+  expect(await b.store.db.get("SELECT key,value FROM meta WHERE key=?", ["bot-messages:mesh:v1"])).toBeUndefined();
+});
+
+it("binds network messaging to an owner signature, rejects replay, tampering and stale edits", async () => {
+  await b.store.db.run("INSERT INTO users VALUES('member','Member','member')");
+  const route = "/api/bot-messages/mesh";
+  const command = { operation: "bot-message-mesh", enabled: true, revision: (await mesh(b)).revision };
+  await expect(b.botMessages.readMesh("member", guard)).rejects.toThrow();
+  await expect(b.botMessages.updateMesh("member", "device", command, guard, guard)).rejects.toThrow();
+  await expect(b.botMessages.updateMesh("owner", "device", { ...command, peer: "other" }, guard, guard)).rejects.toThrow();
+  expect((await fetch(b.url + route)).ok).toBe(false);
+  await withOwnerClient(async client => {
+    expect(await client.request(route)).toEqual(await mesh(b));
+    await expect(client.request(route, "POST", { command })).rejects.toThrow();
+    const modified = await proofFor(client, command);
+    await expect(client.request(route, "POST", { command: { ...command, enabled: false }, proof: modified })).rejects.toThrow("device_action_invalid");
+    const proof = await proofFor(client, command);
+    expect(await client.request(route, "POST", { command, proof })).toMatchObject({ enabled: true });
+    await expect(client.request(route, "POST", { command, proof })).rejects.toThrow("device_action_expired");
+    await setMesh(b, false);
+    await expect(client.request(route, "POST", { command, proof: await proofFor(client, command) })).rejects.toThrow("bot_message_grants_changed");
+    expect((await mesh(b)).enabled).toBe(false);
+  });
+});
+
+it("automatically includes future local and remote ordinary Bots, then restores only existing grants", async () => {
+  await update([{ targetBot: "other", allowed: true }]);
+  await b.botMessages.grant({ sourceHost: "Windows", sourceBot: "source", targetBot: "other" }, guard);
+  const rows = await grantRows();
+  const old = await pairCommand(b, true);
+  const local = (bot: string) => b.botMessages.local({ ...input("resolve"), bot }, "source", guard, true);
+  await setMesh(b, true);
+  await expect(b.botMessages.updateCrossHostGrants("owner", "device", old, guard, guard)).rejects.toThrow("grants_changed");
+  expect((await b.botMessages.readGrants("owner", guard)).meshEnabled).toBe(true);
+  expect(await local("target")).toMatchObject({ botId: "target" });
+  await expect(local("source")).rejects.toThrow();
+  await expect(call(input("resolve"))).rejects.toThrow();
+  await expect(back()).rejects.toThrow();
+  await setMesh(a, true);
+  const chat = await call(input("resolve"));
+  const receipt = await call(input("send", { text: "Task", attachments: [] }, chat.conversationId));
+  expect(receipt).toMatchObject({ botId: "target", status: "queued" });
+  expect(await back()).toMatchObject({ botId: "source" });
+  for (const hub of [a, b]) await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('later','Added','fixture')");
+  expect(await local("later")).toMatchObject({ botId: "later" });
+  expect(await back("later", "later")).toMatchObject({ botId: "later" });
+  expect(await grantRows()).toEqual(rows);
+  await setMesh(b, false);
+  await expect(call(input("wait", { messageId: receipt.messageId }, chat.conversationId))).rejects.toThrow("target_not_found");
+  await expect(call(input("resolve"))).rejects.toThrow();
+  await expect(back()).rejects.toThrow();
+  await expect(local("later")).rejects.toThrow();
+  expect(await local("other")).toMatchObject({ botId: "other" });
+  expect(await call({ ...input("resolve"), bot: "other" })).toMatchObject({ botId: "other" });
+  expect((await mesh(a)).enabled).toBe(true);
+  expect(await grantRows()).toEqual(rows);
+});
+
+it("keeps private groups, internal roles and revoked network members outside automatic access", async () => {
+  await setMesh(a, true); await setMesh(b, true);
+  const group = await b.store.createConversation("owner", ["target", "other"], "Private group", randomUUID());
+  await expect(call(input("resolve", {}, group.id))).rejects.toThrow();
+  await expect(b.botMessages.local(input("resolve", {}, group.id), "source", guard, true)).rejects.toThrow();
+  for (const role of ["worker", "dispatcher"]) {
+    await a.store.db.run("INSERT INTO bots(id,name,secret_hash,role) VALUES(?,?,?,?)", [role, role, "fixture", role]);
+    await expect(back(role)).rejects.toThrow();
+    await expect(source.local(input("resolve"), role, guard, true)).rejects.toThrow();
+    await expect(a.botMessages.local({ ...input("resolve"), host: "Mac" }, role, guard, true)).rejects.toThrow();
+  }
+  expect(await call(input("resolve"))).toMatchObject({ botId: "target" });
+  await setNetwork((_, manifest) => { entry(manifest, a.auth.publicKey).revoked = true; });
+  await expect(call(input("resolve"))).rejects.toThrow();
+  await expect(back()).rejects.toThrow();
 });

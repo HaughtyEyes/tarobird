@@ -844,6 +844,15 @@ and the existing network/run/delete suites listed in that audit.
   Regressions: `hub-bot-message-grants`, existing Bot-message/auth/CLI tests,
   browser `bot-message-grants`/settings and native device-action signing checks.
 
+- Network-wide Bot messaging: only initial creation of a new Host and identity
+  in `host-cli/setup.ts` seeds automatic consent. Missing settings are off.
+  Settings and `messages mesh` share owner-only `GET/POST /api/bot-messages/mesh`.
+  Writes bind the enabled value and revision to a one-use owner device proof.
+  The Host evaluates automatic consent at use time without creating any
+  permanent edges. Each side can consent through automatic access or a matching
+  manual pair. Teamwork and assignment use the same distinction. Automatic access
+  covers only distinct ordinary Bots and direct chats. Agent Bus stays local.
+  See [message permissions](client/cross-host-message-permissions.md).
 - Cross-host message grant settings: `client/src/CrossHostMessageGrants.tsx` is
   the Cross-host scope of the same Settings/Bot-settings entry. The receiving
   Host owns `GET/POST /api/bot-messages/cross-host-grants`; the existing signed

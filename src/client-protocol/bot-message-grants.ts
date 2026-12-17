@@ -14,9 +14,10 @@ export const botMessageGrantsCommandSchema = z.object({
 export type BotMessageGrantsCommand = z.infer<typeof botMessageGrantsCommandSchema>;
 export const botMessageGrantsSnapshotSchema = z.object({
   revision: z.string().regex(/^[a-f0-9]{64}$/),
+  meshEnabled: z.boolean().optional(),
   // Older hosts omit self grants from snapshots and reject UI self writes.
   selfTargetSupported: z.boolean().optional(),
-  bots: z.array(z.object({ id: idSchema, name: z.string(), online: z.boolean() })),
+  bots: z.array(z.object({ id: idSchema, name: z.string(), online: z.boolean(), pairExcluded: z.literal(true).optional() })),
   grants: z.array(z.object({ sourceBot: idSchema, targetBot: idSchema })),
 });
 export type BotMessageGrantsSnapshot = z.infer<typeof botMessageGrantsSnapshotSchema>;
@@ -49,9 +50,26 @@ export const crossHostMessageGrantsSnapshotSchema = z.object({
   // `available` is current signed membership eligibility, not reachability.
   // Unavailable entries are sources with remaining edges: revoke only.
   hosts: z.array(z.object({ id: messageHostIdSchema, name: z.string(), available: z.boolean(), pairScope: z.string().regex(/^[a-f0-9]{64}$/).optional() })),
+  // Stored consents stay distinct from automatic access, even on a network change.
+  meshEnabled: z.boolean().optional(),
   mutual: z.object({ networkId: z.string(), sources: z.array(messageHostIdSchema) }).optional(),
   // A deleted target appears only while it still has a visible edge: revoke only.
   bots: z.array(z.object({ id: idSchema, name: z.string(), online: z.boolean(), deleted: z.literal(true).optional(), pairExcluded: z.literal(true).optional() })),
   grants: z.array(z.object({ sourceHost: messageHostIdSchema, sourceBot: idSchema, targetBot: idSchema })),
 });
 export type CrossHostMessageGrantsSnapshot = z.infer<typeof crossHostMessageGrantsSnapshotSchema>;
+
+export function consentsToBotPair(view: CrossHostMessageGrantsSnapshot, peer: string): boolean {
+  return !!view.mutual && (view.meshEnabled === true || view.mutual.sources.includes(peer));
+}
+
+/** Owner consent for automatic ordinary-Bot messaging on this Host. */
+export const botMessageMeshSnapshotSchema = z.object({
+  enabled: z.boolean(),
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+export type BotMessageMeshSnapshot = z.infer<typeof botMessageMeshSnapshotSchema>;
+export const botMessageMeshCommandSchema = botMessageMeshSnapshotSchema.extend({
+  operation: z.literal("bot-message-mesh"),
+});
+export type BotMessageMeshCommand = z.infer<typeof botMessageMeshCommandSchema>;

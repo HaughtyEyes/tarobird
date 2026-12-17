@@ -20,7 +20,8 @@ import type { HubAttachments } from "./attachments.js";
 import type { PrivateNetwork } from "./private-network.js";
 import { TEAMWORK_HANDOFF_PATH, teamworkAttestSchema, teamworkDispatchSchema, teamworkHandoffSchema } from "../client-protocol/teamwork-handoff.js";
 import { exchangeBotMessage } from "./bot-message-transport.js";
-import { botMessageGrantsCommandSchema, crossHostMessageGrantsCommandSchema, crossHostPairGrantCommandSchema, messageHostIdSchema, type BotMessageGrantsSnapshot, type CrossHostMessageGrantsSnapshot } from "../client-protocol/bot-message-grants.js";
+import { BOT_MESSAGE_MESH_KEY, newMessageMesh } from "./bot-message-mesh.js";
+import { botMessageMeshCommandSchema, botMessageMeshSnapshotSchema, type BotMessageMeshSnapshot, botMessageGrantsCommandSchema, crossHostMessageGrantsCommandSchema, crossHostPairGrantCommandSchema, messageHostIdSchema, type BotMessageGrantsSnapshot, type CrossHostMessageGrantsSnapshot } from "../client-protocol/bot-message-grants.js";
 import { botMessageCapabilitiesSchema, botMessageSendSchema, botMessageSteeringCommandSchema, botSteerRejectionReason, supportsBotMessageSteerEngine,
   type BotMessageDelivery, type BotMessageDeliveryReceipt, type BotMessageSteeringSnapshot, type BotSteerFallbackReason } from "../client-protocol/bot-message-delivery.js";
 import { botSteerCallSchema, botSteerStatusSchema, steerResultSchema, type SteerResult } from "../client-protocol/steering.js";
@@ -296,10 +297,34 @@ export class BotMessages {
     }
     return undefined;
   }
+  private async meshInTransaction(): Promise<BotMessageMeshSnapshot> {
+    const stored = await this.memo<unknown>(BOT_MESSAGE_MESH_KEY);
+    return stored === undefined ? { enabled: false, revision: "0".repeat(64) } : botMessageMeshSnapshotSchema.parse(stored);
+  }
+  async readMesh(userId: string, guard: Guard) {
+    return this.store.db.serial(async () => { await guard(); await this.store.requireOwner(userId); return this.meshInTransaction(); });
+  }
+  async updateMesh(userId: string, actor: string, raw: unknown, guard: Guard, admit: Guard) {
+    const command = botMessageMeshCommandSchema.parse(raw);
+    return this.store.db.transaction(async () => {
+      await guard(); await this.store.requireOwner(userId); await admit();
+      const before = await this.meshInTransaction();
+      if (command.revision !== before.revision) throw new HubError("bot_message_grants_changed", 409);
+      if (command.enabled === before.enabled) return before;
+      const next = newMessageMesh(command.enabled);
+      await this.put(BOT_MESSAGE_MESH_KEY, next);
+      // Invalidate open manual editors, but never manufacture or delete grants.
+      await this.put(LOCAL_GRANTS_EPOCH, randomUUID());
+      await this.put(CROSS_HOST_GRANTS_EPOCH, randomUUID());
+      await this.store.db.run("INSERT INTO audit_log(at,actor,kind,detail_json) VALUES(?,?,?,?)",
+        [Date.now(), actor, "bot-message.mesh-updated", JSON.stringify({ enabled: next.enabled })]);
+      return next;
+    });
+  }
   private async grantsInTransaction(): Promise<BotMessageGrantsSnapshot> {
     // Internal dispatch workers are not user-selectable grant endpoints. Keep
     // their stored grants and task history intact; filter only this snapshot.
-    const bots = await this.store.db.all<{ id: string; name: string; online: number }>("SELECT id,name,online FROM bots WHERE deleted_at IS NULL AND role!='worker' ORDER BY id");
+    const bots = await this.store.db.all<{ id: string; name: string; online: number; role: string }>("SELECT id,name,online,role FROM bots WHERE deleted_at IS NULL AND role!='worker' ORDER BY id");
     const ids = new Set(bots.map(bot => bot.id));
     const rows = await this.store.db.all<{ key: string; value: string }>("SELECT key,value FROM meta WHERE key LIKE 'bot-messages:grant:%' ORDER BY key");
     const local: Grant[] = [];
@@ -308,9 +333,12 @@ export class BotMessages {
       if (grant.sourceKey === this.auth.publicKey && ids.has(grant.sourceBot) && ids.has(grant.targetBot)
         && row.key === memoKey("grant", grant.sourceKey, grant.sourceBot, grant.targetBot)) local.push(grant);
     }
+    const automatic = (await this.meshInTransaction()).enabled;
     const epoch = await this.memo<string>(LOCAL_GRANTS_EPOCH) ?? "legacy";
     return { revision: hashSecret(networkCanonical({ epoch, ids: [...ids], local, selfTargetSupported: true })), selfTargetSupported: true,
-      bots: bots.map(bot => ({ ...bot, online: !!bot.online })),
+      ...(automatic ? { meshEnabled: true } : {}),
+      bots: bots.map(bot => ({ id: bot.id, name: bot.name, online: !!bot.online,
+        ...(automatic && bot.role !== "" ? { pairExcluded: true as const } : {}) })),
       grants: local.filter(grant => !grant.revoked).map(({ sourceBot, targetBot }) => ({ sourceBot, targetBot })) };
   }
   async readGrants(userId: string, guard: Guard): Promise<BotMessageGrantsSnapshot> {
@@ -377,6 +405,7 @@ export class BotMessages {
     const epoch = await this.memo<string>(CROSS_HOST_GRANTS_EPOCH) ?? "legacy";
     const revision = hashSecret(networkCanonical({ kind: "cross-host", epoch, network: manifest?.id ?? null, peers: hosts.map(h => [h.id, h.pairScope ?? null]), sources: sources.sort(order), live: [...live], grants }));
     return { keys, live, listed: new Set(listed.map(bot => bot.id)), snapshot: { revision, host: { id: ownId, name: hostName }, hosts, grants,
+      ...((await this.meshInTransaction()).enabled ? { meshEnabled: true } : {}),
       ...(manifest ? { mutual: { networkId: manifest.id, sources } } : {}),
       bots: listed.map(bot => bot.deleted_at === null ? { id: bot.id, name: bot.name, online: !!bot.online, ...(bot.role ? { pairExcluded: true as const } : {}) } : { id: bot.id, name: bot.name, online: false, deleted: true as const }) } };
   }
@@ -434,13 +463,25 @@ export class BotMessages {
   private async messageNonce(peer: string, botId: string): Promise<string> {
     const uuid = randomUUID();
     if (peer === this.auth.publicKey) return uuid;
-    const scope = await this.memo<string>(memoKey("pair", peer));
-    if (!scope || scope !== await this.network.messagePairScopeInTransaction(peer) || !await this.regularBot(botId)) return uuid;
+    const manual = await this.memo<string>(memoKey("pair", peer));
+    const automatic = (await this.meshInTransaction()).enabled;
+    if ((!manual && !automatic) || !await this.regularBot(botId)) return uuid;
+    const scope = await this.network.messagePairScopeInTransaction(peer);
+    if (!automatic && manual !== scope) return uuid;
     return botPairNonce(scope, uuid);
   }
   private async pairEnabled(peer: string, scope?: string): Promise<boolean> {
-    return !!scope && peer !== this.auth.publicKey && scope === await this.memo<string>(memoKey("pair", peer))
+    return !!scope && peer !== this.auth.publicKey
+      && (scope === await this.memo<string>(memoKey("pair", peer)) || (await this.meshInTransaction()).enabled)
       && scope === await this.network.messagePairScopeInTransaction(peer);
+  }
+  /** The signed pair scope attests the remote source role. Check local sources here. */
+  private async directSource(key: string, botId: string, scope?: string): Promise<boolean> {
+    if (key !== this.auth.publicKey) return this.pairEnabled(key, scope);
+    return (await this.meshInTransaction()).enabled && await this.regularBot(botId);
+  }
+  private directTarget(key: string, sourceBot: string, targetBot: string) {
+    return key !== this.auth.publicKey || sourceBot !== targetBot;
   }
   /** Route pacing can take longer than a permission edit. Recheck before writing. */
   private exchangeMessage(host: NetworkHost, passport: BotPassport, body: Buffer, signature = this.auth.signBotPassport(passport)) {
@@ -458,7 +499,8 @@ export class BotMessages {
       if (!await this.store.db.get("SELECT 1 FROM bots WHERE id=? AND deleted_at IS NULL", [botId])) throw new HubError("bot_deleted", 410);
       return "individual";
     }
-    if (!await this.pairEnabled(p.sourceKey, botPairScope(p)) || !await this.regularBot(botId)) {
+    if (!this.directTarget(p.sourceKey, p.source.botId, botId) || !await this.directSource(p.sourceKey, p.source.botId, botPairScope(p))
+      || !await this.regularBot(botId)) {
       throw new HubError(grant ? "bot_message_grant_revoked" : "bot_message_not_authorized", 403);
     }
     if (conversationId && !await this.store.db.get(`SELECT 1 FROM conversations c WHERE c.id=? AND ${pairConversation}`, [conversationId])) {
@@ -494,10 +536,10 @@ export class BotMessages {
         "SELECT id,name,engine,model,online,role FROM bots WHERE deleted_at IS NULL AND online=1 AND (role IS NULL OR role NOT IN ('worker','dispatcher')) ORDER BY name,id",
       );
       const allowed: Array<{ id: string; name: string; engine: string; model: string; online: boolean }> = [];
-      const paired = await this.pairEnabled(sourceKey, pairScope);
+      const paired = await this.directSource(sourceKey, sourceBotId, pairScope);
       for (const bot of rows) {
         const grant = await this.memo<Grant>(memoKey("grant", sourceKey, sourceBotId, bot.id));
-        if ((grant && !grant.revoked) || (paired && bot.role === "")) {
+        if ((grant && !grant.revoked) || (paired && bot.role === "" && this.directTarget(sourceKey, sourceBotId, bot.id))) {
           allowed.push({ id: bot.id, name: bot.name, engine: bot.engine, model: bot.model, online: true });
         }
       }
@@ -524,7 +566,8 @@ export class BotMessages {
       await guard?.();
       await this.network.requireMessagePeerInTransaction(sourceKey);
       const grant = await this.memo<Grant>(memoKey("grant", sourceKey, sourceBotId, evaluated.matchingBot!.id));
-      if ((!grant || grant.revoked) && !(await this.pairEnabled(sourceKey, pairScope) && await this.regularBot(evaluated.matchingBot!.id))) return null;
+      if ((!grant || grant.revoked) && !(this.directTarget(sourceKey, sourceBotId, evaluated.matchingBot!.id)
+        && await this.directSource(sourceKey, sourceBotId, pairScope) && await this.regularBot(evaluated.matchingBot!.id))) return null;
       return this.store.db.get<{ id: string; name: string }>(
         "SELECT id,name FROM bots WHERE id=? AND deleted_at IS NULL AND online=1 AND (role IS NULL OR role NOT IN ('worker','dispatcher'))",
         [evaluated.matchingBot!.id],
@@ -934,10 +977,10 @@ export class BotMessages {
         await this.network.requireMessagePeerInTransaction(passport.sourceKey);
         const rows = await this.store.db.all<{ id: string; name: string; role: string }>("SELECT id,name,role FROM bots WHERE deleted_at IS NULL ORDER BY name,id");
         const allowed = [];
-        const paired = await this.pairEnabled(passport.sourceKey, botPairScope(passport));
+        const paired = await this.directSource(passport.sourceKey, passport.source.botId, botPairScope(passport));
         for (const bot of rows) {
           const grant = await this.memo<Grant>(memoKey("grant", passport.sourceKey, passport.source.botId, bot.id));
-          if ((grant && !grant.revoked) || (paired && bot.role === "")) allowed.push({ id: bot.id, name: bot.name });
+          if ((grant && !grant.revoked) || (paired && bot.role === "" && this.directTarget(passport.sourceKey, passport.source.botId, bot.id))) allowed.push({ id: bot.id, name: bot.name });
         }
         return allowed;
       });

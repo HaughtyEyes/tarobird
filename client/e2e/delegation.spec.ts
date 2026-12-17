@@ -199,7 +199,9 @@ test("assign to Bot forwards through the sending Bot, grants only missing pairs,
   } finally { await phoneContext.close(); await page.close(); for (const channel of channels) await channel.disconnect(); if (!stopped) await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("assign to Bot does not block sending when the grant list cannot be read", async ({ browser }) => {
+for (const automatic of [false, true]) test(automatic
+  ? "assign uses automatic messaging without adding persistent grants"
+  : "assign to Bot does not block sending when the grant list cannot be read", async ({ browser }) => {
   test.setTimeout(60_000);
   const root = await mkdtemp(path.join(os.tmpdir(), "client-assign-grants-"));
   const hub = await HubServer.start({ stateDir: root, clientDir: process.env.TAROBOT_E2E_CLIENT_DIR ?? path.resolve("dist") });
@@ -216,19 +218,25 @@ test("assign to Bot does not block sending when the grant list cannot be read", 
     }
     await hub.profile.update({ name: hostName, revision: 0 });
     const conversation = await hub.store.createConversation("owner", [main], "读取失败", "source");
-    await page.route("**/api/bot-messages/grants", route => route.fulfill({ status: 404, json: { error: "not_found" } }));
+    if (automatic) {
+      const { revision } = await hub.botMessages.readMesh("owner", guard);
+      await hub.botMessages.updateMesh("owner", "device_test", { operation: "bot-message-mesh", revision, enabled: true }, guard, guard);
+    } else await page.route("**/api/bot-messages/grants", route => route.fulfill({ status: 404, json: { error: "not_found" } }));
     await page.goto(hub.url); await preparePairing(page, hub); await page.getByRole("button", { name: "配对此设备", exact: true }).click();
     await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner"); await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
     await waitForClientOnline(page); await selectConversation(page, conversation.title);
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("READ_FAILED_TASK");
+    const read = automatic && page.waitForResponse(response => response.url().endsWith("/api/bot-messages/grants"));
     await page.getByRole("button", { name: "指派给 Bot", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "指派给 Bot", exact: true });
-    await expect(dialog).toContainText("请更新主机后使用 Bot 消息授权。");
+    if (read) expect(await (await read).json()).toMatchObject({ meshEnabled: true });
+    else await expect(dialog).toContainText("请更新主机后使用 Bot 消息授权。");
     await dialog.getByRole("checkbox", { name: /研究助手/ }).check();
     await expect(dialog.locator(".delegation-grant")).toHaveCount(0);
     await dialog.getByRole("button", { name: "发送", exact: true }).click();
     await expect.poll(async () => (await hub.store.snapshot("owner", conversation.id)).messages.find((m) => m.authorType === "user")?.blocks).toBeTruthy();
     const sent = (await hub.store.snapshot("owner", conversation.id)).messages.find((m) => m.authorType === "user")!;
+    if (automatic) expect((await hub.botMessages.readGrants("owner", guard)).grants).toEqual([]);
     expect(blocksText(sent.blocks)).toBe(`READ_FAILED_TASK\n\n${instruction([alpha])}`);
   } finally { await context.close(); for (const channel of channels) await channel.disconnect(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });

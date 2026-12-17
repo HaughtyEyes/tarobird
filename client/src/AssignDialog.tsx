@@ -62,6 +62,8 @@ export function AssignDialog({ connection, bots, members, initialBot, hostName, 
   const missingIn = (view: BotMessageGrantsSnapshot | undefined, from: string, picked: readonly string[]) => {
     if (!view || !view.bots.some(bot => bot.id === from)) return [];
     const granted = allowed(view, from), local = new Set(view.bots.map(bot => bot.id));
+    const automatic = view.meshEnabled && view.bots.some(bot => bot.id === from && !bot.pairExcluded);
+    if (automatic) for (const bot of view.bots) if (bot.id !== from && !bot.pairExcluded) granted.add(bot.id);
     return picked.filter(id => local.has(id) && !granted.has(id));
   };
   const missing = missingIn(grants, sender, targets);

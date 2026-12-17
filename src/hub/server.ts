@@ -3683,6 +3683,16 @@ export class HubServer {
         } finally { res.off("close", cancel); this.downloads.delete(controller); }
         return;
       }
+      if (route === "/api/bot-messages/mesh" && (req.method === "GET" || req.method === "POST")) {
+        await requireOwner();
+        if (req.method === "GET") await reply(200, await this.botMessages.readMesh(userId, validateInQueue));
+        else {
+          const input = z.object({ command: z.record(z.string(), z.unknown()), proof: deviceActionProofSchema }).strict().parse(await this.jsonBody(req));
+          await reply(200, await this.botMessages.updateMesh(userId, session.deviceId, input.command, validateInQueue,
+            () => this.auth.consumeBotMessageGrant(session, hashSecret(networkCanonical(input.command)), input.proof)));
+        }
+        return;
+      }
       if (route === "/api/bot-messages/grants" && (req.method === "GET" || req.method === "POST")) {
         await requireOwner();
         if (req.method === "GET") await reply(200, await this.botMessages.readGrants(userId, validateInQueue));

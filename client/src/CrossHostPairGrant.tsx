@@ -66,9 +66,10 @@ export function CrossHostPairGrant({ connection, peerConnection, peerAvailable, 
   const remoteStatus = !peerAvailable ? "network-changed" : !peerOnline ? "unreachable" : peerRole !== "owner" ? "owner-required" : remoteSide?.status ?? "unconfirmed";
   const sameScope = matchingPairScopes(local, remoteSide);
   const checked = sameScope && localStatus === "enabled" && remoteStatus === "enabled";
-  const off = localStatus === "disabled" && remoteStatus === "disabled";
+  const automaticPeer = remoteSide?.snapshot?.meshEnabled === true;
+  const off = localStatus === "disabled" && (remoteStatus === "disabled" || automaticPeer);
   const anyEnabled = localStatus === "enabled" || remoteStatus === "enabled";
-  const partial = anyEnabled && !checked;
+  const partial = anyEnabled && !checked && !off;
   const verified = sameScope && [localStatus, remoteStatus].every(status => status === "enabled" || status === "disabled");
   const unavailable = !verified && !checking;
   const incomplete = pendingResult !== undefined && !(pendingResult ? checked : off);
@@ -97,7 +98,7 @@ export function CrossHostPairGrant({ connection, peerConnection, peerAvailable, 
       setLocalAfterWrite(localResult.snapshot ? undefined : localResult);
       setRemote({ peer, side: remoteResult });
       const expected = enable ? "enabled" : "disabled";
-      if (localResult.status !== expected || remoteResult.status !== expected || enable && !matchingPairScopes(localResult, remoteResult)) setPendingResult(enable);
+      if (localResult.status !== expected || (!remoteResult.snapshot?.meshEnabled && remoteResult.status !== expected) || enable && !matchingPairScopes(localResult, remoteResult)) setPendingResult(enable);
     } finally {
       write.current = undefined;
       onFinish(latest);
@@ -113,7 +114,7 @@ export function CrossHostPairGrant({ connection, peerConnection, peerAvailable, 
     <p id={`${id}-scope`} className="message-grants-hint">{t("开启后，这两台主机现有和新建的普通 Bot 都可双向发送协作消息和文件。双方同意后生效。下方单独设置的 Bot 授权在关闭互通后仍然有效。")}</p>
     <ul id={`${id}-directions`} ref={details} tabIndex={-1} className="cross-grants-pair-directions" aria-live="polite">
       <li>{t("{0} → {1} · {2}", peerName, receiverName, directionStatus(localStatus))}</li>
-      <li>{t("{0} → {1} · {2}", receiverName, peerName, directionStatus(remoteStatus))}</li>
+      <li>{t("{0} → {1} · {2}", receiverName, peerName, automaticPeer ? t("全网互通已开启") : directionStatus(remoteStatus))}</li>
     </ul>
     {!!write.current && <p className="message-grants-hint" role="status">{t("正在保存并核对…")}</p>}
     {!sameScope && <p className="message-grants-hint">{t("两端的网络成员状态尚未同步，请核对后重试。")}</p>}

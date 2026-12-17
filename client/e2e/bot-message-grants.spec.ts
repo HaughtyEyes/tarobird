@@ -1034,3 +1034,48 @@ test("Older host without selfTargetSupported retains N×(N−1) cross-Bot mesh, 
     await expect(settingsMesh(page)).toHaveCount(0);
   } finally { await f.close(); }
 });
+
+for (const width of [390, 1360]) test("network-wide switch keeps manual permissions and includes new Bots at " + width + "px", async ({ page }) => {
+  await page.setViewportSize({ width, height: 850 });
+  const f = await fixture(page);
+  try {
+    const toggle = page.getByRole("switch", { name: "全网 Bot 互通" });
+    const resolve = (bot: string) => f.hub.botMessages.local({ operation: "resolve", host: f.host, bot,
+      requestId: randomBytes(16).toString("hex"), data: {} }, "alpha", guard, true);
+    await expect(toggle).not.toBeChecked();
+    await expect(resolve("gamma")).rejects.toThrow();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(resolve("gamma")).resolves.toMatchObject({ botId: "gamma" });
+    await f.hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine) VALUES('later','Later','fixture','codex')");
+    await expect(resolve("later")).resolves.toMatchObject({ botId: "later" });
+    expect(await toggle.evaluate(el => el.closest(".message-grants-network")!.scrollWidth <= el.closest(".message-grants-network")!.clientWidth)).toBe(true);
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(panel(page)).toBeVisible();
+    await expect(resolve("later")).rejects.toThrow();
+    await expect(resolve("beta")).resolves.toMatchObject({ botId: "beta" });
+    expect((await f.hub.botMessages.readGrants("owner", guard)).grants).toEqual([{ sourceBot: "alpha", targetBot: "beta" }]);
+  } finally { await f.close(); }
+});
+
+test("network-wide switch reconciles a lost write receipt without retrying the change", async ({ page }) => {
+  const f = await fixture(page);
+  try {
+    let posts = 0;
+    await page.route("**/api/bot-messages/mesh", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      posts++;
+      await route.fetch();
+      await route.abort();
+    });
+    const toggle = page.getByRole("switch", { name: "全网 Bot 互通" });
+    await toggle.click();
+    await expect(page.locator(".message-grants-settings [role=alert]")).toBeVisible();
+    await expect(toggle).toBeDisabled();
+    await page.locator(".message-grants-settings [role=alert]").getByRole("button").click();
+    await expect(toggle).toBeChecked();
+    expect(posts).toBe(1);
+  } finally { await f.close(); }
+});
