@@ -41,7 +41,7 @@ test("new Bot catalog failures name their cause and recover without reopening", 
     await alert.getByRole("button", { name: "重新读取", exact: true }).click();
     // Every catalog failure message is gone and the served engine is offered.
     await expect(page.getByRole("alert").filter({ hasText: /引擎|Bot 创建|连接中断/ })).toHaveCount(0);
-    await expect(page.getByLabel("引擎", { exact: true })).toHaveValue("codex");
+    await expect(page.getByRole("combobox", { name: "引擎", exact: true })).toHaveValue("codex");
     await expect(page.getByRole("status").filter({ hasText: "正在读取可用引擎…" })).toHaveCount(0);
     // A Hub without the endpoint still gets the upgrade explanation, without a retry loop.
     await page.getByRole("button", { name: "关闭新建对话", exact: true }).click();

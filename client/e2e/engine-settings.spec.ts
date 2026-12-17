@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { test, expect, type Page } from "@playwright/test";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -245,7 +246,7 @@ test("refreshing paths keeps the selected engine and model in a new Bot", async 
     await page.getByRole("button", { name: "新建", exact: true }).filter({ visible: true }).click();
     await page.getByRole("button", { name: "新建 Bot", exact: true }).or(page.getByRole("menuitem", { name: "新建 Bot", exact: true })).click();
     await page.getByLabel("Bot 名称", { exact: true }).fill("Example Claude");
-    const engine = page.getByRole("combobox", { name: "引擎", exact: true });
+    const engine = newBotEngine(page);
     await engine.selectOption("claude");
     const model = page.getByRole("combobox", { name: "模型", exact: true });
     const alternatives = await model.locator("option").evaluateAll(options => options.map(option => (option as HTMLOptionElement).value));
@@ -264,7 +265,7 @@ test("refreshing paths keeps the selected engine and model in a new Bot", async 
     await refreshed;
     await expect(f.panel.getByText("已保存并核实。", { exact: true })).toBeVisible();
     await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
-    await expect(engine).toHaveValue("claude");
+    await engine.expectValue("claude");
     await expect(model).toHaveValue(chosenModel);
     await expect(effort).toHaveValue(chosenEffort); await expect(permission).toHaveValue("normal");
     await expect(page.getByLabel("Bot 名称", { exact: true })).toHaveValue("Example Claude");
@@ -273,7 +274,7 @@ test("refreshing paths keeps the selected engine and model in a new Bot", async 
     await row.getByRole("button", { name: "清除手动路径", exact: true }).click();
     await cleared;
     await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
-    await expect(engine).toHaveValue("codex");
+    await engine.expectValue("codex");
     await expect(page.getByRole("button", { name: "创建 Bot", exact: true })).toBeEnabled();
   } finally { await f.dispose(); }
 });
@@ -405,12 +406,55 @@ const openNewBot = async (page: Page) => {
   await page.getByRole("button", { name: "新建", exact: true }).filter({ visible: true }).click();
   await page.getByRole("button", { name: "新建 Bot", exact: true }).or(page.getByRole("menuitem", { name: "新建 Bot", exact: true })).click();
 };
+test("desktop New Bot shows the ordered branded engines and selects them by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const f = await fixture(page, false);
+  try {
+    const ids = ["codex", "claude", "kimi", "deepseek", "antigravity", "pi", "omp", "opencode"];
+    const engines = ids.map(id => ({
+      id, available: id === "codex" || id === "claude", platformUnsupported: id === "antigravity" || undefined,
+      models: [{ id: `${id}-default`, efforts: [""] }], defaultModel: `${id}-default`, defaultEffort: "",
+    }));
+    await page.route("**/api/bots/catalog?*", route => route.fulfill({ json: { engines } }));
+    await openNewBot(page);
+    const dialog = page.getByRole("dialog", { name: "新建 Bot", exact: true });
+    const trigger = dialog.getByRole("button", { name: "引擎 Codex", exact: true });
+    const menu = dialog.getByRole("menu", { name: "引擎", exact: true });
+    await expect(dialog.getByLabel("模型", { exact: true })).toHaveValue("codex-default");
+    await trigger.press("ArrowDown");
+    const rows = menu.getByRole("menuitemradio");
+    await expect(rows).toHaveText([
+      "Codex", "Claude Code", /Antigravity.*当前系统暂不支持/, /Kimi.*未检测到 CLI/,
+      /DeepSeek.*未检测到 CLI/, /Pi.*未检测到 CLI/, /oh-my-pi \(omp\).*未检测到 CLI/, /OpenCode.*未检测到 CLI/,
+    ]);
+    expect(await menu.locator("[data-model-brand]").evaluateAll(marks => marks.map(mark => mark.getAttribute("data-model-brand"))))
+      .toEqual(["openai", "claude", "gemini", "kimi", "deepseek", "pi", "omp", "opencode"]);
+    await expect(rows.nth(2)).toBeDisabled();
+    await expect(rows.nth(3)).toBeDisabled();
+    await expect(rows.first()).toHaveAttribute("aria-checked", "true");
+    await expect(rows.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(rows.nth(1)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeHidden();
+    await expect(dialog.getByLabel("模型", { exact: true })).toHaveValue("claude-default");
+    const selected = dialog.getByRole("button", { name: "引擎 Claude Code", exact: true });
+    await expect(selected).toBeFocused();
+    await selected.click();
+    await expect(rows.nth(1)).toHaveAttribute("aria-checked", "true");
+    await expect(menu.getByRole("menuitem", { name: "添加其他 CLI ACP", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(selected).toBeFocused();
+  } finally { await f.dispose(); }
+});
 test("re-detecting a newly installed CLI inside a new Bot refreshes its engine list", async ({ page }) => {
   const f = await fixture(page, false);
   try {
     await openNewBot(page);
     await page.getByLabel("Bot 名称", { exact: true }).fill("Example Bot");
-    const engine = page.getByRole("combobox", { name: "引擎", exact: true }), create = page.getByRole("button", { name: "创建 Bot", exact: true });
+    const engine = newBotEngine(page), create = page.getByRole("button", { name: "创建 Bot", exact: true });
     const missing = page.getByText("此主机尚未检测到支持的 AI CLI", { exact: false });
     await expect(missing).toBeVisible(); await expect(create).toBeDisabled();
     await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
@@ -420,9 +464,9 @@ test("re-detecting a newly installed CLI inside a new Bot refreshes its engine l
     const cli = path.join(f.root, "codex"); await writeFile(cli, "fixture; never run"); await chmod(cli, 0o700);
     await f.panel.getByRole("button", { name: "重新检测", exact: true }).click();
     await expect(row).toContainText("已检测到 CLI");
-    await expect(engine.locator("option[value=codex]")).toHaveJSProperty("disabled", false);
+    await engine.expectOptionEnabled("codex", true);
     await expect(missing).toHaveCount(0);
-    await expect(engine).toHaveValue("codex");
+    await engine.expectValue("codex");
     await expect(page.getByLabel("Bot 名称", { exact: true })).toHaveValue("Example Bot");
     await expect(create).toBeEnabled();
   } finally { await f.dispose(); }
@@ -433,8 +477,8 @@ test("an engine detected on opening the path section keeps the engine and model 
     await f.hub.engineSettings.update({ engine: "codex", path: f.executable, requestId: "seed", revision: "default" }, apply => apply());
     await openNewBot(page);
     await page.getByLabel("Bot 名称", { exact: true }).fill("Example Bot");
-    const engine = page.getByRole("combobox", { name: "引擎", exact: true }), model = page.getByRole("combobox", { name: "模型", exact: true });
-    await expect(engine).toHaveValue("codex"); await expect(engine.locator("option[value=kimi]")).toHaveJSProperty("disabled", true);
+    const engine = newBotEngine(page), model = page.getByRole("combobox", { name: "模型", exact: true });
+    await engine.expectValue("codex"); await engine.expectOptionEnabled("kimi", false);
     const initial = await model.inputValue();
     const alternatives = await model.locator("option").evaluateAll(options => options.map(option => (option as HTMLOptionElement).value));
     await model.selectOption(alternatives.find(value => value !== "" && value !== initial) ?? alternatives[0]);
@@ -443,8 +487,8 @@ test("an engine detected on opening the path section keeps the engine and model 
     // Opening the section reads the host; no path is edited or saved.
     await page.getByText("找不到引擎？检查 CLI 路径", { exact: true }).click();
     await expect(f.panel.getByRole("region", { name: "Kimi", exact: true })).toContainText("已检测到 CLI");
-    await expect(engine.locator("option[value=kimi]")).toHaveJSProperty("disabled", false);
-    await expect(engine).toHaveValue("codex"); await expect(model).toHaveValue(chosen);
+    await engine.expectOptionEnabled("kimi", true);
+    await engine.expectValue("codex"); await expect(model).toHaveValue(chosen);
     await expect(page.getByRole("button", { name: "创建 Bot", exact: true })).toBeEnabled();
     expect(f.hub.engineSettings.status().engines.find(item => item.id === "kimi")?.override).toBeNull();
   } finally { await f.dispose(); }
@@ -477,11 +521,11 @@ test("a path saved after a failed first engine read still applies the engine def
   const f = await fixture(page, false);
   try {
     await f.hub.engineSettings.update({ engine: "codex", path: f.executable, requestId: "seed", revision: "default" }, apply => apply());
-    const engine = page.getByRole("combobox", { name: "引擎", exact: true }), model = page.getByRole("combobox", { name: "模型", exact: true }), effort = page.getByRole("combobox", { name: "推理强度（effort）", exact: true });
+    const engine = newBotEngine(page), model = page.getByRole("combobox", { name: "模型", exact: true }), effort = page.getByRole("combobox", { name: "推理强度（effort）", exact: true });
     await openNewBot(page);
-    await expect(engine).toHaveValue("codex"); await expect(model.locator("option")).not.toHaveCount(0);
+    await engine.expectValue("codex"); await expect(model.locator("option")).not.toHaveCount(0);
     const defaults = { model: await model.inputValue(), effort: await effort.inputValue() };
-    await page.keyboard.press("Escape"); await expect(engine).toHaveCount(0);
+    await page.keyboard.press("Escape"); await expect(engine.control).toHaveCount(0);
     let fail = true;
     await page.route("**/api/bots/catalog*",route => fail ? route.fulfill({ status: 500, json: { error: "fixture" } }) : route.continue());
     await openNewBot(page);
@@ -492,7 +536,7 @@ test("a path saved after a failed first engine read still applies the engine def
     await row.getByRole("button", { name: "指定路径", exact: true }).click();
     await row.getByLabel("Kimi CLI 程序路径").fill(f.executable); await row.getByLabel("Kimi CLI 程序路径").press("Enter");
     await expect(f.panel.getByText("已保存并核实。", { exact: true })).toBeVisible();
-    await expect(engine).toHaveValue("codex"); await expect(engine.locator("option[value=kimi]")).toHaveJSProperty("disabled", false);
+    await engine.expectValue("codex"); await engine.expectOptionEnabled("kimi", true);
     await expect(model).toHaveValue(defaults.model); await expect(effort).toHaveValue(defaults.effort);
   } finally { await f.dispose(); }
 });
@@ -503,7 +547,7 @@ test("a detection during an uncertain creation does not reload the engine list u
     let catalogReads = 0; page.on("request", request => { if (new URL(request.url()).pathname === "/api/bots/catalog") catalogReads++; });
     await openNewBot(page);
     await page.getByLabel("Bot 名称", { exact: true }).fill("Example Bot");
-    const engine = page.getByRole("combobox", { name: "引擎", exact: true }); await expect(engine).toHaveValue("codex");
+    const engine = newBotEngine(page); await engine.expectValue("codex");
     await page.route("**/api/bots", route => route.request().method() === "POST" ? route.abort("failed") : route.continue());
     await page.getByRole("button", { name: "创建 Bot", exact: true }).click();
     const retry = page.getByRole("button", { name: "重试创建", exact: true }); await expect(retry).toBeEnabled();
@@ -513,7 +557,7 @@ test("a detection during an uncertain creation does not reload the engine list u
     await expect(f.panel.getByRole("region", { name: "Kimi", exact: true })).toContainText("已检测到 CLI");
     await page.waitForTimeout(500);
     expect(catalogReads).toBe(before);
-    await expect(engine).toHaveValue("codex"); await expect(retry).toBeEnabled();
+    await engine.expectValue("codex"); await expect(retry).toBeEnabled();
   } finally { await f.dispose(); }
 });
 

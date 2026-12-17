@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { showDisconnectedBots } from "./fixtures/mobile.js";
 import { clickAppAction, revealReplyBots, dismissReplyBots } from "./fixtures/desktop-actions.js";
@@ -137,7 +138,7 @@ for (const { engine, mobile } of [{ engine: "codex", mobile: false }, { engine: 
         await page.getByRole("button", { name: "新建", exact: true }).filter({ visible: true }).click();
         await page.getByRole("menuitem", { name: "新建 Bot", exact: true }).click();
       } else await clickAppAction(page, "新建 Bot");
-      await page.getByLabel("Bot 名称", { exact: true }).fill("代码助手"); await page.getByLabel("引擎", { exact: true }).selectOption(engine);
+      await page.getByLabel("Bot 名称", { exact: true }).fill("代码助手"); await newBotEngine(page).selectOption(engine);
       if (engine === "claude") {
         await expect(page.getByLabel("模型", { exact: true })).toHaveValue(selectedModel);
         await expect(page.getByLabel("推理强度（effort）")).toHaveValue(selectedEffort);

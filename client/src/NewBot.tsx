@@ -8,13 +8,14 @@ import { EngineSettings } from "./EngineSettings.js";
 import { CustomAgentCapabilityBadges, CustomAgentRegistrationDialog } from "./CustomAgentsSettings.js";
 import { PermissionSelect } from "./PermissionSelect.js";
 import { permissionOptions, type PermissionChoice } from "../../src/state/permission-options.js";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AlertTriangle, Bot as BotIcon, Folder, FolderOpen, LoaderCircle, Plus, SquareTerminal } from "lucide-react";
 import { BOT_CATALOG_DEFER_DEEPSEEK_QUERY, BOT_CATALOG_FAILURE_REASON_QUERY, BOT_CATALOG_WORKSPACE_METADATA_QUERY, type BotCatalog, type CreateBotInput } from "../../src/client-protocol/bots.js";
 import { HostFolderBrowser, savedWorkspaceAddError, useSavedWorkspaces, useWorkspaceFolderPicker } from "./WorkspacePicker.js";
 import { collectNewBotWorkspaceChoices, normalizeWorkspaceKey, otherBotsUsingWorkspace, privateWorkspaceOwners } from "./new-bot-workspace.js";
 import type { Bot, HubConnection } from "./connection.js";
 import { Avatar } from "./Avatar.js";
+import { NewBotEnginePicker } from "./NewBotEnginePicker.js";
 import { CreationDialog } from "./CreationDialog.js";
 import { HubHttpError } from "./http-error.js";
 import { formatList, t, useLocale } from "./i18n.js";
@@ -28,12 +29,27 @@ import { formatUnavailableEngineList, unavailableEngines } from "./new-bot-hints
 import "./conversation-creation.css";
 import "./new-bot.css";
 
-export function NewBot({ hostName, localHost = false, connection, close, chat, setup }: { hostName?: string; localHost?: boolean; connection: HubConnection; close: () => void; chat: (bot: Bot) => void; setup?: (bot: Bot, features: IntegrationFeature[]) => void }) {
+export function NewBot({ hostName, localHost = false, desktopPicker = false, hostRail, nameDraft, connection, close, chat, chatBusy = false, chatError, setup }: {
+  hostName?: string;
+  localHost?: boolean;
+  desktopPicker?: boolean;
+  hostRail?: ReactNode;
+  nameDraft?: { value: string; change: (value: string) => void };
+  connection: HubConnection;
+  close: () => void;
+  chat: (bot: Bot) => void;
+  chatBusy?: boolean;
+  chatError?: string;
+  setup?: (bot: Bot, features: IntegrationFeature[]) => void;
+}) {
   useLocale(); const state = useSyncExternalStore((f) => connection.subscribe(f), () => connection.state);
   const [firstBot] = useState(() => !state.bots.length && !state.deletedBots?.length);
   const recommend = localHost && firstBot && !!setup;
   const cliHelp = useId();
-  const [catalog, setCatalog] = useState<BotCatalog>(), [catalogLoading, setCatalogLoading] = useState(true); const [name, setName] = useState("");
+  const [catalog, setCatalog] = useState<BotCatalog>(), [catalogLoading, setCatalogLoading] = useState(true);
+  const [localName, setLocalName] = useState("");
+  const name = nameDraft?.value ?? localName;
+  const setName = nameDraft?.change ?? setLocalName;
   const [engine, setEngine] = useState<CreateBotInput["engine"]>("codex"), [customAgentId, setCustomAgentId] = useState<string>(""), [model, setModel] = useState(""), [effort, setEffort] = useState<CreateBotInput["effort"]>(""); const [workspace, setWorkspace] = useState("");
   const [saveAsWorkspace, setSaveAsWorkspace] = useState(false);
   const [deepseekSource, setDeepseekSource] = useState<DeepSeekConfigSource>("web");
@@ -275,30 +291,45 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
   };
   const bot = state.bots.find((b) => b.id === created?.id) ?? created;
   useEffect(() => { if (!bot || bot.online) { setSlowStart(false); return; } const timer = setTimeout(() => setSlowStart(true), 15_000); return () => clearTimeout(timer); }, [bot?.id, bot?.online]);
-  return <CreationDialog className={`bot-setup${bot ? "" : " conversation-creation"}`} title={t("新建 Bot")} close={close} busy={busy || pathsBusy}>{bot ? <div className="bot-created"><Avatar kind="bot" id={bot.id} name={bot.name} size={64}/><h3>{t("{0} 已创建", bot.name)}</h3><p>{bot.engine} · {bot.model || t("引擎默认")} · {bot.effort || t("引擎默认")}</p><p role="status">{bot.online ? t("Bot 已上线，可以开始对话。") : slowStart ? t("Bot 已创建但尚未上线，可在运行状态中查看详情并重试启动。") : t("Bot 正在启动，进入对话后可以先写消息。")}</p>
+  const modelControls = <>
+    {engine === "pi" || engine === "omp" || engine === "opencode" ? <PiModelSelect engine={engine} models={models} value={model} disabled={busy || catalogLoading} change={value => { const next = selectModel(models, value, { model, effort }); setModel(next.model); setEffort(next.effort); setEffortAdjusted(!!displayedEffort && next.effort !== displayedEffort); }}/> : <label>{t("模型")}<select aria-label={t("模型")} disabled={catalogLoading} value={selectedModel?.id ?? model} onChange={(e) => { const next = selectModel(models, e.target.value, { model, effort }); setModel(next.model); setEffort(next.effort); setEffortAdjusted(!!displayedEffort && next.effort !== displayedEffort); }}>{options?.available && !selectedModel && <option value={model} disabled>{model || t("引擎默认")}</option>}{models.map((m) => <option key={m.id} value={m.id} disabled={defaultUnavailable && !m.id}>{defaultUnavailable && !m.id ? t("跟随引擎默认模型（未设置）") : modelOptionLabel(m, t("跟随引擎默认模型"))}</option>)}</select></label>}
+    <label>{t("推理强度（effort）")}<select aria-label={t("推理强度（effort）")} disabled={catalogLoading} value={displayedEffort} onChange={(e) => { const next = selectModelEffort(selectedModel, model, e.target.value as CreateBotInput["effort"]); if (next) { setModel(next.model); setEffort(next.effort); setEffortAdjusted(false); } }}>{!levels.includes(displayedEffort) && <option value={displayedEffort} disabled>{displayedEffort} · {t("当前模型不支持")}</option>}{levels.map((value) => <option key={value} value={value}>{(engine === "deepseek" || engine === "opencode") && value === "off" ? t("关闭推理（off）") : value || t("跟随引擎默认强度")}</option>)}</select></label>
+  </>;
+  const fieldsLocked = busy || pathsBusy || !!pending.current;
+  const [dispatcherIntro, dispatcherEnd] = desktopPicker
+    ? t("拆分任务并调用本机 CLI。仅创建时可选，{0}", "{0}").split("{0}")
+    : [];
+  return <CreationDialog className={`bot-setup${bot ? "" : " conversation-creation"}`} title={t("新建 Bot")} close={close} busy={busy || pathsBusy || chatBusy} hostRail={!bot && desktopPicker ? hostRail : undefined} hostLocked={fieldsLocked || pathsDirty || !!registrationHost}>{bot ? <div className="bot-created"><Avatar kind="bot" id={bot.id} name={bot.name} size={64}/><h3>{t("{0} 已创建", bot.name)}</h3><p>{bot.engine} · {bot.model || t("引擎默认")} · {bot.effort || t("引擎默认")}</p><p role="status">{bot.online ? t("Bot 已上线，可以开始对话。") : slowStart ? t("Bot 已创建但尚未上线，可在运行状态中查看详情并重试启动。") : t("Bot 正在启动，进入对话后可以先写消息。")}</p>
     {workspaceSaveFailure && <div className="new-bot-alert is-warning">
       <p role="alert">{t("Bot 已创建，目录尚未收藏。{0}", workspaceSaveFailure.message)}</p>
-      <button type="button" disabled={busy || !canBrowseWorkspaces} onClick={() => { void retryWorkspaceSave(); }}>{t("重试收藏工作区")}</button>
+      <button type="button" disabled={busy || chatBusy || !canBrowseWorkspaces} onClick={() => { void retryWorkspaceSave(); }}>{t("重试收藏工作区")}</button>
     </div>}
-    {recommend && <IntegrationRecommendations connection={connection} disabled={state.status !== "online"} prepare={features => setup!(bot, features)}/>}<button className={recommend ? "full" : "primary full"} onClick={() => chat(bot)}>{recommend ? t("跳过，开始对话") : t("开始对话")}</button></div> : <form className="new-bot-form" aria-busy={busy || undefined} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    {chatError && <p className="error-text" role="alert">{chatError}</p>}
+    {recommend && <IntegrationRecommendations connection={connection} disabled={chatBusy || state.status !== "online"} prepare={features => setup!(bot, features)}/>}<button className={recommend ? "full" : "primary full"} disabled={chatBusy} onClick={() => chat(bot)}>{recommend ? t("跳过，开始对话") : t("开始对话")}</button></div> : <form className="new-bot-form" aria-busy={busy || undefined} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
     <p className="new-bot-lead">{t("设置一次，开对话、开群和开话题都能直接选用。")}</p>
     {/* Engine catalog problems lead the form, outside the disabled fieldset, so their cause and retry are seen first. */}
     {catalogError && <div role="alert" className="error-text new-bot-alert new-bot-catalog"><p>{catalogMessage}</p>{catalogError !== "forbidden" && catalogError !== "unsupported" && <button type="button" disabled={!online} onClick={() => setCatalogAttempt(value => value + 1)}>{t("重新读取")}</button>}</div>}
     {availability.allUnavailable && <div role="alert" className="new-bot-alert new-bot-catalog is-warning"><p>{t(state.engineSettingsAvailable ? "此主机尚未检测到支持的 AI CLI。若已安装，请在下方检查 CLI 路径；否则请先在主机上安装，再重新检测。" : "此主机尚未检测到支持的 AI CLI。请先在主机上安装至少一种引擎，再重新打开此页面。")}</p><button type="button" disabled={busy || catalogLoading || !online || !!pending.current} onClick={redetectCatalog}>{t("重新检测引擎")}</button></div>}
     {state.engineSettingsAvailable && <fieldset className="engine-path-gate" disabled={busy || !!pending.current}><details className="new-bot-engine-settings" onToggle={event => setPathsOpen(event.currentTarget.open)}><summary>{t("找不到引擎？检查 CLI 路径")}</summary><EngineSettings key={connection.identity.hubPublicKey} connection={connection} active={pathsOpen} onBusy={setPathsBusy} onDirty={setPathsDirty} onSaved={reloadCatalog} onDetected={pathsDetected}/></details></fieldset>}
-    <fieldset disabled={busy || pathsBusy || !!pending.current} className="bot-fields">
+    <fieldset disabled={fieldsLocked} className="bot-fields">
     <div className="new-bot-block">
       <label>{t("Bot 名称")}<input autoFocus required maxLength={100} value={name} placeholder={t("例如：研究助手、代码助手")} onChange={(e) => setName(e.target.value)}/></label>
       <p className="new-bot-hint bot-avatar-hint">{t("创建后会自动分配一个精灵头像，可在 Bot 设置中更换。")}</p>
     </div>
     <div className="new-bot-block" role="group" aria-labelledby={`${cliHelp}-model`}>
       <h3 id={`${cliHelp}-model`} className="new-bot-heading">{t("模型配置")}</h3>
-      <label>{t("引擎")}<select aria-label={t("引擎")} aria-describedby={cliHelp} value={engine === "custom-acp" && customAgentId ? `custom-acp:${customAgentId}` : engine} disabled={catalogLoading && !deepseekCatalogPending} onChange={(e) => {
+      {desktopPicker ? <div className="new-bot-desktop-model-row">
+        <NewBotEnginePicker catalog={catalog} engine={engine} customAgentId={customAgentId} describedBy={cliHelp}
+          disabled={fieldsLocked} selectionDisabled={catalogLoading && !deepseekCatalogPending}
+          select={(id, agentId) => changeEngine(id, catalog, agentId)}
+          registration={canRegister ? { disabled: !online, open: () => setRegistrationHost(connection) } : undefined}/>
+        {modelControls}
+      </div> : <><label>{t("引擎")}<select aria-label={t("引擎")} aria-describedby={cliHelp} value={engine === "custom-acp" && customAgentId ? `custom-acp:${customAgentId}` : engine} disabled={catalogLoading && !deepseekCatalogPending} onChange={(e) => {
         const raw = e.target.value;
         if (raw.startsWith("custom-acp:")) changeEngine("custom-acp", catalog, raw.slice("custom-acp:".length));
         else changeEngine(raw as CreateBotInput["engine"]);
       }}>{catalog?.engines.map((e) => <option key={e.id} value={e.id} disabled={!e.available || !!e.platformUnsupported}>{e.id}{e.platformUnsupported ? t("（当前系统暂不支持）") : !e.available ? t("（未检测到 CLI）") : ""}</option>)}{customAgents.length > 0 && <optgroup label={t("本机自定义 ACP Agent")}>{customAgents.map((agent) => <option key={agent.id} value={`custom-acp:${agent.id}`} disabled={!agent.available}>{agent.name} (ACP){!agent.available ? t("（未检测到 CLI）") : ""}</option>)}</optgroup>}</select></label>
-      {canRegister && <button type="button" className="secondary new-bot-add-cli" aria-haspopup="dialog" disabled={!online} onClick={() => setRegistrationHost(connection)}><Plus size={15} aria-hidden="true"/>{t("添加其他 CLI（ACP）…")}</button>}
+      {canRegister && <button type="button" className="secondary new-bot-add-cli" aria-haspopup="dialog" disabled={!online} onClick={() => setRegistrationHost(connection)}><Plus size={15} aria-hidden="true"/>{t("添加其他 CLI（ACP）…")}</button>}</>}
       {selectedCustomAgent && <CustomAgentCapabilityBadges capabilities={selectedCustomAgent.capabilities}/>}
       {/* Detection only proves the executable exists; sign-in is still the owner's step. */}
       <p id={cliHelp} className="new-bot-hint new-bot-cli"><SquareTerminal size={14} aria-hidden="true"/><span>{hostName ? t("需先在「{0}」安装此引擎的 CLI，并完成登录或 API 密钥配置。", hostName) : t("需先在运行主机上安装此引擎的 CLI，并完成登录或 API 密钥配置。")}</span></p>
@@ -308,10 +339,7 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
         selectionOnRefresh.current = { connection, engine };
         setDeepseekSource(source); setCatalogLoading(true); setModel(""); setEffort(""); setEffortAdjusted(false); setError("");
       }}/>}
-      <div className="new-bot-pair">
-        {engine === "pi" || engine === "omp" || engine === "opencode" ? <PiModelSelect engine={engine} models={models} value={model} disabled={busy || catalogLoading} change={value => { const next = selectModel(models, value, { model, effort }); setModel(next.model); setEffort(next.effort); setEffortAdjusted(!!displayedEffort && next.effort !== displayedEffort); }}/> : <label>{t("模型")}<select aria-label={t("模型")} disabled={catalogLoading} value={selectedModel?.id ?? model} onChange={(e) => { const next = selectModel(models, e.target.value, { model, effort }); setModel(next.model); setEffort(next.effort); setEffortAdjusted(!!displayedEffort && next.effort !== displayedEffort); }}>{options?.available && !selectedModel && <option value={model} disabled>{model || t("引擎默认")}</option>}{models.map((m) => <option key={m.id} value={m.id} disabled={defaultUnavailable && !m.id}>{defaultUnavailable && !m.id ? t("跟随引擎默认模型（未设置）") : modelOptionLabel(m, t("跟随引擎默认模型"))}</option>)}</select></label>}
-        <label>{t("推理强度（effort）")}<select aria-label={t("推理强度（effort）")} disabled={catalogLoading} value={displayedEffort} onChange={(e) => { const next = selectModelEffort(selectedModel, model, e.target.value as CreateBotInput["effort"]); if (next) { setModel(next.model); setEffort(next.effort); setEffortAdjusted(false); } }}>{!levels.includes(displayedEffort) && <option value={displayedEffort} disabled>{displayedEffort} · {t("当前模型不支持")}</option>}{levels.map((value) => <option key={value} value={value}>{(engine === "deepseek" || engine === "opencode") && value === "off" ? t("关闭推理（off）") : value || t("跟随引擎默认强度")}</option>)}</select></label>
-      </div>
+      {!desktopPicker && <div className="new-bot-pair">{modelControls}</div>}
       {(engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && options?.available && <>{engine === "pi" || engine === "omp" || engine === "opencode" ? <PiModelCatalogNotice engine={engine} status={options.catalogStatus}/> : options.deepseekSourceUnavailable
         ? <p role="status" className="dashboard-notice">{deepSeekDesktopSourceUnavailableText()}</p>
         : <DeepSeekModelCatalogNotice status={options.catalogStatus} defaultUnavailable={defaultUnavailable} unavailableText={deepSeekCreationCatalogUnavailableText(options.catalogFailureReason)}/>}<button type="button" disabled={busy || catalogLoading || !online || !!pending.current} onClick={() => { refreshEngine.current = engine; if (engine === "deepseek") setError(""); reloadCatalog(); }}>{t("重新读取模型")}</button></>}
@@ -323,7 +351,9 @@ export function NewBot({ hostName, localHost = false, connection, close, chat, s
       <h3 id={`${cliHelp}-role`} className="new-bot-heading">{dispatcherAvailable && options?.permissions ? t("角色与权限") : dispatcherAvailable ? t("角色") : t("权限")}</h3>
       {dispatcherAvailable && <div className="new-bot-role" data-checked={dispatcher || undefined}>
         <div className="dispatcher-role-row"><label className="collaboration-check"><input type="checkbox" aria-describedby={`${cliHelp}-dispatcher`} checked={dispatcher} onChange={(e) => setDispatcher(e.target.checked)}/>{t("作为幕僚长")}</label><span className="dispatcher-role-meta"><span className="new-bot-experimental-badge">{t("实验功能")}</span><DispatcherRoutingHelp/></span></div>
-        <p id={`${cliHelp}-dispatcher`} className="new-bot-hint">{t("superagent：你只说目标，它拆分任务，调用本机已装的 CLI 去做。只能在创建时选择。")}<strong className="new-bot-role-advice">{t("刚开始建议先建普通 Bot，这里不勾选。")}</strong></p>
+        <p id={`${cliHelp}-dispatcher`} className="new-bot-hint">{desktopPicker ? <>
+          {dispatcherIntro}<strong className="new-bot-role-advice new-bot-role-advice-inline">{t("首次使用建议不勾选。")}</strong>{dispatcherEnd}
+        </> : <>{t("superagent：你只说目标，它拆分任务，调用本机已装的 CLI 去做。只能在创建时选择。")}<strong className="new-bot-role-advice">{t("刚开始建议先建普通 Bot，这里不勾选。")}</strong></>}</p>
         {dispatcher && <div className="new-bot-role-details"><p className="new-bot-hint">{t("不需要另外建 Bot；过程不占对话列表，只在需要你决定或验收时提醒你。")}</p><p className="new-bot-hint">{t("上面的引擎、模型和推理强度是它自己思考用的；派出去的每张工单可以各自选择。")}</p><details><summary>{t("幕僚长设置")}</summary><DispatcherSettingsFields value={dispatch} change={setDispatch} engines={targets} loading={!catalog}/></details></div>}
       </div>}
       {permissions && <PermissionSelect value={permission} choices={permissions.choices} defaultChoice={permissions.defaultChoice} change={setPermission}/>}

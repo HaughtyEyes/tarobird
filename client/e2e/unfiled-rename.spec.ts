@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -72,7 +73,7 @@ test('desktop turns A and B into an ordinary folder, while the first conversatio
     await clickAppAction(page, '新建 Bot', page.getByRole('button', { name: '新建 Bot', exact: true }).last());
     const create = dialog(page, '新建 Bot');
     await create.getByLabel('Bot 名称').fill('助手丙');
-    await create.getByLabel('引擎', { exact: true }).selectOption('codex');
+    await newBotEngine(create).selectOption('codex');
     await create.getByRole('button', { name: '创建 Bot', exact: true }).click();
     await create.getByRole('button', { name: /开始对话/ }).click();
     const expectMembership = async () => {

@@ -7,6 +7,7 @@ import { CUSTOM_ACP_AGENTS_CAPABILITY } from "../../src/client-protocol/custom-a
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { mobileHome, openMobileHome, openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 
 test.use({ serviceWorkers: "block" });
 
@@ -160,13 +161,22 @@ for (const viewport of [
         await pairOwner(page, other);
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
         await openNewBot(page);
-        const chooser = page.getByRole("dialog", { name: "选择运行主机", exact: true });
-        await chooser.getByRole("button", { name: /^ACP Host/ }).click();
         const draft = page.getByRole("dialog", { name: "新建 Bot", exact: true });
-        await expect(draft).toContainText("运行于 ACP Host");
-        const engine = draft.getByRole("combobox", { name: "引擎", exact: true });
-        await expect(engine).toBeEnabled();
-        const originalEngine = await engine.inputValue();
+        const chooseHost = async (host: string) => {
+          if (viewport.label === "desktop") {
+            const row = draft.locator(".creation-host-rail button").filter({ has: page.getByText(host, { exact: true }) });
+            await row.click();
+            await expect(row).toHaveAttribute("aria-pressed", "true");
+          } else {
+            const chooser = page.getByRole("dialog", { name: "选择运行主机", exact: true });
+            await chooser.getByRole("button", { name: new RegExp(`^${host}`) }).click();
+            await expect(draft).toContainText(`运行于 ${host}`);
+          }
+        };
+        await chooseHost("ACP Host");
+        const engine = newBotEngine(draft);
+        await expect(engine.control).toBeEnabled();
+        const originalEngine = await engine.value();
         const name = draft.getByLabel("Bot 名称", { exact: true });
         await name.fill("Draft ACP Bot");
         await draft.getByText("高级设置", { exact: true }).click();
@@ -174,7 +184,6 @@ for (const viewport of [
         await workspace.fill(f.root);
 
         const title = "添加其他 CLI（ACP）…";
-        const add = draft.getByRole("button", { name: title, exact: true });
         const registration = page.getByRole("dialog", { name: title, exact: true });
         const executable = registration.getByLabel("主机可执行文件路径");
         const args = registration.getByLabel("启动参数（可选，按空格分隔）");
@@ -189,8 +198,7 @@ for (const viewport of [
           expect(await other.store.db.all("SELECT id FROM bots")).toEqual([]);
         };
 
-        await expect(add).toBeVisible();
-        await add.click();
+        const add = await engine.openRegistration();
         await expect(registration).toContainText("运行于 ACP Host");
         await expect(registration).toContainText(/ACP.*stdio/);
         await agentName.fill("Canceled Agent");
@@ -203,10 +211,10 @@ for (const viewport of [
         await expect(add).toBeFocused();
         await expect(name).toHaveValue("Draft ACP Bot");
         await expect(workspace).toHaveValue(f.root);
-        await expect(engine).toHaveValue(originalEngine);
+        await engine.expectValue(originalEngine);
         await expectNoWrites();
 
-        await add.click();
+        await engine.openRegistration();
         await agentName.fill("Draft Bridge");
         await executable.fill(path.join(f.root, "missing-cli"));
         await testConnection.click();
@@ -225,7 +233,7 @@ for (const viewport of [
         await expect(registration.getByRole("status")).toContainText("ACP 握手成功");
         await save.click();
         await expect(registration).toBeHidden();
-        await expect(engine).toHaveValue("custom-acp:draft-bridge");
+        await engine.expectValue("custom-acp:draft-bridge");
         await expect(draft.getByRole("button", { name: "创建 Bot", exact: true })).toBeEnabled();
         await expect(name).toHaveValue("Draft ACP Bot");
         await expect(workspace).toHaveValue(f.root);
@@ -236,7 +244,7 @@ for (const viewport of [
 
         const registryPath = path.join(f.root, "custom-agents.json");
         const registered = await readFile(registryPath);
-        await add.click();
+        await engine.openRegistration();
         await agentName.fill("Duplicate CLI");
         await executable.fill(process.execPath);
         await args.fill('-e "process.exit(1)"');
@@ -260,7 +268,7 @@ for (const viewport of [
         await page.unroute(settingsUrl);
         expect(await readFile(registryPath)).toEqual(registered);
         await registration.getByRole("button", { name: "取消", exact: true }).click();
-        await expect(engine).toHaveValue("custom-acp:draft-bridge");
+        await engine.expectValue("custom-acp:draft-bridge");
 
         await draft.getByRole("button", { name: "创建 Bot", exact: true }).click();
         await expect(draft.getByText("Draft ACP Bot 已创建", { exact: true })).toBeVisible();
@@ -269,11 +277,10 @@ for (const viewport of [
 
         await page.keyboard.press("Escape");
         await openNewBot(page);
-        await chooser.getByRole("button", { name: /^Other ACP Host/ }).click();
-        await expect(draft).toContainText("运行于 Other ACP Host");
-        await expect(engine).toBeEnabled();
-        await expect(engine.locator('option[value="custom-acp:draft-bridge"]')).toHaveCount(0);
-        await expect(add).toHaveCount(0);
+        await chooseHost("Other ACP Host");
+        await expect(engine.control).toBeEnabled();
+        await engine.expectOptionAbsent("custom-acp:draft-bridge");
+        await engine.expectRegistrationAbsent();
       } finally {
         await page.close();
         await other.close();
@@ -333,7 +340,7 @@ for (const viewport of [
       await openNewBot(page);
 
       await page.getByLabel("Bot 名称", { exact: true }).fill("GA Worker");
-      await page.getByLabel("引擎", { exact: true }).selectOption("custom-acp:genericagent");
+      await newBotEngine(page).selectOption("custom-acp:genericagent");
       await expect(page.locator(".bot-setup .custom-agent-caps")).toContainText("不支持会话恢复");
       await page.getByRole("button", { name: "创建 Bot", exact: true }).click();
 

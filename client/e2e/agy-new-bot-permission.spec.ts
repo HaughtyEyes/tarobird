@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect } from "@playwright/test";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -28,8 +29,8 @@ process.stdout.write("gemini-3.8-flash-high\\tGemini 3.8 Flash (High)\\n");
     await waitForClientOnline(page);
     await clickAppAction(page, "新建 Bot");
     const dialog = page.getByRole("dialog", { name: "新建 Bot", exact: true });
-    const engine = dialog.getByLabel("引擎", { exact: true });
-    await expect(engine.locator('option[value="antigravity"]')).toBeEnabled({ timeout: 30_000 });
+    const engine = newBotEngine(dialog);
+    await engine.expectOptionEnabled("antigravity", true, 30_000);
     await engine.selectOption("antigravity");
     const normal = dialog.locator('select option[value="normal"]');
     await expect(normal).toHaveText("普通审批 · 逐项确认");

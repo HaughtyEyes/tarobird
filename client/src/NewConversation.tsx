@@ -1,6 +1,6 @@
 import { Avatar } from "./Avatar.js";
 import { useBotLabels } from "./BotReferences.js";
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Bot as BotIcon, Folder, FolderPlus, LoaderCircle, Plus } from "lucide-react";
 import type { ClientFrame, Conversation } from "../../src/client-protocol/index.js";
 import { groupMembersStateSchema, type GroupMemberSession } from "../../src/client-protocol/group-members.js";
@@ -11,6 +11,7 @@ import { groupRecipientOptions } from "./group-recipient-options.js";
 import { HubHttpError } from "./http-error.js";
 import { abandonPendingGroupRoom, createGroupRoom, pendingGroupRoom, roomRetryAvailable, type GroupRoomAttempt } from "./group-room-creation.js";
 import { CreationDialog } from "./CreationDialog.js";
+import { botPickerSearch, conversationBotOptions, ConversationBotPicker } from "./ConversationBotPicker.js";
 import { t, useLocale } from "./i18n.js";
 import { useSavedWorkspaces, WorkspaceAddForm } from "./WorkspacePicker.js";
 import "./conversation-creation.css";
@@ -18,17 +19,31 @@ import "./workspace-picker.css";
 
 export type ConversationCreation = { kind: "direct" | "group"; botId?: string } | { kind: "topic"; group: Conversation };
 type TopicMember = Pick<GroupMemberSession, "kind" | "memberKey" | "botId" | "hostName" | "nameSnapshot">;
-export function NewConversation({ hostName, connection, bots, request, created, close, newBot }: { hostName?: string; connection: HubConnection; bots: Bot[]; request: ConversationCreation; created: (conversation: Conversation) => void; close: () => void; newBot: () => void }) {
+export function NewConversation({ hostName, connection, bots, request, created, close, newBot, desktopPicker = false, hostRail, titleDraft }: {
+  hostName?: string;
+  connection: HubConnection;
+  bots: Bot[];
+  request: ConversationCreation;
+  created: (conversation: Conversation) => void;
+  close: () => void;
+  newBot: () => void;
+  desktopPicker?: boolean;
+  hostRail?: ReactNode;
+  titleDraft?: { value: string; change: (value: string) => void };
+}) {
   useLocale(); const labels = useBotLabels();
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
-  const [title, setTitle] = useState("");
+  const useDesktopPicker = desktopPicker && request.kind === "direct";
+  const [localTitle, setLocalTitle] = useState("");
+  const title = useDesktopPicker && titleDraft ? titleDraft.value : localTitle;
+  const setTitle = useDesktopPicker && titleDraft ? titleDraft.change : setLocalTitle;
   const [isolated, setIsolated] = useState(false);
   const [roomReceipt, setRoomReceipt] = useState<"checking" | "unreadable" | GroupRoomAttempt | undefined>("checking");
   const abandonHintId = useId();
   const showRoomAttempt = useCallback((pending: GroupRoomAttempt | undefined) => {
     setRoomReceipt(pending);
     if (pending) { setIsolated(true); setTitle(pending.input.title ?? ""); }
-  }, []);
+  }, [setTitle]);
   const topicGroup = request.kind === "topic" ? request.group : undefined;
   const topicGroupId = topicGroup?.id;
   const readerId = state.user?.id;
@@ -80,6 +95,7 @@ export function NewConversation({ hostName, connection, bots, request, created, 
     return () => { cancelled = true; };
   }, [connection, topicGroup?.id, mayCreateIsolated, showRoomAttempt]);
   const [chosen, setChosen] = useState(request.kind === "topic" ? request.group.botIds : request.botId ? [request.botId] : []);
+  const [botQuery, setBotQuery] = useState("");
   const [workspaceOverride, setWorkspaceOverride] = useState<string>("");
   const [addingWorkspace, setAddingWorkspace] = useState(false);
   const [operation, setOperation] = useState<"creating" | "abandoning">(), [error, setError] = useState("");
@@ -88,12 +104,16 @@ export function NewConversation({ hostName, connection, bots, request, created, 
   const showWorkspacePicker = request.kind !== "topic" && state.user?.role === "owner" && !!state.savedWorkspacesAvailable;
   const savedWorkspaces = useSavedWorkspaces(connection, showWorkspacePicker && state.status === "online");
   const primaryBot = chosen.length === 1 ? bots.find(b => b.id === chosen[0]) : undefined;
+  const botSearch = useDesktopPicker ? botPickerSearch(botQuery) : undefined;
+  const botOptions = useDesktopPicker ? conversationBotOptions(bots, labels, botSearch) : [];
+  const selectedVisible = botOptions.some(({ bot }) => bot.id === primaryBot?.id);
   const defaultWorkspacePath = primaryBot?.workspacePath;
   const defaultWorkspaceLabel = defaultWorkspacePath ? workspaceDisplayName(defaultWorkspacePath) : t("Bot 默认目录");
   const heading = request.kind === "topic" ? t("新建话题") : request.kind === "group" ? t("新建群组") : t("新建对话");
   const pendingRoom = typeof roomReceipt === "object" ? roomReceipt : undefined;
   const checkingRoom = mayCreateIsolated && roomReceipt === "checking";
-  const canSubmit = !busy && !!chosen.length && state.status === "online" && !checkingRoom && (!isolated || (offerIsolated && roomReceipt !== "unreadable"));
+  const canSubmit = !busy && !!chosen.length && state.status === "online" && !checkingRoom && (!isolated || (offerIsolated && roomReceipt !== "unreadable"))
+    && (!useDesktopPicker || selectedVisible || !!submitted.current);
   const submit = async () => {
     if (!canSubmit) return;
     setOperation("creating"); setError("");
@@ -154,9 +174,17 @@ export function NewConversation({ hostName, connection, bots, request, created, 
       setError(t("无法清除本地重试记录，请重试。"));
     } finally { setOperation(undefined); }
   };
-  return <CreationDialog className="conversation-creation" title={heading} close={close} busy={busy} movable><form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-    <p className="creation-help">{request.kind === "topic" ? t("在「{0}」里开始独立话题，沿用群组的 Bot。", request.group.title) : request.kind === "group" ? t("选择已有 Bot 即可开群，一个 Bot 也可以。模型和 effort 沿用 Bot 设置。") : t("为已有 Bot 开一个新的独立对话。旧对话和记录仍然保留。")}</p>
-    <label>{request.kind === "topic" ? t("话题名称（可选）") : request.kind === "group" ? t("群组名称（可选）") : t("对话名称（可选）")}<input autoFocus maxLength={256} placeholder={t("为这段对话起个名字")} disabled={busy || !!submitted.current || !!pendingRoom || checkingRoom} value={title} onChange={(e) => setTitle(e.target.value)}/></label>
+  const titleField = <label>{request.kind === "topic" ? t("话题名称（可选）") : request.kind === "group" ? t("群组名称（可选）") : t("对话名称（可选）")}<input autoFocus={!useDesktopPicker} maxLength={256} placeholder={t("为这段对话起个名字")} disabled={busy || !!submitted.current || !!pendingRoom || checkingRoom} value={title} onChange={(e) => setTitle(e.target.value)}/></label>;
+  return <CreationDialog className="conversation-creation" title={heading} close={close} busy={busy} movable hostRail={useDesktopPicker ? hostRail : undefined} hostLocked={busy || !!submitted.current || addingWorkspace}><form className={useDesktopPicker ? "conversation-desktop-picker" : undefined} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    {useDesktopPicker ? <>
+      {!!bots.length && <ConversationBotPicker options={botOptions} query={botQuery} search={botSearch} selected={primaryBot?.id}
+        selectionHidden={!!botSearch && !!primaryBot && !selectedVisible} disabled={busy || !!submitted.current} onQuery={setBotQuery}
+        onSelect={(id, checked) => setChosen(checked ? [id] : [])}/>}
+      {titleField}
+    </> : <>
+      <p className="creation-help">{request.kind === "topic" ? t("在「{0}」里开始独立话题，沿用群组的 Bot。", request.group.title) : request.kind === "group" ? t("选择已有 Bot 即可开群，一个 Bot 也可以。模型和 effort 沿用 Bot 设置。") : t("为已有 Bot 开一个新的独立对话。旧对话和记录仍然保留。")}</p>
+      {titleField}
+    </>}
     {(offerIsolated || !!pendingRoom) && <fieldset className="topic-session-options" disabled={busy || !!submitted.current || !!pendingRoom || checkingRoom || roomReceipt === "unreadable"}>
       <legend>{t("Bot 会话")}</legend>
       <label><input type="radio" name="topic-session" checked={!isolated} onChange={() => setIsolated(false)}/><span>{t("沿用群组会话")}</span></label>
@@ -164,7 +192,7 @@ export function NewConversation({ hostName, connection, bots, request, created, 
     </fieldset>}
     {mayCreateIsolated && roomReceipt === "unreadable" && <p className="error-text" role="alert">{t("上次独立话题的创建记录无法读取。")}</p>}
     {isolated && !offerIsolated && <p className="error-text" role="alert">{t("此主机暂时无法确认独立话题的创建结果。")}</p>}
-    {request.kind !== "topic" && <fieldset disabled={busy || !!submitted.current}><legend>{request.kind === "group" ? t("选择群组 Bot") : t("选择 Bot")}</legend>{bots.map((bot) => <label className="bot-option" key={bot.id}><input type="checkbox" checked={chosen.includes(bot.id)} onChange={(e) => setChosen((old) => e.target.checked ? request.kind === "direct" ? [bot.id] : [...old, bot.id] : old.filter((id) => id !== bot.id))}/><Avatar kind="bot" id={bot.id} name={labels.get(bot.id) ?? bot.name} size={32}/><span className="bot-option-copy"><strong>{labels.get(bot.id) ?? bot.name}</strong><small>{[bot.engine, bot.model, bot.effort].filter(Boolean).join(" · ")}</small></span><span className={`bot-option-status ${bot.online ? "online-label" : "muted"}`}>{bot.online ? t("在线") : t("离线")}</span></label>)}</fieldset>}
+    {!useDesktopPicker && request.kind !== "topic" && <fieldset disabled={busy || !!submitted.current}><legend>{request.kind === "group" ? t("选择群组 Bot") : t("选择 Bot")}</legend>{bots.map((bot) => <label className="bot-option" key={bot.id}><input type="checkbox" checked={chosen.includes(bot.id)} onChange={(e) => setChosen((old) => e.target.checked ? request.kind === "direct" ? [bot.id] : [...old, bot.id] : old.filter((id) => id !== bot.id))}/><Avatar kind="bot" id={bot.id} name={labels.get(bot.id) ?? bot.name} size={32}/><span className="bot-option-copy"><strong>{labels.get(bot.id) ?? bot.name}</strong><small>{[bot.engine, bot.model, bot.effort].filter(Boolean).join(" · ")}</small></span><span className={`bot-option-status ${bot.online ? "online-label" : "muted"}`}>{bot.online ? t("在线") : t("离线")}</span></label>)}</fieldset>}
     {showWorkspacePicker && <div className="new-chat-workspace" role="group" aria-label={t("对话工作区")}>
       <div className="new-chat-workspace-head">
         <span>{t("本次对话工作区")}</span>

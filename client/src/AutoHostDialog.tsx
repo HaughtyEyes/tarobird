@@ -82,6 +82,7 @@ export function AutoHostDialog({
   recentAssignments,
   onAssigned,
   onManualHost,
+  desktop,
   onCreated,
   close,
 }: {
@@ -90,6 +91,7 @@ export function AutoHostDialog({
   recentAssignments: readonly string[];
   onAssigned: (hostId: string) => void;
   onManualHost: (hostId: string) => void;
+  desktop?: { rail: React.ReactNode; manual: () => void; title: string; setTitle: (value: string) => void };
   onCreated: (hostId: string, conversation: Conversation) => void;
   close: () => void;
 }) {
@@ -100,9 +102,10 @@ export function AutoHostDialog({
     hostPreferences: { ...(loadBalancing?.hostPreferences ?? {}) },
     botTemplate: { ...defaultLoadBalancingPreferences.botTemplate, ...(loadBalancing?.botTemplate ?? {}) },
   }), [loadBalancing]);
-  const [mode, setMode] = useState<"auto" | "manual">(prefs.enabled ? "auto" : "manual");
+  const [mode, setMode] = useState<"auto" | "manual">(desktop || prefs.enabled ? "auto" : "manual");
   const [engine, setEngine] = useState<CreateBotInput["engine"]>("claude");
-  const [title, setTitle] = useState("");
+  const [localTitle, setLocalTitle] = useState("");
+  const title = desktop?.title ?? localTitle, setTitle = desktop?.setTitle ?? setLocalTitle;
   const [model, setModel] = useState("");
   const [evaluating, setEvaluating] = useState(false);
   const [hostProbes, setHostProbes] = useState<HostProbe[] | undefined>(undefined);
@@ -389,17 +392,20 @@ export function AutoHostDialog({
     }
   };
 
-  return <CreationDialog className="lb-create-dialog" title={t("新建对话")} close={close} busy={busy}>
-    <div className="lb-mode-tabs" role="tablist" aria-label={t("主机选择方式")}>
+  const uncertain = pendingBotRequestsRef.current.size > 0 || pendingConvActionsRef.current.size > 0;
+  const chooseManual = () => desktop ? !uncertain && desktop.manual() : setMode("manual");
+  return <CreationDialog className="lb-create-dialog" title={t("新建对话")} close={close} busy={busy}
+    hostRail={desktop?.rail} hostLocked={uncertain} movable={!!desktop}>
+    {!desktop && <div className="lb-mode-tabs" role="tablist" aria-label={t("主机选择方式")}>
       <button type="button" role="tab" aria-selected={mode === "auto"} disabled={busy} className={mode === "auto" ? "is-active" : undefined} onClick={() => { if (!busy) setMode("auto"); }}>
         <Scale size={14} aria-hidden="true"/>
         <span>{t("自动选择主机")}</span>
       </button>
-      <button type="button" role="tab" aria-selected={mode === "manual"} disabled={busy} className={mode === "manual" ? "is-active" : undefined} onClick={() => { if (!busy) setMode("manual"); }}>
+      <button type="button" role="tab" aria-selected={mode === "manual"} disabled={busy} className={mode === "manual" ? "is-active" : undefined} onClick={() => { if (!busy) chooseManual(); }}>
         <Monitor size={14} aria-hidden="true"/>
         <span>{t("手动选择主机")}</span>
       </button>
-    </div>
+    </div>}
 
     {mode === "manual" ? (
       <div className="lb-manual-wrap">
@@ -458,7 +464,7 @@ export function AutoHostDialog({
                     <RefreshCw size={12}/>
                     <span>{t("重新选择")}</span>
                   </button>
-                  <button type="button" className="lb-inline-btn" disabled={busy} onClick={() => { if (!busy) setMode("manual"); }}>
+                  <button type="button" className="lb-inline-btn" disabled={busy || (!!desktop && uncertain)} onClick={() => { if (!busy) chooseManual(); }}>
                     <span>{t("改为手动")}</span>
                   </button>
                 </div>
@@ -487,7 +493,7 @@ export function AutoHostDialog({
                   <li key={item.hostId}><span>{item.hostName}</span><small>{exclusionLabel(item.reason)}</small></li>
                 ))}
               </ul>}
-              <button type="button" className="lb-inline-btn" disabled={busy} onClick={() => { if (!busy) setMode("manual"); }}>{t("手动选择主机")}</button>
+              <button type="button" className="lb-inline-btn" disabled={busy || (!!desktop && uncertain)} onClick={() => { if (!busy) chooseManual(); }}>{t("手动选择主机")}</button>
             </div>
           )}
         </div>

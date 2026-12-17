@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
@@ -32,7 +33,7 @@ test(`a client-created ${engine} production worker resumes its session and settl
     await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
     await clickAppAction(page, "新建 Bot", page.getByRole("button", { name: "新建 Bot", exact: true }));
     await page.getByLabel("Bot 名称", { exact: true }).fill("真实引擎验收助手");
-    await page.getByLabel("引擎", { exact: true }).selectOption(engine);
+    await newBotEngine(page).selectOption(engine);
     await page.getByLabel("模型", { exact: true }).selectOption(model);
     await page.getByLabel("推理强度（effort）").selectOption("low");
     await page.getByText("高级设置", { exact: true }).click();

@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { archiveAcceptanceThreads } from "../../tests/helpers/codex-acceptance.js";
@@ -22,7 +23,7 @@ test("a real Codex Bot keeps device trust and conversation memory after a full H
     await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
     await clickAppAction(page, "新建 Bot", page.getByRole("button", { name: "新建 Bot", exact: true }));
     await page.getByLabel("Bot 名称", { exact: true }).fill("备份恢复验收助手");
-    await page.getByLabel("引擎", { exact: true }).selectOption("codex");
+    await newBotEngine(page).selectOption("codex");
     await page.getByLabel("模型", { exact: true }).selectOption("gpt-6-astra");
     await page.getByLabel("推理强度（effort）").selectOption("low");
     await page.getByRole("button", { name: "创建 Bot", exact: true }).click();

@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -364,11 +365,11 @@ test("New Bot defers DeepSeek until selection and displays specific catalog and 
   try {
     await newBot(page, f);
     const name = page.getByLabel("Bot 名称", { exact: true });
-    const engine = page.getByRole("combobox", { name: "引擎", exact: true });
+    const engine = newBotEngine(page);
     const create = page.getByRole("button", { name: "创建 Bot", exact: true });
     const reread = page.getByRole("button", { name: "重新读取模型", exact: true });
     await name.fill("Draft kept");
-    await expect(engine).toHaveValue("codex");
+    await engine.expectValue("codex");
     await expect(create).toBeEnabled();
     expect(f.catalogRequests).toHaveLength(1);
     expect(new URL(f.catalogRequests[0]!).searchParams.get("deferDeepseek")).toBe("1");
@@ -416,7 +417,7 @@ test("New Bot loads the deferred catalog when DeepSeek is the only available eng
   try {
     await newBot(page, f);
     await page.getByLabel("Bot 名称", { exact: true }).fill("Only engine");
-    await expect(page.getByRole("combobox", { name: "引擎", exact: true })).toHaveValue("deepseek");
+    await newBotEngine(page).expectValue("deepseek");
     await expect(page.getByLabel("模型", { exact: true }).locator('option[value="alpha/org/shared"]')).toBeAttached();
     await expect(page.getByRole("button", { name: "创建 Bot", exact: true })).toBeEnabled();
     expect(f.catalogRequests.map(url => new URL(url).searchParams.get("deferDeepseek"))).toEqual(["1", null]);

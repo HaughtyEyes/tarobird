@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -51,7 +52,7 @@ child.on('error', () => process.exit(1)); child.on('exit', code => process.exit(
     await pair(page);
     await clickAppAction(page, "新建 Bot", page.getByRole("button", { name: "新建 Bot", exact: true }));
     await page.getByLabel("Bot 名称", { exact: true }).fill("浏览器授权验收");
-    await page.getByLabel("引擎", { exact: true }).selectOption("codex");
+    await newBotEngine(page).selectOption("codex");
     await page.getByLabel("模型", { exact: true }).selectOption("gpt-6-astra");
     await page.getByLabel("推理强度（effort）").selectOption("low");
     await page.getByText("高级设置", { exact: true }).click();

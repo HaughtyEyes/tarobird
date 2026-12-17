@@ -1,3 +1,4 @@
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -34,7 +35,7 @@ test("real Claude queues, withdraws and immediately consumes App input without s
   try {
     await pair(page); await clickAppAction(page, "新建 Bot");
     await page.getByLabel("Bot 名称", { exact: true }).fill("Claude 原生交互验收");
-    await page.getByLabel("引擎", { exact: true }).selectOption("claude"); await page.getByLabel("模型", { exact: true }).selectOption("sonnet");
+    await newBotEngine(page).selectOption("claude"); await page.getByLabel("模型", { exact: true }).selectOption("sonnet");
     await page.getByLabel("推理强度（effort）").selectOption("low");
     await page.getByText("高级设置", { exact: true }).click(); await page.getByLabel("工作区（可选）", { exact: true }).fill(workspace);
     await page.getByRole("button", { name: "创建 Bot", exact: true }).click();
