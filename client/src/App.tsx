@@ -1178,7 +1178,6 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       setCapabilityHelp({ bot, request: { botId: bot.id, kind: "integrations", features } });
     }
     else if (action.kind === "bot-capabilities" && action.botId) { setDetailBot(action.botId); setCapabilities(true); }
-    else if (action.kind === "bot-operations" && action.botId) { const bot = state.bots.find(bot => bot.id === action.botId); if (bot) { setOperationBot({ botId: bot.id, name: labels.get(bot.id) ?? bot.name, view: "dashboard" }); setOperations(true); } }
     else if (action.kind === "bot-settings" && action.botId) { setSidebar(true); setMobileTab("bots"); showBotSettings([action.botId], null); }
     else if (action.kind === "home") { setSidebar(true); setMobileTab(action.tab ?? "me"); }
     else if (action.kind === "search-history") { const text = action.query ?? ""; setSearchConversation(undefined); setQuery(text); setSearchBot(""); setSearchFrom(""); setSearchTo(""); setSearchFiles(false); setSidebar(false); setFocusTarget(undefined); historySearch.start(new URLSearchParams({ q: text }).toString(), ""); }
@@ -2858,11 +2857,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     closeSearch,
     setDetailBot,
     setCapabilities,
-    setOperationBot,
-    setOperations,
     setNewChat,
-    labels,
-    bots: state.bots,
     preferences,
     setPreferences,
     hasExternalPreferences: !!(shell?.updatePreferences ?? pane?.updatePreferences),
@@ -2885,11 +2880,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     closeSearch,
     setDetailBot,
     setCapabilities,
-    setOperationBot,
-    setOperations,
     setNewChat,
-    labels,
-    bots: state.bots,
     preferences,
     setPreferences,
     hasExternalPreferences: !!(shell?.updatePreferences ?? pane?.updatePreferences),
@@ -2937,12 +2928,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     actions.closeSearch();
   }, []);
   const newStandaloneDirectChat = useCallback((botId: string) => { setLocalUsageOverview(false); rowActionsRef.current.setNewChat({ kind: "direct", botId }); }, []);
-  const openStandaloneBot = useCallback((botId: string, destination: "capabilities" | "operations") => {
+  const openStandaloneBotCapabilities = useCallback((botId: string) => {
     const actions = rowActionsRef.current;
     setLocalUsageOverview(false);
-    if (destination === "capabilities") { actions.setDetailBot(botId); actions.setCapabilities(true); return; }
-    const bot = actions.bots.find(item => item.id === botId);
-    if (bot) { actions.setOperationBot({ botId, name: actions.labels.get(botId) ?? bot.name, view: "dashboard" }); actions.setOperations(true); }
+    actions.setDetailBot(botId);
+    actions.setCapabilities(true);
   }, []);
   const setStandaloneDisconnectedBots = useCallback((showDisconnectedBots: boolean) => {
     const actions = rowActionsRef.current;
@@ -3082,7 +3072,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     {findText.trim() && <button type="button" className="sidebar-message-search" aria-label={t("搜索历史消息")} onClick={(event) => search(event, true, findText)}><Search size={16} aria-hidden="true"/><span><b>{t("搜索历史消息")}</b>{shell && <small>{t("仅当前主机：{0}", shell.host.name)}</small>}</span><kbd aria-hidden="true">↵</kbd></button>}
     {!modernDesktop && <SidebarLayoutSwitch value={preferences.sidebarLayout} change={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })} adhd={sidebarAdhdConfig}/>}
     <SidebarUnreadFilter filter={shell ? shell.inboxFilter : localInboxFilter} unreadCount={shell ? shell.unreadCount : localUnreadCount} pendingCount={shell ? shell.pendingCount : localPendingCount} workingCount={shell ? shell.workingCount : localWorkingCount} change={shell ? shell.changeInboxFilter : changeLocalInboxFilter}/>
-    {shell ? shell.navigation({ conversations, bots: navigationBots, selected, pins, globalPins, activity }, findQuery) : <FolderListOptions hosts={standaloneSidebarHosts} defaultConnection={connection} visible={visible} scope={preferences.sidebarLayout} conversationDrag={preferences.sidebarLayout === "conversations"} options={standaloneSidebarOptions}><ConversationList showDisconnectedBots={preferences.showDisconnectedBots} layout={preferences.sidebarLayout} inboxFilter={localInboxFilter} retainedConversationId={localInboxFilter ? localRetainedOpen : undefined} openBot={openStandaloneBot} connection={connection} hostId="local" newChat={newStandaloneDirectChat} filtered={!!findQuery.trim()} conversations={findQuery.trim() ? conversationsMatching(conversations, navigationBots, findQuery, hostName) : conversations} bots={navigationBots} selected={usageOverviewOpen ? "" : selected} pins={pins} globalPins={globalPins} activity={activity} select={selectStandaloneChat}/></FolderListOptions>}
+    {shell ? shell.navigation({ conversations, bots: navigationBots, selected, pins, globalPins, activity }, findQuery) : <FolderListOptions hosts={standaloneSidebarHosts} defaultConnection={connection} visible={visible} scope={preferences.sidebarLayout} conversationDrag={preferences.sidebarLayout === "conversations"} options={standaloneSidebarOptions}><ConversationList showDisconnectedBots={preferences.showDisconnectedBots} layout={preferences.sidebarLayout} inboxFilter={localInboxFilter} retainedConversationId={localInboxFilter ? localRetainedOpen : undefined} openBotCapabilities={openStandaloneBotCapabilities} connection={connection} hostId="local" newChat={newStandaloneDirectChat} filtered={!!findQuery.trim()} conversations={findQuery.trim() ? conversationsMatching(conversations, navigationBots, findQuery, hostName) : conversations} bots={navigationBots} selected={usageOverviewOpen ? "" : selected} pins={pins} globalPins={globalPins} activity={activity} select={selectStandaloneChat}/></FolderListOptions>}
   </>;
   const updateFooterVisible = visible && !pane && !phone && !sidebarEffectivelyCollapsed;
   const reportUpdateFooterVisibility = shell?.updateFooterVisibility;

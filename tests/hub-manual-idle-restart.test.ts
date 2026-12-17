@@ -107,6 +107,17 @@ async function holdRepeatDuringOwnership(id: string) {
   return { repeated, release: () => { releaseRepeat?.(); owns.mockRestore(); } };
 }
 
+it("scopes a Bot status read to one visible worker and preserves the host overview", async () => {
+  const first = await create("fixture_status"), peer = await create("fixture_peer");
+  const response = await request(`/api/ops?botId=${peer.botId}`);
+  expect(response.status).toBe(200);
+  expect(response.body.instances).toMatchObject([{ id: peer.botId, online: 1, status: { activeTurns: 0 }, restart: { phase: "none" } }]);
+  expect((await request("/api/ops?botId=missing")).body.instances).toEqual([]);
+  expect((await request("/api/ops?botId=")).status).toBe(400);
+  const overview = await request("/api/ops");
+  expect(overview.body.instances.map((bot: { id: string }) => bot.id).sort()).toEqual([first.botId, peer.botId].sort());
+}, 30_000);
+
 it("holds real private and group queues through repeated requests and resumes each in order on the same Gateway", async () => {
   const worker = await create("fixture_primary"), peer = await create("fixture_peer");
   const id = worker.botId, primary = await conversation(id, "private_one");

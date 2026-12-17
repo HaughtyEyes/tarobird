@@ -2,7 +2,7 @@
 
 The sidebar's Bot row previously had no context-menu handler, so right-click
 could open the WebView's Reload menu. It now owns a menu with **Bot settings**,
-**New chat**, **Skills & MCP**, and **Runtime status**. Existing message and
+**New chat**, **Skills & MCP**, **Runtime status**, and **Bot dashboard**. Existing message and
 conversation menus retain their separate meanings.
 
 ## Scope and interaction
@@ -18,9 +18,12 @@ conversation menus retain their separate meanings.
   control, including owner checks, offline restrictions and revision conflicts.
   Engine/model are displayed; model editing is not added by this change. Effort
   still belongs to the Bot and applies to all of its chats/groups/topics.
-- Skills/MCP and runtime status open the existing panels for the clicked Bot on
-  the correct host. Runtime status opens its dashboard, while the existing
-  collaboration entry continues to open collaboration.
+- Runtime status opens just the selected Bot’s status card. Bot dashboard
+  opens its detailed view directly. Both use the clicked row’s host, keep the
+  current conversation active and return from details to the same card.
+- The owner-only `GET /api/ops?botId=<id>` limits status requests to that Bot.
+  The client also filters responses from older hosts. The workspace overview
+  still requests all visible Bots. Skills & MCP retains its existing route.
 - New chat uses the existing creation flow with that Bot selected. Workspace,
   persona, memory, permissions and session semantics are unchanged. Settings
   also work before the Bot has its first conversation.

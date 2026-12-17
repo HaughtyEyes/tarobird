@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { UsageStore } from "../../src/state/usage-store.js";
 import { HubServer } from "../../src/hub/server.js";
 import { hashSecret } from "../../src/hub/auth.js";
 import { attachGateway } from "../../src/gateway/service.js";
@@ -39,7 +40,7 @@ test("Bot right-click settings work before a first chat, preserve drafts and rou
     await pair(page,hub,"本机验收");
     const composer=workspace(page).getByLabel("消息",{exact:true});await composer.fill("不要丢失这份草稿");
     const bot=workspace(page).getByRole("button",{name:"打开 研究助手",exact:true}),menu=page.getByRole("menu",{name:"Bot 操作",exact:true});
-    await bot.locator(".avatar").click({button:"right"});await expect(menu.getByRole("menuitem")).toHaveText(["Bot 设置","新建对话","Skills & MCP","运行状态"]);
+    await bot.locator(".avatar").click({button:"right"});await expect(menu.getByRole("menuitem")).toHaveText(["Bot 设置","新建对话","Skills & MCP","运行状态","详细概览"]);
     await page.screenshot({path:info.outputPath("bot-context-menu.png")});await menu.getByRole("menuitem",{name:"Bot 设置",exact:true}).click();
     const settings=page.getByRole("dialog",{name:"Bot 设置",exact:true});await expect(settings).toContainText("研究助手");await expect(settings).toContainText("gpt-5.5");
     await expect(settings.getByRole("button",{name:"设置Bot 头像",exact:true})).toBeEnabled();
@@ -51,7 +52,7 @@ test("Bot right-click settings work before a first chat, preserve drafts and rou
     expect(JSON.parse(await readFile(path.join(root,"bot/config.json"),"utf8"))).toMatchObject({effort:"low",model:"gpt-5.5"});
     expect(await readFile(path.join(root,"bot/session.json"),"utf8")).toBe(JSON.stringify({chats:[]}));
     await bot.press("Shift+F10");await expect(menu.getByRole("menuitem",{name:"Bot 设置",exact:true})).toBeFocused();await page.keyboard.press("Escape");await expect(bot).toBeFocused();
-    for (const [label,dialog,url] of [["Skills & MCP","Skills 与 MCP","/capabilities"],["运行状态","运行状态","/dashboard"]]) {
+    for (const [label,dialog,url] of [["Skills & MCP","Skills 与 MCP","/capabilities"],["详细概览","运行状态","/dashboard"]]) {
       const request=page.waitForRequest(r=>r.url().startsWith(hub.url+"/api/bots/alpha"+url));
       await bot.click({button:"right"});await menu.getByRole("menuitem",{name:label,exact:true}).click();await request;
       await expect(page.getByRole("dialog",{name:dialog,exact:true})).toBeVisible();await page.keyboard.press("Escape");
@@ -82,4 +83,97 @@ test("Bot settings stay on the clicked host even when Bot IDs collide and anothe
     await row.click({button:"right"});await page.setViewportSize({width:390,height:844});await expect(page.getByRole("menu",{name:"Bot 操作",exact:true})).toHaveCount(0);
     expect(await a.store.conversations("owner")).toEqual([]);expect(await b.store.conversations("owner")).toEqual([]);
   } finally {await ga.disconnect();await gb.disconnect();await a.close();await b.close();await rm(root,{recursive:true,force:true});}
+});
+
+test("Bot status stays on the right-clicked host, including when a legacy host returns other Bots", async ({ page }, info) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "bot-status-"));
+  const a = await HubServer.start({ stateDir: path.join(root, "a/hub"), clientDir: path.resolve("dist") });
+  const b = await HubServer.start({ stateDir: path.join(root, "b/hub"), origins: [a.url] });
+  const ga = await seed(a, path.join(root, "a"), "研究助手"), gb = await seed(b, path.join(root, "b"), "研究助手");
+  try {
+    await a.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('other','其他助手','fixture')");
+    await new UsageStore(path.join(root, "a/bot")).record({ inputTokens: 1200, outputTokens: 300 });
+    await new UsageStore(path.join(root, "b/bot")).record({ inputTokens: 200, outputTokens: 100 });
+    await b.store.createConversation("owner", ["alpha"], "当前对话", "existing");
+    await pair(page, a, "主机甲");
+    await pair(page, b, "主机乙", true);
+    await setListOption(page, "按主机分组", true);
+    const composer = workspace(page).getByLabel("消息", { exact: true });
+    await composer.fill("保留这份草稿");
+    const row = workspace(page).getByRole("region", { name: "主机：主机甲", exact: true })
+      .getByRole("button", { name: "打开 研究助手", exact: true });
+    const menu = page.getByRole("menu", { name: "Bot 操作", exact: true });
+    const dialog = page.getByRole("dialog", { name: "运行状态", exact: true });
+    const card = dialog.locator(".operation-bot");
+    const expected = a.url + "/api/ops?botId=alpha";
+    const requests: string[] = [];
+    page.on("request", r => {
+      if (/\/api\/(ops(?:\?|$)|bots\/alpha\/(dashboard|diagnostics|restart|service-status))/.test(r.url())) requests.push(r.url());
+    });
+    await row.locator(".avatar").click({ button: "right" });
+    await expect(menu.getByRole("menuitem", { name: "运行状态", exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("bot-status-menu.png"), animations: "disabled" });
+    await menu.getByRole("menuitem", { name: "运行状态", exact: true }).click();
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText("研究助手");
+    await expect(card).toContainText("1,500 tokens");
+    await expect(dialog).toContainText("运行于 主机甲");
+    await expect(dialog.locator(".operation-metrics, .bot-dashboard")).toHaveCount(0);
+    await expect(card.locator(".quick-actions button")).toHaveText(["详细概览", "运行记录", "服务详情", "空闲后重启"]);
+    expect(requests).toEqual([expected]);
+    await page.screenshot({ path: info.outputPath("bot-status-card.png"), animations: "disabled" });
+
+    // Simulate a host that doesn't understand the query and sends the full /api/ops payload.
+    await page.route(expected, async route => {
+      const overview = await route.fetch({ url: a.url + "/api/ops" });
+      expect((await overview.json()).instances).toHaveLength(2);
+      await route.fulfill({ response: overview });
+    }, { times: 1 });
+    await dialog.getByRole("button", { name: "刷新状态" }).click();
+    await expect(dialog.getByRole("button", { name: "刷新状态" })).toBeEnabled();
+    await expect(card).toHaveCount(1);
+    await expect(dialog).not.toContainText("其他助手");
+    await expect(card).toContainText("1,500 tokens");
+    const details = page.waitForRequest(a.url + "/api/bots/alpha/service-status");
+    await card.getByRole("button", { name: "服务详情" }).click();
+    await details;
+    await expect(dialog.locator(".operation-log")).toBeVisible();
+    const confirmation = page.waitForEvent("dialog");
+    const restart = card.getByRole("button", { name: "空闲后重启" }).click();
+    const prompt = await confirmation;
+    await prompt.dismiss();
+    await restart;
+    expect(prompt.message()).toContain("研究助手");
+    await card.getByRole("button", { name: "详细概览" }).click();
+    await expect(dialog.locator(".dashboard-heading")).toContainText("研究助手");
+    await expect.poll(() => requests.some(url => url === a.url + "/api/bots/alpha/dashboard")).toBe(true);
+    await dialog.getByRole("button", { name: "返回运行概览" }).click();
+    await card.getByRole("button", { name: "运行记录" }).click();
+    await expect(dialog.locator(".diagnostic-heading")).toContainText("研究助手");
+    await dialog.getByRole("button", { name: "返回运行概览" }).click();
+    await expect(card).toHaveCount(1);
+    await page.route(expected, route => route.fulfill({ json: {
+      hub: {}, instances: [{ id: "other", name: "其他助手", online: 1 }],
+    } }), { times: 1 });
+    await dialog.getByRole("button", { name: "刷新状态" }).click();
+    await expect(dialog.getByRole("status")).toHaveText("此 Bot 已不可用，请选择其他 Bot");
+    await expect(card).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(row).toBeFocused();
+    await expect(composer).toHaveValue("保留这份草稿");
+    await row.press("Shift+F10");
+    await menu.getByRole("menuitem", { name: "详细概览", exact: true }).click();
+    await expect(dialog.locator(".dashboard-heading")).toContainText("研究助手");
+    await dialog.getByRole("button", { name: "返回运行概览" }).click();
+    await expect(card).toHaveCount(1);
+    await dialog.getByRole("button", { name: "关闭运行状态" }).click();
+    await expect(row).toBeFocused();
+    await expect(composer).toHaveValue("保留这份草稿");
+    expect(requests.filter(url => url === expected)).toHaveLength(4);
+    expect(requests.every(url => url.startsWith(a.url + "/") && !url.endsWith("/restart"))).toBe(true);
+    expect(await a.store.conversations("owner")).toEqual([]);
+  } finally {
+    await ga.disconnect(); await gb.disconnect(); await a.close(); await b.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
