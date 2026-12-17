@@ -6,6 +6,7 @@ import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { mobileViewTrigger, openMobileViewMenu } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 const workspace = (page: Page) => page.locator(".host-workspace:not([hidden])");
@@ -152,7 +153,7 @@ test("全览 lists every conversation by Host and state, moves tiles live, and o
     // ADHD offers 全览 too: its guarded exit opens 全览, and 按对话 there leaves 全览 (owner, 2026-11-29).
     const adhdShell = page.locator(".adhd-shell"), boardViews = adhdShell.getByRole("group", { name: "列表排列方式", exact: true });
     await views.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
-    await expect(boardViews.getByRole("button")).toHaveText(["按 Bot", "按对话", "ADHD", "全览", "最近"]);
+    await expect(boardViews.getByRole("button")).toHaveText(["按对话", "按 Bot", "最近", "全览", "ADHD", "TeamWork"]);
     await expect(boardViews.getByRole("button", { name: "全览", exact: true })).toHaveAttribute("aria-pressed", "false");
     await boardViews.getByRole("button", { name: "全览", exact: true }).click();
     await expect(adhdShell).toHaveCount(0);
@@ -274,16 +275,18 @@ test("phone portrait Overview groups multi-host chats with same-ID isolation, li
     await a.store.publishBotMessage("alpha", { conversationId: aShared.id, blocks: [{ type: "text", text: "主机甲已完成。" }] });
     await b.store.publishBotMessage("gamma", { conversationId: bShared.id, blocks: [{ type: "text", text: "主机乙已完成。" }] });
 
-    // Tap the Overview entry on the phone home screen (44x44 touch target).
-    const overviewBtn = home().getByRole("button", { name: "对话全览", exact: true });
-    await expect(overviewBtn).toBeVisible();
-    const btnBox = (await overviewBtn.boundingBox())!;
+    // The view selector opens a menu with a 44 × 44 Overview touch target.
+    const viewTrigger = mobileViewTrigger(page);
+    await expect(viewTrigger).toHaveAccessibleName("会话");
+    const views = await openMobileViewMenu(page);
+    const overviewItem = views.getByRole("menuitemradio", { name: "全览", exact: true });
+    const btnBox = (await overviewItem.boundingBox())!;
     expect(btnBox.width).toBeGreaterThanOrEqual(44);
     expect(btnBox.height).toBeGreaterThanOrEqual(44);
-    await overviewBtn.click();
+    await overviewItem.click();
 
-    await expect(home().getByRole("heading", { name: "对话全览", exact: true })).toBeVisible();
-    await expect(overviewBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(views).toHaveCount(0);
+    await expect(viewTrigger).toHaveAccessibleName("全览");
     // Desktop board shell is never mounted on phone width.
     await expect(page.locator(".overview-shell")).toHaveCount(0);
 
@@ -348,7 +351,7 @@ test("phone portrait Overview groups multi-host chats with same-ID isolation, li
     // state retained and Host B's conversation selected (matched by Host + conversation identity without racing
     // the 250ms read-receipt timer).
     await workspace(page).getByRole("button", { name: "打开会话列表", exact: true }).click();
-    await expect(home().getByRole("heading", { name: "对话全览", exact: true })).toBeVisible();
+    await expect(viewTrigger).toHaveAccessibleName("全览");
     await expect(group("示例主机甲", "工作中").getByRole("button", { name: /^工作中/ })).toHaveAttribute("aria-expanded", "false");
     await expect(hostCard("示例主机乙").locator(`[data-conversation-id="${bShared.id}"]`)).toHaveAttribute("aria-current", "page");
     await expect(hostCard("示例主机甲").locator(`[data-conversation-id="${aShared.id}"]`)).not.toHaveAttribute("aria-current", "page");
@@ -366,12 +369,12 @@ test("phone portrait Overview groups multi-host chats with same-ID isolation, li
 
     // Returning resumes Overview again; Host A's read conversation is now in 待机中 and selected.
     await workspace(page).getByRole("button", { name: "打开会话列表", exact: true }).click();
-    await expect(home().getByRole("heading", { name: "对话全览", exact: true })).toBeVisible();
+    await expect(viewTrigger).toHaveAccessibleName("全览");
     await expect(tile(group("示例主机甲", "待机中"), "主机甲同号会话")).toHaveAttribute("aria-current", "page");
     await expect(group("示例主机甲", "已完成 · 未读").getByRole("button", { name: /^主机甲同号会话，/ })).toHaveCount(0);
     await expect(hostCard("示例主机乙").locator(`[data-conversation-id="${bShared.id}"]`)).not.toHaveAttribute("aria-current", "page");
     await home().getByRole("button", { name: "返回消息列表", exact: true }).click();
-    await expect(home().getByRole("heading", { name: "消息", exact: true })).toBeVisible();
+    await expect(viewTrigger).toHaveAccessibleName("会话");
     await expect(home().getByRole("group", { name: "筛选会话", exact: true })).toBeVisible();
   } finally {
     await page.close();

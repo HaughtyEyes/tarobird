@@ -107,7 +107,7 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
     await pair(page, b);
 
     await nav(page).getByRole("button", { name: "消息", exact: true }).click();
-    await mobileHome(page).locator("button.mh-host-trigger").click();
+    await mobileHome(page).getByRole("button", { name: "全部主机", exact: true }).click();
     await mobileHome(page).getByRole("menuitemradio", { name: "Fixture Alpha", exact: true }).click();
     const alphaWorkspace = page.locator(`.host-workspace[data-active-host="${messageHostId(a.auth.publicKey)}"]`);
     await expect(alphaWorkspace).toBeVisible();
@@ -146,7 +146,8 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
     expect(writes).toEqual([]);
 
     expect(await nativeBack(page)).toBe(true);
-    await expect(mobileHome(page).locator(".mh-host-trigger")).toContainText("Fixture Alpha");
+    await expect(mobileHome(page).locator(".mh-host-trigger")).toHaveAccessibleName("Fixture Alpha");
+    await expect(mobileHome(page).locator(".mh-host-trigger-name")).toHaveText("Fixture Alpha");
     await page.setViewportSize({ width: 1100, height: 700 });
     await expect(page.getByRole("button", { name: "打开 Team work", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "工作流", exact: true })).toHaveCount(0);

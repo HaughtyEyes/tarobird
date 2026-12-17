@@ -7,6 +7,8 @@ export type MobileInboxState = {
   filter: MobileInboxFilter;
   botScope?: BotScope;
   botQuery?: string;
+  byBot?: boolean;
+  collapsedBots?: ReadonlySet<string>;
   overview?: boolean;
   recent?: boolean;
 };

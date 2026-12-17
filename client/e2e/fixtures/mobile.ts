@@ -76,6 +76,23 @@ export async function openMobileSearch(page: Page) {
   if (await trigger.isVisible()) await trigger.click();
 }
 
+export const mobileViewTrigger = (page: Page) => mobileHome(page).locator('button.mh-view-trigger');
+
+export async function openMobileViewMenu(page: Page, action: 'click' | 'tap' = 'click') {
+  const trigger = mobileViewTrigger(page);
+  await trigger[action]();
+  const menu = mobileHome(page).locator('.mh-view-menu').and(mobileHome(page).getByRole('menu'));
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+export async function selectMobileView(page: Page, name: string, action: 'click' | 'tap' = 'click') {
+  const menu = await openMobileViewMenu(page, action);
+  await menu.getByRole('menuitemradio', { name, exact: true })[action]();
+  await expect(menu).toHaveCount(0);
+  await expect(mobileViewTrigger(page)).toHaveAccessibleName(name);
+}
+
 /** Phone messages put device list settings inside the same options sheet. */
 export async function openMobileListOptions(page: Page) {
   if (!isPhone(page)) return;

@@ -6,7 +6,7 @@ import { ConversationFolders } from '../../src/hub/conversation-folders.js';
 import { ConversationPins } from '../../src/hub/conversation-pins.js';
 import { HOST_PROFILE_KEY } from '../../src/hub/host-profile.js';
 import { HubServer } from '../../src/hub/server.js';
-import { openMobileSearch } from './fixtures/mobile.js';
+import { mobileViewTrigger, openMobileSearch, openMobileViewMenu, selectMobileView } from './fixtures/mobile.js';
 import { preparePairing } from './fixtures/pairing-invite.js';
 
 test.use({ serviceWorkers: 'block', hasTouch: true });
@@ -42,7 +42,7 @@ async function pairHost(page: Page, hub: HubServer, name: string, add = false) {
   if (add) await nav(page).getByRole('button', { name: /^消息/ }).click();
 }
 
-test('phone 最近 icon lists every Host\'s conversations newest first, ignoring pins and folders, and returns to Messages (#862)', async ({ page }, info) => {
+test('phone 历史 view lists every Host\'s conversations newest first, ignoring pins and folders, and returns to Chats (#862)', async ({ page }, info) => {
   test.setTimeout(150_000);
   const root = await mkdtemp(path.join(os.tmpdir(), 'mobile-recent-'));
   const a = await HubServer.start({ stateDir: path.join(root, 'a'), clientDir: path.resolve('dist') });
@@ -53,7 +53,7 @@ test('phone 最近 icon lists every Host\'s conversations newest first, ignoring
     const oldest = await a.store.createConversation('owner', ['alpha'], '周报整理', 'a_old');
     const middle = await b.store.createConversation('owner', ['gamma'], '部署检查', 'b_mid');
     const newest = await a.store.createConversation('owner', ['alpha'], '合同条款核对', 'a_new');
-    // The normal list shows 部署检查 pinned on top and 周报整理 inside a folder; 最近 ignores both.
+    // The normal list shows 部署检查 pinned on top and 周报整理 inside a folder; 历史 ignores both.
     await new ConversationPins(b.store.db).change('owner', { type: 'set', scope: 'global', conversationId: middle.id, pinned: true, revision: 0 });
     await new ConversationFolders(a.store.db).change('owner', { type: 'create', id: 'f-weekly', name: '周报', conversationId: oldest.id, revision: 0 });
     await a.store.publishBotMessage('alpha', { conversationId: oldest.id, blocks: [{ type: 'text', text: '周报好了' }], status: 'complete' });
@@ -66,28 +66,35 @@ test('phone 最近 icon lists every Host\'s conversations newest first, ignoring
     await pairHost(page, a, 'macmini');
     await pairHost(page, b, 'studio-b', true);
 
-    const recentButton = () => home(page).getByRole('button', { name: '最近对话', exact: true });
+    const viewTrigger = mobileViewTrigger(page);
     const recentList = () => home(page).locator('.mh-recent-list');
     const titles = () => recentList().locator('.mh-row-title');
     const backToList = async () => {
-      await expect(home(page).getByRole('heading', { name: '消息', exact: true })).toBeVisible();
+      await expect(viewTrigger).toHaveAccessibleName('会话');
       await expect(recentList()).toHaveCount(0);
-      await expect(recentButton()).toHaveAttribute('aria-pressed', 'false');
+      await expect(viewTrigger).toHaveAttribute('aria-expanded', 'false');
     };
 
-    // The clock sits left of the 全览 grid icon, with 44px touch targets.
-    const actions = await home(page).locator('.mh-title-actions > button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
-    expect(actions.slice(0, 2)).toEqual(['最近对话', '对话全览']);
-    const box = (await recentButton().boundingBox())!;
-    expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
-    await expect(recentButton()).toHaveAttribute('title', '所有对话按时间排列');
+    await backToList();
+    await expect(viewTrigger).toHaveAttribute('aria-haspopup', 'menu');
+    await expect(home(page).locator('.mh-overview-trigger, .mh-recent-trigger')).toHaveCount(0);
+    const triggerBox = (await viewTrigger.boundingBox())!;
+    expect(triggerBox.width).toBeGreaterThanOrEqual(44);
+    expect(triggerBox.height).toBeGreaterThanOrEqual(44);
     await expect(home(page).locator('.folder-heading', { hasText: '周报' })).toBeVisible();
     await home(page).locator('.mh-titlebar').screenshot({ path: info.outputPath('recent-header-zh.png'), animations: 'disabled' });
     await home(page).screenshot({ path: info.outputPath('messages-list-zh.png'), animations: 'disabled' });
 
-    await recentButton().click();
-    await expect(home(page).getByRole('heading', { name: '最近', exact: true })).toBeVisible();
-    await expect(recentButton()).toHaveAttribute('aria-pressed', 'true');
+    const views = await openMobileViewMenu(page);
+    await expect(views.getByRole('menuitemradio')).toHaveText(['会话', 'Bot', '历史', '全览']);
+    await expect(views.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName('会话');
+    const historyItem = views.getByRole('menuitemradio', { name: '历史', exact: true });
+    const historyBox = (await historyItem.boundingBox())!;
+    expect(historyBox.width).toBeGreaterThanOrEqual(44);
+    expect(historyBox.height).toBeGreaterThanOrEqual(44);
+    await historyItem.click();
+    await expect(views).toHaveCount(0);
+    await expect(viewTrigger).toHaveAccessibleName('历史');
     await expect(titles()).toHaveText(['合同条款核对', '部署检查', '周报整理']);
     const sources = recentList().locator('.host-source-badge');
     await expect(sources).toHaveText(['macmini', 'studio-b', 'macmini']);
@@ -109,38 +116,41 @@ test('phone 最近 icon lists every Host\'s conversations newest first, ignoring
     await openMobileSearch(page);
     await home(page).getByLabel('查找会话或 Bot', { exact: true }).fill('部署');
     await expect(titles()).toHaveText(['部署检查']);
-    await expect(home(page).getByRole('heading', { name: '最近', exact: true })).toBeVisible();
+    await expect(viewTrigger).toHaveAccessibleName('历史');
     await home(page).getByRole('button', { name: '关闭搜索', exact: true }).click();
     await expect(titles()).toHaveCount(3);
 
-    // Opening a chat and coming back keeps 最近.
+    // Opening a chat and coming back keeps 历史.
     const workspace = page.locator('.host-workspace:not([hidden])');
     await titles().filter({ hasText: '部署检查' }).click();
     await expect(workspace.getByRole('heading', { name: '部署检查', exact: true })).toBeVisible();
     await workspace.getByRole('button', { name: '打开会话列表', exact: true }).click();
-    await expect(home(page).getByRole('heading', { name: '最近', exact: true })).toBeVisible();
+    await expect(viewTrigger).toHaveAccessibleName('历史');
     await expect(titles()).toHaveCount(3);
 
-    // Back arrow, system back, the clock again and the 消息 tab all return to the normal list.
+    // Back arrow, system Back, 会话 in the view menu and the 消息 tab all return to the normal list.
     await home(page).getByRole('button', { name: '返回消息列表', exact: true }).click();
     await backToList();
-    await recentButton().click();
+    await selectMobileView(page, '历史');
     expect(await back(page)).toBe(true);
     await backToList();
-    await recentButton().click();
-    await recentButton().click();
+    await selectMobileView(page, '历史');
+    await selectMobileView(page, '会话');
     await backToList();
-    await recentButton().click();
+    await selectMobileView(page, '历史');
     await nav(page).getByRole('button', { name: /^消息/ }).click();
     await backToList();
 
-    // 全览 and 最近 replace each other.
-    await recentButton().click();
-    await home(page).getByRole('button', { name: '对话全览', exact: true }).click();
-    await expect(home(page).getByRole('heading', { name: '对话全览', exact: true })).toBeVisible();
-    await expect(recentButton()).toHaveAttribute('aria-pressed', 'false');
-    await recentButton().click();
-    await expect(home(page).getByRole('heading', { name: '最近', exact: true })).toBeVisible();
+    // 全览 and 历史 replace each other.
+    await selectMobileView(page, '历史');
+    await selectMobileView(page, '全览');
+    await expect(recentList()).toHaveCount(0);
+    await expect(home(page).locator('.conversation-overview.is-mobile')).toBeVisible();
+    await openMobileViewMenu(page);
+    await expect(views.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName('全览');
+    await expect(historyItem).toHaveAttribute('aria-checked', 'false');
+    await historyItem.click();
+    await expect(viewTrigger).toHaveAccessibleName('历史');
     await expect(home(page).locator('.conversation-overview')).toHaveCount(0);
     await home(page).getByRole('button', { name: '返回消息列表', exact: true }).click();
     await backToList();
@@ -153,11 +163,12 @@ test('phone 最近 icon lists every Host\'s conversations newest first, ignoring
     await page.getByRole('button', { name: 'Back to settings categories', exact: true }).click();
     await page.getByRole('button', { name: 'Close settings', exact: true }).click();
     await home(page).getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: /^Message/ }).click();
-    const recentEn = home(page).getByRole('button', { name: 'Recent conversations', exact: true });
-    await expect(recentEn).toHaveAttribute('title', 'All conversations by time');
+    await expect(viewTrigger).toHaveAccessibleName('Chats');
     await home(page).locator('.mh-titlebar').screenshot({ path: info.outputPath('recent-header-en.png'), animations: 'disabled' });
-    await recentEn.click();
-    await expect(home(page).getByRole('heading', { name: 'Recent', exact: true })).toBeVisible();
+    await openMobileViewMenu(page);
+    await expect(views.getByRole('menuitemradio')).toHaveText(['Chats', 'Bot', 'History', 'Overview']);
+    await views.getByRole('menuitemradio', { name: 'History', exact: true }).click();
+    await expect(viewTrigger).toHaveAccessibleName('History');
     await expect(home(page).locator('.mh-recent-list .mh-row-title')).toHaveText(['周报整理', '合同条款核对', '部署检查']);
     await home(page).screenshot({ path: info.outputPath('recent-list-en.png'), animations: 'disabled' });
   } finally {
@@ -167,7 +178,7 @@ test('phone 最近 icon lists every Host\'s conversations newest first, ignoring
   }
 });
 
-test('phone Messages and Recent reset long lists when shared filters change and restore positions on navigation', async ({ page }) => {
+test('phone Chats and History reset long lists when shared filters change and restore positions on navigation', async ({ page }) => {
   test.setTimeout(150_000);
   const root = await mkdtemp(path.join(os.tmpdir(), 'mobile-recent-scroll-'));
   const a = await HubServer.start({ stateDir: path.join(root, 'a'), clientDir: path.resolve('dist') });
@@ -197,7 +208,6 @@ test('phone Messages and Recent reset long lists when shared filters change and 
       }, top);
       await expect.poll(scrollTop).toBe(top);
     };
-    const toggleRecent = () => home(page).getByRole('button', { name: '最近对话', exact: true }).click();
     const expectResultsAtTop = async (count: number) => {
       await expect(rows).toHaveCount(count);
       await expect.poll(scrollTop).toBe(0);
@@ -206,7 +216,7 @@ test('phone Messages and Recent reset long lists when shared filters change and 
 
     await expect(rows).toHaveCount(37);
     await scrollTo(440);
-    await toggleRecent();
+    await selectMobileView(page, '历史');
     await expectResultsAtTop(37);
     const title = 'Sample Thread 18';
     const row = rows.filter({ has: page.getByText(title, { exact: true }) });
@@ -221,39 +231,41 @@ test('phone Messages and Recent reset long lists when shared filters change and 
     await expect(home(page)).toHaveAttribute('data-recent', 'true');
     await expect.poll(scrollTop).toBe(recentPosition);
     await expect(row).toBeInViewport();
-    await toggleRecent();
+    await selectMobileView(page, '会话');
     await expect.poll(scrollTop).toBe(440);
-    await toggleRecent();
+    await selectMobileView(page, '历史');
     await expect.poll(scrollTop).toBe(recentPosition);
 
     await scrollTo(600);
     await home(page).getByRole('button', { name: '未读', exact: true }).click();
     await expectResultsAtTop(24);
-    await toggleRecent();
+    await selectMobileView(page, '会话');
     await expectResultsAtTop(24);
     await home(page).getByRole('button', { name: '全部', exact: true }).click();
     await expectResultsAtTop(37);
 
     await scrollTo(440);
-    await toggleRecent();
+    await selectMobileView(page, '历史');
     await scrollTo(600);
     await openMobileSearch(page);
     await home(page).getByLabel('查找会话或 Bot', { exact: true }).fill('Sample Thread');
     await expectResultsAtTop(36);
-    await toggleRecent();
+    await selectMobileView(page, '会话');
     await expectResultsAtTop(36);
     await scrollTo(600);
     await home(page).getByRole('button', { name: '关闭搜索', exact: true }).click();
     await expectResultsAtTop(37);
 
     await scrollTo(440);
-    await toggleRecent();
+    await selectMobileView(page, '历史');
     await scrollTo(600);
-    await home(page).getByRole('button', { name: '最近', exact: true }).click();
+    const hostTrigger = home(page).getByRole('button', { name: '全部主机', exact: true });
+    await hostTrigger.click();
     await home(page).getByRole('menu', { name: '筛选运行主机', exact: true }).getByRole('menuitemradio', { name: 'Fixture Alpha', exact: true }).click();
-    await expect(home(page).getByRole('heading', { name: '最近 · Fixture Alpha', exact: true })).toBeVisible();
+    await expect(mobileViewTrigger(page)).toHaveAccessibleName('历史');
+    await expect(home(page).locator('.mh-host-trigger')).toHaveAccessibleName('Fixture Alpha');
     await expectResultsAtTop(36);
-    await toggleRecent();
+    await selectMobileView(page, '会话');
     await expectResultsAtTop(36);
   } finally {
     await a.close();

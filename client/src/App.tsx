@@ -389,7 +389,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     if (phone && visible && mobileTab === "teamwork") setSidebar(true);
   }, [phone, visible, mobileTab]);
   const [localMobileInboxStore] = useState(createMobileInboxStore);
-  const localMobileScroll = useRef<MobileScrollPositions>({ messages: 0, bots: 0, teamwork: 0, me: 0, overview: 0, recent: 0 });
+  const localMobileScroll = useRef<MobileScrollPositions>({ messages: 0, bots: 0, teamwork: 0, me: 0, overview: 0, recent: 0, byBot: 0 });
   const mobileInboxStore = shell?.mobileInboxStore ?? localMobileInboxStore;
   const mobileScroll = shell?.mobileScrollPositions ?? localMobileScroll;
   const chatMoreTrigger = useRef<HTMLButtonElement>(null);
