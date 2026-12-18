@@ -39,7 +39,7 @@ async function markRead(hub: HubServer, conversationId: string) {
   if (row?.seq) await hub.store.markRead('owner', conversationId, row.seq);
 }
 
-async function pairHost(page: Page, hub: HubServer, name: string, add = false) {
+async function pairHost(page: Page, hub: HubServer, name: string, add = false, remote = false) {
   await hub.store.db.run(
     'INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
     [HOST_PROFILE_KEY, JSON.stringify({ name, revision: 1 })],
@@ -53,7 +53,7 @@ async function pairHost(page: Page, hub: HubServer, name: string, add = false) {
   }
   await page.getByLabel('主机名称', { exact: true }).fill(name);
   await page.getByLabel('Hub 地址', { exact: true }).fill(hub.url);
-  await preparePairing(page, hub);
+  await preparePairing(page, hub, remote ? [{ name: 'Tailscale', url: hub.url }] : undefined);
   await page.getByRole('button', { name: '配对此设备', exact: true }).click();
   await hub.auth.approve(await page.getByLabel('配对码', { exact: true }).innerText(), 'local-owner');
   await page.getByLabel('配对码', { exact: true }).waitFor({ state: 'hidden' });
@@ -746,6 +746,60 @@ test('Bot view isolates identical IDs across Hosts and restores folds after filt
     await page.close();
     await a.close();
     await b.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test('cold inbox shows cached rows while both probes wait and accepts updates independently', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const root = await mkdtemp(path.join(os.tmpdir(), 'mobile-cold-'));
+  const a = await HubServer.start({ stateDir: path.join(root, 'a'), clientDir: path.resolve('dist') });
+  const b = await HubServer.start({ stateDir: path.join(root, 'b'), origins: [a.url] });
+  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
+  try {
+    for (const [hub, id] of [[a, 'alpha'], [b, 'bravo'], [a, 'stopped']] as const) {
+      await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES(?,?, 'fixture',?)", [id, id, id === 'stopped' ? 0 : 1]);
+      await hub.store.createConversation('owner', [id], id + '-cached', id + '-first');
+    }
+    await pairHost(page, a, 'Alpha', false, true);
+    await expect(home(page).getByText('alpha-cached', { exact: true })).toBeVisible();
+    await pairHost(page, b, 'Bravo', true, true);
+    const inbox = home(page);
+    await expect(inbox.getByText('bravo-cached', { exact: true })).toBeVisible();
+    await expect(inbox.getByText('stopped-cached', { exact: true })).toHaveCount(0);
+    const workspace = page.locator('.host-workspace:not([hidden])');
+    const selected = await workspace.getAttribute('data-active-host');
+    const held = new Set<string>();
+    for (const [hub, gate] of [[a, first], [b, second]] as const) {
+      await page.route(hub.url + '/health', async route => {
+        held.add(hub.url);
+        await gate.promise;
+        await route.continue().catch(() => {});
+      });
+    }
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect.poll(() => held.size).toBe(2);
+    await expect(inbox.getByText('alpha-cached', { exact: true })).toBeVisible({ timeout: 3000 });
+    await expect(inbox.getByText('bravo-cached', { exact: true })).toBeVisible();
+    await expect(inbox.getByText('stopped-cached', { exact: true })).toHaveCount(0);
+    await expect(workspace).toHaveAttribute('data-active-host', selected!);
+    await expect(inbox.locator('.mh-connection-notice')).toBeVisible();
+    await expect(inbox.locator('.mh-presence')).toHaveCount(0);
+    await a.store.createConversation('owner', ['alpha'], 'alpha-new', 'alpha-later');
+    await b.store.createConversation('owner', ['bravo'], 'bravo-new', 'bravo-later');
+    first.resolve();
+    await expect(inbox.getByText('alpha-new', { exact: true })).toBeVisible();
+    await expect(inbox.getByText('bravo-new', { exact: true })).toHaveCount(0);
+    await expect(inbox.getByText('bravo-cached', { exact: true })).toBeVisible();
+    second.resolve();
+    await expect(inbox.getByText('bravo-new', { exact: true })).toBeVisible();
+    await expect(inbox.getByText('stopped-cached', { exact: true })).toHaveCount(0);
+    await expect(inbox.locator('.mh-connection-notice')).toHaveCount(0);
+    await expect(workspace).toHaveAttribute('data-active-host', selected!);
+  } finally {
+    first.resolve(); second.resolve();
+    await page.close(); await b.close(); await a.close();
     await rm(root, { recursive: true, force: true });
   }
 });

@@ -85,3 +85,36 @@ it("keeps hosts isolated and applies explicit Bot offline status immediately", (
   b.update({ bots: b.connection.state.bots.map(bot => ({ ...bot, online: 0 })) });
   expect(b.listed().bots).toHaveLength(0);
 });
+
+it("only previews previously visible Bots on the first mobile connection and never restores authority", () => {
+  const { connection, update, listed } = fixture();
+  const bots = connection.state.bots.map(bot => ({ ...bot, online: 0, wasOnline: bot.id === "on" }));
+  connection.state = { ...connection.state, status: "connecting", bots };
+  expect(listed().bots).toEqual([]); // Ordinary desktop startup
+  update({ initialLink: "pending" });
+  expect(listed().bots.map(bot => [bot.id, bot.online])).toEqual([["on", 0]]);
+  expect(listed().conversations.map(chat => chat.id)).toEqual(["direct", "group"]);
+  expect(connection.sessionEpoch).toBe(0);
+  connection.identity.pendingPairing = { code: "12345678", expiresAt: Date.now() + 1000 };
+  expect(listed().bots).toEqual([]);
+  connection.identity.pendingPairing = undefined;
+  update({ status: "offline" });
+  update({ status: "connecting" });
+  expect(listed().bots).toEqual([]);
+  expect(listed(true).bots).toHaveLength(2);
+});
+
+it("does not infer old cache visibility or let a preview override revocation or the live directory", () => {
+  const { connection, update, listed } = fixture();
+  const bots = connection.state.bots.map(bot => ({ ...bot, online: 0 }));
+  connection.state = { ...connection.state, status: "connecting", initialLink: "pending", bots };
+  expect(listed().bots).toEqual([]);
+  update({ bots: bots.map(bot => ({ ...bot, wasOnline: true })) });
+  expect(listed().bots).toHaveLength(2);
+  update({ status: "online" });
+  expect(listed().bots).toEqual([]);
+  const other = fixture();
+  other.connection.state = { ...other.connection.state, status: "connecting", initialLink: "pending", bots: connection.state.bots };
+  other.connection.suspendNetwork();
+  expect(other.listed().bots).toEqual([]);
+});

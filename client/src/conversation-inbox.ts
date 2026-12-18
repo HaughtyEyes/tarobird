@@ -34,7 +34,13 @@ export function navigationItems(host: Pick<InboxHost, 'connection' | 'bots' | 'c
   const conversations = listedConversations(host.conversations, host.activity);
   if (showDisconnectedBots || host.viewingHistory) return { bots: host.bots, conversations };
   const online = host.connection.state.status === 'online' || retainsOfflineNavigation(host.connection);
-  const bots = host.bots.filter(bot => bot.id === revealedBotId || online && !!bot.online);
+  // Both phone layouts may show the last visible directory during the first
+  // probe. A legacy cache without presence evidence stays subject to the
+  // existing offline filter. Never write cached presence to bot.online.
+  const { connection } = host;
+  const preview = connection.state.initialLink === 'pending' && connection.state.status === 'connecting'
+    && !connection.isClosed && !connection.isReadOnly && !connection.isAuthRejected && !connection.identity.pendingPairing;
+  const bots = host.bots.filter(bot => bot.id === revealedBotId || online && !!bot.online || preview && bot.wasOnline === true);
   const connected = new Set(bots.map(bot => bot.id));
   return {
     bots,

@@ -35,7 +35,7 @@ export class HostConnections {
   localHostKey = "";
   localControllerPending = false;
   private lifetime = 0;
-  constructor(readonly registry: HostRegistry) {}
+  constructor(readonly registry: HostRegistry, readonly previewInbox = false) {}
   subscribe(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   private publish(patch: Partial<HostConnectionsState> = {}): void {
     const next = { ...this.state, ...patch };
@@ -107,7 +107,7 @@ export class HostConnections {
           }) };
           this.live.set(host.id, live);
           this.publish({ hosts: this.state.hosts.map((entry) => entry.host.id === host.id ? { ...entry, connection, error: undefined } : entry) });
-          await connection.start();
+          await connection.start({ previewInbox: this.previewInbox });
           if (this.live.get(host.id)?.connection === connection) this.failed.delete(host.id);
         } catch (error) {
           const owns = connection && this.live.get(host.id)?.connection === connection;

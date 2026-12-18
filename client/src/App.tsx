@@ -287,7 +287,14 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const [cachedBotNames, setCachedBotNames] = useState<NamedBot[]>([]);
   const receivedDirectory = useRef(false);
   useEffect(() => { receivedDirectory.current = false; let alive = true; void cache.botNames().then((value) => { if (alive && !receivedDirectory.current) setCachedBotNames(value); }); return () => { alive = false; }; }, [connection]);
-  useEffect(() => { if (state.status === "online") { receivedDirectory.current = true; setCachedBotNames([...state.bots, ...(state.deletedBots ?? [])]); void cache.saveBotNames([...state.bots, ...(state.deletedBots ?? [])], connection.identity).catch(() => undefined); } }, [connection, state.status, state.bots, state.deletedBots]);
+  useEffect(() => {
+    if (state.status !== "online") return;
+    receivedDirectory.current = true;
+    const names = [...state.bots, ...(state.deletedBots ?? [])];
+    setCachedBotNames(names);
+    // On phones the shell's DirectoryObserver also covers unvisited hosts.
+    if (!state.initialLink) void cache.saveBotNames(names, connection.identity).catch(() => undefined);
+  }, [connection, state.status, state.bots, state.deletedBots, state.initialLink]);
   // Engine workers are named here for their ticket chats; lists use state.bots.
   const botDirectory = useMemo(() => state.status === "online" || receivedDirectory.current ? [...state.bots, ...(state.deletedBots ?? []), ...(state.dispatchWorkers ?? [])] : cachedBotNames, [state.status, state.bots, state.deletedBots, state.dispatchWorkers, cachedBotNames]);
   const botsById = useMemo(() => new Map(botDirectory.map(bot => [bot.id, bot])), [botDirectory]);
