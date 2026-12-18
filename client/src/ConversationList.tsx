@@ -24,7 +24,7 @@ import { createPortal } from "react-dom";
 import { t, useLocale } from "./i18n.js";
 import { ReferencePreview, useBotLabels } from "./BotReferences.js";
 import { conversationPreview, conversationActivityPreview } from "./conversation-preview.js";
-import { Camera, ListChecks, Check, ChevronDown, ChevronRight, FolderInput, Hash, Plus, Pencil, PanelLeftOpen, PanelLeftClose, Settings, MessageSquare, MessageSquarePlus, Plug, Activity, ChartNoAxesColumn, Pin, PinOff, Trash2, UsersRound } from "lucide-react";
+import { Camera, ListChecks, Check, ChevronDown, ChevronRight, FolderInput, Hash, Plus, Pencil, PanelLeftOpen, PanelLeftClose, Settings, MessageSquare, MessageSquarePlus, Plug, Activity, Pin, PinOff, Trash2, UsersRound } from "lucide-react";
 import type { Conversation } from "../../src/client-protocol/index.js";
 import type { Bot, HubConnection } from "./connection.js";
 import type { ConversationActivity, SidebarLayout } from "./storage.js";
@@ -371,8 +371,7 @@ export const ConversationList = memo(function ConversationList({ connection, hos
       <button type="button" role="menuitem" onClick={() => { botFolds.set(botMenu.id, false); newChat(botMenu.id); }}><MessageSquarePlus size={16}/>{t("新建对话")}</button>
       <hr/>
       <button type="button" role="menuitem" onClick={() => openBotCapabilities(botMenu.id)}><Plug size={16}/>Skills &amp; MCP</button>
-      <button type="button" role="menuitem" onClick={() => openBotSettings({ kind: "bot", id: botMenu.id, view: "status" }, botTrigger.current)}><Activity size={16}/>{t("运行状态")}</button>
-      <button type="button" role="menuitem" onClick={() => openBotSettings({ kind: "bot", id: botMenu.id, view: "dashboard" }, botTrigger.current)}><ChartNoAxesColumn size={16}/>{t("详细概览")}</button>
+      <button type="button" role="menuitem" onClick={() => openBotSettings({ kind: "bot", id: botMenu.id, view: "dashboard" }, botTrigger.current)}><Activity size={16}/>{t("运行状态")}</button>
       <SidebarListSettings trigger={botTrigger} connection={connection}/>
     </DesktopMenu>}
     {/* Combined rows move when another conversation receives activity. Keep native

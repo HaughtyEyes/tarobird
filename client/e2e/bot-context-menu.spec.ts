@@ -40,7 +40,7 @@ test("Bot right-click settings work before a first chat, preserve drafts and rou
     await pair(page,hub,"本机验收");
     const composer=workspace(page).getByLabel("消息",{exact:true});await composer.fill("不要丢失这份草稿");
     const bot=workspace(page).getByRole("button",{name:"打开 研究助手",exact:true}),menu=page.getByRole("menu",{name:"Bot 操作",exact:true});
-    await bot.locator(".avatar").click({button:"right"});await expect(menu.getByRole("menuitem")).toHaveText(["Bot 设置","新建对话","Skills & MCP","运行状态","详细概览"]);
+    await bot.locator(".avatar").click({button:"right"});await expect(menu.getByRole("menuitem")).toHaveText(["Bot 设置","新建对话","Skills & MCP","运行状态"]);
     await page.screenshot({path:info.outputPath("bot-context-menu.png")});await menu.getByRole("menuitem",{name:"Bot 设置",exact:true}).click();
     const settings=page.getByRole("dialog",{name:"Bot 设置",exact:true});await expect(settings).toContainText("研究助手");await expect(settings).toContainText("gpt-5.5");
     await expect(settings.getByRole("button",{name:"设置Bot 头像",exact:true})).toBeEnabled();
@@ -52,8 +52,8 @@ test("Bot right-click settings work before a first chat, preserve drafts and rou
     expect(JSON.parse(await readFile(path.join(root,"bot/config.json"),"utf8"))).toMatchObject({effort:"low",model:"gpt-5.5"});
     expect(await readFile(path.join(root,"bot/session.json"),"utf8")).toBe(JSON.stringify({chats:[]}));
     await bot.press("Shift+F10");await expect(menu.getByRole("menuitem",{name:"Bot 设置",exact:true})).toBeFocused();await page.keyboard.press("Escape");await expect(bot).toBeFocused();
-    for (const [label,dialog,url] of [["Skills & MCP","Skills 与 MCP","/capabilities"],["详细概览","运行状态","/dashboard"]]) {
-      const request=page.waitForRequest(r=>r.url().startsWith(hub.url+"/api/bots/alpha"+url));
+    for (const [label,dialog,url] of [["Skills & MCP","Skills 与 MCP","/api/bots/alpha/capabilities"],["运行状态","运行状态","/api/ops?botId=alpha"]]) {
+      const request=page.waitForRequest(r=>r.url().startsWith(hub.url+url));
       await bot.click({button:"right"});await menu.getByRole("menuitem",{name:label,exact:true}).click();await request;
       await expect(page.getByRole("dialog",{name:dialog,exact:true})).toBeVisible();await page.keyboard.press("Escape");
     }
@@ -118,8 +118,13 @@ test("Bot status stays on the right-clicked host, including when a legacy host r
     await expect(card).toContainText("研究助手");
     await expect(card).toContainText("1,500 tokens");
     await expect(dialog).toContainText("运行于 主机甲");
-    await expect(dialog.locator(".operation-metrics, .bot-dashboard")).toHaveCount(0);
-    await expect(card.locator(".quick-actions button")).toHaveText(["详细概览", "运行记录", "服务详情", "空闲后重启"]);
+    const tabs = dialog.getByRole("navigation", { name: "概览分类" });
+    const tab = (name: string) => tabs.getByRole("button", { name, exact: true });
+    const close = dialog.getByRole("button", { name: "关闭运行状态", exact: true });
+    await expect(tabs.getByRole("button")).toHaveText(["Bot 状态", "当前活动", "定时任务", "日/月用量"]);
+    await expect(tab("Bot 状态")).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.locator(".operation-metrics")).toHaveCount(0);
+    await expect(card.locator(".quick-actions button")).toHaveText(["运行记录", "服务详情", "空闲后重启"]);
     expect(requests).toEqual([expected]);
     await page.screenshot({ path: info.outputPath("bot-status-card.png"), animations: "disabled" });
 
@@ -138,16 +143,33 @@ test("Bot status stays on the right-clicked host, including when a legacy host r
     await card.getByRole("button", { name: "服务详情" }).click();
     await details;
     await expect(dialog.locator(".operation-log")).toBeVisible();
+    const bounds = await dialog.boundingBox(), closeBounds = await close.boundingBox();
+    const dashboardUrl = a.url + "/api/bots/alpha/dashboard";
+    const overview = page.waitForRequest(dashboardUrl);
+    await tab("当前活动").click();
+    await overview;
+    await expect(dialog.locator(".dashboard-config")).toContainText("gpt-5.5");
+    await expect(dialog.locator(".dashboard-heading")).toContainText("研究助手");
+    await page.screenshot({ path: info.outputPath("bot-status-activity.png"), animations: "disabled" });
+    const refresh = page.waitForRequest(dashboardUrl);
+    await dialog.getByRole("button", { name: "刷新概览" }).click();
+    await refresh;
+    await expect(dialog.getByRole("button", { name: "刷新概览" })).toBeEnabled();
+    for (const name of ["定时任务", "日/月用量", "当前活动", "Bot 状态"]) {
+      await tab(name).click();
+      await expect(tab(name)).toHaveAttribute("aria-pressed", "true");
+      await expect(dialog.getByRole("region", { name, exact: true })).toBeVisible();
+      expect(await dialog.boundingBox()).toEqual(bounds);
+      expect(await close.boundingBox()).toEqual(closeBounds);
+    }
+    expect(requests.filter(url => url === dashboardUrl)).toHaveLength(2);
+    await expect(dialog.locator(".operation-log")).toBeVisible();
     const confirmation = page.waitForEvent("dialog");
     const restart = card.getByRole("button", { name: "空闲后重启" }).click();
     const prompt = await confirmation;
     await prompt.dismiss();
     await restart;
     expect(prompt.message()).toContain("研究助手");
-    await card.getByRole("button", { name: "详细概览" }).click();
-    await expect(dialog.locator(".dashboard-heading")).toContainText("研究助手");
-    await expect.poll(() => requests.some(url => url === a.url + "/api/bots/alpha/dashboard")).toBe(true);
-    await dialog.getByRole("button", { name: "返回运行概览" }).click();
     await card.getByRole("button", { name: "运行记录" }).click();
     await expect(dialog.locator(".diagnostic-heading")).toContainText("研究助手");
     await dialog.getByRole("button", { name: "返回运行概览" }).click();
@@ -162,11 +184,15 @@ test("Bot status stays on the right-clicked host, including when a legacy host r
     await expect(row).toBeFocused();
     await expect(composer).toHaveValue("保留这份草稿");
     await row.press("Shift+F10");
-    await menu.getByRole("menuitem", { name: "详细概览", exact: true }).click();
-    await expect(dialog.locator(".dashboard-heading")).toContainText("研究助手");
-    await dialog.getByRole("button", { name: "返回运行概览" }).click();
+    await menu.getByRole("menuitem", { name: "运行状态", exact: true }).click();
+    await expect(tab("Bot 状态")).toHaveAttribute("aria-pressed", "true");
     await expect(card).toHaveCount(1);
-    await dialog.getByRole("button", { name: "关闭运行状态" }).click();
+    await tab("当前活动").click();
+    await dialog.getByRole("button", { name: "查看任务时间线" }).click();
+    await expect(dialog.locator(".diagnostic-heading")).toContainText("研究助手");
+    await dialog.getByRole("button", { name: "返回运行概览" }).click();
+    await expect(tab("当前活动")).toHaveAttribute("aria-pressed", "true");
+    await close.click();
     await expect(row).toBeFocused();
     await expect(composer).toHaveValue("保留这份草稿");
     expect(requests.filter(url => url === expected)).toHaveLength(4);

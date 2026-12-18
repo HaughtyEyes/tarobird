@@ -2,7 +2,7 @@ import type { Conversation } from "../../src/client-protocol/index.js";
 import type { Bot, HubConnection } from "./connection.js";
 
 export type SidebarBotSettingsRequest =
-  | { kind: "bot"; id: string; view?: "status" | "dashboard" }
+  | { kind: "bot"; id: string; view?: "dashboard" }
   | { kind: "conversation"; id: string };
 
 export type HostedSidebarBotSettingsRequest = SidebarBotSettingsRequest & {
