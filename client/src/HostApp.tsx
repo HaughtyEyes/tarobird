@@ -207,7 +207,11 @@ function DirectoryObserver({ entry, changed, windowsTray }: { entry: ConnectedHo
   const revision = useSyncExternalStore((f) => connection.subscribe(f), () => connection.state.cacheRevision);
   const readTraySession = () => windowsTray && connection.state.status === "online" && !connection.state.syncProgress ? connection.sessionEpoch : undefined;
   const traySession = useSyncExternalStore((f) => connection.subscribe(f), readTraySession);
-  const bots = connection.state.bots, status = connection.state.status;
+  const { bots, status, deletedBots, initialLink } = connection.state;
+  // Unvisited Hosts have no mounted Workspace, but their chats also appear in the inbox.
+  useEffect(() => {
+    if (initialLink && status === "online") void connection.cache.saveBotNames([...bots, ...(deletedBots ?? [])], connection.identity).catch(() => undefined);
+  }, [connection, status, bots, deletedBots, initialLink]);
   useEffect(() => maintainSystemPush(connection), [connection]);
   useEffect(() => {
     if (status !== "online") return;
@@ -299,7 +303,9 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   };
   const adhdRef = useRef(adhd); adhdRef.current = adhd;
   const [boardNavigation, setBoardNavigation] = useState<{ hostId: string; conversationId: string; messageId?: string; serial: number }>();
-  const [pool] = useState(() => new HostConnections(registry));
+  // Capture the startup surface once. Rotation must not put a loaded inbox
+  // back behind the splash, and narrow desktop windows keep native bootstrap.
+  const [pool] = useState(() => new HostConnections(registry, nativeTeamworkDevice || (!isDesktop() && !overviewWide)));
   const [crossHostOrderSource] = useState(() => ({
     subscribe: (listener: () => void) => pool.subscribe(listener),
     getConnections: () => pool.state.hosts
@@ -641,10 +647,19 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
           return;
         }
       }
-      await pool.start(); initialized.current = true;
+      await pool.start(); if (alive) initialized.current = true;
     })().catch(() => { if (alive) setError(t("无法读取本地数据，请重试。")); }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; pool.close(); registry.close(); };
   }, [pool, registry, selectHost]);
+  useEffect(() => {
+    // Only release the phone splash. The pool still owns the complete startup
+    // promise, including probe failures, superseding refreshes and network sync.
+    if (!loading || !pool.previewInbox || state.loading || state.error) return;
+    if (!state.hosts.some(entry => entry.connection?.state.initialLink)) return;
+    if (state.hosts.some(entry => entry.host.state === "ready" && !entry.connection?.state.initialLink && !entry.error)) return;
+    initialized.current = true;
+    setLoading(false);
+  }, [loading, pool, state]);
   useEffect(() => {
     if (loading || !nativeBootAttempted.current || !isDesktop()) return;
     let alive = true;

@@ -314,6 +314,25 @@ describe("ClientCache incremental history cache & fail-closed invalidations", ()
     vi.unstubAllGlobals();
   });
 
+  it("keeps only a last-visible hint for the current pairing and replaces it on sync", async () => {
+    const cache = new ClientCache("db-preview-directory");
+    const identity = { deviceId: "first", name: "Test", publicKey: "client", hubPublicKey: "hub", routes: [] };
+    const bot = { id: "alpha", name: "Alpha" };
+    try {
+      await cache.saveIdentity(identity);
+      await cache.saveBotNames([bot], identity);
+      expect(await cache.botNames()).toEqual([bot]);
+      await cache.saveBotNames([{ ...bot, online: 1 }], identity);
+      await cache.saveBotNames([], { ...identity, deviceId: "stale" });
+      await cache.saveBotNames([], { ...identity, hubPublicKey: "other" });
+      expect(await cache.botNames()).toEqual([{ ...bot, wasOnline: true }]);
+      await cache.saveBotNames([{ ...bot, online: 0 }], identity);
+      expect(await cache.botNames()).toEqual([bot]);
+    } finally {
+      cache.close();
+    }
+  });
+
   it("ranks a completed reply by its content event without promoting drafts or turn state", async () => {
     const cache = new ClientCache("db-recent-content");
     const old: Conversation = { id: "old", title: "Old", type: "direct", ownerId: "owner", botIds: ["bot_1"], archived: false, createdAt: 1 };
