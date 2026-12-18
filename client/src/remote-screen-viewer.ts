@@ -860,6 +860,9 @@ export class RemoteScreenViewer {
     const hadActiveControl = this.state.controlling || !!this.lease;
     const hadAutoResume = !!this.autoResume;
     const hadControl = hadActiveControl || this.state.pending || this.controlRequested;
+    // Tell the Host too. It may not have confirmed this UDP picture yet, or may
+    // be granting the lease right now, and would then keep control for nobody.
+    if (this.rtcHandover && this.controlRequested) this.send({ type: "release" });
     this.clearControlWait(); this.rtcAttemptOpen = false;
     this.rtcActive = false; this.rtcRoute = undefined; this.rtcStats = undefined; this.picture = undefined;
     this.clearMove(); this.clearWheel(); this.clearKeyframeTimer(); this.recoveringKeyframe = false;

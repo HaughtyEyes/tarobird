@@ -13,7 +13,7 @@ const testState = vi.hoisted(() => ({
   viewerHandles: [] as Array<{
     state: ViewerState;
     emit: (patch: Partial<ViewerState>) => void;
-    control: ReturnType<typeof vi.fn>;
+    control: ReturnType<typeof vi.fn<() => void>>;
     release: ReturnType<typeof vi.fn>;
     input: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;

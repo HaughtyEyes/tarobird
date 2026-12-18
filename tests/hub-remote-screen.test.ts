@@ -1105,3 +1105,97 @@ it("preserves pendingControl when an unactivated UDP attempt closes concurrently
     }
   }
 });
+
+it("drops an ungranted Start with the UDP picture it was made on, keeps a ready lease, and keeps TCP requests of unactivated attempts", async () => {
+  const sdp = (direction: "recvonly" | "sendonly", digit: string) => ["v=0", "m=video 9 UDP/TLS/RTP/SAVPF 96", `a=${direction}`,
+    `a=fingerprint:sha-256 ${Array(32).fill(digit).join(":")}`, "a=candidate:1 1 udp 1 127.0.0.1 4444 typ relay raddr 0.0.0.0 rport 0"].join("\n");
+  // `active`: the target confirmed an RTP frame, so UDP was the picture route and the viewer fell back from it.
+  const cases = [
+    { name: "active, request pending, viewer closes", active: true, phase: "pending", end: "close", keeps: false },
+    { name: "active, request pending, target fails", active: true, phase: "pending", end: "target", keeps: false },
+    { name: "active, request pending, relay dies", active: true, phase: "pending", end: "relay", keeps: false },
+    { name: "active, lease not ready, viewer closes", active: true, phase: "granting", end: "close", keeps: false },
+    { name: "active, lease ready, viewer closes", active: true, phase: "ready", end: "close", keeps: true },
+    { name: "unactivated, request pending, viewer closes", active: false, phase: "pending", end: "close", keeps: true },
+    { name: "unactivated, lease not ready, viewer closes", active: false, phase: "granting", end: "close", keeps: true },
+  ] as const;
+  for (const test of cases) {
+    let relayAlive = true;
+    const hubWithRelay = new HubRemoteScreen(hub.store, hub.auth, () => clock, () => clock, {
+      endpoint: () => ({ address: "127.0.0.1", port: 4444 }),
+      lease: async () => ({ address: "127.0.0.1", port: 4444, viewer: { username: "v", credential: "c" }, sender: { username: "s", credential: "c" }, close() {}, isAlive: () => relayAlive }),
+    });
+    try {
+      const sink = channel(), { ticket } = hubWithRelay.serviceTicket(desktop.desktopId);
+      const epoch = hubWithRelay.registerService(ticket, desktop, sink, [SCREEN_RTC_FEATURE, SCREEN_RTC_H264_FEATURE, SCREEN_RTC_INPUT_FEATURE, "screen.rtc-handover-v1"]).epoch;
+      sink.send = (v: any) => {
+        sink.messages.push(v);
+        if (v?.type === "rtc-offer") queueMicrotask(() => hubWithRelay.rtcAnswer(epoch, v.sessionId, v.nonce, sdp("sendonly", "bb")));
+        return true;
+      };
+      const command: ScreenConfigure = { operation: "screen.configure", expectedRevision: (await hubWithRelay.status(local.session)).policy!.revision, enabled: true, udpBoost: true, requestId: randomUUID(),
+        grants: [{ deviceId: viewer.deviceId, publicKey: viewer.publicKey, permission: "control" }] };
+      const statement = await hub.auth.prepareDeviceAction({ operation: "screen-grant", target: hashSecret(screenConfigureText(command)) }, local.token, local.session);
+      await hubWithRelay.configure(local.session, command, { nonce: statement.nonce, signature: sign(null, Buffer.from(deviceActionProofText(statement)), owner.privateKey).toString("base64") });
+      const { session, controlTicket, mediaTicket } = await hubWithRelay.open(remote.session, { desktopId: desktop.desktopId, displayId: "1", displayRevision: 1, requestId: randomUUID(), codecs: ["vp8"] },
+        { rtc: true, rtcH264: true, rtcInput: true, rtcHandover: true });
+      const scope = { sessionId: session.id, generation: session.generation }, out = channel();
+      await hubWithRelay.attachViewer(controlTicket, "control", out);
+      await hubWithRelay.attachViewer(mediaTicket, "media", channel());
+      const leases = () => sink.messages.filter(m => m.type === "lease");
+      const tcpFrame = (sequence: number, gen: number) => {
+        expect(hubWithRelay.stream(epoch, session.id, session.generation, stream(gen)), test.name).toBe(true);
+        expect(hubWithRelay.frame(epoch, session.id, session.generation, header(sequence, gen), new Uint8Array([1])), test.name).toBe(true);
+        hubWithRelay.viewerCommand(session.id, { type: "ack", ...scope, frameSequence: sequence });
+        hubWithRelay.serviceFrameConfirmed(epoch, session.id, sequence, clock, gen);
+      };
+      let rtp = SCREEN_RTC_SEQUENCE_START;
+      const stamp = (gen: number, nonce: string) => { hubWithRelay.rtcFrame(epoch, { type: "rtc-frame", sessionId: session.id, nonce, streamGeneration: gen, frameSequence: rtp, rtpTimestamp: rtp, captureMs: clock }); return rtp++; };
+      const confirm = (sequence: number, gen: number) => { hubWithRelay.viewerCommand(session.id, { type: "ack", ...scope, frameSequence: sequence }); hubWithRelay.serviceFrameConfirmed(epoch, session.id, sequence, clock, gen); };
+
+      tcpFrame(1, 1);
+      const { nonce } = await hubWithRelay.rtcRequest(remote.session, { type: "prepare", ...scope, mode: "relay" }) as { nonce: string };
+      const offer = sdp("recvonly", "aa");
+      await hubWithRelay.rtcRequest(remote.session, { type: "offer", ...scope, nonce, sdp: offer,
+        signature: sign(null, deviceProof(viewer.deviceId, nonce, createHash("sha256").update(screenRtcOfferText({ ...scope, desktopId: desktop.desktopId, deviceId: viewer.deviceId, nonce, mode: "relay", sdp: offer })).digest("base64url")), viewer.privateKey).toString("base64") });
+      const first = stamp(1, nonce);
+      if (test.active) confirm(first, 1);
+      hubWithRelay.viewerCommand(session.id, { type: "control", ...scope, frameSequence: test.active ? first : 1 });
+      // Bring the request to the phase under test on the route that is playing.
+      if (test.phase !== "pending") {
+        if (test.active) confirm(stamp(2, nonce), 2); else tcpFrame(2, 2);
+        expect(leases(), test.name).toHaveLength(1);
+        if (test.phase === "ready") hubWithRelay.serviceLeaseReady(epoch, session.id, leases()[0].leaseId);
+      }
+      if (!test.active) stamp(2, nonce);
+      clock += 100;
+      if (test.end === "close") await hubWithRelay.rtcRequest(remote.session, { type: "close", ...scope, nonce });
+      else if (test.end === "target") hubWithRelay.rtcAnswer(epoch, session.id, nonce);
+      else { relayAlive = false; hubWithRelay.tick(); }
+      expect(sink.messages.at(-1), test.name).toMatchObject({ type: "reset", streamGeneration: 3 });
+      // A lease the target was still arming when UDP ended answers late.
+      if (test.phase === "granting") hubWithRelay.serviceLeaseReady(epoch, session.id, leases()[0].leaseId);
+      tcpFrame(3, 3);
+
+      if (test.keeps) {
+        const lease = leases().at(-1)!;
+        if (test.phase === "pending") { expect(lease.streamGeneration, test.name).toBe(3); hubWithRelay.serviceLeaseReady(epoch, session.id, lease.leaseId); }
+        expect(leases(), test.name).toHaveLength(1);
+        expect(sink.messages.some(m => m.type === "release"), test.name).toBe(false);
+        expect(out.messages.at(-1).type === "state" ? out.messages.at(-1) : out.messages.findLast(m => m.type === "state"), test.name)
+          .toMatchObject({ session: { state: "controlling" }, lease: { id: lease.leaseId } });
+        continue;
+      }
+      expect(leases(), test.name).toHaveLength(test.phase === "granting" ? 1 : 0);
+      if (test.phase === "granting") expect(sink.messages.some(m => m.type === "release"), test.name).toBe(true);
+      expect(out.messages.findLast(m => m.type === "state"), test.name).toMatchObject({ controlPending: false, lease: undefined });
+      // The message asks the person to press Start again: that click must be granted, not answered as busy.
+      hubWithRelay.viewerCommand(session.id, { type: "control", ...scope, frameSequence: 3 });
+      expect(out.messages.findLast(m => m.type === "state"), test.name).toMatchObject({ controlPending: true });
+      expect(out.messages.findLast(m => m.type === "state").session.reason, test.name).toBeUndefined();
+      const before = leases().length;
+      tcpFrame(4, 4);
+      expect(leases(), test.name).toHaveLength(before + 1);
+    } finally { hubWithRelay.dispose(); }
+  }
+});

@@ -919,6 +919,8 @@ it("does not leak controlRequested = true when UDP falls back during pending con
   lab.peers[0]!.dtlsState = "failed";
   await vi.advanceTimersByTimeAsync(250);
   expect(lab.viewer.state).toMatchObject({ controlling: false, pending: false, reason: "screen_transport_fallback", rtcVideoActive: false });
+  // The Host is told on the ordered control channel, so the next Start can never meet this one.
+  expect(lab.posts("release")).toHaveLength(1);
 
   // Hub sends resetStream -> release("screen_stream_changed") -> state with reason: undefined, controlPending: false, lease: undefined.
   lab.deliver({ type: "state", session: { ...session, state: "connecting" }, serverTime: Date.now(), streamGeneration: 3, controlPending: false });
@@ -985,5 +987,56 @@ it("HD sessions wait for first TCP paint before probing WebRTC decoder capabilit
   lab.tcpPaint();
   await vi.advanceTimersByTimeAsync(50);
   expect(decodingInfo).toHaveBeenCalledTimes(2);
+  lab.viewer.dispose();
+});
+
+it("gives back a lease the Host granted while the viewer was already falling back from UDP", async () => {
+  const lab = await createLab();
+  lab.tcpStream(1);
+  await vi.advanceTimersByTimeAsync(250);
+  lab.udpReady(lab.udpFrame(1), 1);
+  lab.viewer.control();
+  lab.deliver({ type: "state", session, serverTime: Date.now(), streamGeneration: 2, controlPending: true });
+  lab.udpReady(lab.udpFrame(2), 2);
+
+  lab.peers[0]!.dtlsState = "failed";
+  await vi.advanceTimersByTimeAsync(250);
+  expect(lab.viewer.state).toMatchObject({ pending: false, controlling: false, reason: "screen_transport_fallback" });
+  expect(lab.posts("release")).toHaveLength(1);
+
+  // The grant was on its way before the Host saw any of that: not adopted, and the release above ends it.
+  lab.deliver({ type: "state", session: { ...session, state: "controlling" }, serverTime: Date.now(), streamGeneration: 2, lease: leaseOf("Z") });
+  expect(lab.viewer.state.controlling).toBe(false);
+  lab.deliver({ type: "state", session, serverTime: Date.now(), streamGeneration: 3, controlPending: false });
+  lab.tcpStream(3);
+  lab.tcpPaint();
+  lab.viewer.control();
+  expect(lab.posted.filter(m => m.type === "control" || m.type === "release").map(m => m.type)).toEqual(["control", "release", "control"]);
+  expect(lab.viewer.state.pending).toBe(true);
+  lab.viewer.dispose();
+});
+
+it("keeps a pending TCP Start when the first UDP attempt fails before it ever painted", async () => {
+  const lab = await createLab({ holdOffer: true });
+  lab.tcpStream(1);
+  lab.tcpPaint();
+  await vi.advanceTimersByTimeAsync(SCREEN_CONTROL_UPGRADE_WAIT_MS + 10);
+  lab.tcpPaint();
+  lab.viewer.control();
+  lab.deliver({ type: "state", session, serverTime: Date.now(), streamGeneration: 2, controlPending: true });
+  for (const offer of lab.offers.splice(0)) offer.reject(new Error("screen_rtc_answer_unavailable"));
+  await vi.advanceTimersByTimeAsync(50);
+  expect(lab.requests.some(r => r.type === "close")).toBe(true);
+  expect(lab.viewer.state.pending).toBe(true);
+  expect(lab.posts("release")).toHaveLength(0);
+
+  // The Host restarts TCP for the closed attempt and still grants this one click.
+  lab.deliver({ type: "state", session, serverTime: Date.now(), streamGeneration: 3, controlPending: true });
+  lab.tcpStream(3);
+  lab.tcpPaint();
+  lab.deliver({ type: "state", session: { ...session, state: "controlling" }, serverTime: Date.now(), streamGeneration: 3, lease: leaseOf("K") });
+  expect(lab.viewer.state).toMatchObject({ controlling: true, inputTransport: "tcp" });
+  expect(lab.posts("control")).toHaveLength(1);
+  expect(lab.posts("release")).toHaveLength(0);
   lab.viewer.dispose();
 });
