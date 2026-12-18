@@ -84,8 +84,10 @@ share the prepared result through a Gateway-local handle. Changing the profile
 or superseding that read invalidates the handle. A manual reload always
 bypasses a settled result. The final settings RPC keeps its 18-second bound
 and the original revision, authorization and cancellation checks.
-Older Gateways retain their existing passive (7 seconds) and refresh
-(12 seconds) budgets.
+Apps and the local CLI opt into the long wait with `interactiveDeepseek=1`.
+Older Apps keep their passive (7 seconds) and refresh (12 seconds) budgets
+even when joining a longer probe on a current Gateway. A Gateway without
+short preparation support uses its ordinary settings RPC for these callers.
 
 The twelve-second budget comes from cold reads of DSH 0.2.2-rc.5 with synthetic
 providers on a 10-core Apple Silicon Mac (2026-11-21), all under other load:

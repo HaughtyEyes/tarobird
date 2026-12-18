@@ -81,7 +81,8 @@ it("negotiates explicit model reloads with the connected Gateway", async () => {
     await enrollTrusted(hub.auth, device);
     const { token } = await loginFor(hub.auth, device);
     const url = hub.instanceUrl.replace("http", "ws") + "/instance";
-    const reload = (fresh = true) => fetch(hub.url + "/api/bots/bot/model" + (fresh ? "?refresh=1" : ""), {
+    const reload = (fresh = true, interactive = true) => fetch(hub.url + "/api/bots/bot/model?" +
+      new URLSearchParams({ ...(fresh ? { refresh: "1" } : {}), ...(interactive ? { interactiveDeepseek: "1" } : {}) }), {
       headers: { Authorization: "Bearer " + token },
     });
 
@@ -119,6 +120,11 @@ it("negotiates explicit model reloads with the connected Gateway", async () => {
     expect(failed.status).toBe(200);
     expect(await failed.json()).toMatchObject({ catalogStatus: "unavailable" });
     expect(read).toHaveBeenCalledTimes(3);
+    for (const fresh of [false, true]) {
+      expect((await reload(fresh, false)).status).toBe(200);
+      expect(read.mock.calls.at(-1)?.[3]).toBe(fresh);
+      expect(read.mock.calls.at(-1)?.[4]?.interactiveDeepSeek).toBe(false);
+    }
 
     // Disconnect after the prepare read starts but before it returns. Never
     // forward the mutation to the Gateway once the HTTP caller has left.
@@ -232,8 +238,8 @@ it("budgets existing DeepSeek model and effort requests through the CLI, Hub and
     const levels = await local.request<{revision: string}>("/api/bots/bot/effort");
     expect(await local.request("/api/bots/bot/effort", "PUT", { revision: levels.revision, effort: "medium" })).toMatchObject({ effort: "medium" });
     const conv = await hub.store.createConversation("owner", ["bot"], "Model settings", "one");
-    await local.request("/api/conversations/" + conv.id + "/model", "PUT", { botId: "bot", model: "a/first" });
-    await local.request("/api/conversations/" + conv.id + "/effort", "PUT", { botId: "bot", effort: "medium" });
+    await local.request("/api/conversations/" + conv.id + "/model?interactiveDeepseek=1", "PUT", { botId: "bot", model: "a/first" });
+    await local.request("/api/conversations/" + conv.id + "/effort?interactiveDeepseek=1", "PUT", { botId: "bot", effort: "medium" });
     const calls = send.mock.calls.map(([, frame]) => frame).filter(frame => /^(model|effort)\.(get|set)$/.test(frame.method ?? ""));
     expect(calls.map(frame => frame.method)).toEqual(["model.get", "model.set", "effort.get", "effort.set", "model.get", "model.get"]);
     const budget = DEEPSEEK_CATALOG_QUERY_MS + (process.platform === "win32" ? DEEPSEEK_CATALOG_PREPARATION_MS : 0);
@@ -254,3 +260,32 @@ it("budgets existing DeepSeek model and effort requests through the CLI, Hub and
     await rm(root, { recursive: true, force: true, maxRetries: 5 });
   }
 }, 20_000);
+
+it("bounds a legacy waiter without cancelling a shared interactive read or changing its result", async () => {
+  const { DeepSeekSettingsCatalog } = await import("../src/runtime/deepseek-settings-catalog.js");
+  const root = await mkdtemp(path.join(os.tmpdir(), "short-model-request-"));
+  const reads = new DeepSeekSettingsCatalog(root);
+  const shared = Promise.withResolvers<Awaited<ReturnType<typeof catalog.readModelCatalog>>>();
+  const entered = Promise.withResolvers<void>();
+  const spy = vi.spyOn(catalog, "readModelCatalog").mockImplementation(async () => {
+    if (spy.mock.calls.length === 2) entered.resolve();
+    return shared.promise;
+  });
+  try {
+    await writeFile(path.join(root, "config.json"), JSON.stringify({ engine: "deepseek" }));
+    vi.useFakeTimers();
+    const long = reads.prepare({ refresh: true });
+    const short = reads.prepare({ refresh: true, short: true });
+    await entered.promise;
+    await vi.advanceTimersByTimeAsync(12_001);
+    const id = await short;
+    expect(reads.get(id)?.catalog).toMatchObject({ status: "unavailable", failureReason: "timeout" });
+    shared.resolve({ status: "ready", choices: [{ id: "a/first", efforts: [""] }] });
+    expect(reads.get(await long)?.catalog.status).toBe("ready");
+    expect(reads.get(id)?.catalog.status).toBe("unavailable");
+  } finally {
+    vi.useRealTimers();
+    spy.mockRestore();
+    await rm(root, { recursive: true, force: true });
+  }
+});
