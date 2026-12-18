@@ -1,3 +1,4 @@
+import { HubHttpError } from "../src/http-error.js";
 import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { createRunRecord, summarizeRun } from "../../src/core/run-record.js";
@@ -362,3 +363,35 @@ it.each(["accepted", "unreachable", "legacy host", "other error", "different key
     expect(f.source.file).not.toHaveBeenCalled();
     expect(admit).not.toHaveBeenCalled();
   });
+
+it.each([new HubHttpError(400, "invalid_request"), new HubHttpError(404, "teamwork_not_found")])(
+  "checks the legacy manifest limit before reserving input or transferring files: %s", async error => {
+  const f = fixture({ remote: true });
+  f.target.http.mockRejectedValue(error);
+  const run = f.start();
+  await vi.advanceTimersByTimeAsync(0);
+  f.reply("source", "bot_a", Array.from({ length: 17 }, (_, i) => fileBlock(i)));
+  await vi.advanceTimersByTimeAsync(1500);
+  const result = await run;
+  expect(result.nodeStates.b?.error).toContain("16");
+  expect(result.nodeStates.b?.lastInputClientMsgId).toBeUndefined();
+  expect(f.target.http.mock.calls.map(([url]) => url)).toEqual([expect.stringContaining("receiptOnly=1")]);
+  expect(f.source.file).not.toHaveBeenCalled();
+  expect(uploadFile).not.toHaveBeenCalled();
+});
+
+it("does not probe or split a 64-file handoff on a current Host", async () => {
+  const f = fixture({ remote: true });
+  Object.assign(f.target.state, { hostCapabilities: ["teamwork.handoff.64.v1"] });
+  f.source.file.mockResolvedValue({ blob: new Blob(["x"]), dispose: async () => {} });
+  vi.mocked(uploadFile).mockImplementation(async (_connection, _target, file) => file.name);
+  const run = f.start();
+  await vi.advanceTimersByTimeAsync(0);
+  f.reply("source", "bot_a", Array.from({ length: 64 }, (_, i) => fileBlock(i)));
+  await vi.advanceTimersByTimeAsync(1500);
+  await vi.waitFor(() => expect(f.target.http).toHaveBeenCalled());
+  expect(f.target.http.mock.calls.map(([url]) => url)).toEqual(["/api/teamworks/handoff"]);
+  expect(uploadFile).toHaveBeenCalledTimes(64);
+  f.orchestrator.stop();
+  await expect(run).resolves.toMatchObject({ status: "stopped" });
+});

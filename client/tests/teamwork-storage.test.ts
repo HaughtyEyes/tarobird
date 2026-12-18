@@ -671,3 +671,41 @@ describe("Teamwork runtime storage target", () => {
     expect(host.http).toHaveBeenNthCalledWith(2, `/api/teamworks/${workflow.id}`, expect.objectContaining({ method: "DELETE" }));
   });
 });
+
+it("does not let late pre-delete list responses restore a deleted workflow", async () => {
+  stubBrowserStorage();
+  const { connection, state, http } = makeConnection("host", "owner");
+  state.status = "online";
+  const target = teamworkStorageTarget(connection);
+  const late = deferred<{ items: TeamworkWorkflow[] }>();
+  http.mockReturnValueOnce(late.promise).mockResolvedValueOnce({ ok: true }).mockResolvedValue({ items: [] });
+  const stale = listTeamworkWorkflows(target);
+  await deleteTeamworkWorkflow(workflow.id, workflow.revision, target);
+  const fresh = listTeamworkWorkflows(target);
+  expect(http).toHaveBeenCalledTimes(3);
+  late.resolve({ items: [workflow] });
+  expect(await fresh).toEqual([]);
+  expect(await stale).toEqual([]);
+  state.status = "offline";
+  expect(await listTeamworkWorkflows(target)).toEqual([]);
+});
+
+it.each(["rename", "delete"])("refetches a new revision after a %s conflict during a poll", async op => {
+  stubBrowserStorage();
+  const { connection, state, http } = makeConnection("host", "owner");
+  state.status = "online";
+  const target = teamworkStorageTarget(connection);
+  const late = deferred<{ items: TeamworkWorkflow[] }>();
+  const newer = { ...workflow, revision: "newer" };
+  http.mockReturnValueOnce(late.promise).mockRejectedValueOnce(new HubHttpError(409, "teamwork_conflict"))
+    .mockResolvedValue({ items: [newer] });
+  const stale = listTeamworkWorkflows(target);
+  await expect(op === "rename"
+    ? updateTeamworkWorkflow(workflow.id, workflow.revision, config, target)
+    : deleteTeamworkWorkflow(workflow.id, workflow.revision, target)).rejects.toThrow("teamwork_conflict");
+  const next = listTeamworkWorkflows(target);
+  expect(http).toHaveBeenCalledTimes(3);
+  late.resolve({ items: [workflow] });
+  expect((await next)[0]?.revision).toBe("newer");
+  expect((await stale)[0]?.revision).toBe("newer");
+});

@@ -259,3 +259,97 @@ it("observes a coordinator on a phone without mirroring its bindings, snapshots 
   }
   expect(publish).not.toHaveBeenCalled();
 });
+
+it("uses the exact coordinator completion before starting again from stale saved history", async () => {
+  const { source, coordinator, peer, runtime, target } = rig(true);
+  const old = snapshot();
+  source.http.mockImplementation(async (path, init) => path === originApi + "/runs" ? body(init).run :
+    { workflow: { ...workflow, latestRun: old }, runs: [old] });
+  let live = snapshot({ status: "completed", finishedAt: 30, snapshotSequence: 1 });
+  coordinator.http.mockImplementation(async (path, init) => path.endsWith("/start") ? snapshot({ id: body(init).runId, startedAt: 40 }) :
+    { detail: { workflow, runs: [live] } });
+  peer.http.mockResolvedValue({ ok: true });
+  await expect(runtime.start(target, workflow, "again")).rejects.toThrow("teamwork_active_run");
+  live = { ...live, snapshotSequence: 3, cancellationAttempt: "twretry_new" };
+  await expect(runtime.start(target, workflow, "again")).rejects.toThrow("teamwork_active_run");
+  expect(peer.http).not.toHaveBeenCalled();
+  live = { ...live, cancellationAttempt: undefined };
+  const run = await runtime.start(target, workflow, "again");
+  expect(run?.id).not.toBe(old.id);
+  expect(run?.status).toBe("running");
+  expect(body(source.http.mock.calls.find(([p]) => p.endsWith("/runs"))![1]).run.status).toBe("completed");
+});
+
+it.each([undefined, "archived"])("resolves a mobile question without saving over binding %s", async previous => {
+  const { source, coordinator, runtime, target, publish } = rig(true);
+  const pendingApproval = { messageId: "question", title: "Question" };
+  const live = snapshot({ snapshotSequence: 4, nodeStates: {
+    draft: { status: "blocked", roundsCompleted: 0, pendingApproval },
+  } });
+  const saved = { ...workflow, nodes: [workflow.nodes[0]!, { ...workflow.nodes[1]!, conversationId: previous }], latestRun: snapshot() };
+  const hidden = { ...workflow, nodes: [workflow.nodes[0]!, { ...workflow.nodes[1]!, conversationId: "fresh" }] };
+  source.http.mockImplementation(async (path, init) => path.endsWith("/runs") ? body(init).run : { workflow: saved, runs: [saved.latestRun] });
+  coordinator.http.mockResolvedValue({ detail: { workflow: hidden, runs: [live] } });
+  const read = await runtime.observe(target, saved);
+  expect(read!.workflow.nodes[1]!.conversationId).toBe(previous);
+  expect(runtime.questionNodes(saved.nodes, read!.runs[0])[1]?.conversationId).toBe("fresh");
+  expect(runtime.questionNodes([{ ...saved.nodes[1]!, botId: "other" }], read!.runs[0])[0]?.conversationId).toBe(previous);
+  expect(runtime.questionNodes([{ ...saved.nodes[1]!, conversationId: "owner" }], read!.runs[0])[0]?.conversationId).toBe("owner");
+  expect(runtime.questionNodes(saved.nodes, live)[1]?.conversationId).toBe(previous);
+  await runtime.reconcileListedRun(target, saved, () => false);
+  expect(source.http).toHaveBeenCalledTimes(1);
+  await runtime.reconcileListedRun(target, saved, () => true);
+  expect(source.http).toHaveBeenCalledTimes(2);
+  expect(publish).toHaveBeenCalledWith(target, expect.objectContaining({ snapshotSequence: 4 }));
+});
+
+it("admits an edited goal only after a definitive first rejection", async () => {
+  const { source, coordinator, peer, runtime, target } = rig(true);
+  source.http.mockResolvedValue({ workflow, runs: [] });
+  peer.http.mockResolvedValue({ ok: true });
+  coordinator.http.mockRejectedValueOnce(new HubHttpError(503, "hub_stopping"))
+    .mockRejectedValueOnce(new TypeError("missing receipt"))
+    .mockRejectedValueOnce(new HubHttpError(503, "hub_stopping"));
+  await expect(runtime.start(target, workflow, "original")).rejects.toThrow("hub_stopping");
+  await expect(runtime.start(target, workflow, "edited")).rejects.toThrow("teamwork_participant_start_unconfirmed");
+  await expect(runtime.start(target, workflow, "edited")).rejects.toThrow("teamwork_participant_start_unconfirmed");
+  await expect(runtime.start(target, workflow, "different")).rejects.toThrow("teamwork_participant_start_unconfirmed");
+  expect(coordinator.http).toHaveBeenCalledTimes(3);
+  expect(body(coordinator.http.mock.calls[2]![1]).runId).toBe(body(coordinator.http.mock.calls[1]![1]).runId);
+});
+
+it("changes the goal only after the coordinator has fenced the unconfirmed ID", async () => {
+  const { source, coordinator, peer, runtime, target } = rig(true);
+  Object.assign(coordinator.state, { hostCapabilities: [...coordinator.state.hostCapabilities, "teamwork.reconcile.v1"] });
+  source.http.mockResolvedValue({ workflow, runs: [] });
+  peer.http.mockResolvedValue({ ok: true });
+  const ids: string[] = [];
+  let withdrawn = false;
+  coordinator.http.mockImplementation(async (path, init) => {
+    if (path === route + "/resolve-start") {
+      expect(body(init)).toMatchObject({ goal: "first", runId: ids[0] });
+      return { withdrawn };
+    }
+    ids.push(body(init).runId);
+    if (ids.length === 1) throw new TypeError("lost response");
+    return snapshot({ id: ids[1]!, goal: "second" });
+  });
+  await expect(runtime.start(target, workflow, "first")).rejects.toThrow("teamwork_participant_start_unconfirmed");
+  await expect(runtime.start(target, workflow, "second")).rejects.toThrow("teamwork_participant_start_unconfirmed");
+  expect(ids).toHaveLength(1);
+  withdrawn = true;
+  await expect(runtime.start(target, workflow, "second")).resolves.toHaveProperty("goal", "second");
+  expect(new Set(ids).size).toBe(2);
+});
+
+it("releases a sealed start after a lost rejection even on earlier participant Hosts", async () => {
+  const { source, coordinator, peer, runtime, target } = rig(true);
+  source.http.mockResolvedValue({ workflow, runs: [] });
+  peer.http.mockResolvedValue({ ok: true });
+  coordinator.http.mockRejectedValueOnce(new TypeError("missing receipt"))
+    .mockRejectedValueOnce(new HubHttpError(409, "teamwork_consent_expired"))
+    .mockImplementation(async (_, init) => snapshot({ id: body(init).runId }));
+  await expect(runtime.start(target, workflow, "original")).rejects.toThrow("teamwork_participant_start_unconfirmed");
+  await expect(runtime.start(target, workflow, "original")).rejects.toThrow("teamwork_consent_expired");
+  await expect(runtime.start(target, workflow, "edited")).resolves.toMatchObject({ status: "running" });
+});

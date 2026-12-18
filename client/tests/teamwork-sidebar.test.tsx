@@ -6,6 +6,7 @@ import type { Message } from "../../src/client-protocol/index.js";
 import type { TeamworkNode, TeamworkRun, TeamworkWorkflow } from "../../src/client-protocol/teamwork.js";
 import type { HubConnection } from "../src/connection.js";
 import { TeamworkList, type TeamworkListSource } from "../src/teamwork/TeamworkList.js";
+import { teamworkRuntime } from "../src/teamwork/runtime-manager.js";
 import { useMobileTeamworks } from "../src/teamwork/MobileTeamworkList.js";
 import { notifyTeamworksChanged } from "../src/teamwork/storage.js";
 import { latestTeamworkRun } from "../src/teamwork/run-attention.js";
@@ -341,6 +342,48 @@ it("refreshes once when changes arrive during a mobile status read, without wait
     expect(http).toHaveBeenCalledTimes(2);
     expect(container.textContent).toBe("1");
   } finally {
+    await act(async () => { root.unmount(); });
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not flash back to running on a phone when an older summary arrives again", async () => {
+  const dom = parseHTML("<!doctype html><html><body><div id='root'></div></body></html>");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("window", dom.window);
+  vi.stubGlobal("document", dom.document);
+  vi.stubGlobal("HTMLElement", dom.HTMLElement);
+  vi.stubGlobal("Node", dom.Node);
+  vi.stubGlobal("Event", dom.window.Event);
+  const container = dom.document.getElementById("root") as HTMLElement;
+  const root = createRoot(container);
+  const old = run({ id: "twp_" + "1".repeat(32), workflowId: "flow" });
+  const row = { ...workflow("flow"), latestRun: old };
+  const live = { ...old, status: "completed" as const, snapshotSequence: 5, finishedAt: 500 };
+  const http = vi.fn().mockResolvedValue({ items: [row] });
+  const connection = {
+    identity: { hubPublicKey: "remote-key" }, sessionEpoch: 1, http,
+    state: { status: "online", user: { role: "owner", id: "owner" } },
+  } as unknown as HubConnection;
+  const sources = [{
+    hostId: "remote", hostName: "Remote", target: { connection, key: JSON.stringify(["remote-key", "owner"]), remote: true },
+  }];
+  const observe = vi.spyOn(teamworkRuntime, "observeSavedDetail")
+    .mockResolvedValueOnce({ workflow: row, runs: [live] }).mockResolvedValue(undefined);
+  function Badge() {
+    return createElement("span", null, useMobileTeamworks(sources, true, false).rows[0]?.workflow.latestRun?.status);
+  }
+  try {
+    await act(async () => { root.render(createElement(Badge)); });
+    expect(container.textContent).toBe("completed");
+    await act(async () => { notifyTeamworksChanged(); });
+    expect(observe).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toBe("completed");
+    http.mockResolvedValue({ items: [{ ...row, latestRun: { ...old, cancellationAttempt: "retry" } }] });
+    await act(async () => { notifyTeamworksChanged(); });
+    expect(container.textContent).toBe("running");
+  } finally {
+    observe.mockRestore();
     await act(async () => { root.unmount(); });
     vi.unstubAllGlobals();
   }

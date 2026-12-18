@@ -134,21 +134,31 @@ export class HubTeamworkParticipants {
       await this.runner.answerTextQuestion(userId, workflowId, runId, teamworkTextReplyInputSchema.parse(input));
       return { ok: true };
     }
+    const resolving = action === "resolve-start";
     const input = teamworkParticipantRequest.parse(raw);
     const coordinator = teamworkCoordinator(input.config);
     const local = input.config.nodes.filter(node => node.hostPublicKey === this.key);
-    if (!coordinator || !local.length || (action === "start") !== (this.key === coordinator)
+    if (!coordinator || !local.length || (action === "start" || resolving) !== (this.key === coordinator)
       || input.config.triggerMode !== "manual" || input.config.questionPolicy === "upstream_resolve"
       || input.workflowId.startsWith("twx_")) throw new HubError("teamwork_invalid_participant", 409);
     const digest = hashSecret(networkCanonical(input));
     const plan: Plan = { ...input, userId, coordinator, digest };
-    await this.db.transaction(async () => {
+    const resolution = await this.db.transaction(async () => {
       await guard();
       await this.store.requireOwner(userId);
       const old = await this.db.get<PlanRow>("SELECT * FROM teamwork_plans WHERE run_id=?", [input.runId]);
+      if (old && (old.digest !== digest || old.owner_id !== userId || old.device_id !== deviceId))
+        throw new HubError("teamwork_request_conflict", 409);
+      if (resolving) {
+        // Fence a late start before allowing a different goal. A missing
+        // history row alone cannot prove that an in-flight request was lost.
+        if (await this.db.get("SELECT 1 FROM teamwork_runs WHERE id=?", [input.runId])) return { withdrawn: false };
+        if (old) await sealTeamworkPlan(this.db, { scopeId: input.runId, sourceKey: this.key });
+        else await this.db.run(`INSERT INTO teamwork_plans(run_id,owner_id,device_id,coordinator,plan_json,digest,touched,sealed)
+          VALUES(?,?,?,?,'{}',?,?,1)`, [input.runId, userId, deviceId, coordinator, digest, Date.now()]);
+        return { withdrawn: true };
+      }
       if (old) {
-        if (old.digest !== digest || old.owner_id !== userId || old.device_id !== deviceId)
-          throw new HubError("teamwork_request_conflict", 409);
         // An acknowledgement may have been lost after a fast completion.
         // Repeated prepare never reopens a sealed plan. Start can only read its existing run.
         if (old.sealed && action === "start" && !await this.db.get(
@@ -169,10 +179,22 @@ export class HubTeamworkParticipants {
       await this.db.run(`INSERT INTO teamwork_plans(run_id,owner_id,device_id,coordinator,plan_json,digest,touched)
          VALUES(?,?,?,?,?,?,?)`, [input.runId, userId, deviceId, coordinator, JSON.stringify(input), digest, now]);
     });
+    if (resolution) {
+      // Retire prepared peers too. An offline peer still expires normally.
+      if (resolution.withdrawn) this.hooks.track(this.finish(plan));
+      return resolution;
+    }
     if (action === "prepare") return { ok: true };
     const id = executionWorkflowId(this.key, input.originKey, input.workflowId);
     try {
-      const run = await this.runner.start(userId, id, { goal: input.goal, revision: input.revision }, guard, this.execution(plan));
+      const run = await this.runner.start(userId, id, { goal: input.goal, revision: input.revision }, async () => {
+        await guard();
+        // The plan can be withdrawn after prepare but before admission.
+        if (!await this.db.get("SELECT 1 FROM teamwork_plans WHERE run_id=? AND digest=? AND sealed=0", [input.runId, digest]) &&
+            !await this.db.get("SELECT 1 FROM teamwork_runs WHERE id=? AND owner_id=?", [input.runId, userId])) {
+          throw new HubError("teamwork_consent_expired", 409);
+        }
+      }, this.execution(plan));
       return externalRun(run, input.workflowId);
     } catch (error) {
       // Never seal an accepted run if the error only affected its acknowledgement.

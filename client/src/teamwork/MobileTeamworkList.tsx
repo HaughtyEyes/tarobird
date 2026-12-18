@@ -4,6 +4,9 @@ import type { TeamworkWorkflow } from "../../../src/client-protocol/teamwork.js"
 import { useBackAction } from "../back-navigation.js";
 import { t, useLocale } from "../i18n.js";
 import type { TeamworkListSource } from "./TeamworkList.js";
+import { isParticipantRun } from "./participant.js";
+import { isActiveTeamworkRun, latestTeamworkRun } from "./run-attention.js";
+import { teamworkRuntime } from "./runtime-manager.js";
 import { phoneTeamworkSummary } from "./phone-summary.js";
 import { rememberReminders, sidebarReminders, subscribeReminderChanges } from "./sidebar-reminders.js";
 import { summarizeTeamworkSidebar, teamworkSidebarStatus } from "./sidebar-status.js";
@@ -18,8 +21,17 @@ export type MobileTeamworkListProps = {
 type Snapshot = {
   connection: TeamworkListSource["target"]["connection"];
   epoch: number;
+  readId: object;
   items?: TeamworkWorkflow[];
 };
+
+function keepParticipantProgress(row: TeamworkWorkflow, observed: TeamworkWorkflow): TeamworkWorkflow {
+  const saved = row.latestRun;
+  const live = observed.latestRun;
+  if (!isActiveTeamworkRun(saved) || !isParticipantRun(saved) || !live || live.id !== saved.id ||
+      live.startedAt !== saved.startedAt || live.cancellationAttempt !== saved.cancellationAttempt) return row;
+  return { ...row, latestRun: latestTeamworkRun(saved, live) };
+}
 
 const labels = {
   pending: "待处理",
@@ -69,7 +81,39 @@ export function useMobileTeamworks(sources = noSources, visible: boolean, viewin
           read(target);
           return;
         }
-        setSnapshots(previous => ({ ...previous, [target.key]: { connection, epoch, items } }));
+        const readId = {};
+        setSnapshots(previous => {
+          const old = previous[target.key];
+          const saved = old?.connection === connection && old.epoch === epoch ? old.items : undefined;
+          // The origin can lag the coordinator on every poll. Do not flash
+          // back to a running state while checking the same attempt again.
+          const byId = new Map(saved?.map(item => [item.id, item]));
+          const rows = items?.map(item => {
+            const prior = byId.get(item.id);
+            return prior && item.revision === prior.revision ? keepParticipantProgress(item, prior) : item;
+          });
+          return { ...previous, [target.key]: { connection, epoch, items: rows, readId } };
+        });
+        // Summary rows omit edges. Resolve the coordinator from the full
+        // workflow only for saved, active participant runs. Do not delay the
+        // list or write editor bindings from the phone.
+        for (const row of items ?? []) {
+          const run = row.latestRun;
+          if (!isActiveTeamworkRun(run) || !isParticipantRun(run)) continue;
+          void teamworkRuntime.observeSavedDetail(target, row).then(detail => {
+            if (!detail || disposed || connection.sessionEpoch !== epoch || onlineTeamworkConnection(target) !== connection ||
+                invalidated.current.has(connection) || detail.workflow.revision !== row.revision) return;
+            const live = detail.runs.find(r => r.id === run.id && r.startedAt === run.startedAt &&
+              r.cancellationAttempt === run.cancellationAttempt);
+            if (!live || (live.snapshotSequence ?? 0) < (run.snapshotSequence ?? 0)) return;
+            setSnapshots(previous => {
+              const entry = previous[target.key];
+              if (entry?.readId !== readId || !entry.items) return previous;
+              return { ...previous, [target.key]: { ...entry,
+                items: entry.items.map(item => item.id === row.id ? keepParticipantProgress(item, { ...row, latestRun: live }) : item) } };
+            });
+          }).catch(() => undefined);
+        }
       });
     };
     const load = () => sources.forEach(({ target }) => read(target));
