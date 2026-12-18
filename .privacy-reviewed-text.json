@@ -2172,6 +2172,42 @@
           "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
         }
       ]
+    },
+    {
+      "path": "README.zh-CN.md",
+      "sha256": "4f3fc07583a2e9226c49fd18d64a90da2295039f126265b3445ab36cfb899ef8",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the What's new section changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.md",
+      "sha256": "489b1b0b16e6ff2c3779afc0344cbee2a0b3abd617fa1d942ee97ef0d84276e1",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the What's new section changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.ja.md",
+      "sha256": "eb6b4c01492ca29d73ad94662e17c1900abe205c5e2bc499e4ddb6b8b6b8513a",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the What's new section changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
     }
   ]
 }

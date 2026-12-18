@@ -455,13 +455,13 @@ Right-click a folder name or an empty area of the desktop list to group by host,
 <a id="whats-new"></a>
 ## What's new
 
-- **Relay certificate reminders in 1.10.1.** Close a reminder on this device without dismissing it elsewhere. If the risk increases, you’ll see a new reminder that you can also close. Even an expanded reminder leaves the first message visible.
-- **Team work.** Steps wait for long video and file tasks and pass their attachments to the next step. A workflow can pause for your answer before the next handoff, and confirmed attachments stay with the final result. Click a card to replace its agent in place, or reuse a past goal. [More](#teamwork-workspace)
-- **OpenCode.** OpenCode joins the native engines. Choose any `provider/model` it is set up for, and a Superagent can hand it tickets.
-- **Bots talk across hosts.** Turn on two-way messaging for ordinary Bots on two selected hosts, including Bots added later. Forward a message and its attachments to a conversation on another host and choose whether its Bot replies.
-- **Remote screen.** Controls recover more reliably after short interruptions and route changes. Desktop viewers get a compact fullscreen toolbar and optional remote audio on supported hosts, and phones can open the screen from a conversation.
-- **Desktop.** On Mac and Windows, updates download in the background and install when you restart. The side panel reopens recent documents and previews HTML, the Windows tray lists active conversations, and the workspace lets you check installed CLIs for updates and update supported installations.
-- **Phone and new Bots.** Tap the host name in Messages to see one host's conversations. When creating a Bot, browse the host's folders and see which Bots already use a directory.
+- **1.11.5.** ADHD mode opens faster the first time, and its panels use the same colors as chat with one less outer frame. On Windows, Back to chat and the browser controls stay clear of the window buttons. The host stays responsive while it looks for engines on slow paths, including Windows drives mounted in WSL. This release updates macOS, Windows and the host/CLI; mobile stays on 1.11.4.
+- **Redesigned desktop.** Pin the conversations and Bots you use most to the sidebar, and open a pinned Bot to see its conversations. Resize the sidebar and workspace, and switch between files, screen sharing and the workspace without losing your place. Right-click a Bot and choose Operations to see its activity, scheduled tasks and usage in one window.
+- **Models and shortcuts.** Adjust reasoning effort from the composer. Settings show which executable each engine uses, your account limits and update progress. Set your own shortcuts for search, host selection, new conversations, choosing a model and opening Team work.
+- **Team work.** Start a saved workflow on your phone and follow each step. Steps wait for long video and file tasks before handing off, and a workflow can pause for your answer. [More](#teamwork-workspace)
+- **Phone.** The conversation list opens right away while your computers reconnect. Group conversations by Bot, choose a host when you create a Bot or conversation, and search across online paired hosts from the share sheet.
+- **Bots talk across hosts.** New hosts let ordinary Bots on the same private network message each other by default, as long as both hosts consent. Existing hosts keep their saved permissions. Turn it off with `tarobot messages mesh --enabled off`.
+- **Saving and recovery.** If two windows save to the same file, the second save reports the conflict instead of overwriting. Drafts survive reconnects, and interrupted conversations resume more reliably.
 
 Earlier updates are in [Releases](https://github.com/cloveric/tarobird/releases); the [feature list](docs/details.md#features) covers everything.
 
