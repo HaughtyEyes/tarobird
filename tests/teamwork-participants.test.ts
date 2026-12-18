@@ -421,3 +421,36 @@ it("resolves unacknowledged starts without cancelling admitted work or reopening
   await expect(act(a, "start", next)).resolves.toMatchObject({ id: next.runId });
   await act(a, "stop", { ...lookup, runId: next.runId, input: { cancellationReceipt: true } });
 });
+
+it("does not seal an admitted run when a busy retry races its delayed start", async () => {
+  const { a, b, act, request, inputs } = await setup();
+  const other = { ...request, runId: "twp_" + randomBytes(16).toString("hex") };
+  const db = a.store.db;
+  await act(b, "prepare");
+  // Leave another run active until the retry is inside admission. The original
+  // start reaches the writer queue just as that other run finishes.
+  const launch = vi.spyOn(a.teamworkRunner, "launch").mockImplementationOnce(() => {});
+  await act(a, "start", other);
+  let checks = 0;
+  let delayed: Promise<unknown> | undefined;
+  const retry = a.teamworkParticipants.owner("owner", "device", "start", request, async () => {
+    if (++checks !== 2) return;
+    void db.serial(() => db.run(
+      "UPDATE teamwork_runs SET status='completed',run_json=json_set(run_json,'$.status','completed') WHERE id=?", [other.runId]));
+    delayed = act(a, "start");
+  });
+  await expect(retry).rejects.toThrow("teamwork_active_run");
+  // The writer either fences the unused ID first or observes its admission.
+  // Under neither ordering may a running step lose its plan to retry cleanup.
+  expect(delayed).toBeDefined();
+  const result = await delayed!.catch(error => error);
+  if (result instanceof HubError) {
+    expect(result.code).toBe("teamwork_consent_expired");
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(await inputs(0)).toHaveLength(0);
+  } else {
+    expect(result).toMatchObject({ id: request.runId });
+    await expect.poll(async () => (await inputs(0)).length, { timeout: 3000 }).toBe(1);
+    expect(launch).toHaveBeenCalledTimes(2);
+  }
+}, 12_000);

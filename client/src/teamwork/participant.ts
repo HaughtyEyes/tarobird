@@ -143,6 +143,27 @@ export async function startParticipantRun(
   return run;
 }
 
+/** A competing run blocked a retry, but the original request could have been
+ * admitted immediately afterwards. Only a sealed ID allows a replacement. */
+export async function resolveBusyStart(
+  route: ParticipantRoute, origin: TeamworkStorageTarget, getHosts: GetHosts, body: TeamworkParticipantRequest,
+): Promise<TeamworkRun | "withdrawn" | undefined> {
+  const connection = liveParticipantOwner(route.coordinatorKey, getHosts(), route.coordinatorScope);
+  if (connection.state.hostCapabilities?.includes(TEAMWORK_RECONCILE_CAPABILITY)) {
+    if (await withdrawUnacceptedStart(route, origin, getHosts, body)) return "withdrawn";
+    const detail = await readParticipantDetail(route, origin, getHosts);
+    return detail?.runs.find(run => run.id === body.runId && run.goal === body.goal);
+  }
+  // Earlier coordinators seal rejected busy plans. Replaying the identical
+  // ID once retrieves an existing run or proves the plan was sealed unused.
+  try {
+    return await startParticipantRun(route, origin, getHosts, body);
+  } catch (error) {
+    if (error instanceof HubHttpError && error.status === 409 && error.code === "teamwork_consent_expired") return "withdrawn";
+    throw error;
+  }
+}
+
 export async function readParticipantDetail(
   route: ParticipantRoute, origin: TeamworkStorageTarget, getHosts: GetHosts,
 ): Promise<TeamworkDetail | undefined> {
