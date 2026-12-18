@@ -592,11 +592,15 @@ export class HubRemoteScreen {
     // to an already-superseded generation must NOT reset the new generation or
     // wipe out a pending control request.
     if (rtc.lastFrame > 0 && (rtc.activeAtMono !== undefined || rtc.lastFrameGeneration === live.streamGeneration)) {
-      // A current-generation stamp can race the first control handshake.
-      // Reset the decoder but retain a live request and its original deadline.
-      const now = this.monotonic();
-      const inFlight = (live.pendingControlMono ?? 0) > now || (live.lease?.deadlineMono ?? 0) > now;
-      if (live.rtcHandover && live.visible && inFlight) this.resetStreamForHandover(live);
+      // A current-generation stamp can race the first control handshake. While
+      // the attempt never became the picture route, the viewer still waits on
+      // TCP: reset the decoder but retain its request and original deadline.
+      // Once UDP carried the picture, the viewer keeps only a ready lease and
+      // drops an ungranted request with that picture. Granting it on the next
+      // TCP frame would leave a lease nobody uses and block the next Start.
+      const now = this.monotonic(), leased = (live.lease?.deadlineMono ?? 0) > now;
+      const keepControl = rtc.activeAtMono === undefined ? leased || (live.pendingControlMono ?? 0) > now : leased && live.lease!.ready;
+      if (live.rtcHandover && live.visible && keepControl) this.resetStreamForHandover(live);
       else this.resetStream(live);
       if (!this.sessions.has(live.value.id)) return;
       if (!this.toService({ type: "reset", sessionId: live.value.id, streamGeneration: live.streamGeneration })) this.closeSession(live.value.id, "screen_service_offline");

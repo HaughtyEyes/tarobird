@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ScreenSurfaceHost, surfaceOptions } from '../screen-surface-host.mjs';
 import { surfaceReaders } from '../screen-surface-reader.mjs';
+import { createCaptureCore } from '../screen-capture-core.mjs';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const hd = { display: { nativeId: '17' }, encode: { width: 2560, height: 1440 }, fps: 60, profile: { quality: 'qhd', h264Only: true } };
@@ -324,4 +325,131 @@ test('a slow native warm-up must still pass one full fast sample within the exis
   push();
   assert.deepEqual(messages, ['surface-bound', 'surface-first']);
   readers.claim('test', 'probe').stop();
+});
+
+// Main, the sandboxed readers and the real capture core joined by ordered
+// queues, as their port is. ScreenCaptureHost drops surface messages while a
+// session is paused; `host` here does the same.
+function crossing() {
+  const toMain = [], toPage = [], sources = [], ended = [], failures = [], frames = [];
+  let time = 0, generation = 1, paused = false, chromium;
+  const options = { ...hd.encode, fps: 60 };
+  const picture = timestamp => ({ displayWidth: options.width, displayHeight: options.height, timestamp, close() {}, clone() { return picture(timestamp); } });
+  const readers = surfaceReaders(message => toMain.push(message), () => time);
+  const track = { readyState: 'live', contentHint: '', getSettings: () => ({ cursor: 'always', ...hd.encode }), addEventListener() {}, stop() { this.readyState = 'ended'; } };
+  const core = createCaptureCore({
+    send: message => { if (message.type === 'ended') ended.push(message.reason); else if (message.type === 'captured') frames.push(message); else if (message.type.startsWith('surface-')) toMain.push(message); },
+    claimSurface: readers.claim, now: () => 1_000_000 + time, perf: () => time,
+    getDisplayMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }),
+    VideoEncoder: class {
+      static isConfigSupported = async config => ({ supported: true, config });
+      state = 'unconfigured'; encodeQueueSize = 0;
+      configure() { this.state = 'configured'; } encode() {} reset() {} close() { this.state = 'closed'; }
+    },
+    VideoFrame: class { constructor(frame, init) { Object.assign(this, frame, init); } close() {} },
+    OffscreenCanvas: class { getContext() { return { drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(4) }) }; } },
+    MediaStreamTrackProcessor: class { readable = { getReader: () => ({ read: () => new Promise(resolve => { chromium = resolve; }), cancel: async () => {} }) }; },
+    writeScreenFrame: () => new Uint8Array(1), timers: { setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {} },
+  });
+  const host = new ScreenSurfaceHost({
+    sessionId: 'test', options, platform: 'win32', failed: () => failures.push('ended'), send: message => toPage.push(message), target: () => 'sandbox',
+    create(_options, wake) {
+      const source = { stop() { this.stopped = true; }, take() { const next = this.next; this.next = undefined; if (next === 'error') throw new Error('stopped'); return next; },
+        offer() { time += 17; this.next = { handle: Buffer.alloc(8), timestamp: time, release() {} }; wake(); } , fail() { this.next = 'error'; wake(); } };
+      sources.push(source);
+      return source;
+    },
+    sharedTexture: {
+      importSharedTexture: ({ textureInfo, allReferencesReleased }) => ({ textureInfo, release: () => queueMicrotask(allReferencesReleased) }),
+      sendSharedTexture: async ({ importedSharedTexture }, token) => { toPage.push({ token, frame: picture(importedSharedTexture.textureInfo.timestamp) }); },
+    },
+  });
+  const page = async () => {
+    while (toPage.length) {
+      const message = toPage.shift();
+      if (message.frame) readers.receive(message.token, message.frame);
+      else if (message.type === 'surface-bind') readers.bind(message);
+      else if (message.type === 'surface-unbind') readers.unbind(message);
+      else void core.handle(message);
+      await tick();
+    }
+  };
+  const main = () => { while (toMain.length) { const message = toMain.shift(); if (!paused) host.message(message); } };
+  const settle = async () => { do { await page(); main(); await tick(); } while (toPage.length || toMain.length); };
+  const session = () => core.sessions.get('test');
+  return { host, sources, ended, failures, toMain, toPage, page, main, settle, session, frames,
+    async start() {
+      await core.handle({ type: 'start', sessionId: 'test', probeSurface: true, streamGeneration: 1, geometryRevision: 1, codecs: ['h264'], encode: hd.encode, fps: 60, profile: { quality: 'qhd', h264Only: true } });
+      // A slow Chromium track asks for the native comparison.
+      for (let i = 0; i < 40 && !toMain.length; i++) { time += 34; chromium?.({ value: picture(time * 1000) }); await tick(); }
+      assert.deepEqual(toMain.map(m => m.type), ['surface-probe']);
+      await settle();
+    },
+    async play(count) { for (let i = 0; i < count; i++) { sources.at(-1).offer(); await settle(); } },
+    /** Native frames until main has sent the offer, which the page has not read yet. */
+    async offered() {
+      for (let i = 0; i < 60 && !toPage.some(m => m.type === 'surface-switch'); i++) { sources.at(-1).offer(); await page(); main(); await tick(); }
+      assert.ok(toPage.some(m => m.type === 'surface-switch'));
+    },
+    hide() { paused = true; host.pause(); toPage.push({ type: 'pause', sessionId: 'test', paused: true, streamGeneration: ++generation }); },
+    show() { paused = false; toPage.push({ type: 'pause', sessionId: 'test', paused: false, streamGeneration: generation }); host.resume(); },
+  };
+}
+
+for (const [name, cross] of [
+  ['before the page reads the offer', async lab => { lab.hide(); await lab.settle(); lab.show(); }],
+  ['with the acceptance on its way', async lab => { await lab.page(); assert.ok(lab.toMain.some(m => m.type === 'surface-accepted')); lab.hide(); lab.main(); await lab.settle(); lab.show(); }],
+  ['and shown again before the acceptance arrives', async lab => { await lab.page(); lab.hide(); lab.show(); }],
+  ['twice before the resumed binding answers', async lab => { await lab.page(); lab.hide(); lab.show(); lab.hide(); await lab.settle(); lab.show(); }],
+  ['again after the resumed binding answered', async lab => { await lab.page(); lab.hide(); lab.main(); lab.show(); await lab.settle(); lab.hide(); await lab.settle(); lab.show(); }],
+]) {
+  test('a viewer hidden as native capture takes over resumes on the native source: ' + name, async () => {
+    const lab = crossing();
+    await lab.start();
+    await lab.offered();
+    await cross(lab);
+    await lab.settle();
+    const before = lab.frames.length;
+    await lab.play(5);
+    assert.deepEqual([lab.ended, lab.failures], [[], []]);
+    assert.equal(lab.session()?.surface?.readyState, 'live');
+    assert.equal(lab.frames.length, before + 5);
+    // Takeover is complete: a capture error now ends the session, as it does without the pause.
+    lab.sources.at(-1).fail();
+    assert.deepEqual(lab.failures, ['ended']);
+  });
+}
+
+test('a pause before the page reads the retired offer never ends the Chromium session it still uses', async () => {
+  const lab = crossing();
+  await lab.start();
+  await lab.offered();
+  // The offer is lost to the page: nothing was accepted, so the reader is not owned.
+  lab.toPage.splice(lab.toPage.findIndex(m => m.type === 'surface-switch'), 1);
+  lab.hide();
+  await lab.settle();
+  lab.show();
+  await lab.settle();
+  assert.equal(lab.sources.length, 2);
+  for (let i = 0; i < 60 && !lab.sources[1].stopped; i++) { lab.sources[1].offer(); await lab.settle(); }
+  // The page declines the new offer (its comparison ended with the pause) and keeps its own track.
+  assert.equal(lab.sources[1].stopped, true);
+  assert.deepEqual([lab.ended, lab.failures], [[], []]);
+  assert.equal(lab.session().surface, undefined);
+  assert.equal(lab.session().track.readyState, 'live');
+});
+
+test('a claimed binding is believed only after main made an offer', async () => {
+  const { host, messages, sources, failures } = pipeline('win32');
+  host.message({ type: 'surface-probe' });
+  host.message({ type: 'surface-bound', token: host.token, claimed: true });
+  const probe = pipeline('win32');
+  probe.host.message({ type: 'surface-probe' });
+  probe.host.message({ type: 'surface-error', token: probe.host.token });
+  assert.deepEqual(probe.failures, []);
+  host.message({ type: 'surface-accepted', token: host.token });
+  host.message({ type: 'surface-error', token: host.token });
+  assert.equal(sources[0].stopped, true);
+  assert.deepEqual(failures, []);
+  assert.ok(!messages.some(m => m.type === 'surface-switch'));
 });

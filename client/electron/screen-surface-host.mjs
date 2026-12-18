@@ -26,7 +26,7 @@ export function surfaceOptions({ display, physical, encode, fps, profile, identi
  * it into a VideoFrame in the sandbox. Until then the caller can still use
  * the original capture track. A failure after takeover ends the stream. */
 export class ScreenSurfaceHost {
-  #source; #timer; #blocked; #attempted = false; #retried = false; #offered = false; #active = false; #closed = false; #leases = 0; #sending = false;
+  #source; #timer; #blocked; #attempted = false; #retried = false; #offered = false; #unanswered = false; #active = false; #closed = false; #leases = 0; #sending = false;
   constructor({ sessionId, options, create, identify, sharedTexture, target, send, failed, platform = process.platform, timeoutMs = 1800 }) {
     Object.assign(this, { sessionId, options, create, identify, sharedTexture, target, send, failed, platform, timeoutMs });
   }
@@ -39,7 +39,7 @@ export class ScreenSurfaceHost {
     this.#timer = setTimeout(() => this.#fail(), this.timeoutMs);
     try { this.#tell('surface-bind'); } catch { this.#fail(); }
   }
-  message({ type, token, recheck }) {
+  message({ type, token, recheck, claimed }) {
     if (this.#closed) return;
     if (type === 'surface-probe' && !this.#attempted) {
       this.#attempted = true;
@@ -48,6 +48,11 @@ export class ScreenSurfaceHost {
     }
     if (!token || token !== this.token) return;
     if (type === 'surface-bound' && !this.#source) {
+      // A pause can cross the acceptance of the offer it retired. The renderer
+      // then already owns the native reader and has no track to go back to, so
+      // this binding resumes it. Never believed without such an offer.
+      if (this.#unanswered && claimed === true) this.#offered = this.#active = true;
+      this.#unanswered = false;
       try {
         const { x, y, width, height, monitorKey } = this.options;
         if (monitorKey && this.identify(x, y, width, height) !== monitorKey) { this.#fail(); return; }
@@ -68,7 +73,7 @@ export class ScreenSurfaceHost {
         // another source. A second reset stays on browser capture.
         this.#retried = true;
         this.pause();
-        this.#offered = false;
+        this.#offered = this.#unanswered = false;
         this.resume();
       } else this.close();
     } else if (type === 'surface-error') this.#fail();
@@ -122,9 +127,11 @@ export class ScreenSurfaceHost {
     }
   }
   pause() {
-    if (this.#attempted && !this.#offered) this.#closed = true;
-    // An unanswered offer belongs only to the token being retired.
-    if (!this.#active) this.#offered = false;
+    // An unanswered offer belongs only to the token being retired, but its
+    // acceptance may be on the way: the next binding tells. Until then another
+    // pause must not end a reader the renderer may already own.
+    if (this.#offered && !this.#active) { this.#unanswered = true; this.#offered = false; }
+    else if (this.#attempted && !this.#offered && !this.#unanswered) this.#closed = true;
     clearTimeout(this.#blocked);
     this.#blocked = undefined;
     clearTimeout(this.#timer);

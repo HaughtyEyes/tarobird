@@ -35,7 +35,8 @@ export function surfaceReaders(send, perf = () => performance.now()) {
     reader.clear();
     reader.token = token;
     readers.set(sessionId, reader);
-    send({ type: 'surface-bound', token, sessionId });
+    // Main can miss the acceptance when a pause crosses it: say who owns this reader.
+    send({ type: 'surface-bound', token, sessionId, ...(reader.claimed ? { claimed: true } : {}) });
   }
   function unbind({ sessionId, token, terminal }) {
     const reader = readers.get(sessionId);
