@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { botDashboardSchema, type BotDashboard as Dashboard, type DashboardUsageBucket } from "../../src/client-protocol/dashboard.js";
 import type { HubConnection } from "./connection.js";
@@ -19,10 +19,17 @@ function UsageMetrics({ value }: { value: DashboardUsageBucket | undefined }) {
   ];
   return <div className="dashboard-metrics">{metrics.map(([label, amount]) => <div key={label}><small>{label}</small><strong>{amount}</strong></div>)}</div>;
 }
-export function BotDashboard({ connection, botId, name, back, records }: { connection: HubConnection; botId: string; name: string; back: () => void; records: () => void }) {
+export function BotDashboard({ connection, botId, name, back, records, statusTab }: {
+  connection: HubConnection;
+  botId: string;
+  name: string;
+  back?: () => void;
+  records: () => void;
+  statusTab?: { content: ReactNode; refresh: () => void; disabled: boolean };
+}) {
   const locale = useLocale();
   const [data, setData] = useState<Dashboard>(), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const [view, setView] = useState<"activity" | "cron" | "usage">("activity");
+  const [view, setView] = useState<"status" | "activity" | "cron" | "usage">(statusTab ? "status" : "activity");
   const [period, setPeriod] = useState<"daily" | "monthly" | "total">("daily"), [selected, setSelected] = useState("");
   const sequence = useRef(0);
   const date = useMemo(() => {
@@ -48,16 +55,35 @@ export function BotDashboard({ connection, botId, name, back, records }: { conne
       }
     } finally { if (sequence.current === request) setBusy(false); }
   }
-  useEffect(() => { void load(); return () => { sequence.current++; }; }, [botId, connection]);
+  // The sidebar opens on the lightweight status card. Only read dashboard data
+  // when one of the three overview tabs is active.
+  const showingStatus = view === "status";
+  useEffect(() => {
+    if (showingStatus) return;
+    void load();
+    return () => { sequence.current++; };
+  }, [botId, connection, showingStatus]);
   const currentPeriod = new Date().toISOString().slice(0, period === "monthly" ? 7 : 10);
   const periodKey = selected || currentPeriod;
   const buckets = period === "total" ? {} : data?.usage?.[period] ?? {};
   const periodKeys = [...new Set([currentPeriod, periodKey, ...Object.keys(buckets)])].sort().reverse();
+  const status = showingStatus ? statusTab : undefined;
   return <div className="bot-dashboard">
-    <div className="dashboard-heading"><button className="file-action" onClick={back}><ArrowLeft size={16}/>{t("返回运行概览")}</button><h3>{name} · {t("详细概览")}</h3><button className="file-action" disabled={busy} onClick={() => { void load(); }}><RefreshCw size={15}/>{t("刷新概览")}</button></div>
-    <nav className="dashboard-nav" aria-label={t("概览分类")}>{([ ["activity", t("当前活动")], ["cron", t("定时任务")], ["usage", t("日/月用量")] ] as const).map(([key, label]) => <button key={key} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}</nav>
-    {error && <p className="error-text" role="alert">{error}</p>}{busy && <p role="status">{t("正在读取概览…")}</p>}
-    {data && <>
+    <div className="dashboard-heading">
+      {back && <button className="file-action" onClick={back}><ArrowLeft size={16}/>{t("返回运行概览")}</button>}
+      <h3>{name} · {t("详细概览")}</h3>
+      <button className="file-action" disabled={status ? status.disabled : busy} onClick={status ? status.refresh : () => void load()}>
+        <RefreshCw size={15}/>{status ? t("刷新状态") : t("刷新概览")}
+      </button>
+    </div>
+    <nav className="dashboard-nav" aria-label={t("概览分类")}>
+      {statusTab && <button aria-pressed={view === "status"} onClick={() => setView("status")}>{t("Bot 状态")}</button>}
+      {([ ["activity", t("当前活动")], ["cron", t("定时任务")], ["usage", t("日/月用量")] ] as const).map(([key, label]) => <button key={key} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
+    </nav>
+    {status && <section aria-label={t("Bot 状态")}>{status.content}</section>}
+    {!status && error && <p className="error-text" role="alert">{error}</p>}
+    {!status && busy && <p role="status">{t("正在读取概览…")}</p>}
+    {!status && data && <>
       <p className="dashboard-caption">{t("读取时间：")}{date(data.generatedAt)} · {t("点击刷新查看最新状态。")}</p>
       {!data.live && <p className="dashboard-notice" role="status">{t("实时状态无法确认，以下仅展示已保存的数据。")}</p>}
       {!!data.warnings.length && <details className="diagnostic-warnings"><summary>{t("部分数据未能完整读取")}</summary><p>{t("缺失或损坏的记录不会自动修复；无法确认的部分显示未知。")}</p>{data.warnings.map((v) => <p key={v}>{v}</p>)}</details>}

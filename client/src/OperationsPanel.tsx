@@ -170,13 +170,14 @@ export function OperationsPanel({ connection, close, initialBot, initialView, on
   connection: HubConnection;
   close: () => void;
   initialBot?: { botId: string; name: string };
-  initialView?: "status" | "dashboard";
+  initialView?: "dashboard";
   onlyInitialBot?: boolean;
   focusTarget?: RefObject<HTMLElement | null>;
 }) {
   const singleBotId = onlyInitialBot ? initialBot?.botId : undefined;
   useLocale(); const labels = useBotLabels();
-  const phone = useSyncExternalStore(subscribePhone, isPhone);
+  // A sidebar dashboard keeps its own tabs and refresh control when narrowed.
+  const phone = useSyncExternalStore(subscribePhone, isPhone) && !singleBotId;
   const visible = useSyncExternalStore(subscribeVisibility, pageVisible);
   const host = useContext(RuntimeHostContext) || connection.state.hostProfile?.name || connection.state.network?.host.name;
   const [query, setQuery] = useState<string | null>(null);
@@ -217,7 +218,7 @@ export function OperationsPanel({ connection, close, initialBot, initialView, on
       else returnFocus();
     };
   }, [focusTarget]);
-  const [dashboard, setDashboard] = useState<{ botId: string; name: string } | undefined>(initialView === "dashboard" ? initialBot : undefined);
+  const [dashboard, setDashboard] = useState<{ botId: string; name: string } | undefined>(!singleBotId && initialView === "dashboard" ? initialBot : undefined);
   const [diagnostic, setDiagnostic] = useState<{ botId: string | null; name: string }>();
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState<string | UnconfirmedRestart>("");
@@ -336,7 +337,7 @@ export function OperationsPanel({ connection, close, initialBot, initialView, on
         </>}
         {bot.restart && <RestartStatus restart={bot.restart} request={restartRequests[bot.id]}/>}
         <div className="quick-actions">
-          <button onClick={() => setDashboard({ botId: bot.id, name: bot.name })}>{phone && <ChartNoAxesColumn size={17}/>}{t("详细概览")}</button>
+          {!singleBotId && <button onClick={() => setDashboard({ botId: bot.id, name: bot.name })}>{phone && <ChartNoAxesColumn size={17}/>}{t("详细概览")}</button>}
           <button onClick={() => setDiagnostic({ botId: bot.id, name: bot.name })}>{phone && <FileText size={17}/>}{t("运行记录")}</button>
           <button disabled={(!bot.online && !bot.managed) || busy} onClick={() => { void act(async () => setResult((await connection.http<{ text: string }>(`/api/bots/${bot.id}/service-status`)).text), bot.id); }}>{phone && <Layers size={17}/>}{t("服务详情")}</button>
           <button className="op-restart" disabled={(!bot.online && !bot.managed) || busy} onClick={() => { void act(() => restartBot(bot), bot.id); }}>
@@ -361,16 +362,24 @@ export function OperationsPanel({ connection, close, initialBot, initialView, on
         <button type="button" className="icon-button" aria-label={t("刷新状态")} disabled={busy} onClick={() => void act(load)}><RefreshCw size={20}/></button>
       </header> : <SettingsPageHeader title={title} closeLabel={t("关闭运行状态")} close={close} back={back}/>}
       <div ref={body} className="operations-body">
+        {singleBotId && initialBot && <div hidden={!!diagnostic} className="single-bot-dashboard">
+          <BotDashboard key={singleBotId} connection={connection} {...initialBot} records={() => setDiagnostic(initialBot)}
+            statusTab={{
+              disabled: busy || (!status && !error),
+              refresh: () => void act(load),
+              content: <>
+                {status ? status.instances.length
+                  ? cards
+                  : <p role="status">{t("此 Bot 已不可用，请选择其他 Bot")}</p>
+                  : !error && <p role="status">{t("正在读取…")}</p>}
+                {feedback}
+              </>,
+            }}/>
+        </div>}
         {dashboard ? <BotDashboard key={dashboard.botId} connection={connection} {...dashboard} back={() => setDashboard(undefined)} records={() => { setDiagnostic(dashboard); setDashboard(undefined); }}/>
           : diagnostic ? <DiagnosticsPanel key={diagnostic.botId ?? "hub"} connection={connection} {...diagnostic} back={() => setDiagnostic(undefined)}/>
-          : <>
-            {singleBotId ? <>
-              {!phone && <button disabled={busy || (!status && !error)} onClick={() => void act(load)}>{t("刷新状态")}</button>}
-              {status ? status.instances.length
-                ? <div className={phone ? "op-list" : undefined}>{cards}</div>
-                : <p role="status">{t("此 Bot 已不可用，请选择其他 Bot")}</p>
-                : !error && <p role="status">{t("正在读取…")}</p>}
-            </> : phone ? status && <>
+          : !singleBotId && <>
+            {phone ? status && <>
               <PhoneSummary status={status}/>
               <div className="op-filter">
                 {query === null ? <>
