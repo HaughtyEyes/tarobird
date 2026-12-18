@@ -175,6 +175,8 @@ try {
           await frame.locator('figcaption').nth(i).evaluate((node, text) => node.append(text), captions[i]);
           await frame.locator('img').nth(i).evaluate(async (node, value) => { node.src = value; await node.decode(); }, `data:image/png;base64,${bytes.toString('base64')}`);
         }
+        // 1.11's floating board makes the rail shorter than the window; keep both captures at one scale.
+        await frame.locator('img').nth(1).evaluate((node, value) => { node.style.height = value; }, `${Math.round(railBox.height * scale)}px`);
         await frame.evaluate(() => document.fonts.ready);
         expect(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.images].every(img => img.getBoundingClientRect().right <= innerWidth - 30))).toBe(true);
         await frame.screenshot({ path: path.join(output, file), animations: 'disabled' });

@@ -19,7 +19,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { captureProvenance } from './readme-provenance.mjs';
 import { recordReadmeMotion } from './readme-motion.mjs';
-import { pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
+import { connectAnotherReadmeHost, pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
 import { anyReadmeLabel, readmeAvatars, readmeBrowserLocale, readmeFixtureProbe, readmeLocaleArgs, readmePreferences, readmeAppearance, readmeText, visibleReadmeAvatars } from './readme-appearance.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -130,7 +130,9 @@ try {
         { id: 'e3', fromNodeId: 'n_review', toNodeId: 'n_writer', relation: 'review_loop', taskPrompt: data.edges.e3, maxRounds: 2 },
         { id: 'e4', fromNodeId: 'n_review', toNodeId: 'n_launch', relation: 'handoff', taskPrompt: data.edges.e4 },
       ];
-      const workflow = await studio.teamworks.create('owner', { requestId: 'readme-teamwork', config: { name: data.name, description: '', triggerMode: 'manual', questionPolicy: 'auto_resolve', layoutPreset: 'free', nodes, edges } });
+      // 1.11 runs other saved manual workflows on the Hosts themselves, which needs a real private network.
+      // This question policy keeps the run in the App, where the two fixture Hosts are linked.
+      const workflow = await studio.teamworks.create('owner', { requestId: 'readme-teamwork', config: { name: data.name, description: '', triggerMode: 'manual', questionPolicy: 'upstream_resolve', layoutPreset: 'free', nodes, edges } });
       // 1.10 Past goals (#783): one earlier, completed run of this workflow (yesterday, no node detail kept) gives the
       // Past goals list an entry, so the recording picks the goal from it instead of typing it.
       const workflowId = (workflow.workflow ?? workflow).id, pastStart = Date.now() - 26 * 3_600_000;
@@ -206,8 +208,7 @@ try {
         await page.getByLabel(anyReadmeLabel('主机名称')).fill(data.hosts[0]);
         await prepareReadmePairing(page, studio); await pairReadmeDevice(page, studio);
         await page.locator('.host-workspace:not([hidden]) .connection-pill.online').waitFor({ state: 'attached' }); // 1.10 keeps the pill in the DOM but not visible.
-        await page.getByRole('button', { name: /^(?:工作台：|Workspace:|ワークスペース：)/ }).filter({ visible: true }).click();
-        await page.getByRole('button', { name: anyReadmeLabel('连接另一台主机') }).click();
+        await connectAnotherReadmeHost(page);
         await page.getByLabel(anyReadmeLabel('主机名称')).fill(data.hosts[1]);
         await page.getByLabel(anyReadmeLabel('Hub 地址')).fill(build.url);
         await prepareReadmePairing(page, build); await pairReadmeDevice(page, build);
@@ -218,7 +219,7 @@ try {
         const studioTab = page.getByRole('button', { name: /^(?:工作台：|Workspace:|ワークスペース：)/ }).filter({ visible: true });
         if (!(await studioTab.innerText()).includes(data.hosts[0])) {
           await studioTab.click();
-          await page.getByRole('menuitemradio', { name: new RegExp(data.hosts[0]) }).or(page.getByRole('button', { name: new RegExp(`^${data.hosts[0]}`) })).first().click();
+          await page.locator('.workspace-host-option').filter({ visible: true, hasText: data.hosts[0] }).first().click();
         }
         await page.locator(`.sidebar [data-conversation-id="${extraChats[0].id}"]`).filter({ visible: true }).first().click();
         await page.getByRole('heading', { name: data.extra[0][0], exact: true, level: 1 }).waitFor();
@@ -227,7 +228,7 @@ try {
       };
       const quiet = async page => { await page.evaluate(() => { document.activeElement instanceof HTMLElement && document.activeElement.blur(); }); await page.mouse.move(2, 2); };
       const enter = async (page, zoomOut = true) => {
-        await page.locator('.host-workspace:not([hidden]) .agent-bus-entry').click();
+        await page.locator('.desktop-rail-teamwork').filter({ visible: true }).click();
         const stage = page.getByRole('application', { name: label('工作流画布') }).or(page.getByLabel(label('工作流画布')));
         await stage.first().waitFor();
         // Team work reopens the last workflow; pick the saved one by name if the switcher shows another.

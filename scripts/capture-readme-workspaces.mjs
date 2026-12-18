@@ -95,7 +95,7 @@ try {
    await capture('workbench-side');
    const toolsMotion = await recordReadmeMotion(page,path.join(stateDir,'tools-motion'),path.join(output,`workbench-tools-demo-${locale}.gif`),async()=>{
     await page.waitForTimeout(1400);
-    await panel.getByRole('button',{name:label('展开到主区'),exact:true}).click();
+    await panel.getByRole('button',{name:label('展开到主区'),exact:true}).click(); await page.mouse.move(0,0);
     await page.waitForTimeout(1200);
     await panel.getByRole('tab',{name:boardTitle,exact:true}).click();
     await expect(panel.locator('.excalidraw')).toBeVisible({timeout:30000});
@@ -126,6 +126,7 @@ try {
    const chiefMotion = await recordReadmeMotion(page, path.join(stateDir,'chief-motion'), path.join(output,`chancellor-demo-${locale}.gif`), async () => {
     await page.waitForTimeout(1200);
     await ticketToggle.click();
+    await page.mouse.move(0, 0); // The expanded list puts a ticket button under the pointer.
     await expect(page.locator('.dispatch-ticket-list')).toBeVisible();
     await page.waitForTimeout(2600);
    });

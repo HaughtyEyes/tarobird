@@ -18,7 +18,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
+import { openReadmeSettings, pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
 import { anyReadmeLabel, readmeBrowserLocale, readmeFixtureProbe, readmeLocaleArgs, readmePreferences, readmeAppearance, readmeText } from './readme-appearance.mjs';
 import { captureProvenance } from './readme-provenance.mjs';
 
@@ -85,10 +85,8 @@ try {
       await page.locator('.host-workspace:not([hidden]) .connection-pill.online').waitFor({ state: 'attached' }); // 1.10 keeps the pill in the DOM but not visible.
       await page.locator(`.sidebar [data-conversation-id="${chat.id}"]`).filter({ visible: true }).first().click();
       // Install the three plugins from the refreshed, signature-checked official catalog.
-      const market = page.getByRole('button', { name: label('插件市场'), exact: true }).filter({ visible: true });
-      if (!await market.count()) await page.getByRole('button', { name: /^(?:工作台：|Workspace:|ワークスペース：)/ }).filter({ visible: true }).click();
-      await market.first().click();
-      const modal = page.locator('dialog.plugins-modal-dialog[open]'); await modal.waitFor();
+      await openReadmeSettings(page, 'plugins');
+      const modal = page.locator('.settings-content > section:not([hidden]):has(> .plugins-view)'); await modal.waitFor();
       await modal.getByRole('button', { name: label('刷新目录') }).click();
       for (const [id] of plugins) {
         const card = modal.locator(`[data-plugin-id="${id}"]`).first();
@@ -97,7 +95,7 @@ try {
         await page.locator('dialog[open]').last().getByRole('button', { name: label('确认并安装') }).click();
         await expect(card.getByRole('button', { name: new RegExp(`^(?:${label('下载并安装')}|${label('安装')})$`) })).toHaveCount(0, { timeout: 60_000 });
       }
-      await modal.getByRole('button', { name: label('关闭') }).first().click();
+      await page.keyboard.press('Escape');
       await modal.waitFor({ state: 'hidden' });
       // 1.10: side-panel plugins are tiles on the unified side panel's start page (labels follow the App language).
       const titles = { 'cloveric.weather': /^(?:Weather|天气)$/, 'tarobird.calculator': /^(?:Calculator|计算器)$/, 'tarobird.drawing-board': /^(?:Drawing Board|绘画板)$/ };
@@ -110,14 +108,19 @@ try {
         }
         if (!await start.count()) await newTab.first().click();
         await page.locator('.side-panel-app').filter({ visible: true }).filter({ has: page.locator('small', { hasText: titles[id] }) }).first().click();
-        const frame = page.frameLocator('.plugin-side-panel iframe').first().frameLocator('iframe').first();
+        // 1.11 keeps one plugin open at a time and asks before replacing it.
+        const replace = page.locator('dialog[open]').getByRole('button', { name: label('关闭并继续'), exact: true });
+        const ready = page.locator('.plugin-side-panel iframe').filter({ visible: true }).first();
+        await replace.or(ready).first().waitFor();
+        if (await replace.count()) await replace.click();
+        const frame = page.locator('.plugin-side-panel iframe').filter({ visible: true }).first().contentFrame().frameLocator('iframe').first();
         await frame.locator('body').waitFor();
         await page.mouse.move(VIEW.width - PANEL_W - 40, VIEW.height - 40);
         await sleep(600);
         return frame;
       };
       const panelClip = async () => {
-        const box = await page.locator('.plugin-side-panel').first().boundingBox();
+        const box = await page.locator('.plugin-side-panel').filter({ visible: true }).first().boundingBox();
         return { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(Math.min(box.height, VIEW.height)) };
       };
       const clips = [];
@@ -128,8 +131,11 @@ try {
         const input = frame.locator('#city-query'); await input.click(); await input.pressSequentially(n.city, { delay: 110 });
         await sleep(300);
         await frame.locator('#search-form button[type="submit"], #search-form button').last().click();
-        const first = frame.locator('main button').filter({ hasNotText: /^(?:查询|Search|検索)$/ }).first();
-        await first.waitFor(); await sleep(700); await first.click();
+        // Not the suggested city shown before the results. One exact match opens its weather directly.
+        const result = frame.locator('main button').filter({ hasText: n.city }).filter({ visible: true }).first();
+        const opened = async () => (await frame.locator('main').innerText()).includes('°');
+        await expect.poll(async () => await opened() || await result.count() > 0, { timeout: 20_000 }).toBe(true);
+        if (!await opened()) { await sleep(700); if (!await opened()) await result.click(); }
         await expect(frame.locator('main')).toContainText('°', { timeout: 20_000 });
         await page.mouse.move(VIEW.width - PANEL_W - 40, VIEW.height - 40);
         await sleep(3200);

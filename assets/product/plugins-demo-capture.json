@@ -1,19 +1,53 @@
 {
-  "clientVersion": "1.10.0",
-  "sourceRevision": "f6e49f62ff214760b8336b2a770b9f7e62501db5",
+  "clientVersion": "1.11.5",
+  "sourceRevision": "b525a1cb223bb2102dc1bcc887d391bcceb7a5cf",
   "sourceDirty": true,
   "clientEntry": {
-    "file": "assets/index-DnyN24TW.js",
-    "sha256": "f0abf6b963e61c1042b2ebafada7d90cf630690f51718263a086f4aabff70733",
-    "indexSha256": "8a424f4e5332d659efb95f3c9f0ec993bdde015b9493339b21fdafbff49ebbf3"
+    "file": "assets/index-CuRT6J6o.js",
+    "sha256": "f32d26ceb2664fe89a4a8549d68c0cbd2f3097813f4178526ede3ef56d556bfc",
+    "indexSha256": "76493cd748df89f9c6b2704c9ec67dd614ea8d006643850b177b32bf67d92313"
   },
-  "captured": "2026-12-13T09:20:20.655Z",
+  "captured": "2026-12-18T10:52:00.369Z",
   "source": "Built shared desktop client on one disposable loopback Host. Weather, Calculator and Drawing Board are installed from the signed official plugin catalog through the Plugin Marketplace (Verify & install) and used in the conversation side panel; only the panel is recorded and the three recordings are composed side by side. Weather shows live Open-Meteo data for the city typed; no location access and no model execution.",
   "animations": [
     {
+      "file": "plugins-demo-zh.gif",
+      "locale": "zh",
+      "duration": 6.5,
+      "fps": 8,
+      "size": {
+        "width": 1280,
+        "height": 860
+      },
+      "panels": [
+        "Weather",
+        "Calculator",
+        "Drawing Board"
+      ],
+      "city": "上海",
+      "viewport": {
+        "width": 1280,
+        "height": 820
+      },
+      "scale": 2,
+      "consoleErrors": 0,
+      "fixtureCapabilityProbes": {
+        "409 tasks": 2,
+        "503 speed": 2,
+        "503 steer": 2
+      },
+      "palette": "mono",
+      "monoAccent": "warm-gray",
+      "theme": "light",
+      "accentFill": "#e7e2dc",
+      "layoutSwitches": [],
+      "bytes": 327275,
+      "sha256": "f09bf7f4bd788666782680e18feb6b103930bcadc8960338917df989e186cb6c"
+    },
+    {
       "file": "plugins-demo-en.gif",
       "locale": "en",
-      "duration": 6.625,
+      "duration": 8.375,
       "fps": 8,
       "size": {
         "width": 1280,
@@ -40,45 +74,14 @@
       "monoAccent": "warm-gray",
       "theme": "light",
       "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 247,
-          "buttons": [
-            {
-              "label": "Bots",
-              "width": 34.796875,
-              "fits": true
-            },
-            {
-              "label": "Chats",
-              "width": 43.75,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 43.734375,
-              "fits": true
-            },
-            {
-              "label": "Overview",
-              "width": 61.953125,
-              "fits": true
-            },
-            {
-              "label": "Recent",
-              "width": 48.765625,
-              "fits": true
-            }
-          ]
-        }
-      ],
-      "bytes": 325704,
-      "sha256": "b2f28a1a1aab1fb20b0286397ce088986defdd8fa966e2dfa5ecdc9e9a0a45a6"
+      "layoutSwitches": [],
+      "bytes": 377254,
+      "sha256": "bf28dce7696f82be2a604100e111a8d90a1c8cbf323596b20d9ced4cb0107800"
     },
     {
       "file": "plugins-demo-ja.gif",
       "locale": "ja",
-      "duration": 6.625,
+      "duration": 8.125,
       "fps": 8,
       "size": {
         "width": 1280,
@@ -98,112 +101,16 @@
       "consoleErrors": 0,
       "fixtureCapabilityProbes": {
         "409 tasks": 2,
-        "503 steer": 2,
-        "503 speed": 2
+        "503 speed": 2,
+        "503 steer": 2
       },
       "palette": "mono",
       "monoAccent": "warm-gray",
       "theme": "light",
       "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 247,
-          "buttons": [
-            {
-              "label": "Bot 別",
-              "width": 45.875,
-              "fits": true
-            },
-            {
-              "label": "チャット別",
-              "width": 71.171875,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 45.609375,
-              "fits": true
-            },
-            {
-              "label": "全体",
-              "width": 35.171875,
-              "fits": true
-            },
-            {
-              "label": "最近",
-              "width": 35.171875,
-              "fits": true
-            }
-          ]
-        }
-      ],
-      "bytes": 330438,
-      "sha256": "0f2ff57996e7ab7a591a0df08d6e0e38c3764b57823e0c6dfbab757b53339311"
-    },
-    {
-      "file": "plugins-demo-zh.gif",
-      "locale": "zh",
-      "duration": 6.625,
-      "fps": 8,
-      "size": {
-        "width": 1280,
-        "height": 860
-      },
-      "panels": [
-        "Weather",
-        "Calculator",
-        "Drawing Board"
-      ],
-      "city": "上海",
-      "viewport": {
-        "width": 1280,
-        "height": 820
-      },
-      "scale": 2,
-      "consoleErrors": 0,
-      "fixtureCapabilityProbes": {
-        "409 tasks": 2,
-        "503 steer": 2,
-        "503 speed": 2
-      },
-      "palette": "mono",
-      "monoAccent": "warm-gray",
-      "theme": "light",
-      "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 247,
-          "buttons": [
-            {
-              "label": "按 Bot",
-              "width": 50.6875,
-              "fits": true
-            },
-            {
-              "label": "按对话",
-              "width": 51.96875,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 50.40625,
-              "fits": true
-            },
-            {
-              "label": "全览",
-              "width": 39.96875,
-              "fits": true
-            },
-            {
-              "label": "最近",
-              "width": 39.96875,
-              "fits": true
-            }
-          ]
-        }
-      ],
-      "bytes": 324780,
-      "sha256": "6a3b0f24d182ff66d7bfd185a2ab20fe3555d9007113e75c0f38d20a8ec0a555"
+      "layoutSwitches": [],
+      "bytes": 341563,
+      "sha256": "f74add3d24ee661fa67183874a3c2b2064d6d479bf3fb77fb1d1c53a03368f0b"
     }
   ]
 }

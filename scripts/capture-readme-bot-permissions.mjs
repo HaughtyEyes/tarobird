@@ -11,7 +11,7 @@ import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
+import { connectAnotherReadmeHost, pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
 import { anyReadmeLabel, readmeBrowserLocale, readmeLocales, readmePreferences, readmeAppearance, readmeText } from './readme-appearance.mjs';
 import { captureProvenance } from './readme-provenance.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)), output=path.resolve(process.argv[2]??path.join(root,'assets/product'));
@@ -25,18 +25,13 @@ const pair=async(page,hub,name)=>{
  await pairReadmeDevice(page,hub);
  await page.locator('.host-workspace:not([hidden]) .connection-pill.online').waitFor({ state: 'attached' }); // 1.10 keeps the pill in the DOM but not visible.
 };
-const appAction=async(page,name)=>{
- const target=page.getByRole('button',{name,exact:true}).filter({visible:true});
- if(!await target.count())await page.getByRole('button',{name:/^(?:工作台：|Workspace:|ワークスペース：)/}).filter({visible:true}).click();
- await target.click();
-};
 try{
  for(const locale of readmeLocales){
   const label=(key,...values)=>readmeText(locale,key,...values);
   const directory=await mkdtemp(path.join(os.tmpdir(),'bird-permissions-'));
   const receiver=await HubServer.start({stateDir:path.join(directory,'receiver'),clientDir:path.join(root,'client/dist')});
   const source=await HubServer.start({stateDir:path.join(directory,'source'),origins:[receiver.url]});
-  const context=await browser.newContext({viewport:{width:1360,height:980},deviceScaleFactor:2,serviceWorkers:'block',locale:readmeBrowserLocale(locale)});
+  const context=await browser.newContext({viewport:{width:1360,height:1200},deviceScaleFactor:2,serviceWorkers:'block',locale:readmeBrowserLocale(locale)});
   const page=await context.newPage(), errors=[]; page.setDefaultTimeout(20000); page.on('pageerror',error=>errors.push(error.message));
   const names={
    zh:{receiver:'构建电脑',source:'工作室 Mac',coordinator:'统筹助手',build:'构建与测试',review:'代码审阅'},
@@ -52,7 +47,7 @@ try{
    const membership={manifest,signature:receiver.auth.signNetworkManifest(manifest)};
    for(const hub of [receiver,source])await hub.store.db.run("INSERT INTO meta(key,value) VALUES('private-network:v1',?)",[JSON.stringify({v:1,routes:[],membership,imported:{},revokedMembers:[],revokedHosts:[],retiredNetworks:[],admissions:[],peers:[],proofs:[],intents:{},lastSyncedAt:Date.now(),waiting:false})]);
    await page.goto(receiver.url); await pair(page,receiver,names.receiver);
-   await appAction(page,anyReadmeLabel('连接另一台主机')); await pair(page,source,names.source);
+   await connectAnotherReadmeHost(page); await pair(page,source,names.source);
    await page.getByLabel(anyReadmeLabel('筛选运行主机')).filter({visible:true}).first().selectOption({label:names.receiver});
    await readmePreferences(page,locale); await page.reload();
    await page.locator('.host-workspace:not([hidden]) .connection-pill.online').waitFor({ state: 'attached' }); // 1.10 keeps the pill in the DOM but not visible.
@@ -69,11 +64,8 @@ try{
    await panel.getByRole('status').filter({hasText:label('已保存授权，并从接收主机核对生效。')}).waitFor();
    const snapshot=await receiver.botMessages.readCrossHostGrants('owner',async()=>{});
    assert.deepEqual(snapshot.grants,[{sourceHost:messageHostId(source.auth.publicKey),sourceBot:'coordinator',targetBot:'build'}]);
-   // Scroll the source selects to a clean boundary; keep the actual layout and CSS.
-   await panel.locator('.message-grants-source').first().evaluate(node=>{
-    const scroller=node.closest('.settings-content');
-    scroller.scrollTop+=node.getBoundingClientRect().top-scroller.getBoundingClientRect().top-16;
-   });
+   // 1.11 settings fill the window; the whole page fits, so keep it at the top.
+   await panel.evaluate(node=>{const scroller=node.closest('.settings-content');scroller.scrollTop=0;if(scroller.scrollHeight>scroller.clientHeight+1)throw new Error('Permission page does not fit the window: '+scroller.scrollHeight+' > '+scroller.clientHeight);});
    await page.mouse.move(0,0); await page.evaluate(async()=>{document.activeElement?.blur(); await document.fonts.ready;});
    assert.equal(await panel.evaluate(el=>el.scrollWidth>el.clientWidth),false);
    assert.deepEqual(errors,[]);

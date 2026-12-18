@@ -11,7 +11,7 @@ import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
+import { openReadmeSettings, pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
 import { anyReadmeLabel, readmeBrowserLocale, readmeLocaleArgs, readmePreferences, readmeAppearance, readmeText } from './readme-appearance.mjs';
 import { captureProvenance } from './readme-provenance.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url)), output = path.join(root, 'assets/product');
@@ -40,13 +40,9 @@ try {
       await page.locator('.host-workspace:not([hidden]) .connection-pill.online').waitFor({ state: 'attached' }); // 1.10 keeps the pill in the DOM but not visible.
       await readmePreferences(page, locale); await page.reload();
       await page.locator('.host-workspace:not([hidden]) .connection-pill.online').waitFor({ state: 'attached' }); // 1.10 keeps the pill in the DOM but not visible.
-      const market = page.getByRole('button', { name: label('插件市场'), exact: true }).filter({ visible: true });
-      const openMarket = async () => {
-        if (!await market.count()) await page.getByRole('button', { name: /^(?:工作台：|Workspace:|ワークスペース：)/ }).filter({ visible: true }).click();
-        await market.first().click();
-      };
+      const openMarket = () => openReadmeSettings(page, 'plugins');
       await openMarket();
-      const modal = page.locator('dialog.plugins-modal-dialog[open]');
+      const modal = page.locator('.settings-content > section:not([hidden]):has(> .plugins-view)');
       await modal.waitFor();
       await modal.locator('[data-plugin-id="tarobird.infinite-canvas"]').first().waitFor();
       if (officialCatalog) {
@@ -60,7 +56,7 @@ try {
           await expect(card.getByRole('button', { name: installLabel })).toHaveCount(0, { timeout: 60_000 });
         }
         // Reopen the marketplace so the install confirmation no longer covers the cards.
-        await modal.getByRole('button', { name: label('关闭') }).first().click();
+        await page.keyboard.press('Escape');
         await modal.waitFor({ state: 'hidden' });
         await openMarket();
         await modal.waitFor();
@@ -74,7 +70,7 @@ try {
       await page.mouse.move(0, 0); await page.evaluate(async () => { document.activeElement?.blur(); await document.fonts.ready; });
       assert.deepEqual(errors, []);
       const file = `plugins-${locale}.png`;
-      await modal.screenshot({ path: path.join(output, file), animations: 'disabled' });
+      await page.locator('dialog.preferences-dialog[open]').screenshot({ path: path.join(output, file), animations: 'disabled' });
       captures.push({ file, locale, viewport: page.viewportSize(), scale: 2, kind: 'real-plugin-marketplace', officialCatalog, installed: officialCatalog ? installIds : [], ...await readmeAppearance(page), sha256: createHash('sha256').update(await readFile(path.join(output, file))).digest('hex') });
       console.log(`Captured ${file}`);
     } finally { await context.close(); await hub.close(); await rm(directory, { recursive: true, force: true }); }

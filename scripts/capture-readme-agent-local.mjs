@@ -27,19 +27,19 @@ const provenance = await captureProvenance(root);
 const roles = ['codex', 'claude', 'kimi', 'deepseek', 'gemini', 'agy', 'studio'];
 const engines = { codex: ['codex', 'gpt-6-astra'], claude: ['claude', 'claude-opus-5-5'], kimi: ['kimi', 'kimi-code/k3'], deepseek: ['deepseek', 'deepseek-chat'], gemini: ['antigravity', 'gemini-3.8-flash-high'], agy: ['antigravity', 'gemini-4-argon'], studio: ['claude', 'claude-opus-5-5'] };
 const copy = {
-  zh: { host: '工作室 Mac', bots: ['统筹助手', '审阅 Bot', '研究 Bot', '写作 Bot', '设计 Bot', '数据 Bot', '笔记 Bot'], title: '1.7.0 发布说明', thread: '发布说明审阅',
-    ask: '起草 1.7.0 的发布说明，写好后请审阅 Bot 检查一遍。', drafting: '正在起草发布说明…', drafted: '初稿写好了。我已请审阅 Bot 检查措辞和遗漏。',
-    request: '请检查这份 1.7.0 发布说明草稿：措辞是否清楚，有没有遗漏的新功能。',
+  zh: { host: '工作室 Mac', bots: ['统筹助手', '审阅 Bot', '研究 Bot', '写作 Bot', '设计 Bot', '数据 Bot', '笔记 Bot'], title: '新版发布说明', thread: '发布说明审阅',
+    ask: '起草新版的发布说明，写好后请审阅 Bot 检查一遍。', drafting: '正在起草发布说明…', drafted: '初稿写好了。我已请审阅 Bot 检查措辞和遗漏。',
+    request: '请检查这份新版发布说明草稿：措辞是否清楚，有没有遗漏的新功能。',
     review: '整体清楚。两处建议：「跨主机群组」补一句需要授权；「屏幕控制」漏了 2K/3K 画质。',
     final: '审阅 Bot 看过了：我补上了「跨主机群组需要授权」，并加上屏幕控制的 2K/3K 画质。发布说明可以定稿了。' },
-  en: { host: 'Studio Mac', bots: ['Coordinator', 'Review Bot', 'Research Bot', 'Writing Bot', 'Design Bot', 'Data Bot', 'Notes Bot'], title: 'Release notes 1.7.0', thread: 'Release notes review',
-    ask: 'Draft the 1.7.0 release notes, then ask the review Bot to check them.', drafting: 'Drafting the release notes…', drafted: 'The first draft is ready. I’ve asked the review Bot to check the wording and gaps.',
-    request: 'Please check this 1.7.0 release notes draft: is the wording clear, and is any new feature missing?',
+  en: { host: 'Studio Mac', bots: ['Coordinator', 'Review Bot', 'Research Bot', 'Writing Bot', 'Design Bot', 'Data Bot', 'Notes Bot'], title: 'Release notes', thread: 'Release notes review',
+    ask: 'Draft the release notes, then ask the review Bot to check them.', drafting: 'Drafting the release notes…', drafted: 'The first draft is ready. I’ve asked the review Bot to check the wording and gaps.',
+    request: 'Please check this release notes draft: is the wording clear, and is any new feature missing?',
     review: 'Clear overall. Two notes: say that cross-host groups need permission, and add 2K/3K quality to screen control.',
     final: 'The review Bot replied. I added that cross-host groups need permission and listed 2K/3K screen quality. The notes are ready.' },
-  ja: { host: 'スタジオ Mac', bots: ['統括 Bot', 'レビュー Bot', 'リサーチ Bot', '執筆 Bot', 'デザイン Bot', 'データ Bot', 'メモ Bot'], title: 'リリースノート 1.7.0', thread: 'リリースノートのレビュー',
-    ask: '1.7.0 のリリースノートを下書きして、レビュー Bot に確認してもらってください。', drafting: 'リリースノートを下書きしています…', drafted: '下書きができました。言い回しと抜けの確認をレビュー Bot に頼みました。',
-    request: 'この 1.7.0 リリースノートの下書きを確認してください。言い回しはわかりやすいか、抜けている新機能はないか。',
+  ja: { host: 'スタジオ Mac', bots: ['統括 Bot', 'レビュー Bot', 'リサーチ Bot', '執筆 Bot', 'デザイン Bot', 'データ Bot', 'メモ Bot'], title: 'リリースノート', thread: 'リリースノートのレビュー',
+    ask: '新バージョンのリリースノートを下書きして、レビュー Bot に確認してもらってください。', drafting: 'リリースノートを下書きしています…', drafted: '下書きができました。言い回しと抜けの確認をレビュー Bot に頼みました。',
+    request: 'このリリースノートの下書きを確認してください。言い回しはわかりやすいか、抜けている新機能はないか。',
     review: '全体的にわかりやすいです。2 点：クロスホストグループには許可が必要と一言添えること、リモート画面に 2K/3K 画質を追加すること。',
     final: 'レビュー Bot から返信がありました。クロスホストグループに許可が必要なことと、リモート画面の 2K/3K 画質を追記しました。リリースノートは仕上がりです。' },
 };

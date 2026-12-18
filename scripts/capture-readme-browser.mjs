@@ -55,7 +55,8 @@ for(const locale of locales){
   const address=panel.getByRole('textbox',{name:label('网址或搜索'),exact:true});
   await address.fill(`http://studio.test:${website.address().port}/journal`);await address.press('Enter');
   await expect.poll(()=>app.evaluate(({webContents})=>webContents.getAllWebContents().some(c=>c.getTitle()==='Field Guide · Studio Notes'))).toBe(true);
-  await page.waitForTimeout(1000);await address.blur();
+  await panel.getByRole('tab',{name:/Field Guide/}).waitFor(); // The tab takes the page's own title after a moment.
+  await page.mouse.move(0,0);await page.waitForTimeout(1000);await address.blur(); // Park the pointer so no header control keeps its hover state.
   const capture={screenshot:async options=>{const png=await app.evaluate(async()=>globalThis.__readme.capture());await writeFile(options.path,Buffer.from(png,'base64'));}};
   const file=`workbench-browser-${locale}.png`;await capture.screenshot({path:path.join(output,file)});
   images.push({file,locale,viewport:{width:1440,height:900},sha256:createHash('sha256').update(await readFile(path.join(output,file))).digest('hex')});

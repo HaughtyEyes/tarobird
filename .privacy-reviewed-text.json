@@ -2136,6 +2136,42 @@
           "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
         }
       ]
+    },
+    {
+      "path": "README.md",
+      "sha256": "1574973a1a6ed649bf95da9e82abc097fcde9585053bd6df218dfe6546d8a515",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the Team work entry wording changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.ja.md",
+      "sha256": "82ccf994d5d5a291e1bc7e17b0dcd1823cdad5c4dfd1a312d342b7b7b03dc0db",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the Team work entry wording changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.zh-CN.md",
+      "sha256": "58b77e16bb33a15a2383ab6f622eb29142af060025c761963a42801926409724",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the Team work entry wording changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
     }
   ]
 }

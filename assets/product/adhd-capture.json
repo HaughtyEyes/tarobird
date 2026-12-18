@@ -1,106 +1,15 @@
 {
-  "clientVersion": "1.10.0",
-  "sourceRevision": "f6e49f62ff214760b8336b2a770b9f7e62501db5",
+  "clientVersion": "1.11.5",
+  "sourceRevision": "b525a1cb223bb2102dc1bcc887d391bcceb7a5cf",
   "sourceDirty": true,
   "clientEntry": {
-    "file": "assets/index-DnyN24TW.js",
-    "sha256": "f0abf6b963e61c1042b2ebafada7d90cf630690f51718263a086f4aabff70733",
-    "indexSha256": "8a424f4e5332d659efb95f3c9f0ec993bdde015b9493339b21fdafbff49ebbf3"
+    "file": "assets/index-CuRT6J6o.js",
+    "sha256": "f32d26ceb2664fe89a4a8549d68c0cbd2f3097813f4178526ede3ef56d556bfc",
+    "indexSha256": "76493cd748df89f9c6b2704c9ec67dd614ea8d006643850b177b32bf67d92313"
   },
-  "captured": "2026-12-13T09:14:12.534Z",
+  "captured": "2026-12-18T10:36:24.154Z",
   "source": "Built shared desktop client; isolated loopback Hub; synthetic Bots, replies, streaming state and draft. No model invoked, no native-device acceptance.",
   "images": [
-    {
-      "file": "adhd-en.png",
-      "locale": "en",
-      "viewport": {
-        "width": 1920,
-        "height": 900
-      },
-      "scale": 2,
-      "palette": "mono",
-      "monoAccent": "warm-gray",
-      "theme": "light",
-      "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 263,
-          "buttons": [
-            {
-              "label": "Bots",
-              "width": 38.109375,
-              "fits": true
-            },
-            {
-              "label": "Chats",
-              "width": 45.40625,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 48.171875,
-              "fits": true
-            },
-            {
-              "label": "Overview",
-              "width": 65.25,
-              "fits": true
-            },
-            {
-              "label": "Recent",
-              "width": 52.0625,
-              "fits": true
-            }
-          ]
-        }
-      ],
-      "visibleAvatars": [
-        "mini-matcha",
-        "mini-bluebird",
-        "mini-clownfish",
-        "mini-octopus",
-        "cream-bunny",
-        "peach-patch-cat",
-        "pastel-fox"
-      ],
-      "firstBotAvatar": {
-        "botId": "demo-adhd-codex-0",
-        "avatar": "pastel-fox"
-      },
-      "availableBots": 7,
-      "selectedConversations": 4,
-      "panes": 4,
-      "columns": 4,
-      "rows": 1,
-      "fontSize": 13,
-      "paneBounds": [
-        {
-          "x": 300,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
-        },
-        {
-          "x": 704.5,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
-        },
-        {
-          "x": 1109,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
-        },
-        {
-          "x": 1513.5,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
-        }
-      ],
-      "sha256": "1f8ad06a8e6ea7bb7ceac813b1d78495f913920a0d9885e9490aeedf64c06446"
-    },
     {
       "file": "adhd-zh.png",
       "locale": "zh",
@@ -113,38 +22,7 @@
       "monoAccent": "warm-gray",
       "theme": "light",
       "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 263,
-          "buttons": [
-            {
-              "label": "按 Bot",
-              "width": 53.65625,
-              "fits": true
-            },
-            {
-              "label": "按对话",
-              "width": 54.953125,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 54.5,
-              "fits": true
-            },
-            {
-              "label": "全览",
-              "width": 42.953125,
-              "fits": true
-            },
-            {
-              "label": "最近",
-              "width": 42.9375,
-              "fits": true
-            }
-          ]
-        }
-      ],
+      "layoutSwitches": [],
       "visibleAvatars": [
         "mini-bluebird",
         "mini-matcha",
@@ -166,31 +44,91 @@
       "fontSize": 13,
       "paneBounds": [
         {
-          "x": 300,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
+          "x": 349,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
         },
         {
-          "x": 704.5,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
+          "x": 741.75,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
         },
         {
-          "x": 1109,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
+          "x": 1134.5,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
         },
         {
-          "x": 1513.5,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
+          "x": 1527.25,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
         }
       ],
-      "sha256": "e6ccaba252f68999b27f01bc5a4411b03f80a66ddb2e36976372302b2f6cde22"
+      "sha256": "732c567f52a8e7dda6f59e8b13bed9d4dd6d68c0ba618d85d3a10e7de2dd36a4"
+    },
+    {
+      "file": "adhd-en.png",
+      "locale": "en",
+      "viewport": {
+        "width": 1920,
+        "height": 900
+      },
+      "scale": 2,
+      "palette": "mono",
+      "monoAccent": "warm-gray",
+      "theme": "light",
+      "accentFill": "#e7e2dc",
+      "layoutSwitches": [],
+      "visibleAvatars": [
+        "mini-bluebird",
+        "mini-matcha",
+        "mini-clownfish",
+        "mini-octopus",
+        "cream-bunny",
+        "peach-patch-cat",
+        "pastel-fox"
+      ],
+      "firstBotAvatar": {
+        "botId": "demo-adhd-codex-0",
+        "avatar": "pastel-fox"
+      },
+      "availableBots": 7,
+      "selectedConversations": 4,
+      "panes": 4,
+      "columns": 4,
+      "rows": 1,
+      "fontSize": 13,
+      "paneBounds": [
+        {
+          "x": 349,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
+        },
+        {
+          "x": 741.75,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
+        },
+        {
+          "x": 1134.5,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
+        },
+        {
+          "x": 1527.25,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
+        }
+      ],
+      "sha256": "2e9fd0fa8d5c866afd58160871d932f1c137eb18f13ce39997bc648cfd25e0b2"
     },
     {
       "file": "adhd-ja.png",
@@ -204,38 +142,7 @@
       "monoAccent": "warm-gray",
       "theme": "light",
       "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 263,
-          "buttons": [
-            {
-              "label": "Bot 別",
-              "width": 48.859375,
-              "fits": true
-            },
-            {
-              "label": "チャット別",
-              "width": 74.15625,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 49.703125,
-              "fits": true
-            },
-            {
-              "label": "全体",
-              "width": 38.140625,
-              "fits": true
-            },
-            {
-              "label": "最近",
-              "width": 38.140625,
-              "fits": true
-            }
-          ]
-        }
-      ],
+      "layoutSwitches": [],
       "visibleAvatars": [
         "mini-bluebird",
         "mini-matcha",
@@ -257,52 +164,87 @@
       "fontSize": 13,
       "paneBounds": [
         {
-          "x": 300,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
+          "x": 349,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
         },
         {
-          "x": 704.5,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
+          "x": 741.75,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
         },
         {
-          "x": 1109,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
+          "x": 1134.5,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
         },
         {
-          "x": 1513.5,
-          "y": 58,
-          "width": 394.5,
-          "height": 832
+          "x": 1527.25,
+          "y": 50,
+          "width": 382.75,
+          "height": 840
         }
       ],
-      "sha256": "bb53c5263195caa48e38315818b128dea4af5644f4bc3bfe012a14325790006b"
+      "sha256": "46b8c61193e5dfb653767da87fa99096bc13192d000ef6ea98c45c4c958ff0e9"
     }
   ],
-  "animationClientVersion": "1.10.0",
+  "animationClientVersion": "1.11.5",
   "animationProvenance": {
-    "sourceRevision": "f6e49f62ff214760b8336b2a770b9f7e62501db5",
+    "sourceRevision": "b525a1cb223bb2102dc1bcc887d391bcceb7a5cf",
     "sourceDirty": true,
     "clientEntry": {
-      "file": "assets/index-DnyN24TW.js",
-      "sha256": "f0abf6b963e61c1042b2ebafada7d90cf630690f51718263a086f4aabff70733",
-      "indexSha256": "8a424f4e5332d659efb95f3c9f0ec993bdde015b9493339b21fdafbff49ebbf3"
+      "file": "assets/index-CuRT6J6o.js",
+      "sha256": "f32d26ceb2664fe89a4a8549d68c0cbd2f3097813f4178526ede3ef56d556bfc",
+      "indexSha256": "76493cd748df89f9c6b2704c9ec67dd614ea8d006643850b177b32bf67d92313"
     }
   },
-  "animationsCaptured": "2026-12-13T09:14:12.534Z",
+  "animationsCaptured": "2026-12-18T10:36:24.154Z",
   "animationSource": "Real built shared desktop client driven by Playwright clicks in the conversation list and pane header; isolated loopback Hub; synthetic Bots and replies. No model invoked; not native-device acceptance.",
   "animations": [
     {
+      "file": "adhd-demo-zh.gif",
+      "frames": 37,
+      "duration": 8.865,
+      "bytes": 438140,
+      "sha256": "56e11a961ac5d98af55bdfe12db6be0db848d7afeb7f385714a807586e151e83",
+      "locale": "zh",
+      "viewport": {
+        "width": 1600,
+        "height": 900
+      },
+      "scale": 1.5,
+      "listMode": "conversations",
+      "startPanes": 2,
+      "endPanes": 4,
+      "columns": 4,
+      "fontSize": 13,
+      "consoleErrors": 0,
+      "fixtureCapabilityProbes": {
+        "409 tasks": 25,
+        "503 speed": 4,
+        "503 steer": 24
+      },
+      "actions": [
+        "Check pane 3 in the conversation list",
+        "Check pane 4 in the conversation list",
+        "放大此面板 (发布计划)",
+        "回到面板总览"
+      ],
+      "palette": "mono",
+      "monoAccent": "warm-gray",
+      "theme": "light",
+      "accentFill": "#e7e2dc",
+      "layoutSwitches": []
+    },
+    {
       "file": "adhd-demo-en.gif",
-      "frames": 43,
-      "duration": 8.641,
-      "bytes": 486386,
-      "sha256": "eab98360114c831a4b4d73ef0f7bb47bba8dc2f64b0a17f5e421d7424e747223",
+      "frames": 39,
+      "duration": 8.86,
+      "bytes": 471213,
+      "sha256": "e8a48791f96cdb815318f80abe09fe6538054d8718409f9955ce52e4ccf4c449",
       "locale": "en",
       "viewport": {
         "width": 1600,
@@ -317,7 +259,8 @@
       "consoleErrors": 0,
       "fixtureCapabilityProbes": {
         "409 tasks": 23,
-        "503 steer": 22
+        "503 steer": 20,
+        "503 speed": 1
       },
       "actions": [
         "Check pane 3 in the conversation list",
@@ -329,111 +272,14 @@
       "monoAccent": "warm-gray",
       "theme": "light",
       "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 263,
-          "buttons": [
-            {
-              "label": "Bots",
-              "width": 38.109375,
-              "fits": true
-            },
-            {
-              "label": "Chats",
-              "width": 45.40625,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 48.171875,
-              "fits": true
-            },
-            {
-              "label": "Overview",
-              "width": 65.25,
-              "fits": true
-            },
-            {
-              "label": "Recent",
-              "width": 52.0625,
-              "fits": true
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "file": "adhd-demo-zh.gif",
-      "frames": 43,
-      "duration": 8.697,
-      "bytes": 433958,
-      "sha256": "7f96e61bcf7414208a988aed2d315a4018016bf248c4bfac3ab1bf1f09268eb6",
-      "locale": "zh",
-      "viewport": {
-        "width": 1600,
-        "height": 900
-      },
-      "scale": 1.5,
-      "listMode": "conversations",
-      "startPanes": 2,
-      "endPanes": 4,
-      "columns": 4,
-      "fontSize": 13,
-      "consoleErrors": 0,
-      "fixtureCapabilityProbes": {
-        "409 tasks": 23,
-        "503 steer": 22,
-        "503 speed": 4
-      },
-      "actions": [
-        "Check pane 3 in the conversation list",
-        "Check pane 4 in the conversation list",
-        "放大此面板 (发布计划)",
-        "回到面板总览"
-      ],
-      "palette": "mono",
-      "monoAccent": "warm-gray",
-      "theme": "light",
-      "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 263,
-          "buttons": [
-            {
-              "label": "按 Bot",
-              "width": 53.65625,
-              "fits": true
-            },
-            {
-              "label": "按对话",
-              "width": 54.953125,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 54.5,
-              "fits": true
-            },
-            {
-              "label": "全览",
-              "width": 42.953125,
-              "fits": true
-            },
-            {
-              "label": "最近",
-              "width": 42.9375,
-              "fits": true
-            }
-          ]
-        }
-      ]
+      "layoutSwitches": []
     },
     {
       "file": "adhd-demo-ja.gif",
-      "frames": 43,
-      "duration": 8.744,
-      "bytes": 539290,
-      "sha256": "a5f7ae30d54d80d2ae877ee97498743a08a53e0c325de91cd6f55532c535f4f6",
+      "frames": 37,
+      "duration": 8.905,
+      "bytes": 521789,
+      "sha256": "4edbda72e1a1f0f1afbd8f7b3ecd5f147312129942705892bda7f6dde1652bdd",
       "locale": "ja",
       "viewport": {
         "width": 1600,
@@ -447,8 +293,8 @@
       "fontSize": 13,
       "consoleErrors": 0,
       "fixtureCapabilityProbes": {
-        "409 tasks": 23,
-        "503 steer": 22,
+        "409 tasks": 25,
+        "503 steer": 23,
         "503 speed": 4
       },
       "actions": [
@@ -461,38 +307,7 @@
       "monoAccent": "warm-gray",
       "theme": "light",
       "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 263,
-          "buttons": [
-            {
-              "label": "Bot 別",
-              "width": 48.859375,
-              "fits": true
-            },
-            {
-              "label": "チャット別",
-              "width": 74.15625,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 49.703125,
-              "fits": true
-            },
-            {
-              "label": "全体",
-              "width": 38.140625,
-              "fits": true
-            },
-            {
-              "label": "最近",
-              "width": 38.140625,
-              "fits": true
-            }
-          ]
-        }
-      ]
+      "layoutSwitches": []
     }
   ]
 }
