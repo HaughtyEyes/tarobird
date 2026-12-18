@@ -83,8 +83,16 @@ export function checkRange(base, head) {
     const raw = git('show', '-s', '--format=%an <%ae> %at %ai%x00%cn <%ce> %ct %ci%x00%B', commit).split('\0');
     // Use raw identities so environment overrides and historical local emails
     // are checked, not merely the current checkout's git config.
-    const identities = git('cat-file', 'commit', commit).split('\n').filter(line => /^(author|committer) /.test(line));
-    if (identities.length !== 2 || identities.some(line => !privateCommitIdentity(line.replace(/^(author|committer) /, '')))) failures.push(`${commit.slice(0, 12)}: private-commit-identity-required`);
+    const header = git('cat-file', 'commit', commit).split('\n\n', 1)[0].split('\n');
+    const authors = header.filter(line => line.startsWith('author '));
+    const committers = header.filter(line => line.startsWith('committer '));
+    // A public merge service address is not personal data. Match that exact
+    // committer only on two-parent merges, never as author or local identity.
+    // This is a privacy classification, not a signature or provenance check.
+    const mergeService = header.filter(line => line.startsWith('parent ')).length === 2 &&
+      /^committer GitHub <noreply@github\.com> \d+ [+-]\d{4}$/.test(committers[0]);
+    if (authors.length !== 1 || committers.length !== 1 || !privateCommitIdentity(authors[0].slice(7)) ||
+        (!mergeService && !privateCommitIdentity(committers[0].slice(10)))) failures.push(`${commit.slice(0, 12)}: private-commit-identity-required`);
     for (const kind of privacyKinds(raw.at(-1))) failures.push(`${commit.slice(0, 12)}: commit-message-${kind}`);
   }
   const entries = manifestAt(head);
