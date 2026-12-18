@@ -1826,11 +1826,11 @@ test("ADHD reuses the folder inbox and isolates persisted text size and four-to-
     const rowOrder = await normal.locator(".sidebar [data-conversation-id]").evaluateAll(nodes => nodes.map(n => (n as HTMLElement).dataset.conversationId));
     await expect(normal.locator(".message .markdown").first()).toHaveCSS("font-size", "18px");
     const switcher = normal.getByRole("group", { name: "列表排列方式", exact: true });
-    // The Host sidebar and ADHD's own switch both offer 全览.
-    await expect(switcher.getByRole("button")).toHaveText(["按 Bot", "按对话", "ADHD", "全览", "最近"]);
+    const railItems = ["按对话", "按 Bot", "最近", "全览", "ADHD", "TeamWork"];
+    await expect(switcher.getByRole("button")).toHaveText(railItems);
     await switcher.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
     const board = page.locator(".adhd-shell"), list = board.locator(".sidebar");
-    await expect(board.getByRole("group", { name: "列表排列方式", exact: true }).getByRole("button")).toHaveText(["按 Bot", "按对话", "ADHD", "全览", "最近"]);
+    await expect(board.getByRole("group", { name: "列表排列方式", exact: true }).getByRole("button")).toHaveText(railItems);
     await expect(list.locator(".folder-name").filter({ hasText: "工作" })).toBeVisible();
     await expect(list.getByText("保留在原列表里的草稿", { exact: false })).toBeVisible();
     expect(await list.locator("[data-conversation-id]").evaluateAll(nodes => nodes.map(n => (n as HTMLElement).dataset.conversationId))).toEqual(rowOrder);
@@ -1993,9 +1993,13 @@ test("ADHD header keeps number, title, host and controls on one line across pane
     }
     await page.evaluate(() => { document.documentElement.dataset.modelIcons = "hidden"; });
     await expect(first.locator(".header-bot-name .bot-name-label")).toBeVisible();
+    await expect(first.locator(".header-activity .activity-dot")).toBeVisible();
+    await expect(first.locator(".header-activity")).toContainText("正在回复");
     const noOverlap = await first.locator(".conversation-header").evaluate(n => {
       const source = n.querySelector(".adhd-card-source")!.getBoundingClientRect(), model = n.querySelector(".header-bot-name")!.getBoundingClientRect(), tools = n.querySelector(".mobile-chat-more")!.getBoundingClientRect();
-      return source.right <= model.left + 1 && model.right <= tools.left;
+      const title = n.querySelector(".header-title")!.getBoundingClientRect();
+      const search = n.querySelector(".conversation-search-trigger")!.getBoundingClientRect();
+      return source.right <= model.left + 1 && model.right <= title.right + 1 && model.right <= search.left && model.right <= tools.left;
     });
     expect(noOverlap).toBe(true);
     await first.locator(".composer textarea").fill("排序后保留草稿");

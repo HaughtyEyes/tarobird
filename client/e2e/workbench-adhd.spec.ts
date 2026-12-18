@@ -345,7 +345,7 @@ test('ADHD browser expands the owning card, preserves drafts and isolates hidden
 test('narrow ADHD browser keeps composer reachable and recovers after mode changes', async ({page},info) => {
   const f=await fixture(page);
   try {
-    // ADHD has no Team work entry. Select a legacy Bus first (leave, Team work → 旧版 Agent Bus),
+    // Select a legacy Bus first (leave, Team work → 旧版 Agent Bus),
     // so the board's own 打开 Agent Bus toggle can open it beside the browser below.
     await openLegacyAgentBus(page);
     await page.getByRole('button',{name:'收起 Agent Bus',exact:true}).click();
@@ -387,9 +387,11 @@ test('narrow ADHD browser keeps composer reachable and recovers after mode chang
     await card(page,f.a.id).getByRole('button',{name:'在单对话中打开',exact:true}).click();
     await expect(page.locator('.adhd-shell')).toHaveCount(0);
     await expect(page.locator('.host-workspace:not([hidden]) .composer textarea')).toHaveValue('切换后保留的草稿');
-    await page.getByRole('button',{name:'工作台',exact:true}).click();
+    // Reopening the desktop side panel shows its start page in front of the saved tabs.
+    await page.getByRole('button',{name:'侧边栏',exact:true}).click();
+    await expect(workbench(page).getByRole('tab')).toHaveText(["文件", "示例图表", "资料网页", "新标签页"]);
+    await workbench(page).getByRole('tab',{name:'资料网页',exact:true}).click();
     await expect.poll(()=>nativeViews(page)).toEqual([tab]);
-    await expect(workbench(page).getByRole('tab')).toHaveText(['示例图表', '资料网页']);
   } finally {await f.close();}
 });
 
