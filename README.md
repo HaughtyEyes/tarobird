@@ -73,10 +73,10 @@ TaroBird is an open-source, self-hosted ADE (agentic development environment) th
 
 <a id="teamwork-workspace"></a><a id="agent-bus-workspace"></a>
 <h3 align="center">Team work · Visual cross-host multi-session workflow</h3>
-<p align="center">Open Flow · TW in the sidebar, drag conversations or Bots from any connected host onto the canvas and connect the steps.<br>Give the workflow an overall goal and run it; save it and run it again with a new brief.</p>
+<p align="center">Open TeamWork in the sidebar, drag conversations or Bots from any connected host onto the canvas and connect the steps.<br>Give the workflow an overall goal and run it; save it and run it again with a new brief.</p>
 
 <p align="center">
-  <a href="assets/product/teamwork-en.png"><img src="assets/product/teamwork-demo-en.gif" width="100%" alt="Team work demo: open Team work from the Flow · TW pill in the sidebar; the saved Product brief workflow links four conversations on two hosts with handoff edges and a review loop; the overall goal is picked from Past goals, the run starts, and each card goes from running to completed"></a>
+  <a href="assets/product/teamwork-en.png"><img src="assets/product/teamwork-demo-en.gif" width="100%" alt="Team work demo: open Team work from the sidebar; the saved Product brief workflow links four conversations on two hosts with handoff edges and a review loop; the overall goal is picked from Past goals, the run starts, and each card goes from running to completed"></a>
 </p>
 <p align="center"><sub>Desktop · macOS / Windows · Actual UI with demonstration data; Bot replies are scripted and no model ran · <a href="assets/product/teamwork-en.png">Full-size view</a> · <a href="docs/teamwork-design.md">Team work specification</a></sub></p>
 

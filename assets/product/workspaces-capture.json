@@ -1,12 +1,12 @@
 {
-  "sourceRevision": "f6e49f62ff214760b8336b2a770b9f7e62501db5",
+  "sourceRevision": "b525a1cb223bb2102dc1bcc887d391bcceb7a5cf",
   "sourceDirty": true,
   "clientEntry": {
-    "file": "assets/index-DnyN24TW.js",
-    "sha256": "f0abf6b963e61c1042b2ebafada7d90cf630690f51718263a086f4aabff70733",
-    "indexSha256": "8a424f4e5332d659efb95f3c9f0ec993bdde015b9493339b21fdafbff49ebbf3"
+    "file": "assets/index-CuRT6J6o.js",
+    "sha256": "f32d26ceb2664fe89a4a8549d68c0cbd2f3097813f4178526ede3ef56d556bfc",
+    "indexSha256": "76493cd748df89f9c6b2704c9ec67dd614ea8d006643850b177b32bf67d92313"
   },
-  "captured": "2026-12-13T09:12:42.099Z",
+  "captured": "2026-12-18T10:48:05.053Z",
   "source": "Real built App, disposable loopback Hubs, fictional projects and ticket states; no model execution",
   "images": [
     {
@@ -28,49 +28,13 @@
       "sha256": "b83c19274197204cc44bfaad767e18b5dc1083efc4fd5a0269d76a1dcb065883"
     },
     {
-      "file": "workbench-whiteboard-en.png",
-      "locale": "en",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "sha256": "718c15552c55abe6b0e4c73f1685d8d510545cf32e8fa6d269a105276a07d2a4"
-    },
-    {
-      "file": "workbench-notes-en.png",
-      "locale": "en",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "sha256": "aa17ca6c3ce76d97807530d89a9e2ffe4f4860350d51aeca9788d72cc93c7321"
-    },
-    {
-      "file": "workbench-side-en.png",
-      "locale": "en",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "sha256": "8577afafc4d3d0a5a8defb7bacb38aaabaf4d09331a28ca29009225ca78947c5"
-    },
-    {
-      "file": "chancellor-en.png",
-      "locale": "en",
-      "viewport": {
-        "width": 1440,
-        "height": 760
-      },
-      "sha256": "21794a5eeecd0e09e5d24c7498fc4a7032b31e182b90d939bc9b675982aeee5a"
-    },
-    {
       "file": "workbench-whiteboard-zh.png",
       "locale": "zh",
       "viewport": {
         "width": 1440,
         "height": 900
       },
-      "sha256": "84c4130d231098ec9160b88275182983394f657c3226a9fad7b21eee8c972811"
+      "sha256": "d2e001fde15ee61a89fc6f088eafb7621da4d06a8a85541b4cb9a82a7e5db196"
     },
     {
       "file": "workbench-notes-zh.png",
@@ -79,7 +43,7 @@
         "width": 1440,
         "height": 900
       },
-      "sha256": "e8cade992f023106330f52ddc35ce80d062c42857911607812e0520c5daa2994"
+      "sha256": "7b7d1fc44a0406316adbe57e34d7724e701d838c7e2f07233c2c1a071eaa4797"
     },
     {
       "file": "workbench-side-zh.png",
@@ -88,7 +52,7 @@
         "width": 1440,
         "height": 900
       },
-      "sha256": "14e0f0ebdee8606657ec8e3ada4fd2d09e1ccb9d60ed44ea53a8becad2759f7d"
+      "sha256": "a7c910485d6a0206a3f05700bf7705c45763f2a05b3d5af17f6c47cd32a50cb7"
     },
     {
       "file": "chancellor-zh.png",
@@ -97,7 +61,43 @@
         "width": 1440,
         "height": 760
       },
-      "sha256": "627da587b6a11ab8f35a86309e551da589a2ce70d95d187772f86b19b03f5caf"
+      "sha256": "b0e1f8d850aa4c1ab93ae66db0716f62a28efd32f7ed515c1b08882d73beb2f1"
+    },
+    {
+      "file": "workbench-whiteboard-en.png",
+      "locale": "en",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "sha256": "abd89b9cbc69704dd275717cb2c017c411452ce5d79f312c93dc3faebf3d7686"
+    },
+    {
+      "file": "workbench-notes-en.png",
+      "locale": "en",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "sha256": "df69f56e9e8df7605e784ccbba3bd678aed3a90498a56c29f83d3079a055219c"
+    },
+    {
+      "file": "workbench-side-en.png",
+      "locale": "en",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "sha256": "e50287531c66a04745ba553ca137e7e398056532a0bcf70a25017a32c5833752"
+    },
+    {
+      "file": "chancellor-en.png",
+      "locale": "en",
+      "viewport": {
+        "width": 1440,
+        "height": 760
+      },
+      "sha256": "f39bba008f663e5ca0f8b5eb55850bd457221c73b3e52e633565bbf524f01711"
     },
     {
       "file": "workbench-whiteboard-ja.png",
@@ -106,7 +106,7 @@
         "width": 1440,
         "height": 900
       },
-      "sha256": "291e72237cf62bec5917b5f0329bc7a0e9f3e8b1d8c66cd197f9d4fa563efeb9"
+      "sha256": "acfad9daaecf1b7d74283e53af38fda953ad2013c06f627278d42fa55f9127a1"
     },
     {
       "file": "workbench-notes-ja.png",
@@ -115,7 +115,7 @@
         "width": 1440,
         "height": 900
       },
-      "sha256": "fe76ab5976bb2d7c99991aa895cb11155eb9eddd077870772de781509555cd64"
+      "sha256": "4a3e0e72834ec84ab5e55f6ecb37514927b61532971a7d6ab455658592070b0a"
     },
     {
       "file": "workbench-side-ja.png",
@@ -124,7 +124,7 @@
         "width": 1440,
         "height": 900
       },
-      "sha256": "66cfa53fb03e840cbb539855ff90e767487dc7d745f1949ae0fc4e35386184a4"
+      "sha256": "e63779bbc779ea1e580893d1acfacd5671f7e9c7527bcaf800b06dddee6b4568"
     },
     {
       "file": "chancellor-ja.png",
@@ -133,7 +133,7 @@
         "width": 1440,
         "height": 760
       },
-      "sha256": "70c2cd904e172064aa1c5228f41fe243e97e1d60c9614855380d67a4629a6e7c"
+      "sha256": "e07555e2977c2464e0229a93448b05d959f875f59eb2a8d24e80591a0000c888"
     }
   ],
   "animations": [
@@ -164,12 +164,12 @@
       ]
     },
     {
-      "file": "workbench-tools-demo-en.gif",
+      "file": "workbench-tools-demo-zh.gif",
       "frames": 33,
-      "duration": 6.589,
-      "bytes": 238383,
-      "sha256": "4f2af660dc3edf04e256988732e6e5381e15c7be44cc8cfd1e6102c4832273ec",
-      "locale": "en",
+      "duration": 6.609,
+      "bytes": 227178,
+      "sha256": "73f3d51595e1fb6e033ad01336aa2369d55a9f861d0cb1dd74fe532aab0516da",
+      "locale": "zh",
       "actions": [
         "Side panel",
         "Expand workbench",
@@ -178,12 +178,12 @@
       ]
     },
     {
-      "file": "chancellor-demo-en.gif",
-      "frames": 20,
-      "duration": 3.999,
-      "bytes": 143997,
-      "sha256": "7a60e5ef8829163f9c6290b4d9e402f442fdaefcb012f718cd81e66b3386b89b",
-      "locale": "en",
+      "file": "chancellor-demo-zh.gif",
+      "frames": 19,
+      "duration": 3.849,
+      "bytes": 151905,
+      "sha256": "81f87367be27d382156ad7be37c95a648e4b16742778f9884b6511fab2c6cace",
+      "locale": "zh",
       "viewport": {
         "width": 1440,
         "height": 760
@@ -195,12 +195,12 @@
       "simulatedTicketState": true
     },
     {
-      "file": "workbench-tools-demo-zh.gif",
-      "frames": 33,
-      "duration": 6.518,
-      "bytes": 217606,
-      "sha256": "ec0dbc4cb715c8cdd4e364ce85feaa2c6289515415742269cecfb67d8e1cfb8e",
-      "locale": "zh",
+      "file": "workbench-tools-demo-en.gif",
+      "frames": 32,
+      "duration": 6.465,
+      "bytes": 261649,
+      "sha256": "7f5e9722afb324ddede087b55ab8bf0dc330d82953136d27461dde808a3860f2",
+      "locale": "en",
       "actions": [
         "Side panel",
         "Expand workbench",
@@ -209,12 +209,12 @@
       ]
     },
     {
-      "file": "chancellor-demo-zh.gif",
+      "file": "chancellor-demo-en.gif",
       "frames": 20,
-      "duration": 3.959,
-      "bytes": 137716,
-      "sha256": "85c26df9c807a142d707d90674c0ee36f33bff0155f1091684ee3b769c488b54",
-      "locale": "zh",
+      "duration": 4.048,
+      "bytes": 155141,
+      "sha256": "0160f1585971d10d4669ebb935f2cdd16b5c6431096c58164a646b07ee15ef6e",
+      "locale": "en",
       "viewport": {
         "width": 1440,
         "height": 760
@@ -227,10 +227,10 @@
     },
     {
       "file": "workbench-tools-demo-ja.gif",
-      "frames": 33,
-      "duration": 6.61,
-      "bytes": 234060,
-      "sha256": "e6f7ce610a3757b947ada20bd63500a2a147ce6f42e411c773765581aa8608d7",
+      "frames": 32,
+      "duration": 6.514,
+      "bytes": 251637,
+      "sha256": "4c305351a6fe0fe90817d263cffc7a4149ad4000791fbdf1144b451cbacdbfc3",
       "locale": "ja",
       "actions": [
         "Side panel",
@@ -242,9 +242,9 @@
     {
       "file": "chancellor-demo-ja.gif",
       "frames": 20,
-      "duration": 3.949,
-      "bytes": 157367,
-      "sha256": "be9d30fd912047131629c9476f72126d00ea50140a57b98347c54e601924ae0f",
+      "duration": 4.016,
+      "bytes": 165272,
+      "sha256": "aedc277919f75d26571c3ae308134516b953889a972567ddcebe8d86343fa5c6",
       "locale": "ja",
       "viewport": {
         "width": 1440,

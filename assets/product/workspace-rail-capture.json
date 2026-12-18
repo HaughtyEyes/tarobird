@@ -1,98 +1,15 @@
 {
-  "clientVersion": "1.10.0",
-  "sourceRevision": "f6e49f62ff214760b8336b2a770b9f7e62501db5",
+  "clientVersion": "1.11.5",
+  "sourceRevision": "b525a1cb223bb2102dc1bcc887d391bcceb7a5cf",
   "sourceDirty": true,
   "clientEntry": {
-    "file": "assets/index-DnyN24TW.js",
-    "sha256": "f0abf6b963e61c1042b2ebafada7d90cf630690f51718263a086f4aabff70733",
-    "indexSha256": "8a424f4e5332d659efb95f3c9f0ec993bdde015b9493339b21fdafbff49ebbf3"
+    "file": "assets/index-CuRT6J6o.js",
+    "sha256": "f32d26ceb2664fe89a4a8549d68c0cbd2f3097813f4178526ede3ef56d556bfc",
+    "indexSha256": "76493cd748df89f9c6b2704c9ec67dd614ea8d006643850b177b32bf67d92313"
   },
-  "captured": "2026-12-13T09:15:47.102Z",
+  "captured": "2026-12-18T10:33:23.651Z",
   "source": "Built shared desktop client; disposable loopback Hub; synthetic conversations, run journal and attachment. The Codex Bot is connected through the real Gateway with a documentation bridge: fixed context (76k of 200k) and quota readings, and a follow-up turn that is held open so the live run is real but no model runs. Host resource reading is a fixed fixture. The Bot permission read is left unanswered because 1.7.0 shows that chip untranslated in English and Japanese; the rail then omits the chip. Two captures framed side by side without redrawing controls.",
   "images": [
-    {
-      "file": "workspace-rail-en.png",
-      "locale": "en",
-      "kind": "framed-composite",
-      "panels": [
-        {
-          "tab": "Overview",
-          "capture": "full window",
-          "viewport": {
-            "width": 1280,
-            "height": 800
-          }
-        },
-        {
-          "tab": "Files",
-          "capture": "workspace rail",
-          "bounds": {
-            "x": 953.609375,
-            "y": 0,
-            "width": 326.390625,
-            "height": 800
-          }
-        }
-      ],
-      "scale": 2,
-      "palette": "mono",
-      "monoAccent": "warm-gray",
-      "theme": "light",
-      "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 247,
-          "buttons": [
-            {
-              "label": "Bots",
-              "width": 34.796875,
-              "fits": true
-            },
-            {
-              "label": "Chats",
-              "width": 43.75,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 43.734375,
-              "fits": true
-            },
-            {
-              "label": "Overview",
-              "width": 61.953125,
-              "fits": true
-            },
-            {
-              "label": "Recent",
-              "width": 48.765625,
-              "fits": true
-            }
-          ]
-        }
-      ],
-      "visibleAvatars": [
-        "cream-bunny",
-        "mini-bluebird",
-        "mini-clownfish",
-        "mini-matcha",
-        "mini-octopus",
-        "pastel-fox",
-        "peach-patch-cat"
-      ],
-      "readings": {
-        "contextLeftPercent": 62,
-        "quotaLeftPercent": 80,
-        "resourcesFixture": true,
-        "permissionChip": "not read (untranslated label in 1.7.0)"
-      },
-      "runChanges": {
-        "files": 3,
-        "additions": 24,
-        "deletions": 4
-      },
-      "sha256": "e12dffcf1afba39d046415f7d5ad81c2ef428e490f7467bfd9d51de015ac0694"
-    },
     {
       "file": "workspace-rail-zh.png",
       "locale": "zh",
@@ -110,10 +27,10 @@
           "tab": "文件",
           "capture": "workspace rail",
           "bounds": {
-            "x": 953.609375,
-            "y": 0,
+            "x": 945.609375,
+            "y": 8,
             "width": 326.390625,
-            "height": 800
+            "height": 784
           }
         }
       ],
@@ -122,38 +39,7 @@
       "monoAccent": "warm-gray",
       "theme": "light",
       "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 247,
-          "buttons": [
-            {
-              "label": "按 Bot",
-              "width": 50.6875,
-              "fits": true
-            },
-            {
-              "label": "按对话",
-              "width": 51.96875,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 50.40625,
-              "fits": true
-            },
-            {
-              "label": "全览",
-              "width": 39.96875,
-              "fits": true
-            },
-            {
-              "label": "最近",
-              "width": 39.96875,
-              "fits": true
-            }
-          ]
-        }
-      ],
+      "layoutSwitches": [],
       "visibleAvatars": [
         "cream-bunny",
         "mini-bluebird",
@@ -174,7 +60,59 @@
         "additions": 24,
         "deletions": 4
       },
-      "sha256": "cc786196508204b7f4740fbf19b6740b480c78a30c500ee0d1ef1beb4defa31a"
+      "sha256": "f782e25d738d2c54c3c5decade88368f0d7767b7bbc0c8198c6921418d615c12"
+    },
+    {
+      "file": "workspace-rail-en.png",
+      "locale": "en",
+      "kind": "framed-composite",
+      "panels": [
+        {
+          "tab": "Overview",
+          "capture": "full window",
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          }
+        },
+        {
+          "tab": "Files",
+          "capture": "workspace rail",
+          "bounds": {
+            "x": 945.609375,
+            "y": 8,
+            "width": 326.390625,
+            "height": 784
+          }
+        }
+      ],
+      "scale": 2,
+      "palette": "mono",
+      "monoAccent": "warm-gray",
+      "theme": "light",
+      "accentFill": "#e7e2dc",
+      "layoutSwitches": [],
+      "visibleAvatars": [
+        "cream-bunny",
+        "mini-bluebird",
+        "mini-clownfish",
+        "mini-matcha",
+        "mini-octopus",
+        "pastel-fox",
+        "peach-patch-cat"
+      ],
+      "readings": {
+        "contextLeftPercent": 62,
+        "quotaLeftPercent": 80,
+        "resourcesFixture": true,
+        "permissionChip": "not read (untranslated label in 1.7.0)"
+      },
+      "runChanges": {
+        "files": 3,
+        "additions": 24,
+        "deletions": 4
+      },
+      "sha256": "c32aefea48bff3aebc52ae241807b3d542085f62083f188c5b46e8fa4d092964"
     },
     {
       "file": "workspace-rail-ja.png",
@@ -193,10 +131,10 @@
           "tab": "ファイル",
           "capture": "workspace rail",
           "bounds": {
-            "x": 953.609375,
-            "y": 0,
+            "x": 945.609375,
+            "y": 8,
             "width": 326.390625,
-            "height": 800
+            "height": 784
           }
         }
       ],
@@ -205,38 +143,7 @@
       "monoAccent": "warm-gray",
       "theme": "light",
       "accentFill": "#e7e2dc",
-      "layoutSwitches": [
-        {
-          "width": 247,
-          "buttons": [
-            {
-              "label": "Bot 別",
-              "width": 45.875,
-              "fits": true
-            },
-            {
-              "label": "チャット別",
-              "width": 71.171875,
-              "fits": true
-            },
-            {
-              "label": "ADHD",
-              "width": 45.609375,
-              "fits": true
-            },
-            {
-              "label": "全体",
-              "width": 35.171875,
-              "fits": true
-            },
-            {
-              "label": "最近",
-              "width": 35.171875,
-              "fits": true
-            }
-          ]
-        }
-      ],
+      "layoutSwitches": [],
       "visibleAvatars": [
         "cream-bunny",
         "mini-bluebird",
@@ -257,7 +164,7 @@
         "additions": 24,
         "deletions": 4
       },
-      "sha256": "af6eab3daa05cd00dbac490c1c527b61d97891fb9db1a46b352fe0c018eb9cb0"
+      "sha256": "5ec54829d4792e1a1d995f43cb017a15c01a0fc4559c741a937c2f3a02234ba7"
     }
   ]
 }

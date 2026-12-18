@@ -6,7 +6,7 @@ import { ConversationFolders } from '../dist/src/hub/conversation-folders.js';
 import { BOT_AVATAR_DEFAULT_PREFIX } from '../dist/src/hub/bot-avatar-default.js';
 import { createHash } from 'node:crypto';
 import { captureProvenance } from './readme-provenance.mjs';
-import { pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
+import { connectAnotherReadmeHost, pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
 import { anyReadmeLabel, compactReadmeBots, readmeAvatars, readmeBrowserLocale, readmeLocaleArgs, readmePreferences, readmeAppearance, readmeText, visibleReadmeAvatars } from './readme-appearance.mjs';
 import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -84,8 +84,7 @@ try {
      secondHub = await HubServer.start({ stateDir: path.join(stateDir, 'second-host'), origins: [hub.url] });
      const name = data.lab;
      await secondHub.profile.update({ name, revision: (await secondHub.profile.read()).revision });
-     await page.getByRole('button', { name: /^(?:工作台：|Workspace:|ワークスペース：)/ }).filter({ visible: true }).click();
-     await page.getByRole('button', { name: anyReadmeLabel('连接另一台主机') }).click();
+     await connectAnotherReadmeHost(page);
      await page.getByLabel(anyReadmeLabel('主机名称')).fill(name);
      await page.getByLabel(anyReadmeLabel('Hub 地址')).fill(secondHub.url);
      await prepareReadmePairing(page, secondHub);

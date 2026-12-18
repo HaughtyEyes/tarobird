@@ -30,14 +30,14 @@ const buildBots = [['gemini', 'antigravity', 'gemini-3.8-flash-high'], ['agy', '
 const botIdOf = { codex: 'demo-codex', kimi: 'demo-kimi', gemini: 'demo-build-18', agy: 'demo-review-12' };
 const avatarOf = { codex: readmeAvatars.codex, kimi: 'mini-octopus', gemini: 'cream-bunny', agy: 'blue-cloud' };
 const copy = {
-  zh: { studio: '工作室 Mac', build: '构建 PC', group: '1.7.0 发布检查', names: { codex: '统筹助手', kimi: '研究 Bot', gemini: '构建与测试', agy: '代码审阅' },
-    question: '1.7.0 可以发布了吗？请各自从自己负责的部分说一句。',
+  zh: { studio: '工作室 Mac', build: '构建 PC', group: '新版发布检查', names: { codex: '统筹助手', kimi: '研究 Bot', gemini: '构建与测试', agy: '代码审阅' },
+    question: '新版可以发布了吗？请各自从自己负责的部分说一句。',
     replies: { codex: '发布说明已定稿，就等构建和审阅的结论。', kimi: '最近的用户反馈里没有新的阻塞问题。', gemini: 'Windows 构建通过，128 项测试全部通过。', agy: '审阅完成，没有阻塞问题；建议补一条升级说明。' } },
-  en: { studio: 'Studio Mac', build: 'Build PC', group: 'Release check 1.7.0', names: { codex: 'Coordinator', kimi: 'Research Bot', gemini: 'Build & test', agy: 'Code review' },
-    question: 'Is 1.7.0 ready to ship? One line each on your part, please.',
+  en: { studio: 'Studio Mac', build: 'Build PC', group: 'Release check', names: { codex: 'Coordinator', kimi: 'Research Bot', gemini: 'Build & test', agy: 'Code review' },
+    question: 'Is the new version ready to ship? One line each on your part, please.',
     replies: { codex: 'The release notes are final. Waiting on build and review.', kimi: 'No new blocking issues in recent user feedback.', gemini: 'The Windows build passed, and all 128 tests passed.', agy: 'Review done, nothing blocking. Suggest adding an upgrade note.' } },
-  ja: { studio: 'スタジオ Mac', build: 'ビルド PC', group: 'リリースチェック 1.7.0', names: { codex: '統括 Bot', kimi: 'リサーチ Bot', gemini: 'ビルドとテスト', agy: 'コードレビュー' },
-    question: '1.7.0 はリリースできますか？それぞれの担当分についてひと言お願いします。',
+  ja: { studio: 'スタジオ Mac', build: 'ビルド PC', group: 'リリースチェック', names: { codex: '統括 Bot', kimi: 'リサーチ Bot', gemini: 'ビルドとテスト', agy: 'コードレビュー' },
+    question: '新バージョンはリリースできますか？それぞれの担当分についてひと言お願いします。',
     replies: { codex: 'リリースノートは確定済み。ビルドとレビューの結果待ちです。', kimi: '最近のユーザーフィードバックに新たなブロッカーはありません。', gemini: 'Windows のビルドが通り、128 件のテストがすべて成功しました。', agy: 'レビュー完了、ブロッカーなし。アップグレードの注意書きを追加しましょう。' } },
 };
 
@@ -50,7 +50,7 @@ try {
     const temporary = await mkdtemp(path.join(os.tmpdir(), 'tarobird-readme-cross-host-'));
     const studio = await HubServer.start({ stateDir: path.join(temporary, 'studio'), clientDir: path.join(root, 'client/dist') });
     const build = await HubServer.start({ stateDir: path.join(temporary, 'build') });
-    const context = await browser.newContext({ viewport: { width: 1180, height: 900 }, deviceScaleFactor: 1.5, locale: readmeBrowserLocale(locale), timezoneId: 'Asia/Shanghai', serviceWorkers: 'block' });
+    const context = await browser.newContext({ viewport: { width: 1400, height: 940 }, deviceScaleFactor: 1.5, locale: readmeBrowserLocale(locale), timezoneId: 'Asia/Shanghai', serviceWorkers: 'block' });
     const page = await context.newPage(); page.setDefaultTimeout(20_000);
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     try {

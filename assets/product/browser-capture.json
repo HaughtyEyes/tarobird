@@ -1,22 +1,13 @@
 {
-  "sourceRevision": "f6e49f62ff214760b8336b2a770b9f7e62501db5",
+  "sourceRevision": "b525a1cb223bb2102dc1bcc887d391bcceb7a5cf",
   "sourceDirty": true,
   "clientEntry": {
-    "file": "assets/index-DnyN24TW.js",
-    "sha256": "f0abf6b963e61c1042b2ebafada7d90cf630690f51718263a086f4aabff70733",
-    "indexSha256": "8a424f4e5332d659efb95f3c9f0ec993bdde015b9493339b21fdafbff49ebbf3"
+    "file": "assets/index-CuRT6J6o.js",
+    "sha256": "f32d26ceb2664fe89a4a8549d68c0cbd2f3097813f4178526ede3ef56d556bfc",
+    "indexSha256": "76493cd748df89f9c6b2704c9ec67dd614ea8d006643850b177b32bf67d92313"
   },
   "source": "Production Electron WorkbenchBrowser and built App in an isolated documentation harness. Loopback pairing, fictional site and conversations. The window renderer and native webpage surfaces are captured separately and composited without pixel edits at their actual child-view bounds. No real account, model or installed-App acceptance.",
   "images": [
-    {
-      "file": "workbench-browser-en.png",
-      "locale": "en",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "sha256": "4552eb230bf27e90ada400a561c09d4bf12207ce12ca506b83e103a031ed8fc4"
-    },
     {
       "file": "workbench-browser-zh.png",
       "locale": "zh",
@@ -24,7 +15,16 @@
         "width": 1440,
         "height": 900
       },
-      "sha256": "e6ba4ec4a01f330a09440942ec8a70b75f547c312da2d93c80c11bf47ff8b3d1"
+      "sha256": "76ad541151964d74221d20d8ab30b871e013a9e111f4d93cd4aa3fb80962df95"
+    },
+    {
+      "file": "workbench-browser-en.png",
+      "locale": "en",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "sha256": "1b31244b84616d750d7e1755426a3002430070454de791f83040c93df72bdc0a"
     },
     {
       "file": "workbench-browser-ja.png",
@@ -33,17 +33,17 @@
         "width": 1440,
         "height": 900
       },
-      "sha256": "311dc4a2cc15df4a352c07b592ecd7c4b5b65d98a6eb84edc06732fa45085ce3"
+      "sha256": "8aab8f61834d7cbaa0a936364c8e75691f0728b34656ed0d02f8bcf2a2cbc7b6"
     }
   ],
   "animations": [
     {
-      "file": "browser-demo-en.gif",
-      "frames": 50,
-      "duration": 8.449,
-      "bytes": 428248,
-      "sha256": "0bfc47c84d4dae6d26e13e26c3ba194837b6b30ddf3209ab7c60e0dae1347659",
-      "locale": "en",
+      "file": "browser-demo-zh.gif",
+      "frames": 45,
+      "duration": 8.756,
+      "bytes": 522793,
+      "sha256": "a4da6cfc8a26c038bf39aae9a4807f074667cf0dfff3ae8e3f9eaf5bfb6289c9",
+      "locale": "zh",
       "actions": [
         "Loaded journal webpage",
         "Take control",
@@ -53,12 +53,12 @@
       ]
     },
     {
-      "file": "browser-demo-zh.gif",
-      "frames": 50,
-      "duration": 8.497,
-      "bytes": 500674,
-      "sha256": "7bff84fba53bb42f5d85b7af9f56580712eea4bceedea092fb5170dcacd12797",
-      "locale": "zh",
+      "file": "browser-demo-en.gif",
+      "frames": 44,
+      "duration": 8.655,
+      "bytes": 460751,
+      "sha256": "219a9ac5dcbd04af9b661761c171d76569ed6aaafa3c00a2eb584ab2af6aa438",
+      "locale": "en",
       "actions": [
         "Loaded journal webpage",
         "Take control",
@@ -69,10 +69,10 @@
     },
     {
       "file": "browser-demo-ja.gif",
-      "frames": 49,
-      "duration": 8.473,
-      "bytes": 600659,
-      "sha256": "6952d510db04122c76f1e3592e0f6865a8217f8ef5406eddb814a66dc61974b0",
+      "frames": 44,
+      "duration": 8.698,
+      "bytes": 560053,
+      "sha256": "33d72477ea9322983d05f834b98a4913103cc1d5d5c651b2fc5493bc8a224ce7",
       "locale": "ja",
       "actions": [
         "Loaded journal webpage",

@@ -33,3 +33,16 @@ export async function pairReadmeDevice(page, hub) {
   await hub.auth.approve(await page.getByLabel(anyReadmeLabel('配对码')).innerText(), 'local-owner');
   await page.getByLabel(anyReadmeLabel('配对码')).waitFor({ state: 'hidden' });
 }
+
+// 1.11 desktop: the settings window replaces the old workspace menu entries for
+// plugins and network, so open its real pages the way a user does.
+export async function openReadmeSettings(page, section) {
+  const navigation = page.locator('.settings-navigation').filter({ visible: true });
+  if (!await navigation.count()) await page.locator('.sidebar-footer [data-settings-entry="settings"]').filter({ visible: true }).click();
+  await navigation.locator(`[data-section="${section}"]`).click();
+}
+export async function connectAnotherReadmeHost(page) {
+  await openReadmeSettings(page, 'network');
+  await page.locator('.network-settings-option').filter({ has: page.getByText(anyReadmeLabel('此设备的连接')) }).filter({ visible: true }).click();
+  await page.getByRole('dialog', { name: anyReadmeLabel('此设备的连接') }).getByRole('button', { name: anyReadmeLabel('连接另一台主机') }).click();
+}

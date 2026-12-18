@@ -1,13 +1,13 @@
 {
-  "clientVersion": "1.10.0",
-  "sourceRevision": "f6e49f62ff214760b8336b2a770b9f7e62501db5",
+  "clientVersion": "1.11.5",
+  "sourceRevision": "b525a1cb223bb2102dc1bcc887d391bcceb7a5cf",
   "sourceDirty": true,
   "clientEntry": {
-    "file": "assets/index-DnyN24TW.js",
-    "sha256": "f0abf6b963e61c1042b2ebafada7d90cf630690f51718263a086f4aabff70733",
-    "indexSha256": "8a424f4e5332d659efb95f3c9f0ec993bdde015b9493339b21fdafbff49ebbf3"
+    "file": "assets/index-CuRT6J6o.js",
+    "sha256": "f32d26ceb2664fe89a4a8549d68c0cbd2f3097813f4178526ede3ef56d556bfc",
+    "indexSha256": "76493cd748df89f9c6b2704c9ec67dd614ea8d006643850b177b32bf67d92313"
   },
-  "captured": "2026-12-13T09:13:13.706Z",
+  "captured": "2026-12-18T10:36:32.129Z",
   "source": "Built shared client in two browser contexts (desktop and phone) paired with an isolated loopback Hub. Conversations are synthetic; the phone message is typed in the real composer and the single Bot reply comes from a scripted gateway bridge. No model call, approval, repository operation or native-device acceptance.",
   "animations": [
     {
@@ -47,7 +47,7 @@
           "peach-patch-cat"
         ]
       },
-      "duration": 12.8,
+      "duration": 12.85,
       "fps": 10,
       "size": {
         "width": 1280,
@@ -84,7 +84,7 @@
           "action": "Desktop: Bots"
         },
         {
-          "at": 4.63,
+          "at": 4.64,
           "action": "Desktop: Chats"
         },
         {
@@ -92,15 +92,15 @@
           "action": "Phone: open Launch plan"
         },
         {
-          "at": 7.35,
+          "at": 7.33,
           "action": "Phone: type and send a continuation"
         },
         {
-          "at": 8.88,
+          "at": 8.91,
           "action": "Desktop: the phone message arrives in the open conversation"
         },
         {
-          "at": 10.2,
+          "at": 10.25,
           "action": "Scripted Bot reply shown on both devices"
         }
       ],
@@ -108,10 +108,10 @@
       "fixtureCapabilityProbes": {
         "409 tasks": 2,
         "503 steer": 2,
-        "503 speed": 4
+        "503 speed": 2
       },
-      "bytes": 1430847,
-      "sha256": "d3744d4761ae1bf90f0ef40a355522f88fa857b8173a2fb09b6fe79dcd5c8933"
+      "bytes": 1492089,
+      "sha256": "86826b46b2d108d07a95d02c463056fb6b6de05d4af20c00296c488aa3eda937"
     },
     {
       "file": "inbox-demo-ja.gif",
@@ -150,7 +150,7 @@
           "peach-patch-cat"
         ]
       },
-      "duration": 12.74,
+      "duration": 12.84,
       "fps": 10,
       "size": {
         "width": 1280,
@@ -195,15 +195,15 @@
           "action": "Phone: open リリース計画"
         },
         {
-          "at": 7.34,
+          "at": 7.36,
           "action": "Phone: type and send a continuation"
         },
         {
-          "at": 8.82,
+          "at": 8.91,
           "action": "Desktop: the phone message arrives in the open conversation"
         },
         {
-          "at": 10.13,
+          "at": 10.24,
           "action": "Scripted Bot reply shown on both devices"
         }
       ],
@@ -213,8 +213,8 @@
         "503 steer": 2,
         "503 speed": 3
       },
-      "bytes": 1550384,
-      "sha256": "a00cba1e933c48b1e945bbc0e753c9663a7296b66eeadc341d7148bffad2fe07"
+      "bytes": 1597357,
+      "sha256": "5f427876ef5c9eccf33536cb181bbc5d14552afe71df848fc03a5a096ea63cec"
     },
     {
       "file": "inbox-demo-zh.gif",
@@ -253,7 +253,7 @@
           "peach-patch-cat"
         ]
       },
-      "duration": 12.36,
+      "duration": 13,
       "fps": 10,
       "size": {
         "width": 1280,
@@ -298,26 +298,26 @@
           "action": "Phone: open 发布计划"
         },
         {
-          "at": 7.34,
+          "at": 7.41,
           "action": "Phone: type and send a continuation"
         },
         {
-          "at": 8.45,
+          "at": 8.55,
           "action": "Desktop: the phone message arrives in the open conversation"
         },
         {
-          "at": 9.76,
+          "at": 10.4,
           "action": "Scripted Bot reply shown on both devices"
         }
       ],
       "consoleErrors": 0,
       "fixtureCapabilityProbes": {
-        "409 tasks": 2,
-        "503 speed": 4,
-        "503 steer": 2
+        "409 tasks": 1,
+        "503 steer": 1,
+        "503 speed": 1
       },
-      "bytes": 1154854,
-      "sha256": "2bffefc5779add5e30cb3664e6caf9c91271395d37839a7f356929081a3ea1b3"
+      "bytes": 1293196,
+      "sha256": "cc463f4400979d8aa0d3f2e42f0697346f3bef4005d3d3c33c70340021f42ef1"
     }
   ]
 }

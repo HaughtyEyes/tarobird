@@ -1,67 +1,14 @@
 {
-  "sourceRevision": "f6e49f62ff214760b8336b2a770b9f7e62501db5",
+  "sourceRevision": "b525a1cb223bb2102dc1bcc887d391bcceb7a5cf",
   "sourceDirty": true,
   "clientEntry": {
-    "file": "assets/index-DnyN24TW.js",
-    "sha256": "f0abf6b963e61c1042b2ebafada7d90cf630690f51718263a086f4aabff70733",
-    "indexSha256": "8a424f4e5332d659efb95f3c9f0ec993bdde015b9493339b21fdafbff49ebbf3"
+    "file": "assets/index-CuRT6J6o.js",
+    "sha256": "f32d26ceb2664fe89a4a8549d68c0cbd2f3097813f4178526ede3ef56d556bfc",
+    "indexSha256": "76493cd748df89f9c6b2704c9ec67dd614ea8d006643850b177b32bf67d92313"
   },
-  "captured": "2026-12-13T09:13:44.585Z",
+  "captured": "2026-12-18T10:42:15.056Z",
   "source": "Production RemoteScreenPanel and RemoteScreenSettings rendered by the README fixture scripts/readme-screen-upgrade.tsx: a phone-shaped page with a Capacitor native-plugin double (as in client/e2e/fixtures/screen-mobile.tsx), the desktop viewer with an Electron IPC double (as in client/e2e/fixtures/readme-screen.tsx), and a paired computer’s screen-control settings. The remote frame is the README desktop capture. Simulated transport; no screen capture, network connection, UDP traffic or input. The quality option list in caption 02 is read from the real select element.",
   "images": [
-    {
-      "file": "screen-upgrade-en.png",
-      "locale": "en",
-      "kind": "framed-composite",
-      "parts": {
-        "phone": {
-          "viewport": {
-            "width": 844,
-            "height": 390
-          },
-          "mobileLayout": "landscape"
-        },
-        "desktop": {
-          "viewport": {
-            "width": 1200,
-            "height": 560
-          },
-          "quality": "sharp",
-          "options": [
-            {
-              "value": "smooth",
-              "text": "720p",
-              "disabled": false
-            },
-            {
-              "value": "balanced",
-              "text": "1080p",
-              "disabled": false
-            },
-            {
-              "value": "qhd",
-              "text": "2K (1440p)",
-              "disabled": false
-            },
-            {
-              "value": "sharp",
-              "text": "Up to 3K",
-              "disabled": false
-            }
-          ]
-        },
-        "settings": {
-          "viewport": {
-            "width": 720,
-            "height": 900
-          },
-          "udpBoost": true,
-          "sessions": 0,
-          "status": "On · no viewing session"
-        }
-      },
-      "sha256": "6d4a83c11744f7e3331558b04861e2b80331fc62340a5767bb6ff9bbd613fbba"
-    },
     {
       "file": "screen-upgrade-zh.png",
       "locale": "zh",
@@ -113,7 +60,60 @@
           "status": "已开启 · 尚无查看会话"
         }
       },
-      "sha256": "ebe8f3ca6fc1b7d60642eb6b20c2adc20ecc8d656e61da12bacf4388830f3cfd"
+      "sha256": "d5ce6ae15e8c8c15c50ab76b04c557ad2bf5d576863b58cd34d9ba4aa410982e"
+    },
+    {
+      "file": "screen-upgrade-en.png",
+      "locale": "en",
+      "kind": "framed-composite",
+      "parts": {
+        "phone": {
+          "viewport": {
+            "width": 844,
+            "height": 390
+          },
+          "mobileLayout": "landscape"
+        },
+        "desktop": {
+          "viewport": {
+            "width": 1200,
+            "height": 560
+          },
+          "quality": "sharp",
+          "options": [
+            {
+              "value": "smooth",
+              "text": "720p",
+              "disabled": false
+            },
+            {
+              "value": "balanced",
+              "text": "1080p",
+              "disabled": false
+            },
+            {
+              "value": "qhd",
+              "text": "2K (1440p)",
+              "disabled": false
+            },
+            {
+              "value": "sharp",
+              "text": "Up to 3K",
+              "disabled": false
+            }
+          ]
+        },
+        "settings": {
+          "viewport": {
+            "width": 720,
+            "height": 900
+          },
+          "udpBoost": true,
+          "sessions": 0,
+          "status": "On · no viewing session"
+        }
+      },
+      "sha256": "69542acb2d4f293417b907fbd5cf1d4020af39d321c2264b0d6815dce6f5d670"
     },
     {
       "file": "screen-upgrade-ja.png",
@@ -166,7 +166,7 @@
           "status": "オン · 閲覧セッションなし"
         }
       },
-      "sha256": "2533a119766758c018e5c466087f0510848a84b0fbca9f537806d5d0a30fc8ba"
+      "sha256": "7eda45679caceb65f3c470375eb5448b1e6d9e4f59d2162d135e607282fb6faf"
     }
   ]
 }

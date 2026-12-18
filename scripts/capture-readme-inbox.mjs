@@ -230,7 +230,7 @@ async function capture(browser, locale, work) {
       appearance = await brandCheck(page);
       expect(await page.evaluate(() => document.body.innerText)).not.toContain(os.hostname().split('.')[0]);
     }
-    const layout = name => desktop.locator('.sidebar-layout-switch').filter({ visible: true }).getByRole('button', { name, exact: true });
+    const layout = name => desktop.locator('.desktop-rail-nav').filter({ visible: true }).getByRole('button', { name, exact: true });
     const botsButton = layout(label('按 Bot')), chatsButton = layout(label('按对话'));
     // Fold the other Bots once through their real disclosure controls, so the
     // By Bot view later fits all seven; then start in Chats.

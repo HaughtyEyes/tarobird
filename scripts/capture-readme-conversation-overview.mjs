@@ -21,7 +21,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { captureProvenance } from './readme-provenance.mjs';
 import { recordReadmeMotion } from './readme-motion.mjs';
-import { pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
+import { connectAnotherReadmeHost, pairReadmeDevice, prepareReadmePairing } from './readme-pairing.mjs';
 import { anyReadmeLabel, readmeBrowserLocale, readmeLocaleArgs, readmePreferences, readmeAppearance, readmeText } from './readme-appearance.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -174,8 +174,7 @@ try {
         await page.getByLabel(anyReadmeLabel('主机名称')).fill(firstName);
         await prepareReadmePairing(page, first); await pairReadmeDevice(page, first);
         await page.locator('.host-workspace:not([hidden]) .connection-pill.online').waitFor({ state: 'attached' }); // 1.10 keeps the pill in the DOM but not visible.
-        await page.getByRole('button', { name: /^(?:工作台：|Workspace:|ワークスペース：)/ }).filter({ visible: true }).click();
-        await page.getByRole('button', { name: anyReadmeLabel('连接另一台主机') }).click();
+        await connectAnotherReadmeHost(page);
         await page.getByLabel(anyReadmeLabel('主机名称')).fill(secondName);
         await page.getByLabel(anyReadmeLabel('Hub 地址')).fill(second.url);
         await prepareReadmePairing(page, second); await pairReadmeDevice(page, second);
@@ -188,7 +187,7 @@ try {
         return page;
       };
       const sidebar = page => page.locator('.host-workspace:not([hidden]) .sidebar');
-      const views = page => sidebar(page).getByRole('group', { name: label('列表排列方式'), exact: true });
+      const views = page => page.getByRole('group', { name: label('列表排列方式'), exact: true }).filter({ visible: true });
       const group = (page, host, key, scope = sidebar(page)) => scope.getByRole('group', { name: `${host} · ${label(key)}`, exact: true });
       const tile = (scope, title) => scope.getByRole('button', { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${label('{0}，{1}', '', '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) });
       const quiet = async page => {
