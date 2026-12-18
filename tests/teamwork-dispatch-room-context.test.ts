@@ -139,3 +139,30 @@ it("keeps a direct-chat dispatch out of every room table", async () => {
   expect(await roomRows(sent.id)).toEqual({ room: false, contextOnly: false });
   expect(await recipients(sent.id)).toEqual(["alpha"]);
 });
+
+it("settles a missing receipt before retry and refuses a late POST without duplicating the owner's answer", async () => {
+  const conversationId = (await hub.store.createConversation("owner", ["alpha"], "Receipt", "receipt")).id;
+  const clientMsgId = "twreply_" + "1".repeat(20) + "_c" + "2".repeat(16);
+  const replacement = clientMsgId.replace("twreply_1", "twreply_3");
+  const post = (action: string, body: object) => fetch(hub.url + "/api/teamworks/" + action, {
+    method: "POST", headers: { Authorization: "Bearer " + token }, body: JSON.stringify(body),
+  });
+  const resolve = (id: string) => post("resolve-input", { conversationId, clientMsgId: id });
+  expect((await resolve("ordinary")).status).toBe(400);
+  expect(await (await resolve(clientMsgId)).json()).toEqual({ received: false });
+  await dispatch(conversationId, replacement, "Proceed");
+  const late = await post("dispatch", { conversationId, clientMsgId, targetBot: "alpha", text: "Proceed", attachments: [] });
+  expect(late.status).toBe(409);
+  expect(await (await resolve(replacement)).json()).toEqual({ received: true });
+  const messages = (await hub.store.snapshot("owner", conversationId)).messages.filter(item => item.authorType === "user");
+  expect(messages.map(item => item.clientMsgId)).toEqual([replacement]);
+
+  const concurrent = clientMsgId.replace("twreply_1", "twmsg_4");
+  const [check, write] = await Promise.all([resolve(concurrent),
+    post("dispatch", { conversationId, clientMsgId: concurrent, targetBot: "alpha", text: "Race", attachments: [] })]);
+  const receipt = await check.json();
+  expect(check.status).toBe(200);
+  expect([200, 409]).toContain(write.status);
+  expect(receipt).toEqual({ received: write.status === 200 });
+  expect(await (await resolve(concurrent)).json()).toEqual(receipt);
+});

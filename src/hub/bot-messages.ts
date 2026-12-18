@@ -640,6 +640,33 @@ export class BotMessages {
     }
   }
 
+  private withdrawnInputKey(userId: string, input: { conversationId: string; clientMsgId: string }) {
+    return "teamwork:withdrawn:" + hashSecret(JSON.stringify([userId, input.conversationId, input.clientMsgId]));
+  }
+
+  // A plain status read can race a delayed POST. Resolve a lost receipt in
+  // the same writer queue as admission, keeping only a digest for an unused ID.
+  async resolveTeamworkInput(userId: string, raw: unknown, guard: Guard) {
+    const input = z.object({
+      conversationId: idSchema, clientMsgId: z.string().regex(/^tw(?:msg|reply)_[a-f0-9]{20}_[bc][a-f0-9]{16}$/),
+    }).strict().parse(raw);
+    return this.store.db.transaction(async () => {
+      await guard();
+      await this.store.requireOwner(userId);
+      await this.store.requireMember(userId, input.conversationId);
+      const received = await this.store.db.get(
+        "SELECT 1 FROM messages WHERE conversation_id=? AND author_type='user' AND author_id=? AND client_msg_id=?",
+        [input.conversationId, userId, input.clientMsgId]);
+      if (received) return { received: true };
+      await this.put(this.withdrawnInputKey(userId, input), true);
+      return { received: false };
+    });
+  }
+
+  private async requireTeamworkInputOpen(userId: string, input: { conversationId: string; clientMsgId: string }) {
+    if (await this.memo(this.withdrawnInputKey(userId, input))) throw new HubError("teamwork_input_withdrawn", 409);
+  }
+
   async admitTeamworkDispatch(userId: string, raw: unknown, guard: Guard) {
     const intent = teamworkDispatchSchema.parse(raw);
     if (isBotControl(intent.text)) throw new HubError("teamwork_handoff_invalid", 400);
@@ -649,6 +676,7 @@ export class BotMessages {
     }, async () => {
       await guard();
       await this.store.requireOwner(userId);
+      await this.requireTeamworkInputOpen(userId, intent);
       await this.requireTeamworkRecipient(intent.conversationId, intent.targetBot);
     });
   }
@@ -687,6 +715,7 @@ export class BotMessages {
       await this.store.requireOwner(userId);
       // Recheck every edge inside the same transaction that creates the delivery.
       for (const p of passports) await this.allowed(p, intent.targetBot, intent.conversationId);
+      await this.requireTeamworkInputOpen(userId, intent);
       await this.requireTeamworkRecipient(intent.conversationId, intent.targetBot);
     });
     return { messageId: result.message.id };

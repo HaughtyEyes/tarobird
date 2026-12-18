@@ -5,6 +5,7 @@ import { signedBotPassportSchema } from "./bot-messages.js";
 
 // Files can span several upstream replies. A batch is a transfer boundary,
 // never a separate Bot input. The final manifest fits one ordinary message.
+export const TEAMWORK_LARGE_HANDOFF_CAPABILITY = "teamwork.handoff.64.v1";
 export const TEAMWORK_HANDOFF_ATTACHMENT_LIMIT = MESSAGE_ATTACHMENT_LIMIT;
 export const TEAMWORK_TRANSFER_BATCH_SIZE = 16;
 

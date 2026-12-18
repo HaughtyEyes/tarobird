@@ -12,12 +12,14 @@ import { summarizeTeamworkSidebar, type TeamworkSidebarStatus, type TeamworkSide
 import {
   deleteTeamworkDraft,
   listTeamworkWorkflows,
+  onlineTeamworkConnection,
   subscribeTeamworksChanged,
   teamworkStorageTarget,
   updateTeamworkDraft,
   workflowConfig,
   type TeamworkStorageTarget,
 } from "./storage.js";
+import { isParticipantRun } from "./participant.js";
 import { teamworkRuntime } from "./runtime-manager.js";
 import { TeamworkErrorBoundary } from "./TeamworkErrorBoundary.js";
 import "../conversation-folders.css";
@@ -79,6 +81,17 @@ export function useTeamworkSidebarLists(sources: readonly TeamworkListSource[], 
           if (!alive || (applied.get(target.key) ?? 0) > request) return;
           applied.set(target.key, request);
           update(target, workflows);
+          // A visible list must stay correct even with desktop notices disabled.
+          const connection = onlineTeamworkConnection(target);
+          if (!connection || !target.remote) return;
+          const epoch = connection.sessionEpoch;
+          const current = () => alive && applied.get(target.key) === request &&
+            onlineTeamworkConnection(target) === connection && connection.sessionEpoch === epoch;
+          for (const row of workflows) {
+            if (isActiveTeamworkRun(row.latestRun) && isParticipantRun(row.latestRun)) {
+              void teamworkRuntime.reconcileListedRun(target, row, current).catch(() => undefined);
+            }
+          }
         });
       }
     };

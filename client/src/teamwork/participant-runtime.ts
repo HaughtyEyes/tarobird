@@ -1,10 +1,11 @@
-import type { TeamworkDetail, TeamworkRun, TeamworkTextReplyInput, TeamworkWorkflow } from "../../../src/client-protocol/teamwork.js";
+import type { TeamworkNode, TeamworkDetail, TeamworkRun, TeamworkTextReplyInput, TeamworkWorkflow } from "../../../src/client-protocol/teamwork.js";
 import type { AdhdHost } from "../AdhdBoard.js";
+import { refusedBeforeRouting } from "./dispatch-result.js";
 import { HubHttpError } from "../http-error.js";
 import { orderTeamworkRuns } from "./past-goals.js";
 import {
   isParticipantRun, ownsParticipantRoute, participantRoute, planParticipantLaunch, prepareParticipantRun, readParticipantDetail,
-  replyParticipantRun, resumeParticipantRun, startParticipantRun, stopParticipantRun, type ParticipantRoute,
+  replyParticipantRun, resumeParticipantRun, startParticipantRun, stopParticipantRun, withdrawUnacceptedStart, type ParticipantRoute,
 } from "./participant.js";
 import {
   mergeTeamworkBindings, mirrorTeamworkRun, readAuthoritativeTeamworkDetail,
@@ -48,6 +49,8 @@ type PendingStart = TrackedWorkflow & { id: string; goal: string };
 
 /** Reads the executing Host under the originating workflow's owner scope. */
 export class TeamworkParticipants {
+  private readonly listedReads = new Map<string, Promise<void>>();
+  private readonly questionBindings = new WeakMap<TeamworkRun, { saved: TeamworkNode[]; live: TeamworkNode[] }>();
   private readonly runs = new Map<string, Map<string, ObservedRun>>();
   private readonly pending = new Map<string, PendingStart>();
   private readonly starting = new Set<string>();
@@ -79,15 +82,22 @@ export class TeamworkParticipants {
   async start(target: TeamworkStorageTarget, workflow: TeamworkWorkflow, goal: string): Promise<TeamworkRun | undefined> {
     const key = scopeKey(target, workflow.id);
     if (this.starting.has(key)) throw new HubHttpError(409, "teamwork_active_run");
-    const pending = this.pending.get(key);
+    let pending = this.pending.get(key);
     const plan = planParticipantLaunch(workflow, target, this.getHosts());
-    if (pending && (!plan || pending.workflow.revision !== workflow.revision || pending.goal !== goal
-      || pending.route.coordinatorScope !== plan.route.coordinatorScope)) {
-      throw new Error("teamwork_participant_start_unconfirmed");
-    }
-    if (!plan) return;
     this.starting.add(key);
     try {
+      if (pending && (!plan || pending.workflow.revision !== workflow.revision || pending.goal !== goal
+        || pending.route.coordinatorScope !== plan.route.coordinatorScope)) {
+        const withdrawn = await withdrawUnacceptedStart(pending.route, target, this.getHosts, {
+          originKey: pending.route.originKey, workflowId: pending.workflow.id, revision: pending.workflow.revision,
+          config: workflowConfig(pending.workflow), goal: pending.goal, runId: pending.id,
+        }).catch(() => false);
+        if (!withdrawn || this.pending.get(key) !== pending) throw new Error("teamwork_participant_start_unconfirmed");
+        this.pending.delete(key);
+        this.tracked.delete(key);
+        pending = undefined;
+      }
+      if (!plan) return;
       const route = plan.route;
       const id = pending?.id ?? `twp_${crypto.randomUUID().replaceAll("-", "")}`;
       if (!pending) {
@@ -97,8 +107,22 @@ export class TeamworkParticipants {
         }) ?? readCachedTeamworkDetail(workflow.id, target);
         if (!detail) throw new HubHttpError(0, "teamwork_host_offline");
         if (detail.workflow.revision !== workflow.revision) throw new HubHttpError(409, "teamwork_conflict");
-        if (detail?.runs.some(active) || (detail?.workflow.latestRun && active(detail.workflow.latestRun))) {
-          throw new HubHttpError(409, "teamwork_active_run");
+        const activeRuns = detail.runs.filter(active);
+        const latest = detail.workflow.latestRun;
+        if (latest && active(latest)) activeRuns.push(latest);
+        if (activeRuns.length) {
+          const prior = activeRuns[0]!;
+          if (!isParticipantRun(prior) || route.originKey === route.coordinatorKey ||
+              !activeRuns.every(run => sameAttempt(prior, run))) throw new HubHttpError(409, "teamwork_active_run");
+          const live = await readParticipantDetail(route, target, this.getHosts);
+          const current = live?.runs.find(run => sameAttempt(prior, run));
+          if (!live || !current || live.runs.some(active) || activeRuns.some(run => active(visibleRun(run, current)))) {
+            throw new HubHttpError(409, "teamwork_active_run");
+          }
+          if (onlineTeamworkConnection(target)) {
+            const receipt = await mirrorTeamworkRun(current, target);
+            if (!receipt || !sameAttempt(current, receipt) || active(receipt)) throw new HubHttpError(409, "teamwork_active_run");
+          }
         }
       }
       const body = { originKey: route.originKey, workflowId: workflow.id, revision: workflow.revision, config: workflowConfig(workflow), goal, runId: id };
@@ -108,10 +132,20 @@ export class TeamworkParticipants {
       this.tracked.set(key, tracked);
       try {
         const run = await startParticipantRun(route, target, this.getHosts, body);
-        return this.record(target, route, run);
+        const accepted = this.record(target, route, run);
+        // Leave the origin an identifier to recover before the next watch tick.
+        // A failed mirror must never turn a successful start into a second launch.
+        if (route.originKey !== route.coordinatorKey && onlineTeamworkConnection(target)) {
+          void mirrorTeamworkRun(accepted, target).catch(() => undefined);
+        }
+        return accepted;
       } catch (error) {
-        if (error instanceof HubHttpError && error.status >= 400 && error.status < 500) {
+        const sealed = error instanceof HubHttpError && error.status === 409 && error.code === "teamwork_consent_expired";
+        const rejected = refusedBeforeRouting(error) || (error instanceof HubHttpError &&
+          ((error.status >= 400 && error.status < 500 && error.status !== 408) || error.code === "teamwork_participant_offline"));
+        if (sealed || (!pending && rejected)) {
           this.pending.delete(key);
+          this.tracked.delete(key);
           throw error;
         }
         throw new Error("teamwork_participant_start_unconfirmed", { cause: error });
@@ -134,9 +168,56 @@ export class TeamworkParticipants {
     const byId = new Map(origin.runs.map(run => [run.id, run]));
     const latest = origin.workflow.latestRun;
     if (latest && !byId.has(latest.id)) byId.set(latest.id, latest);
-    for (const run of detail.runs) byId.set(run.id, visibleRun(byId.get(run.id), run));
+    const bindings = mergeTeamworkBindings(origin.workflow, workflowConfig(origin.workflow), detail.workflow);
+    for (const run of detail.runs) {
+      const selected = visibleRun(byId.get(run.id), run);
+      byId.set(run.id, selected);
+      if (bindings && selected === run && active(run)) this.questionBindings.set(run, { saved: origin.workflow.nodes, live: bindings.nodes });
+    }
     const runs = orderTeamworkRuns([...byId.values()], undefined, workflow.id).slice(0, 20);
     return { workflow: { ...origin.workflow, latestRun: runs[0] }, runs };
+  }
+
+  // Resolve cards only for this exact observed snapshot. Never save the
+  // coordinator's hidden configuration or override subsequent editor changes.
+  questionNodes(nodes: TeamworkNode[], run?: TeamworkRun): TeamworkNode[] {
+    const bound = run && this.questionBindings.get(run);
+    if (!bound) return nodes;
+    return nodes.map(node => {
+      if (node.kind !== "bot" || !run?.nodeStates[node.id]?.pendingApproval) return node;
+      const original = bound.saved.find(item => item.id === node.id);
+      if (!original || original.conversationId !== node.conversationId) return node;
+      const match = bound.live.find(item => item.id === node.id && item.kind === node.kind &&
+        item.botId === node.botId && item.hostPublicKey === node.hostPublicKey);
+      return match?.conversationId ? { ...node, conversationId: match.conversationId, conversationTitle: match.conversationTitle } : node;
+    });
+  }
+
+  /** Resume tracking on a fresh App without opening an editor. Never modify
+   * bindings or initiate a cancellation from a background list read. */
+  async reconcileListedRun(target: TeamworkStorageTarget, workflow: TeamworkWorkflow, current: () => boolean) {
+    const prior = workflow.latestRun;
+    if (!prior || !active(prior) || !isParticipantRun(prior) || !current()) return;
+    const route = participantRoute(workflow, target, this.getHosts());
+    if (!route || route.originKey === route.coordinatorKey) return;
+    const origin = onlineTeamworkConnection(target);
+    if (!origin) return;
+    const key = JSON.stringify([origin.sessionEpoch, target.key, route.coordinatorScope, workflow.id, prior.id, prior.cancellationAttempt]);
+    const reading = this.listedReads.get(key);
+    if (reading) return reading;
+    const result = this.syncListedRun(target, route, prior, current).finally(() => this.listedReads.delete(key));
+    this.listedReads.set(key, result);
+    return result;
+  }
+
+  private async syncListedRun(target: TeamworkStorageTarget, route: ParticipantRoute, prior: TeamworkRun, current: () => boolean) {
+    const detail = await readParticipantDetail(route, target, this.getHosts);
+    const run = detail?.runs.find(item => sameAttempt(prior, item));
+    if (!run || !current() || visibleRun(prior, run) !== run || sameSnapshot(prior, run)) return;
+    const receipt = await mirrorTeamworkRun(run, target);
+    if (receipt && sameAttempt(receipt, prior) && current() && ownsParticipantRoute(route, this.getHosts())) {
+      this.record(target, route, receipt);
+    }
   }
 
   read(target: TeamworkStorageTarget, workflow: TeamworkWorkflow): Promise<TeamworkDetail | undefined> {

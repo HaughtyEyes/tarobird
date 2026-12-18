@@ -196,10 +196,32 @@ function textReplyQuery(connection: HubConnection): string {
 // The sidebar and desktop reminder observer may read the same owner-scoped
 // list at once. Share only in-flight requests from the same authenticated session.
 type TeamworkListResponse = { items: unknown[] };
-type ListRequest = { scope: string; epoch: number; result: Promise<TeamworkListResponse> };
+type ListRequest = { invalidated?: boolean; scope: string; epoch: number; result: Promise<TeamworkListResponse> };
 const workflowListRequests = new WeakMap<HubConnection, ListRequest>();
 // Compact rows must never satisfy an editor, cache or notification request.
 const summaryRequests = new WeakMap<HubConnection, ListRequest>();
+
+// Break both projections of this session before publishing a saved edit.
+// A slower reader must not restore pre-edit rows in the persistent cache.
+function invalidateWorkflowLists(connection: HubConnection) {
+  for (const requests of [summaryRequests, workflowListRequests]) {
+    const request = requests.get(connection);
+    if (request) request.invalidated = true;
+    requests.delete(connection);
+  }
+}
+
+async function writeWorkflow(connection: HubConnection, path: string, request: RequestInit) {
+  try {
+    const result = await connection.http(path, request);
+    invalidateWorkflowLists(connection);
+    return result;
+  } catch (error) {
+    // A conflict is evidence that another editor changed this list.
+    if (error instanceof HubHttpError && error.status === 409) invalidateWorkflowLists(connection);
+    throw error;
+  }
+}
 
 function requestTeamworkWorkflowList(connection: HubConnection, scope: string, summary = false): Promise<TeamworkListResponse> {
   const requests = summary ? summaryRequests : workflowListRequests;
@@ -208,12 +230,17 @@ function requestTeamworkWorkflowList(connection: HubConnection, scope: string, s
   if (existing?.scope === scope && existing.epoch === epoch) return existing.result;
   let query = textReplyQuery(connection);
   if (summary) query += query ? "&summary=1" : "?summary=1";
-  const result = connection.http<TeamworkListResponse>(
+  const result: Promise<TeamworkListResponse> = connection.http<TeamworkListResponse>(
     `/api/teamworks${query}`, { signal: AbortSignal.timeout(8_000) },
-  ).finally(() => {
+  ).then(response => {
+    if (!request.invalidated) return response;
+    if (connection.sessionEpoch !== epoch) throw new HubHttpError(409, "device_action_cancelled");
+    return requestTeamworkWorkflowList(connection, scope, summary);
+  }).finally(() => {
     if (requests.get(connection)?.result === result) requests.delete(connection);
   });
-  requests.set(connection, { scope, epoch, result });
+  const request: ListRequest = { scope, epoch, result };
+  requests.set(connection, request);
   return result;
 }
 
@@ -305,6 +332,7 @@ export async function createTeamworkWorkflow(
       }),
     );
     requireScope(target);
+    invalidateWorkflowLists(connection);
     const local = readLocalWorkflows(scope).filter(item => item.id !== created.id);
     writeLocalWorkflows(scope, [created, ...local], true);
     notifyTeamworksChanged();
@@ -384,7 +412,7 @@ export async function updateTeamworkWorkflow(
   const connection = writableHub(target);
   if (connection) {
     const updated = teamworkWorkflowSchema.parse(
-      await connection.http(`/api/teamworks/${id}${textReplyQuery(connection)}`, {
+      await writeWorkflow(connection, `/api/teamworks/${id}${textReplyQuery(connection)}`, {
         method: "PUT",
         body: JSON.stringify({ revision, config }),
       }),
@@ -433,10 +461,11 @@ export async function deleteTeamworkWorkflow(
   const scope = requireScope(target);
   const connection = writableHub(target);
   if (connection) {
-    await connection.http(`/api/teamworks/${id}`, {
+    await writeWorkflow(connection, `/api/teamworks/${id}`, {
       method: "DELETE",
       body: JSON.stringify({ revision }),
     });
+    requireScope(target);
   }
   const all = readLocalWorkflows(scope);
   const existing = all.find(item => item.id === id);

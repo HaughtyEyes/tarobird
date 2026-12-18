@@ -120,6 +120,14 @@ class TeamworkRuntimeManager {
     return this.participants.observe(target, workflow);
   }
 
+  questionNodes(nodes: TeamworkWorkflow["nodes"], run?: TeamworkRun) {
+    return this.participants.questionNodes(nodes, run);
+  }
+
+  reconcileListedRun(target: TeamworkStorageTarget, workflow: TeamworkWorkflow, current: () => boolean) {
+    return this.participants.reconcileListedRun(target, workflow, current);
+  }
+
   watchParticipantRuns(): () => void {
     return this.participants.watch();
   }

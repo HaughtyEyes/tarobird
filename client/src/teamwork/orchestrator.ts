@@ -26,7 +26,8 @@ import {
   type TeamworkWorkflowConfig,
   settleStoppedTeamworkRun,
 } from "../../../src/client-protocol/teamwork.js";
-import { transientUploadError } from "../http-error.js";
+import { refusedBeforeRouting, WithdrawnInput } from "./dispatch-result.js";
+import { HubHttpError, transientUploadError } from "../http-error.js";
 import { TeamworkReplyInactivity, teamworkReplyContent } from "../../../src/client-protocol/teamwork-progress.js";
 import { isSideEffectConfirmationCard, resolveAutonomousAskUserQuestion, teamworkTextQuestionExcerpt } from "../../../src/client-protocol/teamwork-question.js";
 import { teamworkFinalReply, teamworkReplyFailed, teamworkReplyText } from "../../../src/client-protocol/teamwork-reply.js";
@@ -35,8 +36,8 @@ import { anySignal, timeoutSignal } from "../abort-signals.js";
 import type { HubConnection } from "../connection.js";
 import { networkCanonical } from "../../../src/client-protocol/private-network.js";
 import type { SignedBotPassport } from "../../../src/client-protocol/bot-messages.js";
-import { teamworkParticipantId } from "../../../src/client-protocol/teamwork-participant.js";
-import { TEAMWORK_HANDOFF_ATTACHMENT_LIMIT, teamworkTransferBatches, type TeamworkHandoffIntent } from "../../../src/client-protocol/teamwork-handoff.js";
+import { TEAMWORK_RECONCILE_CAPABILITY, teamworkParticipantId } from "../../../src/client-protocol/teamwork-participant.js";
+import { TEAMWORK_LARGE_HANDOFF_CAPABILITY, TEAMWORK_HANDOFF_ATTACHMENT_LIMIT, teamworkTransferBatches, type TeamworkHandoffIntent } from "../../../src/client-protocol/teamwork-handoff.js";
 import { TEAMWORK_BACKGROUND_CAPABILITY } from "../../../src/client-protocol/teamwork-turn.js";
 import { t } from "../i18n.js";
 import { uploadFile } from "../files.js";
@@ -825,13 +826,39 @@ export class TeamworkOrchestrator {
     const teamworkWork = conn.state.hostCapabilities?.includes(TEAMWORK_STOP_CAPABILITY) ? work : undefined;
     const postDispatch = async (route: string, body: unknown) => {
       signal.throwIfAborted();
+      const supportsResolution = conn.state.hostCapabilities?.includes(TEAMWORK_RECONCILE_CAPABILITY);
       try {
         await conn.http(route, { method: "POST", signal, body: JSON.stringify(body) });
       } catch (error) {
         signal.throwIfAborted();
-        if (!beforeDispatch || !transientUploadError(error)) throw error;
-        // A lost HTTP receipt can follow an accepted turn. Let the reply
-        // waiter reconcile this same input without sending the POST again.
+        if (!beforeDispatch || refusedBeforeRouting(error) || !transientUploadError(error)) throw error;
+        // Never repeat the dispatch. Only release its reservation if the
+        // same Host atomically refuses any late delivery of this exact ID.
+        for (let attempt = 0; supportsResolution && attempt < 2; attempt++) {
+          // Recheck ownership and wait out a disconnect, just like the
+          // original request. Only the idempotent receipt check may retry.
+          await beforeDispatch();
+          if (!conn.state.hostCapabilities?.includes(TEAMWORK_RECONCILE_CAPABILITY)) break;
+          const epoch = conn.sessionEpoch;
+          const request = queueRequest([signal], 6_000);
+          try {
+            const result = await request.wait(conn.http<{ received?: unknown }>("/api/teamworks/resolve-input", {
+              method: "POST", signal: request.signal,
+              body: JSON.stringify({ conversationId: intent.conversationId, clientMsgId: intent.clientMsgId }),
+            }));
+            signal.throwIfAborted();
+            if (conn.sessionEpoch !== epoch) continue;
+            if (result?.received === false) throw new WithdrawnInput(error);
+            break;
+          } catch (checkError) {
+            signal.throwIfAborted();
+            if (checkError instanceof WithdrawnInput) throw checkError;
+            if (!transientUploadError(checkError)) break;
+          } finally {
+            request.dispose();
+          }
+        }
+        // The reply waiter handles positive or still-ambiguous receipts.
       }
     };
     signal.throwIfAborted();
@@ -912,6 +939,28 @@ export class TeamworkOrchestrator {
     );
     const conn = host.connection!;
     const clientMsgId = teamworkInputClientMsgId(input.node, conversationId);
+    const count = remoteNodes.length && !conn.state.hostCapabilities?.includes(TEAMWORK_LARGE_HANDOFF_CAPABILITY)
+      ? uniqueArtifacts(input.upstreamArtifacts ?? []).size : 0;
+    if (count > LEGACY_PARTICIPANT_FILE_LIMIT && count <= TEAMWORK_HANDOFF_ATTACHMENT_LIMIT) {
+      // Receipt-only lookup shipped with larger signed manifests. Older Hosts
+      // reject this query. Check before copying files or reserving a turn.
+      const params = new URLSearchParams({ conversationId, botId: input.node.botId, clientMsgId, receiptOnly: "1" });
+      const check = queueRequest([input.signal], 6_000);
+      try {
+        const result = await check.wait(conn.http<{ received?: unknown }>(
+          `/api/teamworks/input-status?${params}`, { signal: check.signal }));
+        if (result.received !== false) throw new Error("teamwork_retry_conflict");
+      } catch (error) {
+        input.signal.throwIfAborted();
+        if (!(error instanceof HubHttpError && ((error.status === 400 && error.code === "invalid_request") ||
+            (error.status === 404 && ["not_found", "teamwork_not_found"].includes(error.code))))) throw error;
+        const current = input.run.nodeStates[input.node.id]!;
+        input.run.nodeStates[input.node.id] = { ...current, startedAt: undefined };
+        throw new Error(t("目标主机最多接收 {0} 个附件，请升级目标主机后重试。", LEGACY_PARTICIPANT_FILE_LIMIT));
+      } finally {
+        check.dispose();
+      }
+    }
     const attachments = await this.prepareTargetAttachments(
       input.upstreamArtifacts ?? [],
       host,
@@ -928,8 +977,18 @@ export class TeamworkOrchestrator {
     const dispatchEpoch = conn.sessionEpoch;
     input.run.nodeStates[input.node.id] = { ...input.run.nodeStates[input.node.id]!, lastInputClientMsgId: clientMsgId, lastInputMessageId: undefined };
     input.callbacks.onRunUpdate({ ...input.run, nodeStates: { ...input.run.nodeStates } });
-    const hostWaitsForBackground = await this.sendNodeInput(input.node, upstreamNodes, input.callbacks.getHosts(),
-      { clientMsgId, conversationId, text: input.prompt(), attachments }, input.signal, true, work, beforeDispatch);
+    let hostWaitsForBackground: boolean;
+    try {
+      hostWaitsForBackground = await this.sendNodeInput(input.node, upstreamNodes, input.callbacks.getHosts(),
+        { clientMsgId, conversationId, text: input.prompt(), attachments }, input.signal, true, work, beforeDispatch);
+    } catch (error) {
+      const current = input.run.nodeStates[input.node.id];
+      if (refusedBeforeRouting(error) && current?.lastInputClientMsgId === clientMsgId && !current.lastInputMessageId) {
+        // Even legacy snapshots without a sequence must not imply a started turn.
+        input.run.nodeStates[input.node.id] = { ...current, lastInputClientMsgId: undefined, startedAt: undefined };
+      }
+      throw error;
+    }
     input.signal.throwIfAborted();
 
     const observedConfirmations = new Set<string>();

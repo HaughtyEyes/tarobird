@@ -10,6 +10,7 @@ import { HubHttpError } from "../http-error.js";
 import { getLocale, t } from "../i18n.js";
 import { isActiveTeamworkRun, latestTeamworkRun, pendingTeamworkApproval } from "./run-attention.js";
 import { teamworkRuntime } from "./runtime-manager.js";
+import { isParticipantRun } from "./participant.js";
 import { rememberReminders, sidebarReminders } from "./sidebar-reminders.js";
 import {
   listTeamworkWorkflows, readAuthoritativeTeamworkWorkflows, subscribeTeamworksChanged, teamworkStorageTarget,
@@ -232,6 +233,13 @@ export function watchTeamworkNotifications(getHosts: () => readonly ConnectedHos
         : await listTeamworkWorkflows(source.target);
       if (!workflows || !stillCurrent()) return;
       state.available = true;
+      // Seed the tracker with the saved state before a live update arrives.
+      // One unreachable coordinator must not delay other workflows' notices.
+      for (const workflow of workflows) {
+        if (isActiveTeamworkRun(workflow.latestRun) && isParticipantRun(workflow.latestRun)) {
+          void teamworkRuntime.reconcileListedRun(source.target, workflow, stillCurrent).catch(() => undefined);
+        }
+      }
       const events = state.tracker.observe(workflows, workflowId => teamworkRuntime.getRun(source.target, workflowId));
       // Start the clock even when another Host is selected or the sidebar is hidden.
       for (const workflow of new Set(events.map(event => event.workflow))) {

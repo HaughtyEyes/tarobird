@@ -1,5 +1,6 @@
 import {
   TEAMWORK_CONTINUE_CAPABILITY,
+  TEAMWORK_RECONCILE_CAPABILITY,
   TEAMWORK_PARTICIPANT_CAPABILITY,
   teamworkCoordinator,
   teamworkParticipantId,
@@ -120,6 +121,16 @@ export async function prepareParticipantRun(
   }));
   const failure = results.find(result => result.status === "rejected");
   if (failure) throw failure.reason;
+}
+
+export async function withdrawUnacceptedStart(
+  route: ParticipantRoute, origin: TeamworkStorageTarget, getHosts: GetHosts, body: TeamworkParticipantRequest,
+): Promise<boolean> {
+  const connection = liveParticipantOwner(route.coordinatorKey, getHosts(), route.coordinatorScope);
+  if (!connection.state.hostCapabilities?.includes(TEAMWORK_RECONCILE_CAPABILITY)) return false;
+  const result = await participantRequest(route, origin, getHosts, route.coordinatorKey,
+    route.coordinatorScope, ROUTE + "/resolve-start", body);
+  return !!result && typeof result === "object" && "withdrawn" in result && result.withdrawn === true;
 }
 
 export async function startParticipantRun(

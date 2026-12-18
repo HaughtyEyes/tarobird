@@ -1940,7 +1940,8 @@ export function TeamworkWorkspace({
   const waitingNodes = useMemo(
     () => {
       if (phoneView && !phoneReady) return [];
-      const items = extractWaitingTeamworkNodes(displayNodes, activeRun, hosts);
+      const nodes = phoneView ? teamworkRuntime.questionNodes(displayNodes, activeRun) : displayNodes;
+      const items = extractWaitingTeamworkNodes(nodes, activeRun, hosts);
       if (!phoneView) return items;
       return items.filter(({ host, node }) => host?.host.publicKey === node.hostPublicKey &&
         host.connection?.identity.hubPublicKey === node.hostPublicKey && !host.blocked);

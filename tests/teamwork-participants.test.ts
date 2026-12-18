@@ -408,3 +408,16 @@ it.each([false, true])("retries a legacy 23-file failure through the signed App 
     orchestrator.stop();
   }
 }, 35_000);
+
+it("resolves unacknowledged starts without cancelling admitted work or reopening sealed plans", async () => {
+  const { a, b, act, request, lookup } = await setup();
+  await expect(act(a, "resolve-start")).resolves.toEqual({ withdrawn: true });
+  await expect(act(a, "start")).rejects.toThrow("teamwork_consent_expired");
+  await expect(act(a, "resolve-start", { ...request, goal: "Different" })).rejects.toThrow("teamwork_request_conflict");
+  const next = { ...request, runId: "twp_" + randomBytes(16).toString("hex") };
+  await act(b, "prepare", next);
+  await expect(act(a, "start", next)).resolves.toMatchObject({ id: next.runId });
+  await expect(act(a, "resolve-start", next)).resolves.toEqual({ withdrawn: false });
+  await expect(act(a, "start", next)).resolves.toMatchObject({ id: next.runId });
+  await act(a, "stop", { ...lookup, runId: next.runId, input: { cancellationReceipt: true } });
+});

@@ -1,3 +1,4 @@
+import { HubHttpError } from "../src/http-error.js";
 import { bindEngineTask } from "../../src/runtime/task-input.js";
 import type { EngineTask } from "../../src/client-protocol/engine-tasks.js";
 import "fake-indexeddb/auto";
@@ -174,7 +175,7 @@ it.each(["revoked", "replaced", "closed", "membership removed", "different accou
   },
 );
 
-it.each(["uninterrupted", "short reconnect", "online stop", "explicit stop", "offline stop reconnect", "sustained outage", "lost dispatch response"] as const)(
+it.each(["uninterrupted", "short reconnect", "online stop", "explicit stop", "offline stop reconnect", "sustained outage", "lost dispatch response", "lost dispatch and receipt responses"] as const)(
   "settles an already accepted Teamwork turn correctly after %s",
   async scenario => {
     browserStorage();
@@ -193,12 +194,14 @@ it.each(["uninterrupted", "short reconnect", "online stop", "explicit stop", "of
     try {
       const botId = "fixture_worker";
       const secret = randomBytes(32).toString("base64url");
-      await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES(?,?,?)", [botId, "Worker", hashSecret(secret)]);
+      const lostCheck = scenario === "lost dispatch and receipt responses";
+      const engine = lostCheck ? "antigravity" : "codex";
+      await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine) VALUES(?,?,?,?)", [botId, "Worker", hashSecret(secret), engine]);
       const author = await hub.store.createConversation("owner", [botId], "Author", "fixture_author");
       const reader = await hub.store.createConversation("owner", [botId], "Reader", "fixture_reader");
       const stateDir = path.join(state, "worker");
       await mkdir(stateDir);
-      await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ engine: "codex", locale: "en" }));
+      await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ engine, locale: "en" }));
       let ownedBy: string | undefined;
       let ownedTaskStatus: EngineTask["status"] = "running";
       const background: EngineTask = { id: "owned_job", label: "Owned job", kind: "subagent", mode: "background", status: "running", canStop: true, updatedAt: Date.now() };
@@ -217,7 +220,7 @@ it.each(["uninterrupted", "short reconnect", "online stop", "explicit stop", "of
         }
         return { text: "Reader result" };
       });
-      gateway = await attachGateway({ botId, secret, stateDir, engine: "codex",
+      gateway = await attachGateway({ botId, secret, stateDir, engine,
         url: hub.instanceUrl.replace("http", "ws") + "/instance",
         runtime: createCoreServiceRuntime(), bridge: { handleAuthorizedMessage: work,
           ...(scenario === "online stop" ? {
@@ -253,12 +256,17 @@ it.each(["uninterrupted", "short reconnect", "online stop", "explicit stop", "of
         edges: [{ id: "handoff", fromNodeId: "author", toNodeId: "reader", relation: "broadcast",
           mergePolicy: "all", maxRounds: 2, payloadMode: "full_reply", taskPrompt: "", curveStyle: "auto" }],
       }, target);
-      const lostResponse = scenario === "lost dispatch response";
+      const lostResponse = scenario === "lost dispatch response" || lostCheck;
+      const resolved: string[] = [];
       const http = conn.http.bind(conn);
       const dispatch = vi.spyOn(conn, "http").mockImplementation(async (path, options) => {
         const result = await http(path, options);
+        if (lostCheck && path === "/api/teamworks/resolve-input") {
+          resolved.push(JSON.parse(String(options?.body)).clientMsgId);
+          if (resolved.length === 1) throw new TypeError("fixture lost the receipt check");
+        }
         if (lostResponse && path === "/api/teamworks/dispatch" && JSON.parse(String(options?.body)).conversationId === author.id) {
-          route.cut();
+          if (!lostCheck) route.cut();
           throw new TypeError("fixture lost the dispatch response");
         }
         return result;
@@ -272,7 +280,7 @@ it.each(["uninterrupted", "short reconnect", "online stop", "explicit stop", "of
       expect(teamworkRuntime.getRun(target, workflow.id)?.nodeStates.author?.lastInputClientMsgId).toBe(accepted!.clientMsgId);
 
       const onlineStop = scenario === "online stop";
-      const disconnected = scenario !== "uninterrupted" && !onlineStop;
+      const disconnected = scenario !== "uninterrupted" && !onlineStop && !lostCheck;
       const replayStop = scenario === "offline stop reconnect";
       const stopping = scenario === "explicit stop" || replayStop;
       const longOutage = scenario === "sustained outage";
@@ -379,6 +387,7 @@ it.each(["uninterrupted", "short reconnect", "online stop", "explicit stop", "of
       expect(replyIds).toHaveLength(1);
       expect(readerInputs).toHaveLength(1);
       expect(result.edgeStates.handoff?.transfers).toBe(1);
+      if (lostCheck) expect(resolved).toEqual([accepted!.clientMsgId, accepted!.clientMsgId]);
       expect(dispatch.mock.calls.filter(([path]) => path === "/api/teamworks/dispatch")).toHaveLength(2);
       expect(blocksText(readerInputs[0]!.blocks)).toContain("Original author result");
       expect(work.mock.calls.map(([entry]) => entry.conversationKey)).toEqual([
@@ -395,3 +404,55 @@ it.each(["uninterrupted", "short reconnect", "online stop", "explicit stop", "of
     }
   }, 35_000,
 );
+
+it.each([["turn", false], ["answer", false], ["turn", true], ["answer", true]] as const)(
+  "keeps refused %s retryable without auto-resend (lost receipt: %s)", async (which, lost) => {
+  vi.useFakeTimers();
+  const f = legacyHost("one", "online");
+  const engine = new TeamworkOrchestrator();
+  const workflow = teamworkWorkflowConfigSchema.parse({ name: "Example", nodes: [f.node], edges: [], questionPolicy: "pause_branch" });
+  const callbacks = { getHosts: () => [f.host], onNodeConversationBound: vi.fn(), onRunUpdate: vi.fn(), canPauseForTextReply: () => true };
+  let count = 0;
+  let checkedId: string | undefined;
+  const http = vi.fn(async (_path: string, init: RequestInit) => {
+    if (_path === "/api/teamworks/resolve-input") {
+      if (!checkedId) {
+        checkedId = JSON.parse(String(init.body)).clientMsgId;
+        throw new TypeError("dropped first receipt check");
+      }
+      expect(JSON.parse(String(init.body)).clientMsgId).toBe(checkedId);
+      return { received: false };
+    }
+    count++;
+    if (count === (which === "turn" ? 1 : 2)) throw lost ? new HubHttpError(502, "bad_gateway") : new HubHttpError(503, "hub_stopping");
+    await f.connection.send(JSON.parse(String(init.body)));
+  });
+  Object.assign(f.state, { hostCapabilities: ["teamwork.background.v1", "teamwork.reconcile.v1"] });
+  Object.assign(f.connection, { http });
+  const done = engine.start({ workflowId: "example", workflow, goal: "test", callbacks });
+  await vi.advanceTimersByTimeAsync(500);
+  if (which === "turn") {
+    const run = await done;
+    expect(run.status).toBe("failed");
+    expect(run.nodeStates.one!.lastInputClientMsgId).toBeUndefined();
+    expect(f.messages).toHaveLength(0);
+    const retry = engine.retryNode({ workflow, run, nodeId: "one", callbacks });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.messages).toHaveLength(1);
+    f.reply("Done", f.messages[0]!.id);
+    await vi.advanceTimersByTimeAsync(3000);
+    await retry;
+    expect(count).toBe(2);
+  } else {
+    f.reply("草稿已经填好。发之前要你确认。回我一个「发」我就点 Post。", f.messages[0]!.id);
+    await vi.advanceTimersByTimeAsync(4000);
+    const answer = { messageId: f.messages[1]!.id, text: "发" };
+    await expect(engine.answerTextQuestion("one", answer)).rejects.toThrow(lost ? "bad_gateway" : "hub_stopping");
+    expect(engine.currentRun?.nodeStates.one?.pendingApproval?.messageId).toBe(answer.messageId);
+    expect(count).toBe(2);
+    await engine.answerTextQuestion("one", answer);
+    expect(count).toBe(3);
+    engine.stop();
+    await done;
+  }
+});
