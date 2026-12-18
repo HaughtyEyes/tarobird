@@ -1,7 +1,7 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { clearDiscoveryCaches, scanExecutableCandidates, type CommandRunner } from "../src/host-cli/engine-discovery.js";
 import { HubEngineSettings } from "../src/hub/engine-settings.js";
 import { engineDiscoveryCacheFile, catalogHostEnvironment, hostEngineEnvironment, readHostEngineSettings } from "../src/runtime/host-engine-settings.js";
@@ -95,15 +95,10 @@ it.runIf(process.platform !== "win32")("yields inside one long PATH and aborts c
   const live = { paths: { codex: path.join(env.PATH!, "codex") } };
   const expected = hostEngineEnvironment(state, base, settings, { liveDiscovery: live });
   const controller = new AbortController();
-  let now = 0;
-  // Advance just the scan clock. No slow mounts or timing assertions needed.
-  const clock = vi.spyOn(performance, "now").mockImplementation(() => now += 20);
-  try {
-    const scan = scanExecutableCandidates("codex", paths.map(dir => ({ dir, rule: "path" })), base, process.platform);
-    expect(scan.next().done).toBe(false);
-    const read = catalogHostEnvironment(state, base, settings, live, controller.signal);
-    controller.abort();
-    await expect(read).rejects.toThrow("engine_discovery_aborted");
-  } finally { clock.mockRestore(); }
+  const scan = scanExecutableCandidates("codex", paths.map(dir => ({ dir, rule: "path" })), base, process.platform);
+  expect(scan.next()).toMatchObject({ done: false, value: { file: path.join(paths[0], "codex") } });
+  const read = catalogHostEnvironment(state, base, settings, live, controller.signal);
+  controller.abort();
+  await expect(read).rejects.toThrow("engine_discovery_aborted");
   await expect(catalogHostEnvironment(state, base, settings, live, new AbortController().signal)).resolves.toEqual(expected);
 });

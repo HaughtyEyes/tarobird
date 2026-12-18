@@ -1,4 +1,6 @@
-import { accessSync, closeSync, constants, lstatSync, openSync, readFileSync, readdirSync, readlinkSync, readSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
+import { DiscoveryAbortedError, finishScan, inspectExecutable, type ExecutableScan } from "../runtime/executable-scan.js";
+import { accessSync, closeSync, constants, openSync, readFileSync, readdirSync, readSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnEngine } from "../runtime/engine-process.js";
@@ -39,9 +41,7 @@ export type CommandRunner = (
 ) => Promise<{ stdout: string; stderr: string }>;
 
 /** Thrown when an owner's close aborts discovery: the result must not be cached or used. */
-export class DiscoveryAbortedError extends Error {
-  constructor() { super("engine_discovery_aborted"); this.name = "DiscoveryAbortedError"; }
-}
+export { DiscoveryAbortedError };
 const throwIfAborted = (signal: AbortSignal | undefined) => { if (signal?.aborted) throw new DiscoveryAbortedError(); };
 
 export const SHELL_ENV_PROBE_FLAG = "TAROBIRD_SHELL_ENV_PROBE";
@@ -543,17 +543,16 @@ export async function probeLoginShellEnvironment(options: {
   }
 }
 
-function findCommandInDirs(command: string, dirs: readonly string[], platform: NodeJS.Platform): string | undefined {
+async function findCommandInDirs(command: string, dirs: readonly string[], platform: NodeJS.Platform, signal?: AbortSignal): Promise<string | undefined> {
   const windows = platform === "win32";
   const p = windows ? path.win32 : path.posix;
   const exts = windows ? [".exe", ".cmd", ".bat"] : [""];
   for (const dir of dirs) {
     for (const ext of exts) {
-      const candidate = p.join(dir, command + ext);
-      try {
-        accessSync(candidate, windows ? constants.F_OK : constants.X_OK);
-        if (statSync(candidate).isFile()) return candidate;
-      } catch { /* continue */ }
+      // Settle this lookup without racing any already running package managers.
+      if (signal?.aborted) return undefined;
+      const file = p.join(dir, command + ext);
+      if (await inspectExecutable({ file, platform }) === "ok") return file;
     }
   }
   return undefined;
@@ -579,8 +578,8 @@ export async function probePackageManagerBinDirectories(options: {
   const env = options.env ?? process.env;
   const runner = options.runner ?? defaultRunner;
   const timeout = options.timeoutMs ?? 2500;
-  const existsCheck = options.existsCheck ?? directoryExists;
-  const findTool = options.findTool ?? ((name: string) => findCommandInDirs(name, options.searchDirs, platform));
+  const existsCheck = options.existsCheck ?? ((dir: string) => stat(dir).then(info => info.isDirectory(), () => false));
+  const findTool = options.findTool ?? ((name: string) => findCommandInDirs(name, options.searchDirs, platform, options.signal));
 
   const queries: Array<{ tool: string; args: string[]; transform: (out: string) => string | undefined }> = [
     {
@@ -619,12 +618,12 @@ export async function probePackageManagerBinDirectories(options: {
   ];
 
   const found = await Promise.all(queries.map(async (q) => {
-    const exe = findTool(q.tool);
-    if (!exe) return undefined;
+    const exe = await findTool(q.tool);
+    if (!exe || options.signal?.aborted) return undefined;
     try {
       const { stdout } = await runner(exe, q.args, { timeout, env, windowsHide: true, signal: options.signal });
       const dir = q.transform(stdout);
-      if (dir && !/[\x00-\x1f\x7f]/.test(dir) && existsCheck(dir)) return dir;
+      if (dir && !/[\x00-\x1f\x7f]/.test(dir) && !options.signal?.aborted && await existsCheck(dir)) return dir;
     } catch { /* ignore unavailable/timed-out package manager */ }
     return undefined;
   }));
@@ -670,21 +669,15 @@ export function diagnoseExecutableCandidates(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): { executable: string | null; rule: DiscoveryRule | null; danglingLinks: DanglingLinkInfo[] } {
-  const scan = scanExecutableCandidates(command, taggedDirs, env, platform);
-  for (;;) {
-    const step = scan.next();
-    if (step.done) return step.value;
-  }
+  return finishScan(scanExecutableCandidates(command, taggedDirs, env, platform));
 }
 
-/** Keep diagnostics and PATH order identical for sync callers and cooperative
- * discovery. Even one engine can span hundreds of mounted directories. */
 export function* scanExecutableCandidates(
   command: string,
   taggedDirs: readonly TaggedDirectory[],
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
-): Generator<void, ReturnType<typeof diagnoseExecutableCandidates>> {
+): ExecutableScan<ReturnType<typeof diagnoseExecutableCandidates>> {
   const windows = platform === "win32";
   const p = windows ? path.win32 : path.posix;
   const name = command.trim().replace(/^"(.*)"$/, "$1");
@@ -693,56 +686,23 @@ export function* scanExecutableCandidates(
   const pathext = lookupEnvCaseInsensitive(env, "PATHEXT", platform) ?? ".COM;.EXE;.BAT;.CMD";
   const extensions = windows && !p.extname(name) ? pathext.split(";").filter(ext => /^\.[a-z0-9]+$/i.test(ext)) : [""];
 
-  const checkFile = (file: string): "ok" | { dangling: string } | "missing" => {
-    try {
-      accessSync(file, windows ? constants.F_OK : constants.X_OK);
-      if (statSync(file).isFile()) return "ok";
-      return "missing";
-    } catch {
-      try {
-        const link = lstatSync(file);
-        if (link.isSymbolicLink()) {
-          try {
-            statSync(file);
-            // Target exists on disk (e.g. non-executable file with EACCES); not a dangling symlink.
-            return "missing";
-          } catch (statError) {
-            const code = (statError as NodeJS.ErrnoException).code;
-            if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") {
-              const rawTarget = readlinkSync(file);
-              const resolvedTarget = p.isAbsolute(rawTarget) ? rawTarget : p.resolve(p.dirname(file), rawTarget);
-              return { dangling: resolvedTarget };
-            }
-            return "missing";
-          }
-        }
-      } catch { /* truly missing */ }
-      return "missing";
-    }
-  };
-
   const danglingLinks: DanglingLinkInfo[] = [];
   if (p.isAbsolute(name)) {
     for (const ext of extensions) {
       const candidate = name + ext;
-      const status = checkFile(candidate);
+      const status = yield { file: candidate, platform, diagnose: true };
       if (status === "ok") return { executable: candidate, rule: null, danglingLinks };
       if (typeof status === "object") danglingLinks.push({ linkPath: candidate, targetPath: status.dangling });
     }
     return { executable: null, rule: null, danglingLinks };
   }
 
-  let deadline = performance.now() + 12;
   for (const { dir, rule } of taggedDirs) {
     for (const ext of extensions) {
       const candidate = p.join(dir, name + ext);
-      const status = checkFile(candidate);
+      const status = yield { file: candidate, platform, diagnose: true };
       if (status === "ok") return { executable: candidate, rule, danglingLinks };
       if (typeof status === "object") danglingLinks.push({ linkPath: candidate, targetPath: status.dangling });
-      if (performance.now() >= deadline) {
-        yield;
-        deadline = performance.now() + 12;
-      }
     }
   }
   return { executable: null, rule: null, danglingLinks };

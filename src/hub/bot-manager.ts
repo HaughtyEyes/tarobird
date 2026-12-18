@@ -228,9 +228,9 @@ export class BotManager {
   private agyAcp?: { executable: string; at: number; supported: Promise<boolean> };
   /** Whether a Bot created now runs Antigravity through `agy acp`: the installed CLI must be new enough.
    * Read at most once a minute; the catalog asks every time the creation dialog opens. */
-  private antigravityAcp(env = this.env): Promise<boolean> {
-    const resolved = resolveEngineExecutable(this.engineBinaries(env).antigravity, env), now = Date.now();
-    if (!resolved) return Promise.resolve(false);
+  private async antigravityAcp(env = this.env): Promise<boolean> {
+    const resolved = await findCatalogExecutable(this.engineBinaries(env).antigravity, env), now = Date.now();
+    if (!resolved) return false;
     if (this.agyAcp?.executable !== resolved || now - this.agyAcp.at >= 60_000) this.agyAcp = { executable: resolved, at: now, supported: antigravitySupportsAcp(resolved, env) };
     return this.agyAcp.supported;
   }
@@ -251,7 +251,7 @@ export class BotManager {
 
   private async readEngineCatalog(id: Exclude<InstanceEngine, "custom-acp">, workspace: string | undefined, request: ModelCatalogRequest, env: NodeJS.ProcessEnv, executable: string, found?: boolean): Promise<EngineRead> {
     const support = enginePlatformSupport(id);
-    const available = support.supported && (found ?? !!resolveEngineExecutable(executable, env));
+    const available = support.supported && (found ?? !!(await findCatalogExecutable(executable, env)));
     const placeholder: Pick<ModelCatalogRead, "choices"> = { choices: [{ id: "", efforts: [""] }] }, now = Date.now();
     if (!support.supported) return { ...this.engineEntry(id, false, placeholder, undefined, true), readAt: now };
     if ((id === "pi" || id === "omp" || id === "opencode") && workspace && !(path.isAbsolute(workspace) && await stat(workspace).then(s => s.isDirectory(), () => false))) return { ...this.engineEntry(id, available, { ...placeholder, status: "unavailable" }), readAt: now };
@@ -315,7 +315,7 @@ export class BotManager {
     const catalog: BotCatalog = {
       engines,
       deepseekConfigSource,
-      ...(options.includeCustomAgents ? { customAgents: this.customAgents.list(undefined, env).agents } : {}),
+      ...(options.includeCustomAgents ? { customAgents: await this.customAgents.catalog(env) } : {}),
     };
     if (options.includeWorkspaceMetadata) {
       const managed = await this.store.db.serial(() => this.store.db.all<{ bot_id: string }>(

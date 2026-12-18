@@ -12,7 +12,7 @@ import {
   type CustomAgentsState,
 } from "../client-protocol/custom-agents.js";
 import { withFileMutex } from "../state/file-mutex.js";
-import { resolveEngineExecutable } from "../runtime/engine-process.js";
+import { findCatalogExecutable, resolveEngineExecutable } from "../runtime/engine-process.js";
 import {
   CustomAgentsReadError,
   customAgentsFile,
@@ -84,8 +84,7 @@ export class HubCustomAgents {
     }
   }
 
-  private toEntry(agent: StoredCustomAgent, env: NodeJS.ProcessEnv): CustomAgentEntry {
-    const resolvedExecutable = resolveEngineExecutable(agent.executable, env) ?? null;
+  private toEntry(agent: StoredCustomAgent, resolvedExecutable: string | null): CustomAgentEntry {
     return {
       id: agent.id,
       name: agent.name,
@@ -100,6 +99,18 @@ export class HubCustomAgents {
     };
   }
 
+  private sorted(stored: StoredCustomAgentsFile) {
+    return stored.agents.slice().sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+
+  async catalog(env: NodeJS.ProcessEnv): Promise<CustomAgentEntry[]> {
+    const entries: CustomAgentEntry[] = [];
+    for (const agent of this.sorted(this.read())) {
+      entries.push(this.toEntry(agent, await findCatalogExecutable(agent.executable, env) ?? null));
+    }
+    return entries;
+  }
+
   list(requestId?: string, env?: NodeJS.ProcessEnv): CustomAgentsState {
     return this.view(this.read(), requestId, env);
   }
@@ -110,10 +121,7 @@ export class HubCustomAgents {
     return {
       revision,
       receipt,
-      agents: stored.agents
-        .slice()
-        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-        .map((agent) => this.toEntry(agent, env)),
+      agents: this.sorted(stored).map(agent => this.toEntry(agent, resolveEngineExecutable(agent.executable, env) ?? null)),
     };
   }
 
@@ -123,7 +131,7 @@ export class HubCustomAgents {
     const stored = this.read();
     const found = stored.agents.find((agent) => agent.id === parsedId.data);
     if (!found) return undefined;
-    return this.toEntry(found, this.envProvider());
+    return this.toEntry(found, resolveEngineExecutable(found.executable, this.envProvider()) ?? null);
   }
 
   async test(rawInput: CustomAgentProbeInput): Promise<CustomAgentProbeResult> {
