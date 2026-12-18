@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import crossSpawn from "cross-spawn";
 import { afterEach, expect, it, vi } from "vitest";
-import { deepseekDesktopLauncher, spawnEngine } from "../src/runtime/engine-process.js";
+import { deepseekDesktopLauncher, spawnEngine, usesWindowsDeepSeekDesktop } from "../src/runtime/engine-process.js";
 
 vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
 vi.mock("cross-spawn", () => ({ default: vi.fn() }));
@@ -80,6 +80,7 @@ it.skipIf(process.platform !== "win32")("preserves native pipe handles, runtime 
   const child = {} as ChildProcess;
   vi.mocked(spawn).mockReturnValue(child);
   expect(spawnEngine(shim, args, options)).toBe(child);
+  expect(usesWindowsDeepSeekDesktop(child)).toBe(true);
   expect(spawn).toHaveBeenCalledExactlyOnceWith(executable, ["--expose-internals", entrypoint, ...args], {
     ...options, env: { ...env, ELECTRON_RUN_AS_NODE: "1" }, shell: false, windowsHide: true,
   });
@@ -90,6 +91,7 @@ it.skipIf(process.platform !== "win32")("preserves native pipe handles, runtime 
 it.skipIf(process.platform !== "win32")("inherits the process environment when the caller omits env", async () => {
   const { shim } = await fixture();
   vi.stubEnv("DSH_LAUNCH_FIXTURE", "inherited");
+  vi.mocked(spawn).mockReturnValue({} as ChildProcess);
   spawnEngine(shim, [], {});
   expect(vi.mocked(spawn).mock.calls[0]?.[2]?.env).toMatchObject({ DSH_LAUNCH_FIXTURE: "inherited", ELECTRON_RUN_AS_NODE: "1" });
 });
@@ -100,6 +102,7 @@ it.skipIf(process.platform !== "win32")("retains cross-spawn for custom batch la
   const child = {} as ChildProcess;
   vi.mocked(crossSpawn).mockReturnValue(child);
   expect(spawnEngine(shim, ["web"], options)).toBe(child);
+  expect(usesWindowsDeepSeekDesktop(child)).toBe(false);
   expect(crossSpawn).toHaveBeenCalledExactlyOnceWith(shim, ["web"], { ...options, shell: false, windowsHide: true });
   expect(spawn).not.toHaveBeenCalled();
 });
@@ -110,7 +113,8 @@ it.skipIf(process.platform !== "win32")("retains the bundled Node runtime for np
   await mkdir(path.dirname(entry), { recursive: true });
   await writeFile(entry, "");
   await writeFile(shim, '@ECHO OFF\r\n"%_prog%" "%dp0%\\node_modules\\@example\\cli\\main.mjs" %*\r\n');
-  spawnEngine(shim, ["web"], {});
+  vi.mocked(spawn).mockReturnValue({} as ChildProcess);
+  expect(usesWindowsDeepSeekDesktop(spawnEngine(shim, ["web"], {}))).toBe(false);
   expect(spawn).toHaveBeenCalledExactlyOnceWith(process.execPath, [entry, "web"], { shell: false, windowsHide: true });
   expect(crossSpawn).not.toHaveBeenCalled();
 });

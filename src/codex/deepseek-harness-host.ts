@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { spawnEngine as spawnChild } from "../runtime/engine-process.js";
+import { spawnEngine as spawnChild, usesWindowsDeepSeekDesktop } from "../runtime/engine-process.js";
 import {
   chmod,
   lstat,
@@ -141,6 +141,15 @@ export function createDeepSeekHarnessProtocolOptions(
 }
 
 export class DeepSeekHarnessHost {
+  get holdsDesktopInstallation(): boolean {
+    return !!this.child && !!this.protocol && usesWindowsDeepSeekDesktop(this.child);
+  }
+
+  async desktopIsIdle(): Promise<boolean> {
+    const child = this.child;
+    return this.holdsDesktopInstallation && await this.appTools?.isIdle() === true && child === this.child;
+  }
+
   private officeTimeout: number | null = null;
   get officeToolTimeoutMs(): number | null { return this.officeTimeout; }
   private readonly executable: string;

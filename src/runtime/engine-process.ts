@@ -52,6 +52,13 @@ export function executableSignature(command: string, env: NodeJS.ProcessEnv): un
   return [signature(real), ...started.map(signature)];
 }
 
+// Identify the process we actually started, independent of the profile source
+// and of any subsequent changes to PATH or the launcher during an update.
+const desktopHarnessChildren = new WeakSet<object>();
+export function usesWindowsDeepSeekDesktop(child: object): boolean {
+  return desktopHarnessChildren.has(child);
+}
+
 /** PATHEXT, npm shims, spaces and shell metacharacters use cross-spawn's
  * Windows escaping. Prompts stay on stdin; never enable shell: true. */
 export function spawnEngine(command: string, args: string[], options: SpawnOptions): ChildProcess {
@@ -61,9 +68,13 @@ export function spawnEngine(command: string, args: string[], options: SpawnOptio
     // cmd.exe loses the extra App-tool pipes. Electron may then reuse those fd
     // numbers for its ASAR archive, so keep the official Desktop runtime direct.
     const desktop = deepseekDesktopLauncher(resolved);
-    if (desktop) return spawn(desktop.executable, ["--expose-internals", desktop.entrypoint, ...args], {
-      ...options, env: { ...(options.env ?? process.env), ELECTRON_RUN_AS_NODE: "1" }, shell: false, windowsHide: true,
-    });
+    if (desktop) {
+      const child = spawn(desktop.executable, ["--expose-internals", desktop.entrypoint, ...args], {
+        ...options, env: { ...(options.env ?? process.env), ELECTRON_RUN_AS_NODE: "1" }, shell: false, windowsHide: true,
+      });
+      desktopHarnessChildren.add(child);
+      return child;
+    }
     // npm's JS launcher can run directly with our bundled Node. Avoiding an
     // intermediate cmd.exe preserves DSH's additional IPC pipe handles too.
     const entry = npmShimEntrypoint(resolved);

@@ -352,7 +352,7 @@ export class DeepSeekHarnessProtocolClient {
 
   private async requestRemote(method: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
     const input = recordValue(payload) ?? {};
-    if (method === "session.create") {
+    if (method === "session.create" || method === "session.resume") {
       // 0.2.1 only reuses a named *blank* session in create. Calling it for a
       // persisted conversation mints a different identity. Resume by following
       // the exact existing session; the subsequent permission/model commands
@@ -362,6 +362,7 @@ export class DeepSeekHarnessProtocolClient {
       if (!Array.isArray(catalog?.items)) throw new Error("DeepSeek Harness session/list returned no items");
       const existing = catalog.items.some((item) => recordValue(item)?.sessionId === sessionId);
       if (!existing) {
+        if (method === "session.resume") throw new Error("DeepSeek Harness cannot resume a missing session");
         const created = recordValue(await this.invokeRemote("session/create", { request: input }, signal));
         if (created?.sessionId !== sessionId) throw new Error("DeepSeek Harness changed the requested session identity");
       }

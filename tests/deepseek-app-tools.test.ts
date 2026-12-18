@@ -65,17 +65,32 @@ describe("DeepSeek scoped native plugin", () => {
       return { id: ref.id, revision: ref.revision + 1 };
     });
     const withInitiator = <T>(agent: unknown, operation: () => T): T => { initiator = agent; try { return operation(); } finally { initiator = undefined; } };
-    const services = { fileUploads: { retirePrompt }, goals: { get: goalGet, pause: goalPause }, sessionProjections: { register: vi.fn(() => vi.fn()) } };
+    const sessions = [{ id: "session1", seq: 0 }, { id: "child", seq: 2 }];
+    const services = {
+      fileUploads: { retirePrompt }, goals: { get: goalGet, pause: goalPause },
+      sessions: { list: () => sessions },
+      sessionPersistence: { flush: vi.fn(async () => {}) },
+      jobs: { list: vi.fn((_owner?: string): { status: string }[] => []) },
+      schedule: { list: vi.fn(async () => ({ total: 0 })) },
+      sessionProjections: {
+        register: vi.fn(() => vi.fn()),
+        getProjections: vi.fn(() => ({ values: {
+          goal: null as null | { goal: { phase: string } },
+          userQuestions: { active: [] as unknown[] }, inbox: { "next-turn": [], "next-step": [] },
+          agentTeam: { tasks: [] as { status: string }[] },
+        } })),
+      },
+    };
     const hooks = new Map<string, (...args: any[]) => any>();
     const inbox = { nextTurn, nextStep, remove: vi.fn((id: string) => {
       for (const list of [nextTurn, nextStep]) { const index = list.findIndex((message) => message.id === id); if (index >= 0) { list.splice(index, 1); return true; } }
       return false;
     }) };
-    const agent = { id: "session1", status: "idle", inbox, cancel, inject: vi.fn((message: any) => { nextStep.push(message); }), session: { snapshotEvents: () => events }, ctx: {
+    const agent = { id: "session1", status: "idle", whenIdle: vi.fn(async (): Promise<void> => {}), inbox, cancel, inject: vi.fn((message: any) => { nextStep.push(message); }), session: { snapshotEvents: () => events }, ctx: {
       tools: { register: (raw: unknown) => { const tool = raw as { name: string }; definitions.set(tool.name, tool); return () => { remove(); definitions.delete(tool.name); }; } },
       effect: (effect: () => (() => void)) => { disposers.push(effect()); },
     } };
-    const close = await connectDeepSeekAppPlugin({ agents: { get: (id) => id === agent.id ? agent : undefined, withInitiator }, get: (name) => services[name], on: (name, handler) => { hooks.set(name, handler); return () => { hooks.delete(name); }; }, effect: () => {} }, input, output);
+    const close = await connectDeepSeekAppPlugin({ agents: { list: () => [agent], get: (id) => id === agent.id ? agent : undefined, withInitiator }, get: (name) => services[name], on: (name, handler) => { hooks.set(name, handler); return () => { hooks.delete(name); }; }, effect: () => {} }, input, output);
     const call = vi.fn(async () => ({ text: "receipt" })), host = new NativeAppPipe(output, input, call);
     const install = (description = "send") => host.request("install", { sessionId: agent.id, definitions: [{ name: "app_send_file", description, inputSchema: { type: "object" } }] });
     const controller = new AbortController(), exec = { agent, callId: "call1", rootCallId: "call1", signal: controller.signal };
@@ -87,6 +102,63 @@ describe("DeepSeek scoped native plugin", () => {
       claim: (turn: number, rpcId = sourceRpcId, kind = "user") => hooks.get("agent/inbox/claimed")?.({ agent, turn, message: { id: randomUUID(), source: { kind, rpcId } } }),
       close: async () => { await close(); host.close(); for (const dispose of disposers) dispose(); } };
   }
+  it("keeps the host alive through failed or stale persistence and projection checks", async () => {
+    const f = await fixture();
+    const idle = () => f.host.request("check-idle", {});
+    const { sessionPersistence, sessionProjections, sessions } = f.services;
+    try {
+      sessionPersistence.flush.mockRejectedValueOnce(new Error("disk unavailable"));
+      await expect(idle()).rejects.toThrow();
+      sessionPersistence.flush.mockImplementationOnce(async () => { sessions.list()[1]!.seq++; });
+      expect(await idle()).toBe(false);
+      const snapshot = sessionProjections.getProjections();
+      sessionProjections.getProjections.mockReturnValueOnce(Object.assign({}, snapshot, { error: "partial" }));
+      expect(await idle()).toBe(false);
+      sessionProjections.getProjections.mockReturnValueOnce(Object.assign({}, snapshot, { meta: { goal: { error: true } } }));
+      expect(await idle()).toBe(false);
+      expect(await idle()).toBe(true);
+    } finally { await f.close(); }
+  });
+
+  it("checks the native job registry, schedules, maintenance and live sessions without loading old history", async () => {
+    const f = await fixture();
+    const idle = () => f.host.request("check-idle", {});
+    const { jobs, schedule, sessionProjections } = f.services;
+    try {
+      expect(await idle()).toBe(true);
+      for (const owner of [undefined, "session1", "child"]) {
+        for (const status of ["running", "stopping", "unexpected"]) {
+          jobs.list.mockImplementation(id => id === owner ? [{ status }] : []);
+          expect(await idle()).toBe(false);
+        }
+      }
+      jobs.list.mockReturnValue([{ status: "completed" }]);
+      schedule.list.mockResolvedValueOnce({ total: 1 });
+      expect(await idle()).toBe(false);
+      expect(schedule.list).toHaveBeenCalledWith({ active: true, limit: 1 });
+      f.agent.whenIdle.mockImplementationOnce(() => new Promise<void>(() => {}));
+      expect(await idle()).toBe(false);
+      f.agent.status = "running";
+      expect(await idle()).toBe(false);
+      f.agent.status = "idle";
+      f.agent.inbox.nextTurn.push({ id: "queued", source: { kind: "user", rpcId: f.sourceRpcId } });
+      expect(await idle()).toBe(false);
+      f.agent.inbox.nextTurn.length = 0;
+      const active = sessionProjections.getProjections();
+      sessionProjections.getProjections.mockReturnValue(active);
+      active.values.goal = { goal: { phase: "active" } };
+      expect(await idle()).toBe(false);
+      active.values.goal = null;
+      active.values.userQuestions.active.push({});
+      expect(await idle()).toBe(false);
+      active.values.userQuestions.active.length = 0;
+      active.values.agentTeam.tasks.push({ status: "in_progress" });
+      expect(await idle()).toBe(false);
+      active.values.agentTeam.tasks.length = 0;
+      expect(await idle()).toBe(true);
+    } finally { await f.close(); }
+  });
+
   it.each([true, false])("installs the workbench alongside the current native App tools (widgets=%s)", async widgets => {
     const f = await fixture();
     try {
