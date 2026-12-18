@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync, readFileSync, cpSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -17,9 +17,13 @@ function fixture(fn) {
   try {
     git('init', '-q'); git('config', 'user.name', 'Example'); git('config', 'user.email', '123+example@users.noreply.github.com');
     const source = fileURLToPath(new URL('../', import.meta.url));
-    const manifest = JSON.parse(readFileSync(join(source, 'release-version.json')));
-    for (const file of ['release-version.json', ...versionFiles(source, manifest).keys()]) {
-      mkdirSync(dirname(join(root, file)), { recursive: true }); cpSync(join(source, file), join(root, file));
+    // This disposable repository represents committed blobs, including
+    // when the parent checkout materializes text files as CRLF on Windows.
+    git('config', 'core.autocrlf', 'false');
+    const read = file => readFileSync(join(source, file), 'utf8').replaceAll('\r\n', '\n');
+    const manifest = JSON.parse(read('release-version.json'));
+    for (const file of ['release-version.json', ...versionFiles(source, manifest, read).keys()]) {
+      mkdirSync(dirname(join(root, file)), { recursive: true }); writeFileSync(join(root, file), read(file));
     }
     writeFileSync(join(root, 'README.md'), 'synthetic baseline'); const base = commit();
     fn({ root, git, commit, scan, base });
