@@ -236,7 +236,10 @@ export function NewConversation({ hostName, connection, bots, request, created, 
       ? <p className="muted" role="status">{readTopicRoster && currentRoster === undefined ? t("正在加载…") : t("暂时无法读取群组成员。")}</p>
       : <div className="inherited-bots" role="group" aria-label={t("群组成员")}>{topicMembers.map(member =>
         <span key={member.id}><BotIcon size={15} aria-hidden="true"/>{member.label}</span>)}</div>)}
-    {!bots.length && <div className="creation-empty"><p>{t("先创建一个 Bot，之后就能快速开对话和群组。")}</p><button type="button" onClick={newBot}>{t("新建 Bot")}</button></div>}
+    {!bots.length && <div className="creation-empty">{state.status === "online"
+      ? <><p>{t("先创建一个 Bot，之后就能快速开对话和群组。")}</p><button type="button" onClick={newBot}>{t("新建 Bot")}</button></>
+      : <p role="status">{state.status === "connecting" ? t("正在连接主机…") : t("主机未连接")}</p>}
+    </div>}
     {chosen.some((id) => !bots.find((b) => b.id === id)?.online) && <p className="muted">{t("离线 Bot 会在上线后处理消息。")}</p>}
     {error && <p role="alert" className="error-text">{error}</p>}
     <button className="primary full" disabled={!canSubmit}>{operation === "creating" ? <LoaderCircle className="spin" size={17}/> : !phone && <Plus size={17}/>} {operation === "creating" ? t("正在创建…") : pendingRoom || (!isolated && error) ? t("重试创建") : request.kind === "group" ? t("创建群组") : request.kind === "topic" ? t("创建话题") : t("创建对话")}</button>

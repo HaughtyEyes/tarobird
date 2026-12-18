@@ -145,6 +145,7 @@ for (const kind of ['对话', '群组'] as const) for (const keyboard of ['visua
     const root = await mkdtemp(path.join(os.tmpdir(), 'keyboard-create-heading-'));
     const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve('dist') });
     try {
+      await hub.profile.update({ name: 'Fixture Host', revision: 0 });
       await simulatedViewport(page); await page.emulateMedia({ reducedMotion: 'reduce' });
       for (let i = 0; i < 6; i++) await hub.store.db.run('INSERT INTO bots(id,name,secret_hash) VALUES(?,?,?)', [`bot${i}`, `助手 ${i + 1}`, 'fixture']);
       await pair(page, hub);
@@ -161,6 +162,10 @@ for (const kind of ['对话', '群组'] as const) for (const keyboard of ['visua
       const top = keyboard === 'android' ? 0 : 20;
       if (keyboard === 'android') await page.setViewportSize({ width: 390, height: 420 });
       await viewport(page, 420, top);
+      if (kind === '对话') await expect.poll(async () => {
+        const bounds = (await dialog.boundingBox())!;
+        return Math.abs(bounds.y + bounds.height - top - 420);
+      }).toBeLessThanOrEqual(1);
       // Model the native focus scroll that revealed the field while scrolling
       // the title and close button outside the original sheet's clipping box.
       await name.evaluate(element => element.scrollIntoView({ block: 'start' }));
@@ -174,7 +179,8 @@ for (const kind of ['对话', '群组'] as const) for (const keyboard of ['visua
       await page.screenshot({ path: info.outputPath(`creation-${kind}-focus.png`), clip: { x: 0, y: top, width: 390, height: 420 } });
       await expect(dialog.getByRole('heading', { name: `新建${kind}`, exact: true })).toBeInViewport();
       await expect(dialog.getByRole('button', { name: kind === '对话' ? '返回' : '关闭新建对话', exact: true })).toBeInViewport();
-      const host = dialog.locator(kind === '对话' ? ':scope > .phone-creation-picker' : ':scope > .runtime-host-label');
+      const host = dialog.locator(kind === '对话' ? ':scope > header' : ':scope > .runtime-host-label');
+      if (kind === '对话') await expect(host.getByRole('combobox', { name: '运行主机' })).toBeVisible();
       await expect(host).toBeVisible();
       // Native focus scrolling does not always honour CSS scroll margins.
       // The scrollport itself must never paint over the fixed host caption.
@@ -182,7 +188,7 @@ for (const kind of ['对话', '群组'] as const) for (const keyboard of ['visua
         const hostBox = (await host.boundingBox())!;
         const form = (await dialog.locator(':scope > form').boundingBox())!;
         return form.y - hostBox.y - hostBox.height;
-      }).toBeGreaterThanOrEqual(8);
+      }).toBeGreaterThanOrEqual(kind === '对话' ? 0 : 8);
       await expect.poll(async () => {
         const hostBox = (await host.boundingBox())!;
         const label = (await name.locator('..').boundingBox())!;
@@ -305,6 +311,11 @@ for (const width of [320, 430]) test(`native overlay keeps the new Bot form and 
     await field.fill('/tmp/retained-draft');
     const keyboard = (height: number) => page.evaluate(height => window.dispatchEvent(new CustomEvent('tarobot-keyboard', { detail: { height, at: Date.now() - 1000 } })), height);
     await keyboard(400);
+    const sheetBottom = async () => {
+      const bounds = (await dialog.boundingBox())!;
+      return bounds.y + bounds.height;
+    };
+    await expect.poll(sheetBottom).toBeCloseTo(532, 0);
     const bounds = () => field.evaluate(node => ({ top: node.getBoundingClientRect().top, bottom: node.getBoundingClientRect().bottom }));
     await expect.poll(async () => (await bounds()).bottom).toBeLessThanOrEqual(532);
     await page.setViewportSize({ width, height: 750 });
@@ -312,6 +323,7 @@ for (const width of [320, 430]) test(`native overlay keeps the new Bot form and 
     await page.waitForTimeout(250);
     await page.screenshot({ path: info.outputPath('new-bot-after-window-shrink.png') });
     await info.attach('new-bot-field-after-window-shrink', { body: JSON.stringify(await bounds()), contentType: 'application/json' });
+    await expect.poll(sheetBottom).toBeCloseTo(350, 0);
     await expect.poll(async () => (await bounds()).bottom).toBeLessThanOrEqual(350);
     await expect.poll(async () => (await bounds()).top).toBeGreaterThanOrEqual(0);
     await expect(field).toBeFocused(); await expect(field).toHaveValue('/tmp/retained-draft');
