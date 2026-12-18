@@ -596,3 +596,28 @@ for (const delayed of ['initialize', 'component'] as const) for (const cancel of
 
   }finally{releaseComponent();await f.close();}
 });
+
+test('Windows ADHD keeps the rightmost toolbar clear of native caption buttons', async ({ page }) => {
+  const f = await fixture(page);
+  try {
+    await page.evaluate(() => { document.documentElement.dataset.windowChrome = 'windows-overlay'; });
+    const board = page.locator('.adhd-shell.is-modern-adhd');
+    const toggle = board.locator('.adhd-browser-entry');
+    const exit = board.locator('.adhd-exit');
+    const close = board.locator('.adhd-browser-header button');
+    const rightGap = (button: ReturnType<Page['locator']>) =>
+      button.evaluate(el => innerWidth - el.getBoundingClientRect().right);
+    await expect.poll(() => rightGap(exit)).toBeGreaterThanOrEqual(144);
+    await toggle.click();
+    await expect(close).toBeVisible();
+    await expect.poll(() => rightGap(close)).toBeGreaterThanOrEqual(144);
+    await expect(board.locator('.adhd-toolbar')).toHaveCSS('padding-right', '14px');
+    await page.evaluate(() => { document.documentElement.dataset.windowFullscreen = 'true'; });
+    await expect.poll(() => rightGap(close)).toBeLessThan(32);
+    await page.evaluate(() => { delete document.documentElement.dataset.windowFullscreen; });
+    await close.click();
+    await expect(close).toBeHidden();
+    await expect.poll(() => rightGap(exit)).toBeGreaterThanOrEqual(144);
+    await expect(exit).toBeInViewport({ ratio: 1 });
+  } finally { await f.close(); }
+});

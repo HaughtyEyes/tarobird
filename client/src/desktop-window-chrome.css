@@ -110,7 +110,10 @@
   :root[data-window-chrome=windows-overlay]:not([data-window-fullscreen]) {
     /* Only the pane at the right-hand window edge pays for the caption. */
     & .host-workspace>.app-shell:not(:has(>:is(.conversation-side-panel,.conversation-workspace-rail,.conversation-details):not([hidden])))>.conversation-main>.conversation-header,
-    & :is(.usage-overview-topbar,.adhd-toolbar,.overview-board-head,.image-preview-toolbar,.file-center-header,.file-preview:not(.is-movable)>header) {
+    & .adhd-shell:not(.has-browser-dock) > .adhd-workbench > .adhd-toolbar,
+    & .adhd-shell[data-side-window=pending] > .adhd-workbench > .adhd-toolbar,
+    & .adhd-browser-header,
+    & :is(.usage-overview-topbar,.overview-board-head,.image-preview-toolbar,.file-center-header,.file-preview:not(.is-movable)>header) {
       padding-right: calc(var(--caption-right) + 16px);
     }
     & .host-workspace>.app-shell>.conversation-details>header,

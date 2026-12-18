@@ -1,3 +1,4 @@
+import { openSettings, closeSettings } from "./fixtures/settings.js";
 import { setListOption } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect, type Locator, type Page } from "@playwright/test";
@@ -2123,7 +2124,7 @@ test("bad display preferences preserve a valid board and legacy column edits sur
   } finally { await page.close(); await gateway.disconnect(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("ADHD separates gray chrome from white chats and marks focus with the selected accent", async ({ page }, info) => {
+test("modern ADHD shares the chat surface, frames individual panes and marks focus with the selected accent", async ({ page }, info) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "adhd-mono-focus-"));
   const hub = await HubServer.start({ stateDir: path.join(root, "hub"), clientDir: path.resolve("dist") });
   const gateway = await bot(hub, root, "alpha", "助手", []);
@@ -2143,6 +2144,14 @@ test("ADHD separates gray chrome from white chats and marks focus with the selec
     for (const item of [first, second]) await page.getByRole("checkbox", { name: `加入面板：Mac mini · ${item.title}`, exact: true }).check();
     await pane(page, first.id).locator(".composer textarea").click();
     await expect(pane(page, first.id)).toHaveClass(/is-focused/);
+    const board = page.locator('.adhd-shell.is-modern-adhd > .adhd-workbench');
+    await expect(board).toHaveCSS('border-radius', '0px');
+    await expect(board).toHaveCSS('border-width', '0px');
+    await expect(board).toHaveCSS('box-shadow', 'none');
+    const bounds = (await board.boundingBox())!;
+    expect([bounds.y, bounds.x + bounds.width, bounds.height]).toEqual([0, 1440, 900]);
+    await expect(board.locator('.adhd-toolbar')).toHaveCSS('border-bottom-width', '0px');
+    await expect(pane(page, first.id).locator('.composer')).not.toHaveCSS('border-radius', '0px');
     const edge = (card: Locator) => card.evaluate(el => { const style = getComputedStyle(el); return { border: style.borderTopColor, width: style.borderTopWidth, radius: style.borderTopLeftRadius, shadow: style.boxShadow }; });
     for (const palette of ["mono", "white-violet", "white-orange"]) for (const theme of ["light", "dark", "system"]) {
       await page.emulateMedia({ colorScheme: 'dark' });
@@ -2155,7 +2164,15 @@ test("ADHD separates gray chrome from white chats and marks focus with the selec
       })))).toEqual([0, 0]);
       const focused = await edge(pane(page, first.id)), resting = await edge(pane(page, second.id));
       const bubble = await edge(pane(page, first.id).locator('.message.bot .rich-card'));
-      expect(resting.border).toBe(bubble.border);
+      const paletteBorder = await board.evaluate(el => {
+        const probe = document.createElement('span');
+        probe.style.border = '1px solid var(--modern-board-border)';
+        el.append(probe);
+        const color = getComputedStyle(probe).borderColor;
+        probe.remove();
+        return color;
+      });
+      expect(resting.border).toBe(paletteBorder);
       expect(focused.border).not.toBe(resting.border);
       for (const frame of [focused, resting]) {
         expect(frame.width).toBe(bubble.width);
@@ -2163,7 +2180,7 @@ test("ADHD separates gray chrome from white chats and marks focus with the selec
       }
       const gripColor = (card: Locator) => card.locator('.adhd-grip').evaluate(el => getComputedStyle(el).color);
       expect(await gripColor(pane(page, first.id))).not.toBe(await gripColor(pane(page, second.id)));
-      expect(focused.shadow).toBe('none'); expect(resting.shadow).toBe('none');
+      expect(focused.shadow).toBe('none'); expect(resting.shadow).toContain('0px 1px 5px');
       for (const card of [pane(page, first.id), pane(page, second.id)]) {
         // Outer-frame checks alone missed the second rule painted beside it.
         await expect(card).toHaveCSS('border-left-width', bubble.width);
@@ -2171,12 +2188,11 @@ test("ADHD separates gray chrome from white chats and marks focus with the selec
         await expect(card.locator('.message.bot .rich-card')).toHaveCSS('box-shadow', 'none');
         await expect(card.locator('.composer')).toHaveCSS('box-shadow', 'none');
       }
-      const surfaces = page.locator('.adhd-shell,.adhd-workbench,.adhd-toolbar');
+      const surfaces = page.locator('.adhd-workbench,.adhd-toolbar,.adhd-card .conversation-header');
       const paints = await surfaces.evaluateAll(nodes => nodes.map(el => getComputedStyle(el).backgroundColor));
       expect(new Set(paints).size).toBe(1);
       if (theme === 'light') {
-        expect(paints[0]).toBe('rgb(247, 248, 250)');
-        await expect(pane(page, first.id).locator('.conversation-header')).toHaveCSS('background-color', 'rgb(252, 252, 252)');
+        expect(paints[0]).toBe('rgb(255, 255, 255)');
         await expect(pane(page, first.id)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
         await expect(pane(page, first.id).locator('.conversation-pane')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
         await expect(pane(page, first.id).locator('.message.bot .rich-card')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
@@ -2190,10 +2206,10 @@ test("ADHD separates gray chrome from white chats and marks focus with the selec
         await expect(pane(page, first.id).locator('.conversation-pane')).not.toHaveCSS('background-color', 'rgb(255, 255, 255)');
         await expect(pane(page, first.id).locator('.composer')).not.toHaveCSS('background-color', 'rgb(255, 255, 255)');
       }
-      if (palette === 'mono' && theme !== 'system') await page.screenshot({ path: info.outputPath(`adhd-gray-chrome-${theme}.png`), animations: 'disabled' });
+      if (palette === 'mono' && theme !== 'system') await page.screenshot({ path: info.outputPath(`adhd-pane-surface-${theme}.png`), animations: 'disabled' });
       if (theme === 'system') {
         await page.emulateMedia({ colorScheme: 'light' });
-        await expect(page.locator('.adhd-toolbar')).toHaveCSS('background-color', 'rgb(247, 248, 250)');
+        await expect(page.locator('.adhd-toolbar')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
         await expect(pane(page, first.id).locator('.composer')).toHaveCSS('box-shadow', 'none');
         await expect(pane(page, first.id).locator('.message.bot .rich-card')).toHaveCSS('box-shadow', 'none');
       }
@@ -2228,6 +2244,18 @@ test("ADHD separates gray chrome from white chats and marks focus with the selec
     await page.evaluate(() => { document.documentElement.dataset.palette = "cli"; document.documentElement.dataset.theme = "light"; });
     await expect.poll(async () => (await edge(pane(page, first.id))).shadow).toMatch(/0px 0px 0px 2px/);
     await expect(pane(page, first.id).locator('.conversation-main')).toHaveCSS('border-left-width', '1px');
+
+    // The classic layout still separates neutral chrome from white panes.
+    await page.evaluate(() => { document.documentElement.dataset.palette = 'mono'; });
+    await page.locator('.adhd-exit').click();
+    await openSettings(page);
+    await page.getByLabel('桌面界面风格', { exact: true }).selectOption('classic');
+    await closeSettings(page);
+    await page.getByRole('button', { name: '打开 ADHD 模式', exact: true }).click();
+    await expect(page.locator('.adhd-shell')).not.toHaveClass(/is-modern-adhd/);
+    await expect(page.locator('.adhd-toolbar')).toHaveCSS('background-color', 'rgb(247, 248, 250)');
+    await expect(pane(page, first.id).locator('.conversation-header')).toHaveCSS('background-color', 'rgb(252, 252, 252)');
+    await expect(pane(page, second.id)).toHaveCSS('box-shadow', 'none');
   } finally { await page.close(); await gateway.disconnect(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 

@@ -250,12 +250,19 @@
 /* The desktop board keeps the same list width and window chrome as chat.
    Wrap controls against the actual space left by the picker and docks. */
 @media (min-width:761px) {
-  .adhd-shell.is-modern-adhd > .adhd-workbench {
-    margin: 8px 8px 8px 2px;
-    border: 1px solid var(--modern-board-border);
-    border-radius: var(--modern-board-radius);
-    box-shadow: var(--modern-board-shadow);
+  /* Only panes have frames. Extend the toolbar surface beneath the native
+     caption, keeping the exposed corner on the ordinary desktop palette. */
+  :root .adhd-shell.is-modern-adhd > .adhd-workbench {
     container-type: inline-size;
+    --adhd-workspace-bg: var(--modern-board-bg);
+    --adhd-header-bg: var(--modern-board-bg);
+    background: var(--modern-board-bg);
+  }
+  .is-modern-adhd .adhd-toolbar { padding-left: 15px; border-bottom: 0; }
+  .is-modern-adhd .adhd-grid { padding: 2px 10px 10px 3px; }
+  :root:not([data-palette=cli]) .is-modern-adhd .adhd-card:not(.is-focused, .needs-attention, [data-adhd-dragging=true]) {
+    border-color: var(--modern-board-border);
+    box-shadow: 0 1px 5px #30261c06;
   }
   .is-modern-adhd .adhd-picker-list { padding-inline: 0; }
   .is-modern-adhd .adhd-toolbar, .is-modern-adhd .adhd-toolbar-actions { flex-wrap: wrap; }
