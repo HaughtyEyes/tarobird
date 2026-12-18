@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ConfigFileSchema } from "../state/config-file-schema.js";
 import type { DeepSeekConfigSource } from "../state/deepseek-config-source.js";
 import { normalizeModelCommandInput } from "../state/instance-config.js";
+import { DEEPSEEK_CATALOG_PASSIVE_DEADLINE_MS, DEEPSEEK_CATALOG_REFRESH_DEADLINE_MS } from "./deepseek-model-discovery.js";
 import { readModelCatalog } from "./model-catalog.js";
 
 export type PreparedDeepSeekCatalog = {
@@ -15,6 +16,7 @@ export type PreparedDeepSeekCatalog = {
 const READ_TTL_MS = 30_000;
 const prepareSchema = z.object({
   refresh: z.boolean(),
+  short: z.literal(true).optional(),
   model: z.string().optional(),
   effort: z.string().optional(),
 }).strict();
@@ -35,9 +37,16 @@ export class DeepSeekSettingsCatalog {
       || (input.model !== undefined && normalizeModelCommandInput("deepseek", input.model) !== (config.model?.trim() ?? ""))
       || (input.effort !== undefined && input.effort !== (config.effort ?? ""));
     let current: (() => Promise<boolean>) | undefined;
-    const catalog = await readModelCatalog("deepseek", process.env, workspace, fresh, {
-      interactiveDeepSeek: true, deepseekConfigSource: source, onDeepSeekRead: check => { current = check; },
+    const reading = readModelCatalog("deepseek", process.env, workspace, fresh, {
+      interactiveDeepSeek: !input.short, deepseekConfigSource: source, onDeepSeekRead: check => { current = check; },
     });
+    // A short read may join another caller's cold interactive probe. Bound
+    // only this waiter, leaving shared discovery and its cache intact.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const catalog = input.short ? await Promise.race([reading, new Promise<Awaited<typeof reading>>(resolve => {
+      timer = setTimeout(() => resolve({ status: "unavailable", failureReason: "timeout", choices: [{ id: "", efforts: [""] }] }),
+        fresh ? DEEPSEEK_CATALOG_REFRESH_DEADLINE_MS : DEEPSEEK_CATALOG_PASSIVE_DEADLINE_MS);
+    })]).finally(() => clearTimeout(timer)) : await reading;
     const id = randomUUID();
     const expires = Date.now() + READ_TTL_MS;
     if (this.reads.size >= 16) this.reads.delete(this.reads.keys().next().value!);

@@ -188,6 +188,12 @@ export class LocalHostClient {
     const interactiveCatalog = (deepseekCatalog && new URLSearchParams(query).get(DEEPSEEK_CATALOG_INTERACTIVE_QUERY) === "1")
       || (settings && this.bots.some(bot => bot.id === settings[1] && bot.engine === "deepseek"));
     const timeoutMs = route === "/api/bot-messages/local" ? BOT_LOCAL_REQUEST_TIMEOUT_MS : interactiveCatalog ? DEEPSEEK_CATALOG_CLIENT_TIMEOUT_MS : TIMEOUT_MS;
+    // Let the Host distinguish an interactive CLI from a legacy short-budget App.
+    if (settings && interactiveCatalog) {
+      const params = new URLSearchParams(query);
+      params.set(DEEPSEEK_CATALOG_INTERACTIVE_QUERY, "1");
+      route = pathname + "?" + params;
+    }
     return this.exchange<T>(route, method, payload === undefined ? undefined : Buffer.from(payload), "application/json", timeoutMs);
   }
   /** One upload chunk to the same authenticated upload API the App uses. */
