@@ -101,3 +101,18 @@ test('version gate reads staged bytes even if the working file has been repaired
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('./release-version.mjs', import.meta.url)), 'git', 'INDEX'], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 1); assert.match(result.stderr, /version drift/);
 }));
+test('only historical merge committers may use the exact public merge address', () => fixture(({ git, commit, root, scan, base }) => {
+  writeFileSync(join(root, 'file.txt'), 'safe');
+  const other = commit();
+  const tree = git('rev-parse', other + '^{tree}');
+  const merge = (author, committer, name = 'GitHub', second = true) => execFileSync('git',
+    ['commit-tree', tree, '-p', base, ...(second ? ['-p', other] : []), '-m', 'Merge fixture'],
+    { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'Example', GIT_AUTHOR_EMAIL: author,
+      GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: committer } }).trim();
+  const user = '123+example@users.noreply.github.com', service = 'noreply@github.com';
+  assert.equal(scan(base, merge(user, service)).status, 0);
+  for (const head of [merge(user, service, 'GitHub', false), merge(user, service, 'Other'),
+    merge(service, user), merge(user, 'another@github.com'), merge('private@example.org', service)]) {
+    assert.match(scan(base, head).stderr, /private-commit-identity-required/);
+  }
+}));
