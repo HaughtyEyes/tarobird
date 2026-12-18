@@ -300,14 +300,10 @@ export class HubEngineSettings {
     const settings = this.read();
     const receipt = requestId ? settings.receipts.find(item => item.requestId === requestId) : settings.receipts.at(-1);
     const cache = readEngineDiscoveryCache(this.directory, platform);
-    const resolved = resolveDiscoveredEngines({
-      directory: this.directory,
-      base,
-      settings,
-      cache,
-      probe,
-      platform,
-    });
+    const input = { directory: this.directory, base, settings, cache, probe, platform };
+    const resolved = this.closing
+      ? resolveDiscoveredEngines(input)
+      : await resolveDiscoveredEnginesAsync(input, this.stopDiscovery.signal);
 
     await this.publishDiscovery({ dirs: resolved.discoveredDirs, paths: resolved.discoveredPaths }, sequence, platform);
 

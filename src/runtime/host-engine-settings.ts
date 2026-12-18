@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants, openSync, closeSync, fstatSync, lstatSync, readSync } from "node:fs";
 import { open, rename, unlink } from "node:fs/promises";
 import path from "node:path";
-import { setImmediate as yieldToIo } from "node:timers/promises";
+import { finishScan, finishScanAsync, type ExecutableScan } from "./executable-scan.js";
 import { z } from "zod";
 import {
   enginePathSchema,
@@ -11,7 +11,6 @@ import {
   type HostEngine,
 } from "../client-protocol/engine-settings.js";
 import {
-  DiscoveryAbortedError,
   scanExecutableCandidates,
   discoverEngineDirectories,
   lookupEnvCaseInsensitive,
@@ -23,7 +22,7 @@ import {
 import { withFileMutex } from "../state/file-mutex.js";
 import { deepseekExecutableOverride, resolveDeepSeekExecutable } from "./deepseek-executable.js";
 import { enginePlatformSupport } from "./engine-platform-support.js";
-import { resolveEngineExecutable, scanEngineExecutable } from "./engine-process.js";
+import { scanEngineExecutable } from "./engine-process.js";
 import { resolveOmpExecutable } from "./omp-executable.js";
 import { resolveOpenCodeExecutable } from "./opencode-executable.js";
 import { resolvePiExecutable } from "./pi-executable.js";
@@ -244,29 +243,13 @@ export function hostEngineEnvironment(
   return finishScan(scanHostEngineEnvironment(directory, base, settings, options));
 }
 
-function finishScan<T>(scan: Generator<void, T>): T {
-  for (;;) {
-    const step = scan.next();
-    if (step.done) return step.value;
-  }
-}
-
-async function finishScanAsync<T>(scan: Generator<void, T>, signal: AbortSignal): Promise<T> {
-  for (;;) {
-    if (signal.aborted) throw new DiscoveryAbortedError();
-    const step = scan.next();
-    if (step.done) return step.value;
-    await yieldToIo();
-  }
-}
-
 export function catalogHostEnvironment(directory: string, base: NodeJS.ProcessEnv, settings: StoredEngineSettings,
   liveDiscovery: LiveEngineDiscovery | undefined, signal: AbortSignal) {
   return finishScanAsync(scanHostEngineEnvironment(directory, base, settings, { liveDiscovery }), signal);
 }
 
 function* scanHostEngineEnvironment(directory: string, base: NodeJS.ProcessEnv, settings: StoredEngineSettings,
-  options: HostEngineEnvironmentOptions | NodeJS.Platform): Generator<void, NodeJS.ProcessEnv> {
+  options: HostEngineEnvironmentOptions | NodeJS.Platform): ExecutableScan<NodeJS.ProcessEnv> {
   const opts: HostEngineEnvironmentOptions = typeof options === "string" ? { platform: options } : options;
   // The entrypoint already built the baseline PATH. Do not prepend the desktop
   // defaults again: callers can deliberately supply an isolated environment.
@@ -317,11 +300,12 @@ function* scanHostEngineEnvironment(directory: string, base: NodeJS.ProcessEnv, 
         (candidate): candidate is string => isSafeAbsoluteFile(candidate, platform),
       );
       if (candidates.length && !(yield* scanBaseline(engine, baselineEnv, platform))) {
-        const chosen = candidates.find(candidate => !!resolveEngineExecutable(candidate, probeEnv, platform));
-        if (chosen) {
+        for (const chosen of candidates) {
+          if (!(yield* scanEngineExecutable(chosen, probeEnv, platform))) continue;
           env[envKey] = chosen;
           const binDir = p.dirname(chosen);
           if (isSafeAbsoluteDir(binDir, platform)) extraBinDirs.push(binDir);
+          break;
         }
       }
     }
@@ -341,7 +325,7 @@ function* scanBaseline(id: HostEngine, env: NodeJS.ProcessEnv, platform: NodeJS.
   const hit = yield* scanEngineExecutable(name, env, platform);
   if (hit) return hit;
   const fallback = engineCommandFor(id, { ...env, PATH: "" }, platform);
-  return fallback === name ? undefined : resolveEngineExecutable(fallback, env, platform);
+  return fallback === name ? undefined : yield* scanEngineExecutable(fallback, env, platform);
 }
 
 /** Auto command an engine launches with: Pi, oh-my-pi and DeepSeek resolve their
@@ -403,7 +387,7 @@ type DiscoveryResolution = {
 };
 
 /** Shared precedence, diagnostics and fallback rules for both discovery paths. */
-function* scanDiscoveredEngines(options: DiscoveryResolutionOptions): Generator<void, DiscoveryResolution> {
+function* scanDiscoveredEngines(options: DiscoveryResolutionOptions): ExecutableScan<DiscoveryResolution> {
   const { directory, base, settings, cache, probe } = options;
   const platform = options.platform ?? process.platform;
   const windows = platform === "win32", sep = windows ? ";" : ":", p = windows ? path.win32 : path.posix;
@@ -446,7 +430,7 @@ function* scanDiscoveredEngines(options: DiscoveryResolutionOptions): Generator<
     const hasManual = !!settings.paths[id];
     const defaultCmd = ENGINE_COMMANDS[id];
     const remembered = !hasManual && !explicit ? cache.paths[id] : undefined;
-    const rememberedValid = remembered && resolveEngineExecutable(remembered, enhancedEnv, platform) ? remembered : undefined;
+    const rememberedValid = remembered && (yield* scanEngineExecutable(remembered, enhancedEnv, platform)) ? remembered : undefined;
 
     // The extra baseline walk is only used to compare a terminal hit.
     const shellCmdHit = probe.shell.resolvedCommands[defaultCmd];
@@ -455,7 +439,7 @@ function* scanDiscoveredEngines(options: DiscoveryResolutionOptions): Generator<
       hostBaselineExecutable = (yield* scanBaseline(id, baselineEnv, platform)) ?? null;
     }
 
-    const terminalExecutable = shellCmdHit && resolveEngineExecutable(shellCmdHit, enhancedEnv, platform)
+    const terminalExecutable = shellCmdHit && (yield* scanEngineExecutable(shellCmdHit, enhancedEnv, platform))
       ? shellCmdHit
       : null;
 
@@ -491,11 +475,11 @@ function* scanDiscoveredEngines(options: DiscoveryResolutionOptions): Generator<
 
       if (p.isAbsolute(autoCmd)) {
         const knownDiagnosed = yield* scanExecutableCandidates(autoCmd, mergedDirs, enhancedEnv, platform);
-        executable = knownDiagnosed.executable ?? resolveEngineExecutable(autoCmd, enhancedEnv, platform) ?? null;
+        executable = knownDiagnosed.executable ?? (yield* scanEngineExecutable(autoCmd, enhancedEnv, platform)) ?? null;
         rule = executable ? "known-directory" : null;
         danglingLinks = dedupDanglingLinks([...pathDiagnosed.danglingLinks, ...knownDiagnosed.danglingLinks]);
       } else {
-        executable = pathDiagnosed.executable ?? (windows ? resolveEngineExecutable(autoCmd, enhancedEnv, platform) ?? null : null);
+        executable = pathDiagnosed.executable ?? (windows ? (yield* scanEngineExecutable(autoCmd, enhancedEnv, platform)) ?? null : null);
         rule = executable ? (pathDiagnosed.rule ?? "path") : null;
         danglingLinks = pathDiagnosed.danglingLinks;
       }
@@ -538,7 +522,6 @@ function* scanDiscoveredEngines(options: DiscoveryResolutionOptions): Generator<
       showTerminalDiff,
       ...(cacheablePath ? { cacheablePath } : {}),
     });
-    yield;
   }
 
   return { hostTaggedDirs, discoveredDirs, mergedDirs, enhancedEnv, engines, discoveredPaths };

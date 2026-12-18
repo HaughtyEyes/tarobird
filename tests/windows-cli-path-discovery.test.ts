@@ -43,6 +43,23 @@ vi.mock("node:fs", async original => {
   return { ...actual, ...overrides, default: { ...actual, ...overrides } };
 });
 
+// Both APIs must see the same synthetic drive after a simulated install.
+// Delegate non-fixture paths to the native promises API as usual.
+vi.mock("node:fs/promises", async original => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  const fixtureFs = await import("node:fs");
+  const synthetic = (file: unknown): file is string => typeof file === "string" && /^[A-Za-z]:[\\/]/.test(file);
+  return {
+    ...actual,
+    access: async (file: string, mode?: number) => synthetic(file) ? fixtureFs.accessSync(file, mode) : actual.access(file, mode),
+    stat: async (file: string) => synthetic(file) ? fixtureFs.statSync(file) : actual.stat(file),
+    readlink: async (file: string) => {
+      if (synthetic(file)) throw Object.assign(new Error("fixture has no symbolic links"), { code: "EINVAL" });
+      return actual.readlink(file);
+    },
+  };
+});
+
 vi.mock("node:child_process", async original => {
   const actual = await original<typeof import("node:child_process")>();
   const fork = vi.fn((modulePath: string, args: readonly string[] = [], options?: { env?: NodeJS.ProcessEnv }) => {
