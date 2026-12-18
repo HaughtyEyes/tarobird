@@ -786,6 +786,14 @@ test('cold inbox shows cached rows while both probes wait and accepts updates in
     await expect(workspace).toHaveAttribute('data-active-host', selected!);
     await expect(inbox.locator('.mh-connection-notice')).toBeVisible();
     await expect(inbox.locator('.mh-presence')).toHaveCount(0);
+    await inbox.getByRole('button', { name: '新建', exact: true }).tap();
+    await inbox.getByRole('menuitem', { name: '新建对话', exact: true }).tap();
+    const creation = page.getByRole('dialog', { name: '新建对话', exact: true });
+    await expect(creation.getByRole('status')).toHaveText('正在连接主机…');
+    await expect(creation.getByText('先创建一个 Bot，之后就能快速开对话和群组。', { exact: true })).toHaveCount(0);
+    await expect(creation.getByRole('button', { name: '新建 Bot', exact: true })).toHaveCount(0);
+    await expect(creation.getByRole('button', { name: '创建对话', exact: true })).toBeDisabled();
+    await creation.getByRole('button', { name: '返回', exact: true }).tap();
     await a.store.createConversation('owner', ['alpha'], 'alpha-new', 'alpha-later');
     await b.store.createConversation('owner', ['bravo'], 'bravo-new', 'bravo-later');
     first.resolve();

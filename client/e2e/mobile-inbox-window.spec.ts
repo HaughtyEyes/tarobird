@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { HubServer } from '../../src/hub/server.js';
 import { mobileHome, selectMobileView, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
 import { preparePairing } from './fixtures/pairing-invite.js';
+import { openSettings, closeSettings } from './fixtures/settings.js';
 
 test.use({
   serviceWorkers: 'block',
@@ -18,10 +19,16 @@ const newest = conversationCount - 1;
 const newestUnread = conversationCount - 3;
 const title = (index: number) => `Sample Thread ${String(index).padStart(2, '0')}`;
 
-test('long phone inbox windows the rows and keeps filters and scroll positions in sync', async ({ page }) => {
+for (const [platform, density, densityLabel, rowHeight] of [
+  ['web', 'compact', '紧凑', 60],
+  ['ios', 'compact', '紧凑', 64],
+  ['android', 'standard', '标准', 68],
+  ['android', 'comfortable', '宽松', 80],
+] as const) test(`long ${platform} ${density} inbox windows the rows and restores exact scroll offsets`, async ({ page }) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'mobile-inbox-window-'));
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve('dist') });
   try {
+    await hub.profile.update({ name: 'Sample Host', revision: 0 });
     await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('alpha','Sample Bot','fixture')");
     for (let index = 0; index < conversationCount; index++) {
       // Give the first and last rows of each list distinct millisecond sort keys.
@@ -43,8 +50,15 @@ test('long phone inbox windows the rows and keeps filters and scroll positions i
     await page.getByLabel('配对码', { exact: true }).waitFor({ state: 'hidden' });
     await waitForClientOnline(page);
     await showDisconnectedBots(page);
+    await openSettings(page);
+    await page.getByRole('radio', { name: densityLabel, exact: true }).check();
+    await closeSettings(page);
 
     const home = mobileHome(page);
+    await home.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: /^消息/ }).tap();
+    // Exercise the actual platform-specific density styles without replacing
+    // the working browser connection with a native transport.
+    await page.evaluate(value => { document.documentElement.dataset.platform = value; }, platform);
     const body = home.locator('.mh-body');
     const rows = body.locator('.mh-row[data-conversation-id]');
     const row = (index: number) => rows.filter({ has: page.getByText(title(index), { exact: true }) });
@@ -77,6 +91,7 @@ test('long phone inbox windows the rows and keeps filters and scroll positions i
     await expect(all).toHaveAttribute('aria-pressed', 'true');
     await expect(unread).toHaveAccessibleDescription(`${conversationCount / 4} 条未读`);
     await expectTop(newest);
+    await expect(row(newest)).toHaveCSS('min-height', `${rowHeight}px`);
     await expect(row(0)).not.toBeInViewport();
     await expect(row(1)).toHaveCount(0);
     await expectWindow();
@@ -99,10 +114,14 @@ test('long phone inbox windows the rows and keeps filters and scroll positions i
     await selectMobileView(page, '历史', 'tap');
     await expectTop(newest);
     await expectWindow();
-    await scrollToEnd(0);
+    const historyPosition = await scrollToEnd(0);
     await selectMobileView(page, '会话', 'tap');
     await expect.poll(scrollTop).toBe(messagesPosition);
     await expect(row(0)).toBeInViewport({ ratio: 0.9 });
+    await selectMobileView(page, '历史', 'tap');
+    await expect.poll(scrollTop).toBe(historyPosition);
+    await expect(row(0)).toBeInViewport({ ratio: 0.9 });
+    await selectMobileView(page, '会话', 'tap');
 
     await unread.tap();
     await expect(unread).toHaveAttribute('aria-pressed', 'true');

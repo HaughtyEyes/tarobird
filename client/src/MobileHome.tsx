@@ -205,6 +205,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
   const localScroll = useRef<MobileScrollPositions>({ messages: 0, bots: 0, teamwork: 0, me: 0, overview: 0, recent: 0, byBot: 0 });
   const positions = props.scrollPositions ?? localScroll;
   const body = useRef<HTMLDivElement>(null);
+  const restoringScroll = useRef(false);
   const visible = props.visible ?? true;
   const workflows = useMobileTeamworks(props.teamwork?.sources, visible, tab === 'teamwork');
   useSceneMotion(body, scrollKey, visible, 0);
@@ -289,7 +290,8 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
     setScope(undefined);
   });
   useLayoutEffect(() => {
-    if (!visible || !body.current) return;
+    const scrollport = body.current;
+    if (!visible || !scrollport) return;
     const saved = positions.current;
     // The inbox views keep separate offsets for the same list conditions,
     // including when another Host workspace shows the inbox next.
@@ -299,7 +301,21 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
       saved.recent = 0;
       saved.byBot = 0;
     }
-    body.current.scrollTop = saved[scrollKey];
+    const offset = saved[scrollKey];
+    scrollport.scrollTop = offset;
+    if (scrollport.scrollTop >= offset - 1) return;
+
+    // A newly mounted windowed section starts with estimated spacer heights.
+    // Let its layout measurement commit before retrying a clamped restoration.
+    restoringScroll.current = true;
+    const frame = requestAnimationFrame(() => {
+      scrollport.scrollTop = offset;
+      restoringScroll.current = false;
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      restoringScroll.current = false;
+    };
   }, [visible, scrollKey, query, messageListConditions, botScope?.hostId, botScope?.botId, positions]);
   const showTickets = useTicketConversationsVisible();
   const rows = useMemo(() => buildMobileRows(hosts), [hosts, showTickets, locale]);
@@ -414,7 +430,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
   return (
     <ListAvatarSize.Provider value={mobileListAvatarSizes[props.density ?? 'standard']}><div className="mobile-home" data-tab={tab} data-overview={overview || undefined} data-recent={recent || undefined} data-bulk={bulk?.active || undefined}>
       {tab !== 'me' && header}
-      <div className="mh-body" key={scrollKey} ref={body} onScroll={(event) => { if (visible) positions.current[scrollKey] = event.currentTarget.scrollTop; }}>
+      <div className="mh-body" key={scrollKey} ref={body} onScroll={(event) => { if (visible && !restoringScroll.current) positions.current[scrollKey] = event.currentTarget.scrollTop; }}>
         {tab === 'messages' && (overview
           ? <OverviewPhone hosts={messageHosts} showDisconnectedBots={props.showDisconnectedBots ?? false} current={props.activeConversation} open={(hostId, conversationId) => props.select(hostId, conversationId)} />
           : <MobileFilterSwipeViewport
