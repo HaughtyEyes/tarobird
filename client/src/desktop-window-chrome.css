@@ -133,7 +133,6 @@
        Give the strip its own line before the active tab or its X disappears. */
     & .host-workspace>.app-shell>.conversation-side-panel:has(>.workbench-tabrow):not(:has(~:is(.conversation-workspace-rail,.conversation-details):not([hidden]))) {
       container: caption-pane / inline-size;
-      & .workbench-tabs>button:is(.side-panel-start-tab,.side-panel-extra-tab) { padding-right: 24px }
       @container caption-pane (max-width: 504px) {
         &>.workbench-tabrow {
           height: auto;
