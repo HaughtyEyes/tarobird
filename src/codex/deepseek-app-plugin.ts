@@ -13,13 +13,29 @@ const installSchema = z.object({ sessionId: z.string().min(1), definitions: z.ar
 type Event = { type: string; seq: number; data: Record<string, unknown> };
 type InboxMessage = { id: string; source: { kind?: unknown; rpcId?: unknown; targetTurn?: unknown; targetRpcId?: unknown; goalId?: unknown; round?: unknown } };
 type SteerMessage = InboxMessage & { role: "user"; content: readonly { type: "text"; text: string }[] };
-type Agent = { id: string; status: string; session: { snapshotEvents(): readonly Event[] }; inbox?: { nextTurn: readonly InboxMessage[]; nextStep: readonly InboxMessage[]; remove(id: string): boolean }; inject?(message: SteerMessage): void; cancel?(reason: { kind: "user" }, options: { keepInbox: true }): void; ctx: { effect(effect: () => (() => void)): unknown; tools: { register(definition: unknown): () => void } } };
+type Agent = { whenIdle?(): Promise<void>; id: string; status: string; session: { snapshotEvents(): readonly Event[] }; inbox?: { nextTurn: readonly InboxMessage[]; nextStep: readonly InboxMessage[]; remove(id: string): boolean }; inject?(message: SteerMessage): void; cancel?(reason: { kind: "user" }, options: { keepInbox: true }): void; ctx: { effect(effect: () => (() => void)): unknown; tools: { register(definition: unknown): () => void } } };
 type Execution = { agent?: Agent; callId: string; rootCallId: string; signal: AbortSignal; parent?: unknown };
 type ClaimedInput = { agent: Agent; message: InboxMessage; turn: number };
 type Services = {
+  sessions: { list(): { id: string; seq: number }[] };
+  sessionPersistence: { flush(): Promise<void> };
+  jobs: { list(id?: string): { status: string }[] };
+  schedule: { list(filter: { active: true; limit: number }): Promise<{ total: number }> };
   fileUploads: { retirePrompt(agent: Agent, rpcId: string): void };
   goals: { get(agent: Agent): { id?: string; revision?: number; phase: string; activation: string } | undefined; pause?(agent: Agent, ref: { id: string; revision: number }): { id: string; revision: number } };
-  sessionProjections: { register(definition: typeof deepseekGoalUsageDefinition): (() => void | Promise<void>) | PromiseLike<{ dispose(): void | Promise<void> }> };
+  sessionProjections: {
+    getProjections?(session: { id: string }, keys: string[]): {
+      error?: unknown;
+      meta?: Record<string, { error?: boolean }>;
+      values?: {
+        goal?: null | { goal: { phase: string } };
+        userQuestions?: { active: unknown[] };
+        agentTeam?: { tasks: { status: string }[] };
+        inbox?: { "next-step": unknown[]; "next-turn": unknown[] };
+      };
+    };
+    register(definition: typeof deepseekGoalUsageDefinition): (() => void | Promise<void>) | PromiseLike<{ dispose(): void | Promise<void> }>;
+  };
 };
 type Hooks = {
   "agent/created": (input: { agent: Agent }) => Promise<void> | void;
@@ -28,13 +44,59 @@ type Hooks = {
   "agent/pre-step": (input: { agent: Agent; turn: number; signal: AbortSignal }, next: () => Promise<unknown>) => Promise<unknown>;
   "session/event": (session: Agent["session"], event: Event) => void;
 };
-type Context = { agents: { get(id: string): Agent | undefined; withInitiator?<T>(agent: Agent, operation: () => T): T }; get?<K extends keyof Services>(name: K): Services[K] | undefined; on?<K extends keyof Hooks>(name: K, handler: Hooks[K], options?: { prepend: boolean }): () => void; effect(effect: () => (() => void | Promise<void>)): unknown };
+type Context = { agents: { list?(): Agent[]; get(id: string): Agent | undefined; withInitiator?<T>(agent: Agent, operation: () => T): T }; get?<K extends keyof Services>(name: K): Services[K] | undefined; on?<K extends keyof Hooks>(name: K, handler: Hooks[K], options?: { prepend: boolean }): () => void; effect(effect: () => (() => void | Promise<void>)): unknown };
 type Claim = { turn: number; sources: InboxMessage["source"][] };
 const promptStopSchema = z.object({ sessionId: z.string().min(1), sourceRpcId: z.string().uuid() }).strict();
 const promptSteerSchema = promptStopSchema.extend({ expectedTurn: z.number().int().nonnegative(), requestId: z.string().uuid(), text: z.string().min(1).max(200_000), clientTimeZone: z.string().min(1).max(100) }).strict();
 const goalBudgetPauseSchema = z.object({ sessionId: z.string().min(1), ref: z.object({ id: z.string().min(1), revision: z.number().int().positive() }).strict() }).strict();
 const contextSources = new Set(["user-approval", "runtime-context", "agent-instructions", "skill-catalog", "working-directory"]);
 const steerSource = "tarocub-steer";
+
+// Check live process state, including maintenance and jobs that are not
+// carried by newer session/control streams. Never activate stored sessions or
+// return job descriptions, prompts or schedule contents to the caller.
+async function checkIdle(ctx: Context, signal: AbortSignal): Promise<boolean> {
+  const jobs = ctx.get?.("jobs"), sessions = ctx.get?.("sessions");
+  const projections = ctx.get?.("sessionProjections"), schedule = ctx.get?.("schedule");
+  const persistence = ctx.get?.("sessionPersistence");
+  if (!jobs || !sessions || !projections?.getProjections || !ctx.agents.list || !persistence?.flush) return false;
+  if (schedule && (await schedule.list({ active: true, limit: 1 })).total !== 0) return false;
+  const agents = ctx.agents.list();
+  if (agents.some(agent => agent.status !== "idle" || !agent.whenIdle)) return false;
+  // Public status stays idle during maintenance. Don't wait for it to finish.
+  const settled = await Promise.race([
+    Promise.all(agents.map(agent => agent.whenIdle!())).then(() => true),
+    new Promise<false>(resolve => setImmediate(() => resolve(false))),
+  ]);
+  if (!settled || signal.aborted) return false;
+  // Agent idleness does not imply that the final event batch is durable.
+  // A failed/aborted flush or any change during it must veto shutdown.
+  const positions = new Map(sessions.list().map(session => [session, session.seq]));
+  await persistence.flush();
+  if (signal.aborted) return false;
+  const live = sessions.list();
+  if (positions.size !== live.length || live.some(session =>
+    !Number.isSafeInteger(session.seq) || positions.get(session) !== session.seq)) return false;
+  const current = ctx.agents.list();
+  if (current.length !== agents.length || current.some((agent, index) =>
+    agent !== agents[index] || agent.status !== "idle" || agent.inbox?.nextTurn.length !== 0
+      || agent.inbox.nextStep.length !== 0)) return false;
+  const finished = (job: { status: string }) => ["completed", "killed", "failed"].includes(job.status);
+  // Without a caller jobs.list() only returns unowned jobs. Include every
+  // attached session, even children with no active foreground turn.
+  if (!jobs.list().every(finished)) return false;
+  for (const session of live) {
+    if (!jobs.list(session.id).every(finished)) return false;
+    const snapshot = projections.getProjections(session, ["goal", "inbox", "userQuestions", "agentTeam"]);
+    if ("error" in snapshot || Object.values(snapshot.meta ?? {}).some(meta => meta.error)) return false;
+    const { values } = snapshot;
+    if (!values || values.inbox?.["next-turn"].length !== 0 || values.inbox["next-step"].length !== 0
+      || values.userQuestions?.active.length !== 0) return false;
+    if (values.goal !== null && !["paused", "complete", "blocked"].includes(values.goal?.goal.phase ?? "")) return false;
+    if (values.agentTeam?.tasks.some(task => !["pending", "completed", "deleted"].includes(task.status))) return false;
+  }
+  return true;
+}
 
 /** Runs inside the native host without yielding between identity check and
  * mutation. A client-side snapshot followed by session.cancel cannot provide
@@ -232,6 +294,7 @@ function connectReadyDeepSeekAppPlugin(ctx: Context, input: Readable, output: Wr
   let closed = false;
   const cleanup = () => { if (closed) return; closed = true; releaseCreated?.(); releaseErrors?.(); releaseClaimed?.(); releasePreStep?.(); releaseEvents?.(); for (const bound of steering.values()) bound.cleanup(); for (const unregister of registrations) unregister(); };
   const pipe = new NativeAppPipe(input, output, async (method, payload, signal) => {
+    if (method === "check-idle") return checkIdle(ctx, signal);
     if (method === "pause-goal-budget") {
       const p = goalBudgetPauseSchema.parse(payload); signal.throwIfAborted();
       const agent = ctx.agents.get(p.sessionId), goals = ctx.get?.("goals");

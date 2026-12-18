@@ -36,6 +36,10 @@ export class DeepSeekAppTools {
       binding.executions.set(call.callId, { key, promise: execution }); return execution;
     });
   }
+  async isIdle(): Promise<boolean> {
+    if (!this.pipe.available || this.bindings.size) return false;
+    return await this.pipe.request("check-idle", {}, undefined, 2_000) === true;
+  }
   async install(input: DeepSeekAppToolBinding): Promise<boolean> {
     if (input.signal.aborted) return false;
     const result = await this.pipe.request("install", { sessionId: input.sessionId, definitions: input.tools.definitions }, input.signal, 30_000);

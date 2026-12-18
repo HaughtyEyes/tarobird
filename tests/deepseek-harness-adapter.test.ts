@@ -250,6 +250,114 @@ function completedReason(): { kind: "completed" } {
   return { kind: "completed" };
 }
 
+describe("idle Windows Desktop Harness", () => {
+  class Desktop extends FakeGateway {
+    get holdsDesktopInstallation() { return !!this.handlers && !this.closed; }
+    desktopIsIdle = vi.fn(async () => true);
+    override async connect(handlers: DeepSeekHarnessProtocolHandlers) {
+      this.closed = false;
+      return super.connect(handlers);
+    }
+  }
+
+  it("never recycles a standalone runtime or macOS Desktop", async () => {
+    vi.useFakeTimers();
+    const { adapter, gateway } = createAdapter();
+    try {
+      await adapter.createSession(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(gateway.closed).toBe(false);
+    } finally { await adapter.destroy(); vi.useRealTimers(); }
+  });
+
+  it("releases only between turns, then follows the same session and reapplies permissions", async () => {
+    vi.useFakeTimers();
+    const gateway = new Desktop(), { adapter } = createAdapter(gateway);
+    try {
+      const { sessionId } = await adapter.createSession(0);
+      for (const turn of [1, 2]) {
+        const response = adapter.sendUserMessage(sessionId, { text: "hello", files: [] });
+        await vi.advanceTimersByTimeAsync(12_000);
+        expect(gateway.lastPromptId(sessionId)).toBeDefined();
+        expect(gateway.closed).toBe(false);
+        await finishTurn(gateway, sessionId, turn, (turn - 1) * 4, "ok");
+        await vi.advanceTimersByTimeAsync(50);
+        await expect(response).resolves.toMatchObject({ text: "ok" });
+        await vi.advanceTimersByTimeAsync(3_000);
+        await adapter.listTasks(sessionId);
+        await adapter.getContextUsage(sessionId, { passive: true });
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(gateway.closed).toBe(true);
+      }
+      expect(gateway.calls.filter(c => c.method === "session.create")).toHaveLength(1);
+      expect(gateway.calls.filter(c => c.method === "session.resume")).toEqual([
+        { method: "session.resume", payload: { sessionId, cwd: path.resolve("/workspace") } },
+      ]);
+      expect(gateway.calls.filter(c => c.method === "commands/execute")).toHaveLength(2);
+    } finally { await adapter.destroy(); vi.useRealTimers(); }
+  });
+
+  it("does not close on a failed probe, continued native work, or a job left by a finished turn", async () => {
+    vi.useFakeTimers();
+    const gateway = new Desktop(), { adapter } = createAdapter(gateway);
+    try {
+      gateway.desktopIsIdle.mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce(false);
+      const { sessionId } = await adapter.createSession(0);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(gateway.closed).toBe(false);
+      await gateway.emitMux({ type: "session/jobs", sessionId, jobs: [
+        { id: "bg", kind: "bash", label: "worker", status: "running", startedAt: Date.now() },
+      ] });
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(gateway.closed).toBe(false);
+      expect(gateway.desktopIsIdle).toHaveBeenCalledTimes(2);
+      await gateway.emitMux({ type: "session/jobs", sessionId, jobs: [] });
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(gateway.closed).toBe(true);
+    } finally { await adapter.destroy(); vi.useRealTimers(); }
+  });
+
+  it("invalidates a stale idle answer even if new work has already finished", async () => {
+    vi.useFakeTimers();
+    const gateway = new Desktop(), { adapter } = createAdapter(gateway);
+    try {
+      let resolveProbe!: (idle: boolean) => void;
+      const probe = new Promise<boolean>(resolve => { resolveProbe = resolve; });
+      gateway.desktopIsIdle.mockReturnValueOnce(probe);
+      gateway.responses.set("session.list", { items: [{ sessionId: "old", blank: true }] });
+      await adapter.listExternalSessions();
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(gateway.desktopIsIdle).toHaveBeenCalledOnce();
+      await adapter.listExternalSessions();
+      resolveProbe(true);
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(gateway.closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(gateway.closed).toBe(true);
+    } finally { await adapter.destroy(); vi.useRealTimers(); }
+  });
+
+  it("serializes restart behind cleanup and shares one connection between new callers", async () => {
+    vi.useFakeTimers();
+    const gateway = new Desktop(), { adapter } = createAdapter(gateway);
+    try {
+      let resolveClose!: () => void;
+      const closing = new Promise<void>(resolve => { resolveClose = resolve; });
+      const connect = vi.spyOn(gateway, "connect");
+      vi.spyOn(gateway, "close").mockImplementationOnce(() => closing);
+      await adapter.listExternalSessions();
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(gateway.close).toHaveBeenCalledOnce();
+      const reads = [adapter.listExternalSessions(), adapter.listExternalSessions()];
+      await vi.advanceTimersByTimeAsync(100);
+      expect(connect).toHaveBeenCalledTimes(1);
+      resolveClose();
+      await Promise.all(reads);
+      expect(connect).toHaveBeenCalledTimes(2);
+    } finally { await adapter.destroy(); vi.useRealTimers(); }
+  });
+});
+
 describe("DeepSeek Harness search instructions", () => {
   it("keeps the blocked-page fallback and source disclosure in the adapter note", () => {
     expect(DEEPSEEK_HARNESS_SEARCH_TOOL_NOTE).toContain("blocked or dynamic pages use Scrapling");

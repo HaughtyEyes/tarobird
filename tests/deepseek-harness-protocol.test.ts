@@ -451,7 +451,12 @@ describe("DeepSeekHarnessProtocolClient", () => {
     const client = new DeepSeekHarnessProtocolClient(`${baseUrl}/?token=launch-token`);
     try {
       await client.connect({ onMuxFrame() {}, onHostFrame() {} });
-      await expect(client.request("session.create", { sessionId: "session-1", cwd: "/tmp/workspace", agentPreset: "standard" })).resolves.toEqual({ sessionId: "session-1" });
+      const input = { sessionId: "session-1", cwd: "/tmp/workspace", agentPreset: "standard" };
+      if (!existing) {
+        await expect(client.request("session.resume", input)).rejects.toThrow("missing session");
+        expect(server.requests.some((r) => r.path === "/api/session/create")).toBe(false);
+      }
+      await expect(client.request("session.create", input)).resolves.toEqual({ sessionId: "session-1" });
       expect(server.requests.filter((r) => r.path === "/api/session/create")).toHaveLength(existing ? 0 : 1);
       expect(server.remoteMessages.filter((m) => m.endpoint === "session/follow")).toHaveLength(1);
     } finally { await client.close(); }

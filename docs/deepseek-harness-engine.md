@@ -124,6 +124,16 @@ It uses the same source when discovering models. The executable is selected
 by the Host engine settings or `DSH_EXECUTABLE`, with the usual discovery
 fallbacks.
 
+On Windows, launching through the official Desktop `dsh.cmd` keeps Desktop's
+executable and archive open. After four quiet seconds, the adapter checks for
+foreground work, native background jobs, schedules, pending questions, goals
+and maintenance. The private runtime must also finish writing session data.
+If this cannot be confirmed it stays running. Once idle it exits so that
+Desktop can update. The next request may need a cold start. Resuming a known
+session requires its original ID and workspace and reapplies its configuration.
+This policy depends on the actual executable and applies to either profile
+source. Independent npm launchers and macOS retain their normal lifetime.
+
 The Web runtime lives in `<stateDir>/dsh-home`. Desktop has a separate
 private runtime home for its config, packages and caches. Standard Harness
 session logs and attachments stay in the Bot's existing

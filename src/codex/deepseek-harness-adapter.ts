@@ -64,6 +64,9 @@ const ENDED_SUBAGENT_TTL_MS = 30 * 60_000;
 const MAX_PENDING_SUBAGENT_CALLS = 64;
 
 export interface DeepSeekHarnessGateway {
+  /** Only the official Windows Desktop launcher holds the installer open. */
+  readonly holdsDesktopInstallation?: boolean;
+  desktopIsIdle?(): Promise<boolean>;
   /** Host-owned macOS Office mitigation; absent on other platforms/gateways. */
   readonly officeToolTimeoutMs?: number | null;
   installAppTools?(input: DeepSeekAppToolBinding): Promise<boolean>;
@@ -374,6 +377,11 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
   private readonly eventChains = new Map<string, Promise<void>>();
   private readonly bufferedFrames: DeepSeekHarnessServerRequest[] = [];
   private commandAttachmentField: "submittedAttachments" | "images" | undefined;
+  private harnessUsers = 0;
+  private idleEpoch = 0;
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  private releasingDesktop?: Promise<void>;
+  private readonly detachedSessions = new Set<string>();
   private connectPromise: Promise<void> | undefined;
   private hostDefaultModel: DeepSeekHarnessModelSelection | undefined;
   private hostDefaultModelPromise: Promise<DeepSeekHarnessModelSelection> | undefined;
@@ -411,6 +419,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
   }
 
   async createSession(_chatId: number): Promise<{ sessionId: string }> {
+    using _operation = this.useHarness();
     await this.ensureOperational();
     const sessionId = `session-${randomUUID()}`;
     await this.createOrAttachSession(sessionId, this.workspacePath);
@@ -418,6 +427,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
   }
 
   async sendUserMessage(sessionId: string, input: CodexUserMessageInput): Promise<CodexAdapterResponse> {
+    using _operation = this.useHarness();
     this.assertUsable();
     if (this.activeSessionClaims.has(sessionId)) {
       throw new Error(`DeepSeek Harness session ${sessionId} already has an active turn`);
@@ -493,6 +503,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
   }
 
   async steerActiveTurn(sessionId: string, input: { text: string; throwOnError?: boolean }): Promise<boolean> {
+    using _operation = this.useHarness();
     this.assertUsable();
     const reject = (reason: EngineSteeringRejectedError["reason"]) => {
       if (input.throwOnError) throw new EngineSteeringRejectedError(reason);
@@ -583,6 +594,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
   }
 
   async getHistoryState(sessionId: string, input: { workspaceOverride?: string; signal?: AbortSignal } = {}): Promise<NativeHistoryState> {
+    using _operation = this.useHarness();
     if (this.destroyed) return { head: null, blocked: "not_ready" };
     try {
       const read = await this.readHistorySource(sessionId, input.workspaceOverride ?? this.workspacePath, input.signal);
@@ -599,6 +611,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
   async forkHistory(sessionId: string, input: {
     anchor?: NativeHistoryAnchor; expectedHead?: string | null; workspaceOverride?: string; signal?: AbortSignal;
   } = {}): Promise<NativeHistoryResult> {
+    using _operation = this.useHarness();
     const rejected = (reason: NativeHistoryRejection, detail?: string): NativeHistoryResult => ({ outcome: "rejected", reason, ...(detail ? { detail } : {}) });
     const text = (error: unknown) => error instanceof Error ? error.message : String(error);
     const anchor = input.anchor, workspace = input.workspaceOverride ?? this.workspacePath;
@@ -663,6 +676,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
     sessionId: string,
     input: { workspaceOverride?: string } = {},
   ): Promise<ExternalSessionInfo> {
+    using _operation = this.useHarness();
     await this.ensureOperational();
     const sessions = await this.listSessionRows();
     const row = sessions.find((item) => item.sessionId === sessionId);
@@ -681,6 +695,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
   }
 
   async listExternalSessions(input: { cwd?: string; limit?: number } = {}): Promise<ExternalSessionInfo[]> {
+    using _operation = this.useHarness();
     await this.ensureOperational();
     const expectedCwd = input.cwd ? path.resolve(input.cwd) : undefined;
     const limit = Math.max(0, input.limit ?? 50);
@@ -714,6 +729,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
   }
 
   private async readContextValues(sessionId: string): Promise<Record<string, unknown>> {
+    using _operation = this.useHarness();
     await this.ensureOperational();
     await this.ensureGoalStateLoaded();
     const values = await this.readProtectedGoalValues(sessionId);
@@ -725,6 +741,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
     sessionId: string,
     _input: { workspaceOverride?: string } = {},
   ): Promise<CodexThreadGoalResponse> {
+    using _operation = this.useHarness();
     await this.ensureOperational();
     await this.ensureGoalStateLoaded();
     const values = await this.readProtectedGoalValues(sessionId);
@@ -744,6 +761,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
     tokenBudget?: number | null;
     workspaceOverride?: string;
   }): Promise<CodexThreadGoalResponse> {
+    using _operation = this.useHarness();
     await this.ensureOperational();
     await this.ensureGoalStateLoaded();
     await this.createOrAttachSession(
@@ -783,6 +801,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
     onApprovalRequest?: (request: EngineApprovalRequest) => Promise<EngineApprovalDecision>;
     abortSignal?: AbortSignal;
   }): Promise<CodexThreadGoalResponse> {
+    using _operation = this.useHarness();
     await this.ensureOperational(input.abortSignal);
     await this.ensureGoalStateLoaded();
     const workspace = path.resolve(input.workspaceOverride ?? this.workspacePath);
@@ -936,6 +955,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
   }
 
   async stopTask(sessionId: string, input: { taskId: string; sourceInputId?: string }): Promise<EngineTaskControlResult> {
+    using _operation = this.useHarness();
     if (this.destroyed) return { outcome: "rejected", reason: "not_ready" };
     const nativeId = this.taskTokensBySession.get(sessionId)?.get(input.taskId);
     if (!nativeId || nativeId.startsWith("job:")) {
@@ -988,6 +1008,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
     sessionId: string,
     _input: { workspaceOverride?: string } = {},
   ): Promise<{ cleared: boolean; sessionId?: string }> {
+    using _operation = this.useHarness();
     const previous = this.goalClearOperations.get(sessionId);
     const operation = (async () => {
       await previous?.catch(() => {});
@@ -1117,6 +1138,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
       return { revision: scope.revision, snapshot: snap };
     }
 
+    using _operation = this.useHarness();
     const timeoutMs = Math.max(1, Math.min(ENGINE_QUOTA_REFRESH_MS, options.timeoutMs ?? ENGINE_QUOTA_REFRESH_MS));
     const abort = new AbortController();
     let timedOut = false;
@@ -1202,6 +1224,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
       return;
     }
     this.destroyed = true;
+    this.cancelIdleCheck();
     for (const abort of [...this.quotaAborts]) {
       abort.abort();
     }
@@ -1236,7 +1259,73 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
     this.projectionWatermarks.clear();
     this.sessionEventSeqs.clear();
     this.sessionApprovalGrants.clear();
-    await this.gateway.close();
+    await (this.releasingDesktop ?? this.gateway.close());
+  }
+
+  // Cover whole operations (including gaps between RPCs, callbacks and file I/O).
+  // Passive reads of cached usage/tasks must not keep a desktop process alive.
+  private useHarness(): Disposable {
+    this.cancelIdleCheck();
+    ++this.harnessUsers;
+    return { [Symbol.dispose]: () => {
+      if (--this.harnessUsers === 0) this.scheduleIdleCheck();
+    } };
+  }
+
+  private cancelIdleCheck(): void {
+    ++this.idleEpoch;
+    clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+  }
+
+  private canCheckIdle(): boolean {
+    return !this.destroyed && !this.recoveringTransport && !this.releasingDesktop
+      && !this.harnessUsers && !this.eventChains.size && this.gateway.holdsDesktopInstallation === true;
+  }
+
+  // Desktop's updater waits about ten seconds for this exact executable to
+  // exit. Leave time for the status check and process-tree shutdown.
+  private scheduleIdleCheck(): void {
+    if (this.idleTimer || !this.canCheckIdle()) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined;
+      void this.releaseIdleDesktop(this.idleEpoch);
+    }, 4_000);
+    this.idleTimer.unref?.();
+  }
+
+  private hasLocalWork(): boolean {
+    if (this.pendingTurns.size || this.activeSessionClaims.size || this.goalWatchers.size
+      || this.goalClearOperations.size || this.goalUsageProbes.size || this.goalBudgetPausePromises.size
+      || this.quotaAborts.size || this.bufferedFrames.length) return true;
+    for (const jobs of this.jobsBySession.values()) {
+      for (const job of jobs.values()) if (isLiveJob(job)) return true;
+    }
+    for (const sub of this.subagentByChildId.values()) if (sub.status === "running") return true;
+    return false;
+  }
+
+  private async releaseIdleDesktop(epoch: number): Promise<void> {
+    try {
+      if (!this.canCheckIdle() || this.hasLocalWork()) return;
+      // Background jobs and schedules can outlive a foreground request. Only
+      // the running Harness can establish idleness, not the session list.
+      if (!await this.gateway.desktopIsIdle?.()) return;
+      // Even a complete short request or frame during the read invalidates it.
+      if (epoch !== this.idleEpoch || !this.canCheckIdle() || this.hasLocalWork()) return;
+      this.connectPromise = undefined;
+      for (const id of this.knownSessionWorkspaces.keys()) this.detachedSessions.add(id);
+      this.configuredSessions.clear();
+      this.hostDefaultModel = undefined;
+      this.hostDefaultModelPromise = undefined;
+      this.commandAttachmentField = undefined;
+      this.releasingDesktop = this.gateway.close().finally(() => { this.releasingDesktop = undefined; });
+      await this.releasingDesktop;
+    } catch {
+      // A failed probe is never evidence of idleness.
+    } finally {
+      if (epoch === this.idleEpoch) this.scheduleIdleCheck();
+    }
   }
 
   private assertUsable(): void {
@@ -1247,6 +1336,11 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
 
   private async ensureOperational(signal?: AbortSignal): Promise<void> {
     this.assertUsable();
+    if (this.releasingDesktop) {
+      await this.releasingDesktop;
+      this.assertUsable();
+      signal?.throwIfAborted();
+    }
     if (signal) {
       const connecting = this.ensureConnected();
       void connecting.catch(() => {});
@@ -1293,9 +1387,13 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
       onMuxFrame: (frame) => this.enqueueFrame(frame),
       onHostFrame: (frame) => this.enqueueFrame(frame),
       onDisconnect: () => {
+        this.cancelIdleCheck();
         this.beginTransportRecovery();
       },
-      onReconnect: (info) => this.recoverTransport(info),
+      onReconnect: (info) => this.recoverTransport(info).finally(() => this.scheduleIdleCheck()),
+    }).then(() => {
+      // A caller can abort while the shared startup continues.
+      this.scheduleIdleCheck();
     }).catch((error) => {
       this.connectPromise = undefined;
       throw error;
@@ -1304,6 +1402,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
   }
 
   private enqueueFrame(frame: DeepSeekHarnessServerRequest): Promise<void> {
+    this.cancelIdleCheck();
     if (this.recoveringTransport) {
       this.bufferedFrames.push(frame);
       return Promise.resolve();
@@ -1331,6 +1430,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
       .finally(() => {
         if (this.eventChains.get(sessionId) === next) {
           this.eventChains.delete(sessionId);
+          this.scheduleIdleCheck();
         }
       });
     this.eventChains.set(sessionId, next);
@@ -3215,6 +3315,7 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
         }
       }
     }
+    this.detachedSessions.delete(sessionId);
     this.knownSessionWorkspaces.delete(sessionId);
     this.configuredSessions.delete(sessionId);
     this.sessionEventSeqs.delete(sessionId);
@@ -4213,6 +4314,10 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
         throw new Error(
           `DeepSeek Harness session ${sessionId} belongs to ${knownWorkspace}, not ${requestedWorkspace}`,
         );
+      }
+      if (this.detachedSessions.has(sessionId)) {
+        await this.gateway.request("session.resume", { sessionId, cwd: requestedWorkspace }, signal);
+        this.detachedSessions.delete(sessionId);
       }
       return;
     }
