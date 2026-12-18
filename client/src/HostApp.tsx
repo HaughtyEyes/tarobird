@@ -40,7 +40,7 @@ import { clearWorkbenchBrowserData } from "./workbench-reset.js";
 import { clearHostWakeConfig } from "./host-wake.js";
 import { maintainSystemPush } from "./system-push.js";
 import { maintainUnifiedPush, unregisterHostNotifications, migrateLegacyUnifiedPush } from "./unifiedpush.js";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type ReactNode, type RefObject } from "react";
 import { addGlobalListener } from "./global-event-hub.js";
 import { LoaderCircle, Monitor, Plus } from "lucide-react";
 import { HostRegistry, type RuntimeHost } from "./host-registry.js";
@@ -89,7 +89,27 @@ import { hostNameSchema, hostProfileSchema } from "../../src/client-protocol/hos
 import { HubHttpError } from "./http-error.js";
 import { inspectBrowserPairingHash, stripBrowserPairingHash, type ConnectPayload } from "./web-browser.js";
 
-const AdhdBoard = lazy(() => import("./AdhdBoard.js").then(module => ({ default: module.AdhdBoard })));
+// Mount as soon as the code is available. Suspending the entire board on
+// first entry keeps the loading screen up for an extra reveal interval.
+// Cache only the component, never a host, layout, draft or conversation.
+type BoardComponent = typeof import("./AdhdBoard.js").AdhdBoard;
+let loadedBoard: BoardComponent | undefined;
+function AdhdBoard(props: ComponentProps<BoardComponent>) {
+  const [Board, setBoard] = useState(() => loadedBoard);
+  const [failure, setFailure] = useState<{ error: unknown }>();
+  useEffect(() => {
+    if (Board) return;
+    let active = true;
+    void import("./AdhdBoard.js").then(module => {
+      loadedBoard = module.AdhdBoard;
+      if (active) setBoard(() => module.AdhdBoard);
+    }, error => { if (active) setFailure({ error }); });
+    return () => { active = false; };
+  }, [Board]);
+  if (failure) throw failure.error;
+  return Board ? <Board {...props}/> : <div className="loading-screen">{t("正在读取面板…")}</div>;
+}
+
 const ConnectionPanel = lazy(() => import("./ConnectionPanel.js").then(module => ({ default: module.ConnectionPanel })));
 const NetworkManager = lazy(() => import("./NetworkManager.js").then(module => ({ default: module.NetworkManager })));
 const PreferencesPanel = lazy(() => import("./PreferencesPanel.js").then(module => ({ default: module.PreferencesPanel })));
