@@ -181,7 +181,7 @@ export class HubTeamworkParticipants {
     });
     if (resolution) {
       // Retire prepared peers too. An offline peer still expires normally.
-      if (resolution.withdrawn) this.hooks.track(this.finish(plan));
+      if (resolution.withdrawn) this.hooks.track(this.finishPeers(plan));
       return resolution;
     }
     if (action === "prepare") return { ok: true };
@@ -197,9 +197,17 @@ export class HubTeamworkParticipants {
       }, this.execution(plan));
       return externalRun(run, input.workflowId);
     } catch (error) {
-      // Never seal an accepted run if the error only affected its acknowledgement.
-      const admitted = await this.db.serial(() => this.db.get("SELECT 1 FROM teamwork_runs WHERE id=?", [plan.runId]));
-      if (!admitted) this.hooks.track(this.finish(plan));
+      // Admission of the delayed original and cleanup of a rejected retry
+      // must serialize. A separate check followed by an async seal can retire
+      // a newly admitted run before its first step receives the message.
+      const withdrawn = await this.db.transaction(async () => {
+        if (await this.db.get("SELECT 1 FROM teamwork_runs WHERE id=?", [plan.runId])) return false;
+        if (!await this.db.get("SELECT 1 FROM teamwork_plans WHERE run_id=? AND digest=? AND coordinator=?",
+          [plan.runId, plan.digest, this.key])) return false;
+        await sealTeamworkPlan(this.db, { scopeId: plan.runId, sourceKey: this.key });
+        return true;
+      });
+      if (withdrawn) this.hooks.track(this.finishPeers(plan));
       throw error;
     }
   }
@@ -330,8 +338,9 @@ export class HubTeamworkParticipants {
     return next && Math.max(0, next.retry_at - Date.now());
   }
 
-  private async finish(plan: Plan) {
+  private async finishPeers(plan: Plan) {
     const done = new Set(plan.config.nodes.map(n => n.hostPublicKey));
+    done.delete(this.key);
     await Promise.allSettled([...done].map(key => this.call(plan, key, { action: "seal" }, this.closing.signal)));
   }
 

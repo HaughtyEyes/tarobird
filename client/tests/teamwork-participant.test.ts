@@ -353,3 +353,145 @@ it("releases a sealed start after a lost rejection even on earlier participant H
   await expect(runtime.start(target, workflow, "original")).rejects.toThrow("teamwork_consent_expired");
   await expect(runtime.start(target, workflow, "edited")).resolves.toMatchObject({ status: "running" });
 });
+
+async function lostStart(reconcile: boolean) {
+  const ctx = rig(true);
+  const { source, coordinator, peer, runtime, target } = ctx;
+  if (reconcile) Object.assign(coordinator.state, { hostCapabilities: [...coordinator.state.hostCapabilities, "teamwork.reconcile.v1"] });
+  source.http.mockImplementation(async (path, init) => path.endsWith("/runs") ? body(init).run : { workflow, runs: [] });
+  peer.http.mockResolvedValue({ ok: true });
+  coordinator.http.mockRejectedValueOnce(new TypeError("response lost"));
+  await expect(runtime.start(target, workflow, "original")).rejects.toThrow("teamwork_participant_start_unconfirmed");
+  const first = body(coordinator.http.mock.calls[0]![1]);
+  return { ...ctx, first, retry: () => runtime.start(target, workflow, "original") };
+}
+
+it.each([false, true])("surfaces a missing coordinator Bot and allows a replacement after a lost start (reconcile %s)", async reconcile => {
+  const { coordinator, runtime, target, source, retry, first } = await lostStart(reconcile);
+  coordinator.http.mockRejectedValueOnce(new HubHttpError(404, "bot_not_found"));
+  await expect(retry()).rejects.toMatchObject({ status: 404, code: "bot_not_found" });
+  expect(body(coordinator.http.mock.calls[1]![1])).toEqual(first);
+  const edited = { ...workflow, revision: "rev_new", nodes: [workflow.nodes[0]!, { ...workflow.nodes[1]!, botId: "replacement" }] };
+  source.http.mockResolvedValueOnce({ workflow: edited, runs: [] });
+  coordinator.http.mockImplementationOnce(async (_, init) => snapshot({ id: body(init).runId }));
+  await expect(runtime.start(target, edited, "edited")).resolves.toHaveProperty("status", "running");
+  expect(body(coordinator.http.mock.calls[2]![1]).runId).not.toBe(first.runId);
+});
+
+it.each([false, true])("preserves the busy rejection when the original start is sealed (reconcile %s)", async reconcile => {
+  const { coordinator, runtime, target, retry, first } = await lostStart(reconcile);
+  coordinator.http.mockRejectedValueOnce(new HubHttpError(409, "teamwork_active_run"));
+  if (reconcile) coordinator.http.mockResolvedValueOnce({ withdrawn: true });
+  else coordinator.http.mockRejectedValueOnce(new HubHttpError(409, "teamwork_consent_expired"));
+  await expect(retry()).rejects.toMatchObject({ status: 409, code: "teamwork_active_run" });
+  expect(coordinator.http.mock.calls.map(([url]) => url)).toEqual([route + "/start", route + "/start",
+    route + (reconcile ? "/resolve-start" : "/start")]);
+  for (const [, init] of coordinator.http.mock.calls) expect(body(init)).toEqual(first);
+  coordinator.http.mockImplementationOnce(async (_, init) => snapshot({ id: body(init).runId }));
+  await expect(runtime.start(target, workflow, "edited")).resolves.toHaveProperty("status", "running");
+  expect(body(coordinator.http.mock.calls[3]![1]).runId).not.toBe(first.runId);
+});
+
+it.each([false, true])("recovers the exact late admission after a busy rejection (reconcile %s)", async reconcile => {
+  const { coordinator, first, retry, publish } = await lostStart(reconcile);
+  const admitted = snapshot({ id: first.runId, goal: "original" });
+  coordinator.http.mockRejectedValueOnce(new HubHttpError(409, "teamwork_active_run"));
+  if (reconcile) coordinator.http.mockResolvedValueOnce({ withdrawn: false })
+    .mockResolvedValueOnce({ detail: { workflow, runs: [snapshot(), admitted] } });
+  else coordinator.http.mockResolvedValueOnce(admitted);
+  await expect(retry()).resolves.toEqual(admitted);
+  expect(publish).toHaveBeenCalledTimes(1);
+  for (const [, init] of coordinator.http.mock.calls) if (init?.body) expect(body(init)).toEqual(first);
+});
+
+it.each([false, true])("keeps a busy retry's cause and original ID when reconciliation fails (reconcile %s)", async reconcile => {
+  const { coordinator, runtime, target, retry, first } = await lostStart(reconcile);
+  coordinator.http.mockRejectedValueOnce(new HubHttpError(409, "teamwork_active_run"))
+    .mockRejectedValueOnce(new TypeError("lost confirmation"));
+  await expect(retry()).rejects.toMatchObject({ message: "teamwork_participant_start_unconfirmed", cause: { code: "teamwork_active_run" } });
+  expect(coordinator.http).toHaveBeenCalledTimes(3);
+  coordinator.http.mockResolvedValueOnce({ withdrawn: false });
+  await expect(runtime.start(target, workflow, "edited")).rejects.toThrow("teamwork_participant_start_unconfirmed");
+  coordinator.http.mockReset().mockResolvedValueOnce(snapshot({ id: first.runId }));
+  await expect(retry()).resolves.toHaveProperty("id", first.runId);
+  expect(body(coordinator.http.mock.calls[0]![1])).toEqual(first);
+});
+
+it("keeps an admission seen by a poll while the busy retry is resolving", async () => {
+  const { coordinator, runtime, target, retry, first, publish } = await lostStart(true);
+  const outstanding = deferred<unknown>();
+  const admitted = snapshot({ id: first.runId, goal: "original" });
+  coordinator.http.mockRejectedValueOnce(new HubHttpError(409, "teamwork_active_run"))
+    .mockImplementationOnce(() => outstanding.promise)
+    .mockResolvedValueOnce({ detail: { workflow, runs: [admitted] } });
+  const pending = retry();
+  await expect.poll(() => coordinator.http.mock.calls.length).toBe(3);
+  await runtime.read(target, workflow);
+  outstanding.reject(new TypeError("missing reply"));
+  await expect(pending).resolves.toEqual(admitted);
+  expect(publish).toHaveBeenCalledTimes(1);
+});
+
+it.each([[401, "token_expired_or_invalid"], [403, "teamwork_owner_required"], [408, "timeout"],
+  [404, "not_found"], [409, "teamwork_request_conflict"], [429, "rate_limited"], [503, "hub_stopping"]] as const)(
+  "does not release a lost start on %s %s", async (status, code) => {
+    const { coordinator, first, retry } = await lostStart(false);
+    coordinator.http.mockRejectedValueOnce(new HubHttpError(status, code)).mockResolvedValueOnce(snapshot({ id: first.runId }));
+    await expect(retry()).rejects.toThrow("teamwork_participant_start_unconfirmed");
+    await expect(retry()).resolves.toHaveProperty("id", first.runId);
+    expect(coordinator.http.mock.calls.map(([, init]) => body(init).runId)).toEqual(Array(3).fill(first.runId));
+  });
+
+it("does not take a peer prepare failure as proof the coordinator rejected an earlier launch", async () => {
+  const { peer, coordinator, first, retry, runtime, target } = await lostStart(false);
+  peer.http.mockRejectedValueOnce(new HubHttpError(404, "bot_not_found"));
+  await expect(retry()).rejects.toThrow("bot_not_found");
+  await expect(runtime.start(target, workflow, "edited")).rejects.toThrow("teamwork_participant_start_unconfirmed");
+  expect(coordinator.http).toHaveBeenCalledTimes(1);
+  coordinator.http.mockResolvedValueOnce(snapshot({ id: first.runId }));
+  await expect(retry()).resolves.toHaveProperty("id", first.runId);
+  expect(body(coordinator.http.mock.calls[1]![1])).toEqual(first);
+});
+
+it("does not substitute a different run when the coordinator cannot withdraw the pending start", async () => {
+  const { coordinator, first, retry, publish } = await lostStart(true);
+  coordinator.http.mockRejectedValueOnce(new HubHttpError(409, "teamwork_active_run"))
+    .mockResolvedValueOnce({ withdrawn: false })
+    .mockResolvedValueOnce({ detail: { workflow, runs: [snapshot({ goal: "original" })] } })
+    .mockResolvedValueOnce(snapshot({ id: first.runId }));
+  await expect(retry()).rejects.toMatchObject({ message: "teamwork_participant_start_unconfirmed", cause: { code: "teamwork_active_run" } });
+  expect(publish).not.toHaveBeenCalled();
+  await expect(retry()).resolves.toHaveProperty("id", first.runId);
+  expect(body(coordinator.http.mock.calls[4]![1])).toEqual(first);
+});
+
+it("does not restore an old pending ID after a poll recovers it during peer preparation", async () => {
+  const { coordinator, peer, runtime, target, retry, first } = await lostStart(true);
+  const ready = deferred<{ ok: boolean }>();
+  peer.http.mockImplementationOnce(() => ready.promise);
+  const completed = snapshot({ id: first.runId, goal: "original", status: "completed", finishedAt: 20 });
+  coordinator.http.mockImplementation(async (url, init) => {
+    if (!url.endsWith("/start")) return { detail: { workflow, runs: [completed] } };
+    const id = body(init).runId;
+    if (id === first.runId) throw new TypeError("retry lost");
+    return snapshot({ id });
+  });
+  const pending = retry();
+  await runtime.read(target, workflow);
+  ready.resolve({ ok: true });
+  await expect(pending).resolves.toMatchObject({ id: first.runId });
+  const next = await retry();
+  expect(next?.id).toBeTruthy();
+  expect(next?.id).not.toBe(first.runId);
+});
+
+it("keeps a failed withdrawal's reason without dispatching the edited input", async () => {
+  const { coordinator, first, runtime, target, retry } = await lostStart(true);
+  coordinator.http.mockRejectedValueOnce(new HubHttpError(503, "hub_stopping"));
+  await expect(runtime.start(target, workflow, "edited")).rejects.toMatchObject({
+    message: "teamwork_participant_start_unconfirmed", cause: { code: "hub_stopping" },
+  });
+  coordinator.http.mockResolvedValueOnce(snapshot({ id: first.runId }));
+  await expect(retry()).resolves.toHaveProperty("id", first.runId);
+  expect(coordinator.http.mock.calls.map(([url]) => url)).toEqual([route + "/start", route + "/resolve-start", route + "/start"]);
+});

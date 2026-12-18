@@ -5,7 +5,7 @@ import { HubHttpError } from "../http-error.js";
 import { orderTeamworkRuns } from "./past-goals.js";
 import {
   isParticipantRun, ownsParticipantRoute, participantRoute, planParticipantLaunch, prepareParticipantRun, readParticipantDetail,
-  replyParticipantRun, resumeParticipantRun, startParticipantRun, stopParticipantRun, withdrawUnacceptedStart, type ParticipantRoute,
+  replyParticipantRun, resolveBusyStart, resumeParticipantRun, startParticipantRun, stopParticipantRun, withdrawUnacceptedStart, type ParticipantRoute,
 } from "./participant.js";
 import {
   mergeTeamworkBindings, mirrorTeamworkRun, readAuthoritativeTeamworkDetail,
@@ -91,7 +91,7 @@ export class TeamworkParticipants {
         const withdrawn = await withdrawUnacceptedStart(pending.route, target, this.getHosts, {
           originKey: pending.route.originKey, workflowId: pending.workflow.id, revision: pending.workflow.revision,
           config: workflowConfig(pending.workflow), goal: pending.goal, runId: pending.id,
-        }).catch(() => false);
+        }).catch(cause => { throw new Error("teamwork_participant_start_unconfirmed", { cause }); });
         if (!withdrawn || this.pending.get(key) !== pending) throw new Error("teamwork_participant_start_unconfirmed");
         this.pending.delete(key);
         this.tracked.delete(key);
@@ -128,28 +128,53 @@ export class TeamworkParticipants {
       const body = { originKey: route.originKey, workflowId: workflow.id, revision: workflow.revision, config: workflowConfig(workflow), goal, runId: id };
       await prepareParticipantRun(plan, target, this.getHosts, body);
       const tracked = { target, workflow, route };
-      this.pending.set(key, { ...tracked, id, goal });
+      // A poll can settle the old ID while peers are preparing. Do not put it
+      // back into pending or send another request for a known run.
+      const observedRun = () => {
+        const seen = this.runs.get(key)?.get(id);
+        if (seen && seen.route.coordinatorScope === route.coordinatorScope &&
+            teamworkOriginKey(target) === route.originKey && ownsParticipantRoute(route, this.getHosts())) return seen.run;
+      };
+      const prepared = pending && observedRun();
+      if (prepared) return prepared;
+      if (!pending) this.pending.set(key, { ...tracked, id, goal });
       this.tracked.set(key, tracked);
+      let run: TeamworkRun;
       try {
-        const run = await startParticipantRun(route, target, this.getHosts, body);
-        const accepted = this.record(target, route, run);
-        // Leave the origin an identifier to recover before the next watch tick.
-        // A failed mirror must never turn a successful start into a second launch.
-        if (route.originKey !== route.coordinatorKey && onlineTeamworkConnection(target)) {
-          void mirrorTeamworkRun(accepted, target).catch(() => undefined);
-        }
-        return accepted;
+        run = await startParticipantRun(route, target, this.getHosts, body);
       } catch (error) {
         const sealed = error instanceof HubHttpError && error.status === 409 && error.code === "teamwork_consent_expired";
         const rejected = refusedBeforeRouting(error) || (error instanceof HubHttpError &&
           ((error.status >= 400 && error.status < 500 && error.status !== 408) || error.code === "teamwork_participant_offline"));
-        if (sealed || (!pending && rejected)) {
-          this.pending.delete(key);
-          this.tracked.delete(key);
+        // Only /start checks a missing Bot before creating the coordinator
+        // plan. A peer's /prepare failure cannot settle an earlier start.
+        const missingBot = error instanceof HubHttpError && error.status === 404 && error.code === "bot_not_found";
+        const busy = error instanceof HubHttpError && error.status === 409 && error.code === "teamwork_active_run";
+        const observed = observedRun();
+        if (observed) return observed;
+        const resolution = pending && busy
+          ? await resolveBusyStart(route, target, this.getHosts, body).catch(() => undefined)
+          : undefined;
+        // A poll can also win while the coordinator checks admission.
+        const recovered = observedRun();
+        if (recovered) return recovered;
+        if (sealed || missingBot || resolution === "withdrawn" || (!pending && rejected)) {
+          if (this.pending.get(key)?.id === id) {
+            this.pending.delete(key);
+            this.tracked.delete(key);
+          }
           throw error;
         }
-        throw new Error("teamwork_participant_start_unconfirmed", { cause: error });
+        if (!resolution) throw new Error("teamwork_participant_start_unconfirmed", { cause: error });
+        run = resolution;
       }
+      const accepted = this.record(target, route, run);
+      // Leave the origin an identifier to recover before the next watch tick.
+      // A failed mirror must never turn a successful start into a second launch.
+      if (route.originKey !== route.coordinatorKey && onlineTeamworkConnection(target)) {
+        void mirrorTeamworkRun(accepted, target).catch(() => undefined);
+      }
+      return accepted;
     } finally {
       this.starting.delete(key);
     }

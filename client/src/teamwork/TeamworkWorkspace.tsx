@@ -93,6 +93,7 @@ import { isDispatcher } from "../dispatcher.js";
 import { t, useLocale } from "../i18n.js";
 import { browserPeerRouteUnavailable } from "../host-connections.js";
 import { browserPeerRouteGuidance, browserPeerRouteLabel } from "../browser-peer-routes.js";
+import { teamworkStartError } from "./start-error.js";
 import { HubHttpError } from "../http-error.js";
 import { topologyRelation } from "../../../src/client-protocol/teamwork-relations.js";
 import {
@@ -248,9 +249,6 @@ function workflowError(error: unknown, fallback: string): string {
   if (error instanceof TeamworkLocalStorageError) return t("无法写入 Team work 本地存储。请检查此设备的存储空间后重试。");
   if (error instanceof HubHttpError && error.code === "teamwork_conflict") return t("工作流已更新，请重新打开后重试。");
   if (error instanceof Error && error.message === "teamwork_participant_offline") return t("执行主机未连接，请在主机恢复后重试。");
-  if (error instanceof Error && error.message === "teamwork_participant_start_unconfirmed") {
-    return t("尚未确认任务是否启动。请查看运行记录后重试。");
-  }
   return error instanceof Error ? error.message : fallback;
 }
 
@@ -1819,7 +1817,7 @@ export function TeamworkWorkspace({
         if (err instanceof HubHttpError && err.code === "teamwork_unbounded_cycle") {
           setErrorBanner(t("任务没有启动。主机上的工作流包含无次数上限的循环，请重新打开并检查连线。"));
         } else {
-          setErrorBanner(workflowError(err, String(err)));
+          setErrorBanner(teamworkStartError(err) ?? workflowError(err, String(err)));
         }
       }
     } finally {
