@@ -25,29 +25,29 @@ export function useCodexSendChoice(connection: HubConnection, userId: string | u
   const [confirmed, setConfirmed] = useState<{ store: Store; key: string; targetId: string; replyId?: string }>();
   const previous = confirmed?.store === store && confirmed.key === key ? confirmed : undefined;
   const previousTargetId = previous?.targetId;
-  // The final message can arrive before the worker retires its steering target.
-  // A missing row, a failed poll or a different reply is not evidence of completion.
-  const idle = status.idle || !!(!status.targetId && previous?.replyId && status.replyFinished?.(previous.replyId));
-  // Derive before effects: a new target must never render the old selection
-  // for a frame. Send captures this target before any asynchronous work.
-  const choice = codexChoiceForStatus(previousTargetId, queuedTargetId, { targetId: status.targetId, idle });
-  const targetId = choice?.targetId;
-  const replyId = targetId ? status.activeReplyId ?? (targetId === previousTargetId ? previous?.replyId : undefined) : undefined;
+  // A completed card restores ordinary Send immediately. The same task can
+  // publish a continuation card, so only worker status retires its queue choice.
+  const replyFinished = !status.targetId && !!previous?.replyId && !!status.replyFinished?.(previous.replyId);
+  const choice = codexChoiceForStatus(previousTargetId, queuedTargetId, { targetId: status.targetId, idle: status.idle || replyFinished });
+  const targetId = status.idle ? undefined : status.targetId ?? previousTargetId;
+  const replyId = targetId ? (status.targetId ? status.activeReplyId : undefined) ?? (targetId === previousTargetId ? previous?.replyId : undefined) : undefined;
+  const chosenTarget = choice?.targetId;
   const clearQueue = useCallback((target: string) => {
     if (store.queueTargets.get(key) !== target) return;
     store.queueTargets.delete(key);
     for (const notify of store.listeners) notify();
   }, [store, key]);
   const choose = useCallback((next: boolean) => {
-    if (!targetId) return;
-    if (!next) { clearQueue(targetId); return; }
-    if (store.queueTargets.get(key) === targetId) return;
-    store.queueTargets.set(key, targetId);
+    if (!chosenTarget) return;
+    if (!next) { clearQueue(chosenTarget); return; }
+    if (store.queueTargets.get(key) === chosenTarget) return;
+    store.queueTargets.set(key, chosenTarget);
     for (const notify of store.listeners) notify();
-  }, [store, key, targetId, clearQueue]);
+  }, [store, key, chosenTarget, clearQueue]);
   useEffect(() => {
-    if (idle && previousTargetId) clearQueue(previousTargetId);
+    const retiredTarget = previousTargetId ?? queuedTargetId;
+    if (retiredTarget && (status.idle || status.targetId && status.targetId !== retiredTarget)) clearQueue(retiredTarget);
     if (targetId !== previousTargetId || replyId !== previous?.replyId) setConfirmed(targetId ? { store, key, targetId, replyId } : undefined);
-  }, [store, key, idle, targetId, previousTargetId, replyId, previous?.replyId, clearQueue]);
+  }, [store, key, status.idle, status.targetId, queuedTargetId, targetId, previousTargetId, replyId, previous?.replyId, clearQueue]);
   return { choice, choose };
 }

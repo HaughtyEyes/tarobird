@@ -35,7 +35,7 @@ export function keptMentionTargets(targets: Draft["mentionTargets"], text: strin
 
 /** The cache belongs to one pairing. Delayed setters keep their conversation;
  * IDB compares revisions, so another window's edits cannot be silently erased. */
-export function useConversationDrafts(conversationId: string, cache: ClientCache, identity: Identity, readOnly = false) {
+export function useConversationDrafts(conversationId: string, cache: ClientCache, identity: Identity, readOnly = false, suspended = false) {
   const entries = useRef(new Map<string, Entry>());
   const activeConversation = useRef(conversationId); activeConversation.current = conversationId;
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
@@ -90,6 +90,7 @@ export function useConversationDrafts(conversationId: string, cache: ClientCache
     return () => { mounted.current = false; window.removeEventListener("beforeunload", protect); };
   }, []);
   useLayoutEffect(() => {
+    if (suspended) return;
     const refresh = () => {
       const value = entry(conversationId);
       // Never replace an unsaved edit, a queued write, or a failed save with a
@@ -103,7 +104,7 @@ export function useConversationDrafts(conversationId: string, cache: ClientCache
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", visible);
     return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", visible); };
-  }, [conversationId, cache]);
+  }, [conversationId, cache, suspended]);
   const updateDraft = (edit: (draft: Draft) => Draft) => {
     if (!conversationId) return;
     const value = entry(conversationId), next = edit(value.draft);

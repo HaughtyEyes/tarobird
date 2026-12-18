@@ -7,6 +7,7 @@ type SidebarFocus = "focus_sidebar_search" | "choose_host";
 
 type Options = {
   enabled: boolean;
+  sidebarObscured: boolean;
   shortcuts: KeyboardShortcutMap;
   mac: boolean;
   root: RefObject<HTMLElement | null>;
@@ -40,8 +41,8 @@ export function useDesktopQuickShortcuts(options: Options) {
   useLayoutEffect(() => {
     const action = pending.current;
     pending.current = null;
-    if (action && enabled && !options.collapsed) sidebarControl(action)?.focus();
-  }, [enabled, options.collapsed]);
+    if (action && enabled && !options.collapsed && !options.sidebarObscured) sidebarControl(action)?.focus();
+  }, [enabled, options.collapsed, options.sidebarObscured]);
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
     if (!enabled || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 ||
@@ -52,6 +53,7 @@ export function useDesktopQuickShortcuts(options: Options) {
     switch (action) {
       case "focus_sidebar_search":
       case "choose_host": {
+        if (options.sidebarObscured) return;
         const target = sidebarControl(action);
         if (!target || target.disabled) return;
         event.preventDefault();
