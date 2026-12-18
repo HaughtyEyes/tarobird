@@ -80,6 +80,38 @@ async function pair(page: Page, hub: HubServer) {
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
 }
+test("the last character of a side panel tab selects the tab without hitting its close button", async ({ page }) => {
+  const f = await setup();
+  try {
+    await pair(page, f.hub); await selectConversation(page, f.chat.title);
+    const workbench = page.getByRole("complementary", { name: "工作台", exact: true });
+    const clickLastCharacter = async (title: string) => {
+      const tab = workbench.getByRole("tab", { name: title, exact: true });
+      const label = tab.locator("span");
+      await label.click({ trial: true }); // Wait for the panel to stop moving before measuring.
+      const box = (await label.boundingBox())!;
+      // A click at the center of the tab misses the regression at the text's trailing edge.
+      await page.mouse.click(box.x + box.width - 5, box.y + box.height / 2);
+    };
+    await openStartPage(page);
+    await clickLastCharacter("新标签页");
+    const close = workbench.getByRole("button", { name: "关闭新标签页", exact: true });
+    await expect(close).toBeVisible();
+    await close.click();
+    await expect(workbench).toBeHidden();
+
+    await openSideConversation(page);
+    const side = page.getByRole("complementary", { name: "侧边对话", exact: true });
+    const draft = side.getByRole("textbox", { name: "侧边问题", exact: true });
+    await draft.fill("保留这条草稿");
+    await side.getByRole("button", { name: "新标签页", exact: true }).click();
+    await clickLastCharacter("侧边对话");
+    await expect(draft).toBeVisible();
+    await expect(draft).toHaveValue("保留这条草稿");
+    expect(f.disposed).toEqual([]);
+  } finally { await page.close(); await f.close(); }
+});
+
 test("main and side composers align at rest and after a multiline draft shrinks", async ({ page }, info) => {
   const f = await setup();
   try {

@@ -124,7 +124,9 @@
    thin borders and pale tints without shadows or raised surfaces. */
 .side-panel-tab-separator{flex:none;width:1px;height:16px;margin:0 3px;background:var(--border,#dedbd6)}
 .workbench-tabs>.side-panel-files-tab{min-width:0;gap:5px;padding:3px 8px}
-.workbench-tabs>:is(.side-panel-extra-tab,.side-panel-start-tab){gap:5px;padding-right:24px}
+.workbench-tabs>:is(.side-panel-extra-tab,.side-panel-start-tab){gap:5px}
+/* Keep the separate close button clear of the label, even with compact tab padding in a roomy header. */
+:is(.workbench,.side-panel-tabrow) .workbench-tabs>button:has(+.side-panel-tab-close){padding-right:24px}
 :is(.workbench,.side-panel-tabrow) .workbench-tabs>button.side-panel-tab-close{position:relative;flex:none;width:16px;min-width:0;height:16px;min-height:0;margin-left:-23px;margin-right:4px;padding:0;border:0;border-radius:4px;background:transparent;box-shadow:none;color:var(--muted,#77716b)}
 :is(.workbench,.side-panel-tabrow) .workbench-tabs>button.side-panel-tab-close:hover{background:var(--hover,rgba(110,104,96,.09));color:var(--text,#242321)}
 .workbench [data-kind=side]{--kind:#9585b0}
