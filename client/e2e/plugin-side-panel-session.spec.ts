@@ -43,10 +43,41 @@ test("desktop plugin tabs keep separate guest sessions when switching conversati
     // Only the live guest can retain this marker. A restored storage value
     // alone would not catch a lost game, upload, or in-flight Bot turn.
     await pad.evaluate(el => { el.dataset.session = "first"; });
-    await page.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
-    await expect(shown).toHaveCount(0);
-    await page.locator(".adhd-exit").click();
-    await expect(pad).toHaveAttribute("data-session", "first");
+    const workspace = page.locator(".host-workspace:not([hidden])");
+    const mainDraft = workspace.locator(".composer textarea");
+    const board = page.locator(`.adhd-card[data-pane-conversation="${ids.get("alpha")}"]`);
+    const boardDraft = board.locator(".composer textarea");
+    const enterBoard = async () => {
+      await page.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
+      await expect(shown).toHaveCount(0);
+      await page.getByRole("checkbox", { name: /加入面板：.*测试 alpha/ }).check();
+    };
+    const leaveBoard = async () => {
+      await page.locator(".adhd-exit").click();
+      await expect(pad).toHaveAttribute("data-session", "first");
+      await expect(workspace.getByRole("heading", { name: "测试 alpha", exact: true, level: 1 })).toBeVisible();
+    };
+    await mainDraft.fill("早期草稿");
+    await enterBoard();
+    await expect(boardDraft).toHaveValue("早期草稿");
+    await boardDraft.fill("ADHD 面板更新后的草稿");
+    await board.locator('input.attachment-picker-input').setInputFiles({
+      name: "fixture.txt", mimeType: "text/plain", buffer: Buffer.from("panes share saved draft files"),
+    });
+    await leaveBoard();
+    await expect(mainDraft).toHaveValue("ADHD 面板更新后的草稿");
+    await expect(workspace.getByRole("button", { name: /移除.*fixture\.txt/ })).toBeVisible();
+
+    await enterBoard();
+    await expect(boardDraft).toHaveValue("ADHD 面板更新后的草稿");
+    await board.getByRole("button", { name: /移除.*fixture\.txt/ }).click();
+    await board.getByRole("button", { name: "发送到 会话测试主机 · 测试 alpha", exact: true }).click();
+    await expect(boardDraft).toHaveValue("");
+    await leaveBoard();
+    await expect(mainDraft).toHaveValue("");
+    await expect(workspace.getByRole("button", { name: /移除.*fixture\.txt/ })).toHaveCount(0);
+    await mainDraft.press("Enter");
+    await expect(workspace.locator("article.message.user").getByText("ADHD 面板更新后的草稿", { exact: true })).toHaveCount(1);
     await page.setViewportSize({ width: 700, height: 790 });
     await expect(shown).toHaveCount(0);
     await page.setViewportSize({ width: 1360, height: 800 });

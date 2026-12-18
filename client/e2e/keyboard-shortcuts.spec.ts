@@ -9,6 +9,8 @@ import { attachGateway } from "../../src/gateway/service.js";
 import { createCoreServiceRuntime } from "../../src/core/runtime.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { waitForClientOnline } from "./fixtures/mobile.js";
+import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { composerModelFixture } from "./fixtures/composer-model.js";
 import { microphone } from "./fixtures/microphone.js";
 
 test.use({ serviceWorkers: "block" });
@@ -474,4 +476,82 @@ test("detects and resolves overlap when boot global fallback collides with a pre
     await hub.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+
+test("narrow desktop shortcuts work without taking focus into a hidden sidebar", async ({ page }, info) => {
+  const f = await composerModelFixture(page);
+  const other = await HubServer.start({ stateDir: info.outputPath("second-host"), origins: [f.hub.url] });
+  try {
+    await other.profile.update({ name: "第二台测试主机", revision: 0 });
+    await clickAppAction(page, "连接另一台主机");
+    await page.getByLabel("Hub 地址", { exact: true }).fill(other.url);
+    await preparePairing(page, other);
+    await page.getByRole("button", { name: "配对此设备", exact: true }).click();
+    await other.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
+    await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
+    await page.locator(`.host-workspace:not([hidden]) .sidebar .conversation-row[data-conversation-id="${f.direct.id}"]`).click();
+    await expect(page.getByRole("heading", { name: f.direct.title, exact: true, level: 1 })).toBeVisible();
+    // Install the Windows desktop bridge after browser pairing to keep the two
+    // isolated connections on their real browser transport.
+    await page.evaluate(() => {
+      window.tarobotDesktop = {
+        version: 1, engine: "electron", platform: "win32", on: () => () => {},
+        invoke: async () => { throw new Error("fixture_ipc_unavailable"); },
+        openSocket: async () => { throw new Error("fixture_native_socket_unavailable"); },
+      };
+      window.dispatchEvent(new StorageEvent("storage", { key: "tarobot.keyboard-shortcuts.v1" }));
+    });
+    await page.setViewportSize({ width: 1000, height: 800 });
+
+    const workspace = page.locator(".host-workspace:not([hidden])");
+    const sidebar = workspace.locator(".sidebar");
+    const input = workspace.getByRole("textbox", { name: "消息", exact: true });
+    const search = sidebar.getByRole("textbox", { name: "查找会话或搜索消息", exact: true });
+    const hosts = sidebar.getByRole("combobox", { name: "筛选运行主机", exact: true });
+    const creation = page.getByRole("dialog", { name: "新建对话", exact: true });
+    const model = page.locator(".composer-settings-menu");
+    const teamwork = page.getByRole("region", { name: "Team work", exact: true });
+
+    await input.focus();
+    await page.keyboard.press("Control+k");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Control+Shift+h");
+    await expect(hosts).toBeFocused();
+
+    for (const toggleName of ["会话工作区", "查看对话详情"]) {
+      const toggle = workspace.getByRole("button", { name: toggleName, exact: true });
+      await toggle.click();
+      await expect(sidebar).toBeHidden();
+      await input.focus();
+      await page.keyboard.press("Control+k");
+      await page.keyboard.press("Control+Shift+h");
+      await expect(input).toBeFocused();
+      await expect(sidebar).toBeHidden();
+
+      await page.keyboard.press("Control+n");
+      await expect(creation).toBeVisible();
+      await page.keyboard.press("Control+Shift+m");
+      await page.keyboard.press("Control+Shift+j");
+      await expect(model).toBeHidden();
+      await expect(teamwork).toBeHidden();
+      await page.keyboard.press("Escape");
+      await expect(creation).toBeHidden();
+
+      await input.focus();
+      await page.keyboard.press("Control+Shift+m");
+      await expect(model).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(model).toBeHidden();
+      await expect(workspace.locator(".composer-model-trigger")).toBeFocused();
+
+      await input.focus();
+      await page.keyboard.press("Control+Shift+j");
+      await expect(teamwork).toBeVisible();
+      await teamwork.getByRole("button", { name: "返回聊天", exact: true }).click();
+      await expect(teamwork).toBeHidden();
+      if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
+      await expect(sidebar).toBeVisible();
+    }
+  } finally { await f.dispose(); await other.close(); }
 });

@@ -135,6 +135,42 @@ test('a completed Codex reply restores ordinary Send before the next capability 
   } finally { await f.close(); }
 });
 
+test('a Codex continuation keeps the hand-picked queue choice across a sealed reply', async ({ page }) => {
+  const f = await codexSendChoiceFixture();
+  try {
+    const input = await open(page, f);
+    const current = page.getByRole('radio', { name: /^(补充当前|补充)$/ });
+    const next = page.getByRole('radio', { name: /^(排到下一轮|排队)$/ });
+    const send = page.locator('.composer-actions .send-button');
+    await expect(current).toBeChecked();
+    await next.check();
+    await input.fill('续答结束后再处理');
+    const reply = page.locator('article.message.bot[data-message-id]').filter({ hasText: '正在核对方案。' });
+    const id = (await reply.getAttribute('data-message-id'))!;
+    const conversationId = f.chats[0]!.id;
+    const original = await f.hub.store.messageForBot('bot', id);
+    // The isolated Gateway keeps its steering target alive while the older
+    // card is sealed and the continuation has yet to publish.
+    await f.hub.store.publishBotMessage('bot', {
+      id, conversationId, status: 'complete', replyTo: original.replyTo,
+      blocks: [{ type: 'text', text: '本段已经封存。' }],
+    });
+    await expect(reply).toHaveCount(0);
+    await expect(page.locator('.claude-send-choice')).toHaveCount(0);
+    await expect(send).toHaveAttribute('title', '发送消息');
+    await f.hub.store.publishBotMessage('bot', {
+      conversationId, status: 'streaming', replyTo: original.replyTo,
+      blocks: [{ type: 'text', text: '同一轮继续核对。' }],
+    });
+    await expect(next).toBeChecked();
+    await send.click();
+    await expect(input).toHaveValue('');
+    await expect(page.getByRole('button', { name: '管理待执行消息，共 1 条', exact: true })).toBeVisible();
+    expect(f.inputs).toEqual([]);
+    expect(f.turns).toHaveLength(1);
+  } finally { await page.close(); await f.close(); }
+});
+
 test('selection stays in its conversation; attachments and quotes force queue and commands keep their route', async ({ page }) => {
   const f = await codexSendChoiceFixture();
   try {

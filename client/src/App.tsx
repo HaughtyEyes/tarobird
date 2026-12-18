@@ -253,6 +253,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const [localUsageOverview, setLocalUsageOverview] = useState(false);
   const usageOverviewOpen = !pane && (shell ? !!shell.usageOverviewOpen : localUsageOverview);
   const visible = pane?.visible ?? shell?.active ?? true;
+  const adhdOwnsDrafts = shell?.adhdOwnsDrafts ?? false;
   const keyboardActive = visible && (!pane || pane.focused) && !usageOverviewOpen;
   const locale = useLocale();
   const macKeyboard = isMacKeyboard();
@@ -344,7 +345,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   if (forwarding) forwardOrigin.current = { conversationId: forwarding.conversationId, messageId: forwarding.id };
   const [copied, setCopied] = useState<string>(); const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
-  const { files, workbench: workbenchDraft, getWorkbenchDraft, addWorkbenchAnnotation, clearWorkbench, setFiles: setRichFiles, reply, setReply: setRichReply, previewChoice, setPreviewChoice, recipients: savedRecipients, setRecipients: saveRecipients, replyRecipient: savedReplyRecipient, setReplyRecipient: saveReplyRecipient, mentionTargets, setMentionTarget, keepMentionTargets, ready: richDraftReady, saving: richDraftSaving, pendingAny: richDraftPendingAny, failedAny: richDraftFailedAny, error: richDraftError, hasContent: richDraftContent, retry: retryRichDraft, clearSent: clearSentRichDraft, flush: flushRichDraft } = useConversationDrafts(selected, cache, connection.identity, connection.isReadOnly);
+  const { files, workbench: workbenchDraft, getWorkbenchDraft, addWorkbenchAnnotation, clearWorkbench, setFiles: setRichFiles, reply, setReply: setRichReply, previewChoice, setPreviewChoice, recipients: savedRecipients, setRecipients: saveRecipients, replyRecipient: savedReplyRecipient, setReplyRecipient: saveReplyRecipient, mentionTargets, setMentionTarget, keepMentionTargets, ready: richDraftReady, saving: richDraftSaving, pendingAny: richDraftPendingAny, failedAny: richDraftFailedAny, error: richDraftError, hasContent: richDraftContent, retry: retryRichDraft, clearSent: clearSentRichDraft, flush: flushRichDraft } = useConversationDrafts(selected, cache, connection.identity, connection.isReadOnly, adhdOwnsDrafts);
   const [voiceMode, setVoiceMode] = useState(false);
   const [conversationNoticesOpen, setConversationNoticesOpen] = useState(false);
   const conversationNoticesTrigger = useRef<HTMLButtonElement>(null);
@@ -1347,7 +1348,24 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     virtualizer.scrollToOffset(node.scrollTop + readingScroll.shift + delta);
   });
   useLayoutEffect(() => { const conversationId = selected; return () => { void flushDraft.current(conversationId); }; }, [selected]);
-  useLayoutEffect(() => { uploadController.current?.abort(); let active = true; const revision = ++draftRevision.current; setDraftScope(""); setDraft(""); if (!unsavedDrafts.current.has(selected) && !draftWindows.current.has(selected)) groupDrafts.current.delete(selected); const entry = groupDraft(selected); void entry.loading.then(() => { if (active && draftRevision.current === revision) { setDraft(unsavedDrafts.current.get(selected) ?? entry.text ?? ""); setDraftScope(selected); } }); return () => { active = false; }; }, [selected]);
+  useLayoutEffect(() => {
+    uploadController.current?.abort();
+    if (adhdOwnsDrafts) return;
+    // A hidden workspace can stay mounted for a live plugin. Its composer
+    // must read the selected conversation again when the board releases it.
+    let active = true;
+    const revision = ++draftRevision.current;
+    setDraftScope(""); setDraft("");
+    // A coalescing timer without pending text is only a cooldown.
+    if (!unsavedDrafts.current.has(selected) && draftWindows.current.get(selected)?.text === undefined) groupDrafts.current.delete(selected);
+    const entry = groupDraft(selected);
+    void entry.loading.then(() => {
+      if (!active || draftRevision.current !== revision) return;
+      setDraft(unsavedDrafts.current.get(selected) ?? entry.text ?? "");
+      setDraftScope(selected);
+    });
+    return () => { active = false; };
+  }, [selected, adhdOwnsDrafts]);
   useEffect(() => {
     setCommands(previous => previous.length ? [] : previous);
     if (!keyboardActive || !draft.startsWith("/") || draft.includes(" ") || !activeBot || state.status !== "online") return;
@@ -2309,10 +2327,10 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const mobileScreenActions = !pane && isMobileScreenApp();
   const joinedActions = !phone && !pane && !mobileScreenActions && current?.type === "direct";
   const codexSteerScope = codexDirect && !!state.user && !archivedHere && steerTargets.length === 1 && steerTargets[0] === directBotId && (!transcribingActive || !!replying);
-  const codexChoiceReady = codexSteerScope && !!activeBot?.online && !!replying && steeringAvailable && !nativeInput;
+  const codexChoiceReady = chatVisible && codexSteerScope && !!activeBot?.online && !!replying && steeringAvailable && !nativeInput;
   const codexSendChoice = useCodexSendChoice(connection, state.user?.id, selected, directBotId, {
     targetId: codexChoiceReady ? steeringCapability.targetId : undefined,
-    idle: codexSteerScope && steeringCapability.idle,
+    idle: chatVisible && codexSteerScope && steeringCapability.idle,
     activeReplyId: joinedActions && codexSteerScope ? activeReplyId : undefined,
     replyFinished: id => {
       if (!joinedActions || !codexSteerScope || replying || !live || !activeBot?.online || !messagesReady || messageReadFailed) return false;
@@ -3061,7 +3079,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const sidebarAdhdConfig = shell?.openAdhd ? { open: shell.openAdhd, disabled: paneBusy || shell.adhdBlocked, reason: paneBusy || shell.adhdBlocked ? t("请先完成各对话的发送、上传或录音。") : undefined } : undefined;
   const newConversation = () => shell ? shell.create("direct") : setNewChat({ kind: "direct", ...(choosableBot ? { botId: choosableBot.id } : {}) });
   useDesktopQuickShortcuts({
-    enabled: keyboardActive && groupedActions && !settings && !menu && !detailsHideSidebar && !panelHidesSidebar,
+    enabled: keyboardActive && groupedActions && !settings && !menu,
+    sidebarObscured: detailsHideSidebar || panelHidesSidebar,
     shortcuts, mac: macKeyboard, root: backRoot, composer, search: findInput,
     collapsed: wideSidebarCollapsed, expand: toggleWideSidebar, create: newConversation,
     teamwork: paneBusy || shell?.adhdBlocked ? undefined : shell?.openAgentBus,
