@@ -59,6 +59,13 @@ it("starts the sign-in with the installed file when the installer leaves it off 
     expect(CLI_SETUP[id].run.unix).toBe(`~/.local/bin/${CLI_SETUP[id].command}`);
     expect(CLI_SETUP[id].run.win32).toMatch(new RegExp(`^& "\\$env:[A-Z]+\\\\.*\\\\${CLI_SETUP[id].command}\\.exe"$`));
   }
+  // Its Windows installer runs in a child shell, so this window keeps the old PATH.
+  expect(CLI_SETUP.codex.run.win32).toBe('& "$env:LOCALAPPDATA\\Programs\\OpenAI\\Codex\\bin\\codex.exe"');
+  // PowerShell's default policy on Windows blocks the npm.ps1, pi.ps1 and dsh.ps1 shims.
+  for (const id of ["deepseek", "pi"] as const) {
+    expect(CLI_SETUP[id].install.win32).toBe(CLI_SETUP[id].install.unix.replace(/^npm /, "npm.cmd "));
+    expect(CLI_SETUP[id].run.win32).toBe(CLI_SETUP[id].run.unix.replace(/^\w+/, "$&.cmd"));
+  }
   for (const item of Object.values(CLI_SETUP)) for (const run of [item.run.unix, item.run.win32]) expect(run).toContain(item.command);
 });
 
@@ -72,28 +79,32 @@ it("counts a working custom ACP agent as a usable CLI", async () => {
 
 it("starts on the host's system and shows the chosen engine's own command", async () => {
   await show({ platform: "win32" });
-  expect(container.querySelector("[aria-pressed=true]")?.textContent).toBe("Windows");
+  expect(container.querySelector(".cli-setup-platforms [aria-pressed=true]")?.textContent).toBe("Windows");
   expect(container.querySelectorAll(".cli-setup-grid > button")).toHaveLength(8);
   expect(mocks.reveal).not.toHaveBeenCalled();
-  expect(container.querySelector(".cli-setup-command div code")?.textContent).toBe("irm https://claude.ai/install.ps1 | iex");
+  const step = (index: number) => container.querySelectorAll(".cli-setup-detail li")[index]!;
+  const code = (index: number) => step(index).querySelector("code")?.textContent;
+  expect(code(0)).toBe("irm https://claude.ai/install.ps1 | iex");
+  expect(step(0).querySelector("h3")?.textContent).toBe("在 PowerShell 里安装");
   await press(button("macOS"));
   await press(container.querySelector("[data-engine=kimi]")!);
-  await press(button("复制"));
+  await press(step(0).querySelector("button")!);
   expect(mocks.copy).toHaveBeenCalledWith("curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash");
-  expect(container.querySelector(".cli-setup-command button")?.textContent).toBe("已复制");
-  const signIn = () => container.querySelectorAll(".cli-setup-detail li")[1]!;
-  expect(signIn().textContent).toBe("运行 ~/.kimi-code/bin/kimi login，按提示完成登录");
-  await press(signIn().querySelector("button")!);
+  expect(step(0).querySelector("button")?.getAttribute("aria-label")).toBe("已复制");
+  expect(step(1).querySelector("h3")?.textContent).toBe("运行并按提示登录");
+  await press(step(1).querySelector("button")!);
   expect(mocks.copy).toHaveBeenLastCalledWith("~/.kimi-code/bin/kimi login");
-  expect(signIn().querySelector("button")?.getAttribute("aria-label")).toBe("已复制");
-  expect(container.querySelector(".cli-setup-command button")?.textContent).toBe("复制");
+  expect(step(1).querySelector("button")?.getAttribute("aria-label")).toBe("已复制");
+  expect(step(0).querySelector("button")?.getAttribute("aria-label")).toBe("复制安装命令");
   await press(container.querySelector("[data-engine=pi]")!);
-  expect(signIn().textContent).toBe("运行 pi，输入 /login 完成登录");
+  expect(step(1).textContent).toBe("运行后输入 /login 登录pi");
   await press(container.querySelector("[data-engine=opencode]")!);
-  expect(container.querySelector(".cli-setup-command div code")?.textContent).toBe("curl -fsSL https://opencode.ai/v2/install | bash");
+  expect(code(0)).toBe("curl -fsSL https://opencode.ai/v2/install | bash");
   await press(button("Windows"));
-  expect(container.querySelector(".cli-setup-command code")).toBeNull();
-  expect(container.querySelector(".cli-setup-detail li")?.textContent).toBe("打开官网文档，按对应系统安装");
+  // No command: the first step opens the vendor's page, and no second link repeats it.
+  expect(code(0)).toBeUndefined();
+  expect(step(0).textContent).toBe("从官网下载安装打开官网文档");
+  expect([...container.querySelectorAll("button")].filter(node => node.textContent === "打开官网文档")).toHaveLength(1);
   await press(button("打开官网文档"));
   expect(mocks.open).toHaveBeenCalledWith("https://opencode.ai/docs/");
 });
@@ -110,6 +121,6 @@ it("checks again with a fresh detection and continues only when something was fo
   Object.assign(page.answer, { fail: false, clis: ["codex"] });
   await press(button("装好了，重新检测"));
   expect(page.found).toHaveBeenCalledTimes(1);
-  await press(button("先跳过，进入界面"));
+  await press(button("先跳过"));
   expect(page.skip).toHaveBeenCalledTimes(1);
 });
