@@ -219,6 +219,9 @@
 .network-join-tray { position: sticky; bottom: 0; z-index: 1; margin: 14px -24px 0; padding: 14px 24px max(18px, var(--app-safe-bottom)); border-top: 1px solid var(--border); background: var(--join-tray); }
 .network-join-tray > p { margin: 0 0 8px; color: var(--grey); font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
 .network-join-tray > p.error-text { color: var(--red); }
+.network-review-changes { margin: 10px 0 0; font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.network-review-changes p { margin: 0; }
+.network-review-changes ul { margin: 2px 0 0; padding-left: 16px; color: var(--text); }
 .network-join-tray > label.network-consent { margin: 0; }
 .network-join-tray > label.network-consent + p { margin: 10px 0 0; }
 .network-join-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }

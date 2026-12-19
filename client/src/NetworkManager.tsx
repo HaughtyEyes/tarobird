@@ -20,6 +20,7 @@ import { browserPeerRouteUnavailable, connectedHostName, type ConnectedHost } fr
 import { browserPeerRouteGuidance, browserPeerRouteLabel } from "./browser-peer-routes.js";
 import type { HubConnection } from "./connection.js";
 import { CreationDialog } from "./CreationDialog.js";
+import { networkReviewChanges } from "./network-review-changes.js";
 import { isOnlyReinstatementChange, joinNetworkHosts, reviewedNetworkHash, type NetworkJoinAttempt } from "./network-join.js";
 import { clearNetworkJoinAttempt, loadNetworkJoinAttempt, saveNetworkJoinAttempt } from "./network-join-storage.js";
 import { claimNetworkJoin } from "./own-network.js";
@@ -69,6 +70,7 @@ const eligibleRoutes = (entry: ConnectedHost) => {
   // them into one direct route plus relays before the owner confirms sharing.
   return routes;
 };
+const reviewChangedText = () => t("网络成员已变化，请查看最新成员并重新确认加入。");
 const errorText = (error: unknown) => {
   if (error instanceof ZodError) return t("输入内容不符合要求，请检查后重试。");
   if (error instanceof Error && ["network_peer_unavailable", "network_peer_timeout", "network_peer_cancelled", "network_peer_rejected"].includes(error.message)) return t("暂时无法联系协调主机，操作尚未完成。请检查连接后重试。");
@@ -87,7 +89,7 @@ const errorText = (error: unknown) => {
   if (error instanceof Error && ["network_host_removed", "network_retired"].includes(error.message)) return t("此网络已撤销该主机之前的成员身份。需要先由协调主机明确允许重新加入，再从该主机发起恢复加入。");
   if (error instanceof Error && error.message === "network_host_not_revoked") return t("这台主机仍在网络中，无需恢复。");
   if (error instanceof Error && error.message === "network_cannot_reinstate_authority") return t("协调主机不能通过此操作恢复。");
-  if (error instanceof Error && error.message === "network_review_changed") return t("网络成员已变化，请查看最新成员并重新确认加入。");
+  if (error instanceof Error && error.message === "network_review_changed") return reviewChangedText();
   if (error instanceof Error && error.message === "network_local_owner_required") return t("此设备是通过网络获得这台主机的访问权，不能代表它加入或退出网络。请在该主机本机，或最初配对它的设备上操作。");
   if (error instanceof Error && error.message === "network_pending_requires_local_cancel") return t("待加入的主机需要在它自己那里取消加入。");
   if (error instanceof Error && error.message === "network_cannot_remove_authority") return t("协调主机不能被移出网络。");
@@ -140,6 +142,7 @@ export function NetworkManager({ entries, browserUnavailablePeers, close, addHos
   const [joining, setJoining] = useState<NetworkJoinAttempt>();
   const attempt = useRef<NetworkJoinAttempt | undefined>(undefined);
   const [consent, setConsent] = useState(false);
+  const [confirmedReview, setConfirmedReview] = useState<NetworkManifest>();
   const connectionsScopeId = useId();
   const [details, setDetails] = useState<string>();
   // `original` is the host name read when editing began; only the user's own
@@ -325,6 +328,10 @@ export function NetworkManager({ entries, browserUnavailablePeers, close, addHos
     const value = newJoinAttempt(joiningNetwork, joining.sourceKey, joining.recover && joining.generation ? { generation: joining.generation } : undefined);
     attempt.current = value; setJoining(value);
   }, [joiningNetwork, consent, busy, joining]);
+  // Named against the list that was confirmed, so a second change before the next
+  // consent is included. Gone with the error it explains.
+  const reviewChanges = confirmedReview && joining?.reviewedManifest?.id === confirmedReview.id && joining.seenManifestHash !== reviewedNetworkHash(confirmedReview) && error === reviewChangedText()
+    ? networkReviewChanges(confirmedReview, joining.reviewedManifest, joining.sourceKey, ownDevice) : undefined;
   const changed = async () => { await joined?.(); onChanged?.(); };
 
   async function run(work: () => Promise<void>) {
@@ -446,6 +453,8 @@ export function NetworkManager({ entries, browserUnavailablePeers, close, addHos
     } catch (cause) {
       if (cause instanceof Error && ["network_review_changed", "network_request_expired"].includes(cause.message)) {
         setConsent(false);
+        // What was confirmed, so the page can say what differs from it now.
+        setConfirmedReview(cause.message === "network_review_changed" ? activeAttempt.reviewedManifest : undefined);
         const updated = await connectionOf(joinAuthority)!.refreshNetwork().catch(() => undefined);
         const manifest = updated?.membership?.manifest;
         if (manifest && manifest.id === activeAttempt.networkId && manifest.authorityKey === activeAttempt.authorityKey) {
@@ -770,7 +779,7 @@ export function NetworkManager({ entries, browserUnavailablePeers, close, addHos
             : t("协调主机「{0}」尚未允许恢复。请先在协调主机的「设备与网络」允许它重新加入。", joinAuthority ? hostName(joinAuthority) : t("协调主机"))}</p>
       </div>}
       recoveryBlocker={joinRecoveryBlocker} authorityNotice={joinAuthority ? managementNotice(joinAuthority, hostName(joinAuthority)) : ""}
-      consent={consent} setConsent={setConsent} busy={busy} preparing={preparingLocal} setPreparing={setPreparingLocal} error={error}
+      consent={consent} setConsent={setConsent} busy={busy} preparing={preparingLocal} setPreparing={setPreparingLocal} error={error} changes={reviewChanges}
       close={() => { setJoining(undefined); setError(""); }} decline={declineJoin} cancel={() => void run(() => cancelJoin(source))}
       openRoutes={key => { setRoutesFor(key); setError(""); }} confirm={() => void run(completeJoin)}/>}
 
@@ -936,7 +945,9 @@ export function NetworkManager({ entries, browserUnavailablePeers, close, addHos
         if (!canManage(owner) || currentNetwork(owner!)?.id !== confirm.networkId) throw new Error("network_host_unavailable");
         if (confirm.dissolve) {
           const latest = currentNetwork(owner!);
-          if (localHostKey !== confirm.publicKey || latest?.authorityKey !== confirm.publicKey || latest.hosts.some(host => host.publicKey !== confirm.publicKey && !host.revoked && (host.state === "active" || (host.expiresAt ?? 0) > Date.now()))) throw new Error(t("网络成员已变化，请返回查看最新状态后再操作。"));
+          const others = latest?.hosts.filter(host => host.publicKey !== confirm.publicKey && !host.revoked && (host.state === "active" || (host.expiresAt ?? 0) > Date.now())) ?? [];
+          if (others.length) throw new Error(t("网络成员已变化：「{0}」已加入或正在加入。请返回查看最新状态后再操作。", others.map(host => host.name).join(t("、"))));
+          if (localHostKey !== confirm.publicKey || latest?.authorityKey !== confirm.publicKey) throw new Error(t("网络成员已变化，请返回查看最新状态后再操作。"));
         }
         try {
           await connectionOf(owner)!.networkCommand(confirm.operation === "remove" ? { operation: "remove", networkId: confirm.networkId, publicKey: confirm.publicKey, expectedState: confirm.state } : { operation: "leave", networkId: confirm.networkId, expectedState: confirm.state });

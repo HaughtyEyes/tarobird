@@ -365,7 +365,7 @@ test("pending members block dissolution; expired invitations do not; a late memb
     const confirm = page.getByRole("dialog", { name: "解散「工作网络」？", exact: true });
     await confirm.getByRole("checkbox").check();
     await confirm.getByRole("button", { name: "解散网络", exact: true }).click();
-    await expect(confirm.getByRole("alert")).toContainText("网络成员已变化");
+    await expect(confirm.getByRole("alert")).toContainText("网络成员已变化：「刚加入的另一台主机」已加入或正在加入。");
     expect(await inspectCalls(page)).toHaveLength(0);
   } finally { await page.close(); await vite.close(); }
 });
@@ -493,6 +493,44 @@ test("a changed directory invalidates consent and requires a fresh explicit revi
   } finally { await page.close(); await vite.close(); }
 });
 
+
+test("a changed directory is spelled out: who came, who left, what was renamed", async ({ page }) => {
+  const vite = await fixture(page);
+  try {
+    await overview(page).getByRole("button", { name: "加入网络", exact: true }).click();
+    const join = page.getByRole("dialog", { name: /加入同一网络$/ }), confirm = join.getByRole("button", { name: /^确认加入/ });
+    const alert = join.getByRole("alert"), list = join.locator(".network-review-members");
+    const edit = (patch: object) => page.evaluate(value => (window as any).networkFixture.editDirectory(value), patch);
+    await join.getByRole("checkbox").check();
+    await edit({ add: ["laptop-c"], phone: "新手机" });
+    await confirm.click();
+    await expect(alert).toContainText("网络成员已变化，请核对后重新确认加入：");
+    await expect(alert.getByRole("listitem")).toHaveText(["新增主机「laptop-c」", "新增设备「新手机」"]);
+    await expect(list.locator("li").filter({ hasText: "新增" })).toHaveCount(2);
+    await expect(join.getByRole("checkbox")).not.toBeChecked(); await expect(confirm).toBeDisabled();
+    // A second change before the next consent: still told against what was confirmed.
+    await edit({ rename: { "laptop-c": "书房电脑" } });
+    await expect(alert.getByRole("listitem")).toHaveText(["新增主机「书房电脑」", "新增设备「新手机」"]);
+    // Consent to this list; the next message starts from it.
+    await join.getByRole("checkbox").check();
+    await edit({ remove: ["书房电脑"] });
+    await confirm.click();
+    await expect(alert.getByRole("listitem")).toHaveText(["主机「书房电脑」已离开"]);
+    await expect(list.locator("li").filter({ hasText: "新增" })).toHaveCount(0);
+    // Only the record changed: the list is the same, so it does not claim otherwise.
+    await join.getByRole("checkbox").check(); await edit({});
+    await confirm.click();
+    await expect(alert).toHaveText("网络的登记信息刚刚更新，主机和设备没有变化。请重新确认加入。");
+    // Four changes are named, the rest is counted.
+    await join.getByRole("checkbox").check(); await edit({ add: ["a-1", "a-2", "a-3", "a-4", "a-5", "a-6"] });
+    await confirm.click();
+    await expect(alert.getByRole("listitem")).toHaveText(["新增主机「a-1」", "新增主机「a-2」", "新增主机「a-3」", "新增主机「a-4」", "另有 2 项变化，请查看上方列表"]);
+    // Nothing was joined without a confirmation of the list as it is.
+    expect((await inspectCalls(page)).filter(call => call.command.operation === "join")).toEqual([]);
+    await join.getByRole("checkbox").check(); await confirm.click();
+    await expect(join).toHaveCount(0);
+  } finally { await page.close(); await vite.close(); }
+});
 
 test("canceling a pending join cannot silently remove a host that becomes active", async ({ page }) => {
   const vite = await fixture(page);

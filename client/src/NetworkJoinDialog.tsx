@@ -8,6 +8,7 @@ import { HostAddressSyncHelp } from "./HostAddressSyncHelp.js";
 import { deviceDisplayName } from "./device-presentation.js";
 import { describeNetworkCandidate } from "./network-address-label.js";
 import { reviewedNetworkHash, type NetworkJoinAttempt } from "./network-join.js";
+import type { NetworkReviewChanges } from "./network-review-changes.js";
 import { platformName, PlatformIcon } from "./SettingsParts.js";
 import { routeSelfCheckConflictMessage } from "./route-self-check.js";
 import type { Route } from "./storage.js";
@@ -25,7 +26,7 @@ export function joinReviewMembers(manifest: NetworkManifest, sourceKey: string, 
   return { hosts: manifest.hosts.filter(host => !host.revoked && host.publicKey !== sourceKey), devices: [...devices.values()] };
 }
 
-export function NetworkJoinDialog({ attempt, network, source, authority, localHostKey, pairedWith, hostNote, ownDevice, fingerprint, leavesOwnNetwork, recoveryLead, recoveryBlocker, authorityNotice, consent, setConsent, busy, preparing, error, setPreparing, close, decline, cancel, openRoutes, confirm }: {
+export function NetworkJoinDialog({ attempt, network, source, authority, localHostKey, pairedWith, hostNote, ownDevice, fingerprint, leavesOwnNetwork, recoveryLead, recoveryBlocker, authorityNotice, consent, setConsent, busy, preparing, error, changes, setPreparing, close, decline, cancel, openRoutes, confirm }: {
   attempt: NetworkJoinAttempt;
   network?: NetworkManifest;
   source: JoinHost;
@@ -46,6 +47,8 @@ export function NetworkJoinDialog({ attempt, network, source, authority, localHo
   busy: boolean;
   preparing: boolean;
   error: string;
+  /** The confirmed list is out of date: what is different now. */
+  changes?: NetworkReviewChanges;
   setPreparing: (value: boolean) => void;
   close: () => void;
   /** 「暂不加入」: nothing was requested yet, and nothing should offer it again. */
@@ -68,6 +71,7 @@ export function NetworkJoinDialog({ attempt, network, source, authority, localHo
   const networkName = network?.name ?? manifest?.name ?? t("我的网络");
   const members = manifest && joinReviewMembers(manifest, source.publicKey, device => isLocal && ownDevice(device));
   const duplicated = new Set(members ? [...members.hosts.map(host => host.name), source.name].filter((name, index, all) => all.indexOf(name) !== index) : []);
+  const newTag = (id: string) => changes?.added.has(id) && <span className="network-joining-tag">{t("新增")}</span>;
   const hostCount = (members?.hosts.length ?? 0) + 1;
   const title = attempt.recover ? t("恢复加入网络") : isLocal ? t("将这台电脑加入同一网络") : t("将「{0}」加入同一网络", source.name);
   const chooseAddress = access.routes.length > 0 && access.selected < 0;
@@ -99,8 +103,8 @@ export function NetworkJoinDialog({ attempt, network, source, authority, localHo
     {members && <section className="network-review-members" aria-label={t("网络成员")}>
       <header><h3>{t("网络「{0}」", networkName)}</h3><span>{members.devices.length ? t("加入后 {0} 台主机 · {1} 个已授权设备", hostCount, members.devices.length) : t("加入后 {0} 台主机", hostCount)}</span></header>
       <ul>
-        {members.hosts.map(host => <li key={host.publicKey}><span className="network-member-icon"><Monitor size={18} aria-hidden="true"/></span><span><strong>{host.name}</strong><small>{[t("主机"), host.state === "pending" ? t("待完成加入") : hostNote(host), duplicated.has(host.name) ? fingerprint(host.publicKey) : ""].filter(Boolean).join(" · ")}</small></span></li>)}
-        {members.devices.map(device => <li key={device.memberId}><span className="network-member-icon"><PlatformIcon platform={device.platform}/></span><span><strong>{deviceDisplayName(device)}</strong><small>{[platformName(device.platform), ownDevice(device) ? t("此设备") : ["macos", "windows", "linux"].includes(device.platform) ? t("已授权的电脑 App") : t("已授权的设备")].join(" · ")}</small></span></li>)}
+        {members.hosts.map(host => <li key={host.publicKey}><span className="network-member-icon"><Monitor size={18} aria-hidden="true"/></span><span><strong>{host.name}{newTag(host.publicKey)}</strong><small>{[t("主机"), host.state === "pending" ? t("待完成加入") : hostNote(host), duplicated.has(host.name) ? fingerprint(host.publicKey) : ""].filter(Boolean).join(" · ")}</small></span></li>)}
+        {members.devices.map(device => <li key={device.memberId}><span className="network-member-icon"><PlatformIcon platform={device.platform}/></span><span><strong>{deviceDisplayName(device)}{newTag(device.memberId)}</strong><small>{[platformName(device.platform), ownDevice(device) ? t("此设备") : ["macos", "windows", "linux"].includes(device.platform) ? t("已授权的电脑 App") : t("已授权的设备")].join(" · ")}</small></span></li>)}
         <li data-joining="true"><span className="network-member-icon"><Monitor size={18} aria-hidden="true"/></span><span><strong>{isLocal ? t("{0}（这台电脑）", source.name) : source.name}<span className="network-joining-tag">{t("即将加入")}</span></strong><small>{[t("Bot、对话和文件都留在原处"), duplicated.has(source.name) ? fingerprint(source.publicKey) : ""].filter(Boolean).join(" · ")}</small></span></li>
       </ul>
       <p>{isLocal ? t("网络内已有的手机会自动发现这台电脑；本机旧手机需点一次确认。") : t("网络内已有的手机会自动发现它；它原来的手机需点一次确认。")}</p>
@@ -136,7 +140,10 @@ export function NetworkJoinDialog({ attempt, network, source, authority, localHo
       <label className="network-consent"><input type="checkbox" checked={consent} disabled={busy || !ready || !!recoveryBlocker} aria-describedby={!ready ? hintId : undefined} onChange={event => setConsent(event.target.checked)}/><span>{attempt.recover ? t("确认由协调主机允许并让「{0}」恢复加入此网络，主机上的 Bot 和数据保留原位", source.name)
         : isLocal ? t("我已核对上方设备列表，同意将这台电脑加入同一网络（两边的已授权手机和电脑都能访问网络内的主机）") : t("我已核对上方设备列表，同意将「{0}」加入同一网络（两边的已授权手机和电脑都能访问网络内的主机）", source.name)}</span></label>
       {access.error && <p role="alert" className="error-text">{access.error}</p>}
-      {error && error !== recoveryBlocker && <p role="alert" className="error-text">{error}</p>}
+      {changes ? <div role="alert" className="error-text network-review-changes"><div>
+        <p>{changes.lines.length ? t("网络成员已变化，请核对后重新确认加入：") : t("网络的登记信息刚刚更新，主机和设备没有变化。请重新确认加入。")}</p>
+        {!!changes.lines.length && <ul>{changes.lines.slice(0, 4).map(line => <li key={line}>{line}</li>)}{changes.lines.length > 4 && <li>{t("另有 {0} 项变化，请查看上方列表", changes.lines.length - 4)}</li>}</ul>}
+      </div></div> : error && error !== recoveryBlocker && <p role="alert" className="error-text">{error}</p>}
       <div className="network-join-actions">
         {attempt.proposal ? <button type="button" disabled={locked || !source.manageable} onClick={cancel}>{t("取消这次加入")}</button>
           : <button type="button" disabled={locked} onClick={decline}>{pairedWith ? t("暂不加入（仅连接 {0}）", pairedWith) : t("暂不加入")}</button>}
