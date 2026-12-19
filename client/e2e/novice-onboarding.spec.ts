@@ -8,7 +8,7 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
   const fixture = await noviceNetworkFixture();
   let releaseNetwork!: () => void;
   const networkReady = new Promise<void>(resolve => { releaseNetwork = resolve; });
-  if (approvalView === "network-loading") await page.route(/\/__novice\/proxy\/[12]\/api\/network$/, async route => { await networkReady; await route.continue().catch(() => {}); });
+  if (approvalView === "network-loading") await page.route(/\/__novice\/proxy\/[12]\/api\/network(\?|$)/, async route => { await networkReady; await route.continue().catch(() => {}); });
   const context = await browser.newContext({ serviceWorkers: "block" }), phone = await context.newPage();
   try {
     await phone.setViewportSize({ width: 390, height: 844 });

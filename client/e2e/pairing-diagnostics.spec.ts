@@ -263,7 +263,10 @@ test("ADHD board panes do not duplicate actionable route diagnoses across offlin
     await expect(card.locator(".offline-banner")).not.toContainText("主机身份校验未通过");
 
     // Routine non-actionable diagnosis renders in offline-banner ONLY, not in error-banner.
+    // After an identity mismatch the client waits 15–60 s before it asks again;
+    // returning to the window asks at once.
     await page.unroute("**/health");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(card.locator(".offline-banner")).toContainText("无法连接到本机 TaroBird 主机", { timeout: 15_000 });
     await expect(card.locator(".error-banner")).toHaveCount(0);
   } finally {

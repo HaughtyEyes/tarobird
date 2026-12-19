@@ -295,7 +295,7 @@ test("native controller migration failure pauses only the local host and reopeni
       pool.close(); return {requests,paused,stillPaused,restored,paired};
     } finally { registry.close(); f.HubConnection.prototype.start=originalStart; }
   }, {rootKey,peerKey});
-  expect(result).toEqual({requests:["resume","pair"],paused:{local:false,remote:true,starts:[peerKey],key:rootKey,blocked:false},stillPaused:{local:false,remote:true,pending:true},restored:{local:true,remote:true,pending:false,identity:identity.deviceId,draft:"original local draft"},paired:{deviceId:identity.deviceId,name:identity.name,publicKey:identity.publicKey,keyRef:"fixture-native-key",platform:undefined}});
+  expect(result).toEqual({requests:["resume","pair"],paused:{local:false,remote:true,starts:[peerKey],key:rootKey,blocked:false},stillPaused:{local:false,remote:true,pending:true},restored:{local:true,remote:true,pending:false,identity:identity.deviceId,draft:"original local draft"},paired:{deviceId:identity.deviceId,name:identity.name,publicKey:identity.publicKey,keyRef:"fixture-native-key",platform:"web"}});
 });
 
 test("a known local cache failure does not block a separately paired remote host", async ({ page }) => {

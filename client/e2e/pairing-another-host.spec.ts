@@ -32,6 +32,7 @@ async function hostStates(page: Page) {
   await expect(rows.first()).toBeVisible();
   const states = await rows.evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.getAttribute("aria-label"), node.querySelector(".saved-host-state")?.textContent])));
   await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "关闭设置", exact: true }).click();
   return states;
 }
 

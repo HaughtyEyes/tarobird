@@ -111,8 +111,10 @@ test("the sidebar edge is one line that the conversation header rule meets", asy
       });
       expect(edge, palette).toEqual({ mainEdge: true, splitterLine: false, headerRule: true, meets: true });
       const handle = page.locator(".host-workspace:not([hidden]) .sidebar-resize-handle");
+      // Hovering only changes the pointer; the accent mark is for keyboard focus.
       await handle.hover();
-      await expect.poll(() => handle.evaluate(node => getComputedStyle(node, "::after").opacity)).toBe("1");
+      await expect(handle).toHaveCSS("cursor", "col-resize");
+      expect(await handle.evaluate(node => getComputedStyle(node, "::after").opacity)).toBe("0");
       await page.mouse.move(0, 0);
     }
   });
@@ -227,9 +229,11 @@ test("narrow phones draw the Bot tab plus as a small soft disc inside its 44px t
         expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
         expect(await paint()).toEqual({ ring: "none", clip: "content-box", padding: "6px" });
       }
-      // Wider phones keep the ringed "+ 新对话" pill.
+      // Wider phones have room for the words: a soft filled "+ 新对话" pill, also without a ring.
       await page.setViewportSize({ width: 390, height: 844 });
-      await expect.poll(async () => (await paint()).ring).not.toBe("none");
+      await expect(plus.getByText("新对话", { exact: true })).toBeVisible();
+      await expect.poll(paint).toEqual({ ring: "none", clip: "border-box", padding: "0px" });
+      expect((await plus.boundingBox())!.width).toBeGreaterThanOrEqual(74);
     });
   } finally { await context.close(); }
 });

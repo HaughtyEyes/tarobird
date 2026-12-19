@@ -146,7 +146,7 @@ for (const { engine, mobile } of [{ engine: "codex", mobile: false }, { engine: 
         await expect(page.getByLabel("模型", { exact: true })).toHaveValue("gemini-4-argon-medium");
         await expect(page.getByLabel("模型", { exact: true }).locator("option:checked")).toHaveText("Gemini 4 Argon");
         await expect(page.getByLabel("推理强度（effort）")).toHaveValue("medium");
-        await expect(page.getByLabel("模型", { exact: true }).locator("option")).toHaveText(["跟随引擎默认模型", "Gemini 4 Hydrogen", "Gemini 4 Neon", "Gemini 4 Carbon", "Orchestrator", "Gemini 4 Argon", "Gemini 3.8 Flash", "Gemini 3.7 Flash", "Gemini 3.1 Pro", "GPT-OSS 120B"]);
+        await expect(page.getByLabel("模型", { exact: true }).locator("option")).toHaveText([mobile ? "跟随引擎" : "跟随引擎默认模型", "Gemini 4 Hydrogen", "Gemini 4 Neon", "Gemini 4 Carbon", "Orchestrator", "Gemini 4 Argon", "Gemini 3.8 Flash", "Gemini 3.7 Flash", "Gemini 3.1 Pro", "GPT-OSS 120B"]);
         await page.getByLabel("模型", { exact: true }).selectOption("gemini-3.1-pro-high");
         await expect(page.getByLabel("推理强度（effort）").locator("option")).toHaveText(["low", "high"]);
         await page.getByLabel("模型", { exact: true }).selectOption("gpt-oss-120b-medium");

@@ -62,19 +62,20 @@ for (const choice of ["skip", "configure", "configure-delayed"] as const) test(`
       const draft = await preview.inputValue();
       if (choice === "configure-delayed") await page.evaluate(async () => {
         const modulePath = "/src/storage.ts", { ClientCache } = await import(modulePath);
-        const save = ClientCache.prototype.saveDraft, read = ClientCache.prototype.draft;
+        const save = ClientCache.prototype.saveDraft, read = ClientCache.prototype.groupComposerDraft;
         const gate = (window as any).setupDraftGate = { id: "", emptyRead: false, release: undefined as undefined | (() => void), releaseRead: undefined as undefined | (() => void) };
         ClientCache.prototype.saveDraft = async function(id: string, text: string) {
           if (!gate.id) { gate.id = id; await new Promise<void>(resolve => { gate.release = resolve; }); }
           return save.call(this, id, text);
         };
-        ClientCache.prototype.draft = async function(id: string) {
-          const text = await read.call(this, id);
-          if (id === gate.id && text === "" && !gate.emptyRead) {
+        // The composer of every conversation reads its saved text through this call.
+        ClientCache.prototype.groupComposerDraft = async function(id: string) {
+          const saved = await read.call(this, id);
+          if (id === gate.id && saved.text === "" && !gate.emptyRead) {
             gate.emptyRead = true;
             await new Promise<void>(resolve => { gate.releaseRead = resolve; });
           }
-          return text;
+          return saved;
         };
       });
       await page.getByRole("button", { name: "打开配置对话", exact: true }).click();

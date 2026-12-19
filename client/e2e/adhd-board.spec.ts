@@ -555,7 +555,11 @@ test("ADHD reordering preserves every pane's independent history position", asyn
     await page.getByLabel("ADHD 每行窗口数").selectOption("3");
     for (const [i, chat] of chats.entries()) {
       const scroll = pane(page, chat.id).locator(".message-scroll"); await settleReadingLayout(scroll);
-      await scroll.evaluate((node, top) => { node.scrollTop = top; }, 150 + i * 120); await settleReadingLayout(scroll);
+      // Scroll like a reader: a pane whose position was only set by script still follows its newest message.
+      await scroll.hover(); await page.mouse.wheel(0, -20_000);
+      await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeLessThanOrEqual(1); await settleReadingLayout(scroll);
+      await page.mouse.wheel(0, 150 + i * 120);
+      await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(100); await settleReadingLayout(scroll);
     }
     const tops = async () => Promise.all(chats.map(chat => pane(page, chat.id).locator(".message-scroll").evaluate(node => node.scrollTop)));
     const before = await tops(); expect(before.every(top => top > 100)).toBe(true);
@@ -797,8 +801,8 @@ test("ADHD composer actions keep equal sizes and a right anchor across draft and
     await expect(drafted.locator(".draft-save-status")).toHaveText("草稿已保存");
     // Codex now exposes steering in the shared send-choice control; the
     // toolbar-only steer button is intentionally absent on this path.
-    await expect(busy.getByRole("radio", { name: "补充", exact: true })).toBeEnabled();
-    await expect(busy.getByRole("radio", { name: "排队", exact: true })).toBeChecked();
+    await expect(busy.getByRole("radio", { name: "补充", exact: true })).toBeChecked();
+    await expect(busy.getByRole("radio", { name: "排队", exact: true })).toBeEnabled();
     const check = async (card: ReturnType<typeof pane>, state: string) => {
       const metrics = await card.locator(".composer-toolbar").evaluate(toolbar => {
         const bounds = toolbar.getBoundingClientRect(), send = toolbar.querySelector(".send-button")!.getBoundingClientRect();
@@ -908,7 +912,7 @@ test("ADHD keeps workspace tools and the last composer reachable without outer s
     await page.setViewportSize({ width: 1120, height: 560 });
     // Board scroll is still available in the gaps; only its visible bar is gone.
     const box = (await grid.boundingBox())!;
-    await page.mouse.move(box.x + 3, box.y + 70); await page.mouse.wheel(0, 10000);
+    await page.mouse.move(box.x + box.width - 4, box.y + 70); await page.mouse.wheel(0, 10000);
     await expect.poll(() => grid.evaluate(node => node.scrollTop > 0)).toBe(true);
     await expect(pane(page, chats[4]!.id).locator(".send-button")).toBeInViewport();
     const dimensions = await page.evaluate(() => {
@@ -1694,7 +1698,7 @@ test("compact pane menus stay fully accessible outside their card clipping", asy
     await first.getByRole("button", { name: "更多聊天操作", exact: true }).click();
     const menu = page.getByRole("group", { name: "聊天操作", exact: true });
     await expect(menu).toBeVisible();
-    const last = menu.getByRole("button", { name: "停止当前轮次", exact: true });
+    const last = menu.getByRole("button", { name: "停止此话题的所有成员" });
     await page.screenshot({ path: info.outputPath("compact-menu.png") });
     await expect.poll(() => last.evaluate(node => { const box = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); })).toBe(true);
     await page.keyboard.press("Escape"); await expect(menu).toHaveCount(0);

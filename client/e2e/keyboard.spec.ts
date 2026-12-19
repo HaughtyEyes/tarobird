@@ -633,30 +633,11 @@ for (const groupTitle of landscapeGroups) {
     await checkBands(topic.title, group.title);
 
     if (groupTitle.length === 22 && browserName === 'chromium') {
-      const session = await page.context().newCDPSession(page);
-      const swipe = async (towardsEnd: boolean) => {
-        const { x, y, width, height } = (await toolbar.boundingBox())!;
-        const start = towardsEnd ? x + width - 8 : x + 8;
-        const distance = (width - 16) * (towardsEnd ? -1 : 1);
-        const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) =>
-          session.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: y + height / 2 }] });
-        await touch('touchStart', start);
-        for (let step = 1; step <= 8; step++) await touch('touchMove', start + distance * step / 8);
-        await touch('touchEnd');
-      };
-      try {
-        expect((await scroll()).end).toBeGreaterThan(0);
-        await swipe(true);
-        await expect.poll(async () => (await scroll()).end).toBeLessThanOrEqual(1);
-        expect(await centerHit(action('更多聊天操作'))).toBe(true);
-        await expect(input).toBeFocused();
-        await swipe(false);
-        await expect.poll(async () => (await scroll()).start).toBeLessThanOrEqual(1);
-        expect(await centerHit(action('会话工作区'))).toBe(true);
-        await expect(input).toBeFocused();
-      } finally {
-        await session.detach();
-      }
+      // Since the right-side surfaces share one button, every action fits beside
+      // the two readable labels; nothing has to be reached by swiping.
+      expect((await scroll()).end).toBeLessThanOrEqual(1);
+      for (const label of ['会话工作区', '更多聊天操作']) expect(await centerHit(action(label)), label).toBe(true);
+      await expect(input).toBeFocused();
 
       const restoreIme = async () => {
         await input.focus();

@@ -179,6 +179,7 @@ for (const viewport of [
         const originalEngine = await engine.value();
         const name = draft.getByLabel("Bot 名称", { exact: true });
         await name.fill("Draft ACP Bot");
+        if (viewport.label === "phone") await draft.locator(".creation-workspace-toggle").click();
         await draft.getByText("高级设置", { exact: true }).click();
         const workspace = draft.getByLabel("工作区（可选）");
         await workspace.fill(f.root);

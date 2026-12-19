@@ -186,6 +186,7 @@ test("duplicate host labels remain distinguishable and offline local removal req
     await page.keyboard.press("Escape");
     await expect(manager).toBeHidden();
     await page.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
+    if ((page.viewportSize()?.width ?? 1360) > 760) await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     const hostOptions = visible(page).getByRole("combobox", { name: "筛选运行主机", exact: true }).locator("option");
     await expect(hostOptions).toHaveText(["全部主机", /电脑 A · [0-9a-f]{8}/, /电脑 A · [0-9a-f]{8}/]);
     const options = await hostOptions.allTextContents();
@@ -209,6 +210,7 @@ test("duplicate host labels remain distinguishable and offline local removal req
     await confirmation.getByRole("button", { name: "确认移除", exact: true }).click();
     await expect(manager.locator(".host-manager-row")).toHaveCount(1); await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
+    if ((page.viewportSize()?.width ?? 1360) > 760) await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(visible(page).getByRole("textbox", { name: "消息", exact: true })).toHaveValue("B 的离线移除保护草稿");
     await visible(page).getByRole("button", { name: "发送消息", exact: true }).click();
     const conversation = (await b.store.conversations("owner"))[0]!;
