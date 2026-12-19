@@ -257,7 +257,8 @@ final class HubTLSSession: NSObject, URLSessionDataDelegate, URLSessionWebSocket
     private var handlers: [Int: HubTaskHandler] = [:]
     private var screenConnections: [ObjectIdentifier: HubScreenConnection] = [:]
     private lazy var session: URLSession = makeSession(delegate: self, screen: false)
-    fileprivate func makeSession(delegate: URLSessionDelegate, screen: Bool) -> URLSession {
+    fileprivate func makeSession(delegate: URLSessionDelegate, screen: Bool) -> URLSession { Self.makeSession(delegate: delegate, queue: queue, screen: screen) }
+    fileprivate static func makeSession(delegate: URLSessionDelegate, queue: DispatchQueue, screen: Bool) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
@@ -483,6 +484,69 @@ final class HubTLSSession: NSObject, URLSessionDataDelegate, URLSessionWebSocket
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
                     didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
         handlers[webSocketTask.taskIdentifier]?.socketClosed(closeCode.rawValue, reason: reason)
+    }
+}
+
+/// Reads the certificate a compact pairing code names by its SHA-256. The
+/// handshake is refused whatever the server presents: nothing is trusted here
+/// and no request leaves this device. The caller uses the result as an ordinary
+/// route authority, so every later check stays as it is.
+final class HubAuthorityProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let base: URL, wanted: Data, queue: DispatchQueue
+    private var reply: ((Result<Data, Error>) -> Void)?
+    private var session: URLSession?, deadline: DispatchWorkItem?
+
+    private init(base: URL, wanted: Data, queue: DispatchQueue, reply: @escaping (Result<Data, Error>) -> Void) {
+        self.base = base; self.wanted = wanted; self.queue = queue; self.reply = reply
+        super.init()
+    }
+    static func start(origin: String, sha256: String, queue: DispatchQueue, timeout: TimeInterval = 12,
+                      completion: @escaping (Result<Data, Error>) -> Void) throws -> HubAuthorityProbe {
+        dispatchPrecondition(condition: .onQueue(queue))
+        let base = try HubTLS.origin(origin), wanted = try HubTLS.decode(sha256)
+        guard wanted.count == 32 else { throw HubNetworkError("invalid_host_authority") }
+        let probe = HubAuthorityProbe(base: base, wanted: wanted, queue: queue, reply: completion)
+        let session = HubTLSSession.makeSession(delegate: probe, queue: queue, screen: false)
+        probe.session = session
+        var request = URLRequest(url: base); request.timeoutInterval = timeout
+        let deadline = DispatchWorkItem { [weak probe] in probe?.finish(.failure(HubNetworkError("native_request_timeout"))) }
+        probe.deadline = deadline
+        queue.asyncAfter(deadline: .now() + timeout, execute: deadline)
+        session.dataTask(with: request).resume()
+        return probe
+    }
+    func cancel(_ code: String) { finish(.failure(HubNetworkError(code))) }
+    private func finish(_ result: Result<Data, Error>) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard let callback = reply else { return }
+        reply = nil; deadline?.cancel(); deadline = nil
+        session?.invalidateAndCancel(); session = nil
+        callback(result)
+    }
+    private func read(_ challenge: URLAuthenticationChallenge, _ completion: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let protection = challenge.protectionSpace
+        guard reply != nil, protection.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              protection.host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")) == HubTLS.hostname(base),
+              protection.port == (base.port ?? 443), let trust = protection.serverTrust else { completion(.cancelAuthenticationChallenge, nil); return }
+        // Evaluated only to obtain the chain; its verdict is not used.
+        _ = SecTrustSetNetworkFetchAllowed(trust, false)
+        let status = SecTrustEvaluateAsyncWithError(trust, queue) { [weak self] trust, _, _ in
+            completion(.cancelAuthenticationChallenge, nil)
+            guard let self = self else { return }
+            let chain = (SecTrustCopyCertificateChain(trust) as? [SecCertificate] ?? []).map { SecCertificateCopyData($0) as Data }
+            if let found = chain.first(where: { Data(SHA256.hash(data: $0)) == self.wanted }) { self.finish(.success(found)) }
+            else { self.finish(.failure(HubNetworkError("tls_identity_mismatch"))) }
+        }
+        if status != errSecSuccess { completion(.cancelAuthenticationChallenge, nil); finish(.failure(HubNetworkError("native_tls_untrusted"))) }
+    }
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) { read(challenge, completionHandler) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) { read(challenge, completionHandler) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        finish(.failure(error ?? HubNetworkError("tls_certificate_unavailable")))
     }
 }
 

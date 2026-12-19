@@ -5,6 +5,8 @@ import { CreationDialog } from "./CreationDialog.js";
 import { requestPhoneCamera, type CameraRequest } from "./camera-stream.js";
 import { PairingScanner, type PairingPayload } from "./PairingCode.js";
 import { routeTitle } from "./RouteFields.js";
+import { diagnoseRouteFailures } from "./route-diagnostics.js";
+import { readAuthorities, scannedFingerprints, withKnownAuthorities } from "./scanned-authorities.js";
 import { t, useLocale } from "./i18n.js";
 import type { HubConnection } from "./connection.js";
 import type { Identity, Route } from "./storage.js";
@@ -88,6 +90,7 @@ export function renewedPairingRoutes(identity: Pick<Identity, "hubPublicKey" | "
   if (payload.kind !== "connect") return repair;
   const scannedDirects = payload.routes.filter(isDirectRoute);
   const requiresConfirmation = !!repair?.certificateChanged || scannedDirects.some(route => {
+    if (scannedFingerprints(payload)?.[route.url]) return true;
     const existing = identity.routes.find(saved => isDirectRoute(saved) && saved.url === route.url);
     if (existing && existing.certificateAuthority === route.certificateAuthority) return false;
     const trustedNetwork = privateLan(route.url) || tailnetUrl(route.url);
@@ -113,10 +116,25 @@ export function RepairHostRoute({ connection, online, busyChange }: { connection
   if (!identity.hubPublicKey || (current && loopback(current.url))) return null;
   const unchanged = () => online ? t("已保存的地址与二维码一致，无需更新。") : t("已保存的地址与二维码一致，无需更新。如仍无法连接，请确认此设备与主机在同一网络，且主机正在运行。");
   // Throwing keeps the scanner open with the reason, so the right code can be scanned next.
-  const receive = (payload: PairingPayload) => {
-    const repair = repairRoutes(connection.identity, payload);
+  const receive = (scanned: PairingPayload) => {
+    const payload = withKnownAuthorities(scanned, connection.identity.routes), repair = repairRoutes(connection.identity, payload);
     setError("");
+    if (payload.kind === "connect" && payload.routes.some(route => isDirectRoute(route) && scannedFingerprints(payload)?.[route.url])) { void readCertificates(payload); return; }
     if (repair) { setStatus(""); setProposal({ payload, repair }); } else setStatus(unchanged());
+  };
+  /** The code names a certificate this device has never seen. Without it an
+   * address cannot be checked, so an address that does not answer is left out. */
+  const readCertificates = async (scanned: Extract<PairingPayload, { kind: "connect" }>) => {
+    busyRef.current = true; setBusy(true); setStatus(t("正在核对主机证书…"));
+    try {
+      const { payload, failed } = await readAuthorities(scanned, scanned.routes.filter(isDirectRoute));
+      const reachable = { ...payload, routes: (payload as typeof scanned).routes.filter(route => !failed.some(item => item.route.url === route.url)) } as typeof scanned;
+      if (!reachable.routes.some(isDirectRoute)) throw new Error(diagnoseRouteFailures(failed, { context: "paired", configuredRoutes: scanned.routes, online: navigator.onLine }).message);
+      const repair = repairRoutes(connection.identity, reachable);
+      setStatus(repair ? "" : unchanged());
+      if (repair) setProposal({ payload: reachable, repair });
+    } catch (cause) { setStatus(""); setError(cause instanceof Error ? cause.message : t("更新失败")); }
+    finally { busyRef.current = false; setBusy(false); }
   };
   const cancel = () => { if (busyRef.current) return; setProposal(undefined); setError(""); };
   const apply = () => {
@@ -139,6 +157,7 @@ export function RepairHostRoute({ connection, online, busyChange }: { connection
       <div className="device-add-text"><strong id={titleId}>{t("主机换了网络或地址？")}</strong><small>{t("在电脑或其他已连接的设备上打开「设备与网络 → 添加设备」，扫描连接二维码即可更新。无需重新配对，聊天记录保持不变。")}</small></div>
       <button ref={button} type="button" className={online ? "secondary" : "primary"} aria-haspopup="dialog" aria-describedby={titleId} disabled={busy} onClick={(event) => { event.currentTarget.focus(); setStatus(""); setError(""); camera.current = requestPhoneCamera(); setScan(true); }}><ScanLine size={16}/>{t("扫描二维码更新连接")}</button>
     </div>
+    {!shown && error && <p role="alert" className="error-text">{error}</p>}
     {status && <p role="status" className="settings-feedback">{status}</p>}
     {scan && <PairingScanner camera={camera.current} close={() => setScan(false)} receive={receive}/>}
     {shown && <CreationDialog title={t("更新此主机的连接？")} close={cancel} busy={busy} closeLabel={t("关闭确认")} returnFocus={button}>

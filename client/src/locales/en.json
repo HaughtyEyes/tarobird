@@ -2891,6 +2891,8 @@
   "在此粘贴完整的配对信息": "Paste the complete pairing information here",
   "已复制。在另一台设备的扫码窗口选择「粘贴配对信息」。": "Copied. Choose “Paste pairing information” in the scanner on the other device.",
   "在另一台设备的二维码下方点击「复制配对信息」，发送到这台设备后粘贴到这里。": "Click “Copy pairing information” below the QR code on the other device, transfer it to this device, and paste it here.",
+  "正在核对主机证书…": "Checking the host's certificate…",
+  "这个连接码需要更新版本的 TaroBird 才能读取。请先更新这台设备上的 TaroBird。": "This connection code needs a newer TaroBird. Update TaroBird on this device first.",
   "配对信息不完整或已损坏，请重新复制或扫描二维码。": "The pairing information is incomplete or damaged. Copy it again or scan the QR code.",
   "分组排序": "Reorder folders",
   "排序": "Sort",

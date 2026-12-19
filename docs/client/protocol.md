@@ -506,3 +506,23 @@ server mutation. Old codes without it remain valid and do not infer host locatio
 from route names. `vps-direct` requires a direct entry; `vps-relay` contains only
 relay entries. Older clients unaware of `Direct` or `deployment` need an update
 before importing these new codes.
+
+## Compact connection code (version 3)
+
+`TAROCUB://PAIR/3/<base41>` carries the same connect payload in about a fifth of
+the characters. Clients read it; no Host, CLI or client shows or copies one yet,
+so a code on screen still works with every released App. The byte layout is
+documented in `src/client-protocol/compact-pairing.ts` and is frozen: a changed
+layout needs a new version number, and a client that meets a later version asks
+for an update.
+
+A route's private certificate is named by the SHA-256 of its DER instead of
+being included. A client looks for it among the certificates saved for that Host
+first. Otherwise the native `net_authority` command opens a TLS connection to
+that address, returns the presented certificate with exactly that SHA-256, and
+always refuses the handshake: no HTTP request is sent and nothing is trusted.
+Pairing asks only after the user confirms. The certificate is then used like one
+from an older code: host name, validity, the Host identity proof and the leaf pin
+are all still checked. A code may include the whole certificate for an address
+that does not present it. Browsers cannot read certificates and use their own
+trust store, as with older codes.

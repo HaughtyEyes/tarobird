@@ -86,10 +86,11 @@ impl Drop for Helper {
 
 struct Fixture { child: Child, output: BufReader<std::process::ChildStdout>, root: PathBuf, info: Value }
 impl Fixture {
-    fn start() -> Self {
+    fn start() -> Self { Self::script("tests/helpers/native-tls-fixture.ts") }
+    fn script(script: &str) -> Self {
         let root = lab("tls");
         #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap(); }
-        let mut child = Command::new("node").args(["--import", "tsx", "tests/helpers/native-tls-fixture.ts"]).arg(&root)
+        let mut child = Command::new("node").args(["--import", "tsx", script]).arg(&root)
             .current_dir(repo()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()
             .expect("node is required for the isolated TLS fixture");
         let mut output = BufReader::new(child.stdout.take().unwrap());
@@ -221,6 +222,38 @@ fn pinned_http_streams_base64_chunks_and_rejects_substituted_or_untrusted_certif
     assert_eq!(head.unwrap()["status"], 200);
     assert_eq!(read_all(&mut helper, &id), br#"{"ok":true}"#);
     assert_eq!(fixture.command("rotate-back"), "ok");
+    assert!(helper.finish().success());
+}
+
+#[test]
+fn a_compact_code_fingerprint_yields_only_that_certificate_and_sends_no_request() {
+    use sha2::{Digest, Sha256};
+    let digest = |authority: &str| STANDARD.encode(Sha256::digest(STANDARD.decode(authority).unwrap()));
+    // The real desktop Host certificate: it presents its own private CA.
+    let host = Fixture::script("tests/helpers/ios-tailscale-tls-fixture.ts");
+    let mut helper = Helper::start(&lab("authority"), &[]);
+    let lease = helper.ok("net_document", json!({}));
+    let ca = host.value("caB64");
+    for origin in ["lanUrl", "tsV4Url", "tsV6Url"].map(|key| host.value(key)) {
+        assert_eq!(helper.ok("net_authority", json!({"origin": origin, "sha256": digest(&ca)})), ca.as_str());
+        let input = json!({"origin": origin, "hubKey": host.value("hubKey"), "certificateAuthority": ca, "path": "/health", "method": "GET", "headers": [], "body": null});
+        assert_eq!(http(&mut helper, &lease, input).0.unwrap()["status"], 200, "the certificate works like one from an older code");
+    }
+    assert_eq!(helper.error("net_authority", json!({"origin": host.value("lanUrl"), "sha256": digest(&host.value("otherCaB64"))})), "tls_identity_mismatch");
+
+    // A server that does not present the named certificate, and one that is watched.
+    let mut other = Fixture::start();
+    let wanted = digest(&other.authority());
+    assert_eq!(helper.error("net_authority", json!({"origin": other.value("hub"), "sha256": wanted})), "tls_identity_mismatch");
+    let before = other.command("stats");
+    assert_eq!(helper.error("net_authority", json!({"origin": other.value("proxy"), "sha256": wanted})), "tls_identity_mismatch");
+    assert_eq!(other.command("stats"), before, "the handshake is refused before any request");
+
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    assert_eq!(helper.error("net_authority", json!({"origin": format!("https://127.0.0.1:{closed}"), "sha256": wanted})), "native_connection_refused");
+    assert_eq!(helper.error("net_authority", json!({"origin": "http://127.0.0.1:1", "sha256": wanted})), "https_required");
+    assert_eq!(helper.error("net_authority", json!({"origin": host.value("lanUrl"), "sha256": "AAAA"})), "invalid_host_authority");
+    assert_eq!(helper.error("net_authority", json!({"origin": host.value("lanUrl"), "sha256": wanted, "path": "/"})), "invalid_arguments");
     assert!(helper.finish().success());
 }
 

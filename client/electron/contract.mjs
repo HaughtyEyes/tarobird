@@ -40,7 +40,7 @@ export const DESKTOP_COMMANDS = Object.freeze([
 ]);
 export const VIEW_COMMANDS = Object.freeze([
   'device_create', 'device_sign', 'device_sign_action', 'device_forget', 'canvas_credentials',
-  'net_document', 'net_allocate', 'net_cancel', 'net_http_open', 'net_http_read',
+  'net_document', 'net_allocate', 'net_cancel', 'net_authority', 'net_http_open', 'net_http_read',
   'net_socket_open', 'net_socket_send', 'net_socket_ack', 'net_socket_close', 'desktop_host',
 ]);
 export const MAIN_COMMANDS = Object.freeze(['net_reset', 'helper_info']);
