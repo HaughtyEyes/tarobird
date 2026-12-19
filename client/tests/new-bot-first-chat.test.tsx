@@ -187,8 +187,12 @@ it("starts the first Bot from a short card and switches to the full form once", 
   expect(container.querySelector(".new-bot-model")).toBeTruthy();
   await fill("研究助手");
   const name = container.querySelector("input[required]") as HTMLInputElement;
+  // The engine was found, so the card does not ask to install it.
+  const notes = () => [...container.querySelectorAll(".new-bot-cli, .permission-select > p")].map(item => item.textContent);
+  expect(notes()).toEqual(["已检测到 Codex。第一次对话前，请先在终端里登录。", "跳过工具权限确认，并允许工作区以外的访问。想更严格可在上面改。"]);
   await act(async () => { button("切换到完整设置（工作区 / 幕僚长 / 高级）").click(); });
   expect(sections()).toEqual({ title: "新建 Bot", permission: "bypass", superagent: true, workspace: true, advanced: true, paths: true });
+  expect(notes()).toEqual([expect.stringContaining("安装此引擎的 CLI"), "跳过工具权限确认，并允许工作区以外的访问。", expect.stringMatching(/^默认：/)]);
   // The same form grew around the draft; there is no switch back.
   expect(container.querySelector("input[required]")).toBe(name);
   expect(name.value).toBe("研究助手");
