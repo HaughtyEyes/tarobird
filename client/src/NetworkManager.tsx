@@ -5,8 +5,10 @@ import { platformName } from "./SettingsParts.js";
 import { DesktopHostInvite } from "./DesktopHostInvite.js";
 import { HostAddressSyncHelp } from "./HostAddressSyncHelp.js";
 import { ConnectionPanel } from "./ConnectionPanel.js";
+import { ComputerRoutePage, ComputerRoutes, computerRouteTitle, ComputerWakeRow, type ComputerRouteTarget } from "./ComputerRoutes.js";
 import { ScreenControlPanel } from "./ScreenControlPanel.js";
 import { hasScreenViewer } from "./mobile-screen-viewer-transport.js";
+import { hostWakeSupported } from "./host-wake.js";
 import { RuntimeHostContext } from "./RuntimeHost.js";
 import { projectNetworkSyncRoutes } from "./network-routes.js";
 import { routeTitle } from "./RouteFields.js";
@@ -169,6 +171,9 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
   const [networkOpen, setNetworkOpen] = useState(false), [balancingOpen, setBalancingOpen] = useState(false);
   const [screenFor, setScreenFor] = useState<string>();
   const [discardRename, setDiscardRename] = useState(false), [leaveDetails, setLeaveDetails] = useState(false);
+  // One settings page inside a computer's details, and whether it can be left.
+  const [routePage, setRoutePage] = useState<ComputerRouteTarget>(), [routeDirty, setRouteDirty] = useState(false), [routeBusy, setRouteBusy] = useState(false);
+  const [discardRoute, setDiscardRoute] = useState(false), [leaveRoute, setLeaveRoute] = useState(false), [routesRead, setRoutesRead] = useState(0);
   const overviewHeading = useRef<HTMLHeadingElement>(null), detailsWereOpen = useRef(false);
   const [routesFor, setRoutesFor] = useState<string>();
   const [preferredDirectUrl, setPreferredDirectUrl] = useState("");
@@ -423,7 +428,7 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
     // The settings page lists computers of every network; details read theirs.
     const own = page && !network?.hosts.some(host => host.publicKey === key) ? networks.find(value => value.hosts.some(host => host.publicKey === key && !host.revoked)) : undefined;
     if (own) setSelectedNetwork(`${own.authorityKey}:${own.id}`);
-    setDetails(key); setRename(undefined); setRoutesSuccess(undefined); setError("");
+    setDetails(key); setRename(undefined); setRoutePage(undefined); setRoutesSuccess(undefined); setError("");
   }
   async function renameHost(entry: ConnectedHost) {
     const c = connectionOf(entry)!;
@@ -442,6 +447,12 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
     if (renameDirty) { setDiscardRename(true); return; }
     setDetails(undefined); setRename(undefined); setError("");
   }
+  const leaveRoutePage = () => { setRoutePage(undefined); setRoutesRead(value => value + 1); };
+  function closeRoutePage() {
+    if (busyRef.current || routeBusy) return;
+    if (routeDirty) setDiscardRoute(true); else leaveRoutePage();
+  }
+  useLayoutEffect(() => { if (leaveRoute) { setLeaveRoute(false); leaveRoutePage(); } }, [leaveRoute]);
   // Close a confirmation before the page beneath it, so each restores focus
   // to a control that is still present and no longer inert.
   useLayoutEffect(() => { if (!leaveDetails) return; setLeaveDetails(false); setDetails(undefined); setRename(undefined); setError(""); }, [leaveDetails]);
@@ -456,16 +467,24 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
   // What settings has to know: the child page it titles, and whether leaving
   // would drop a host name being typed or interrupt an operation.
   const detailsShown = !!page && !!details && !!(detailEntry || detailHost || detailRevokedHost);
-  const view = !page ? "" : detailsShown ? "details" : networkOpen && network ? "network" : balancingOpen && page.balancing ? "balancing" : "";
-  const viewTitle = view === "details" ? (detailEntry ? hostName(detailEntry) : detailHost?.name ?? detailRevokedHost?.name ?? "") : view === "network" ? network!.name : view === "balancing" ? t("新建对话时自动选电脑") : "";
+  const routeEntry = detailsShown && routePage && detailEntry?.connection && !detailEntry.host.networkBlocked ? detailEntry : undefined;
+  const routeTitleText = routePage ? computerRouteTitle(routePage.kind, routePage.localHost ? [] : routeEntry?.connection?.identity.routes) : "";
+  // Its computer is gone or was blocked: nothing is left to return to there.
+  useEffect(() => { if (routePage && !routeEntry) { setRoutePage(undefined); setDiscardRoute(false); } }, [routePage, !!routeEntry]);
+  const view = !page ? "" : routeEntry ? "route" : detailsShown ? "details" : networkOpen && network ? "network" : balancingOpen && page.balancing ? "balancing" : "";
+  const detailTitle = detailEntry ? hostName(detailEntry) : detailHost?.name ?? detailRevokedHost?.name ?? "";
+  const viewTitle = view === "route" ? routeTitleText : view === "details" ? detailTitle : view === "network" ? network!.name : view === "balancing" ? t("新建对话时自动选电脑") : "";
   const viewBack = useRef<() => void>(() => undefined);
-  viewBack.current = view === "details" ? closeDetails : view === "network" ? () => { if (!busyRef.current) { setNetworkOpen(false); setError(""); } } : () => setBalancingOpen(false);
-  const viewChange = page?.viewChange, stateChange = page?.stateChange, pageBusy = busy || preparingLocal || !!savedHosts?.busy;
-  useLayoutEffect(() => { viewChange?.(view ? { title: view === "details" ? t("电脑") : view === "network" ? t("网络") : viewTitle, back: () => viewBack.current() } : undefined); }, [viewChange, view, viewTitle]);
-  useLayoutEffect(() => { stateChange?.({ dirty: renameDirty, busy: pageBusy }); }, [stateChange, renameDirty, pageBusy]);
+  viewBack.current = view === "route" ? closeRoutePage : view === "details" ? closeDetails : view === "network" ? () => { if (!busyRef.current) { setNetworkOpen(false); setError(""); } } : () => setBalancingOpen(false);
+  const viewChange = page?.viewChange, stateChange = page?.stateChange, pageBusy = busy || preparingLocal || routeBusy || !!savedHosts?.busy;
+  useLayoutEffect(() => { viewChange?.(view ? { title: view === "details" ? t("电脑") : view === "network" ? t("网络") : viewTitle, backLabel: view === "route" ? t("返回主机详情") : undefined, back: () => viewBack.current() } : undefined); }, [viewChange, view, viewTitle]);
+  useLayoutEffect(() => { stateChange?.({ dirty: renameDirty || routeDirty, busy: pageBusy }); }, [stateChange, renameDirty, routeDirty, pageBusy]);
   useLayoutEffect(() => () => { viewChange?.(undefined); stateChange?.({ dirty: false, busy: false }); }, [viewChange, stateChange]);
-  const home = useRef<HTMLDivElement>(null), openedRow = useRef("");
+  const home = useRef<HTMLDivElement>(null), openedRow = useRef(""), openedRoute = useRef("");
   useLayoutEffect(() => {
+    if (view === "route") { openedRoute.current = `[data-route-kind="${routePage!.kind}"]`; return; }
+    if (view === "details" && openedRoute.current) home.current?.parentElement?.querySelector<HTMLElement>(`.network-detail ${openedRoute.current}`)?.focus({ preventScroll: true });
+    openedRoute.current = "";
     if (view === "details") openedRow.current = `[data-host-key="${details}"]`;
     else if (view) openedRow.current = `[data-view="${view}"]`;
     else if (openedRow.current) { (home.current?.querySelector<HTMLElement>(openedRow.current) ?? overviewHeading.current)?.focus({ preventScroll: true }); openedRow.current = ""; }
@@ -730,7 +749,7 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
   const reinstateBlocker = reinstateConfirm
     ? recoveryUpgradeBlocker(authority, network, entryOf(reinstateConfirm.publicKey), true)
     : "";
-  const connectionButton = (entry: ConnectedHost) => <button type="button" className="network-option" disabled={busy || preparingLocal || !entry.connection || entry.host.networkBlocked} onClick={() => setConnectionFor(entry.host.publicKey)}>
+  const connectionButton = (entry: ConnectedHost) => <button type="button" className="network-option" disabled={busy || preparingLocal || !entry.connection || entry.host.networkBlocked} onClick={() => { if (page) { closeRoutes(); openDetails(entry.host.publicKey); } else setConnectionFor(entry.host.publicKey); }}>
     <SlidersHorizontal size={18} aria-hidden="true"/><span><strong>{t("连接状态与线路")}</strong><small>{entry.host.publicKey === localHostKey ? t("本机的局域网、Tailscale 和 VPS 中转") : t("此设备访问这台主机的直连和中转线路")}</small></span><ChevronRight size={15} aria-hidden="true"/>
   </button>;
 
@@ -826,6 +845,7 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
   const detailState = detailHost ? <span className="network-detail-state">{detailHost.state === "pending" ? t("待完成加入") : t("网络成员")}</span> : detailRevokedHost ? <span className="network-detail-state">{detailRevokedHost.reinstated === hostGen(detailRevokedHost) + 1 ? t("已允许恢复加入") : t("已退出或移出")}</span> : <span className="network-detail-state">{t("未加入网络")}</span>;
   // Beside the name, like every other rename in settings.
   const renameButton = detailEntry && !detailRevokedHost && <button type="button" className="icon-button network-page-edit" aria-label={t("修改主机名称")} title={t("修改主机名称")} disabled={busy || !canRename(detailEntry)} onClick={() => void run(() => renameHost(detailEntry))}><Pencil size={15} aria-hidden="true"/></button>;
+  const openRoutePage = (target: ComputerRouteTarget) => { setError(""); setRoutePage(target); };
   const detailContent = details && <>
       {page ? <p className="network-detail-facts">{detailState}<span className="network-fingerprint">{t("主机身份")} · {fingerprint(details)}</span></p> : <div className="network-detail-head">
         <span className="network-member-icon"><Monitor size={18} aria-hidden="true"/></span>
@@ -833,7 +853,7 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
       </div>}
       {network && details === network.authorityKey && <p className="network-note">{t("协调主机：负责确认新主机和新设备，日常对话无需通过它转发。")}</p>}
       {detailBrowserUnavailable && <p className="network-note" role="status">{browserPeerRouteGuidance()}</p>}
-      {!detailBrowserUnavailable && !canManage(detailEntry) && <p className="network-note" role="status">{!detailEntry?.connection ? t("此设备尚未连接这台主机。") : detailEntry.host.networkBlocked ? page ? t("此设备保留着这台主机之前的已停用连接（含历史和草稿）。如需重新连接，请先在下方「从此设备移除」。") : t("此设备保留着这台主机之前的已停用连接（含历史和草稿）。如需重新从此设备连接，请先在「此设备的连接」移除旧连接。") : detailEntry.connection.state.status !== "online" ? t("连接这台主机后，才能修改名称或共享线路。如果只是暂时连不上，请先在下方「连接状态与线路」检查主机是否运行与线路可达性，无需退出网络。") : !detailEntry.connection.state.user ? t("正在读取网络管理权限…") : detailEntry.connection.state.user.role !== "owner" ? t("此设备没有这台主机的管理权限，无法修改名称或共享线路。") : detailEntry.connection.state.networkAvailable === false ? t("这台主机需要更新后，才能在此修改名称或共享线路。") : t("正在读取网络管理能力…")}</p>}
+      {!detailBrowserUnavailable && !canManage(detailEntry) && <p className="network-note" role="status">{!detailEntry?.connection ? t("此设备尚未连接这台主机。") : detailEntry.host.networkBlocked ? page ? t("此设备保留着这台主机之前的已停用连接（含历史和草稿）。如需重新连接，请先在下方「从此设备移除」。") : t("此设备保留着这台主机之前的已停用连接（含历史和草稿）。如需重新从此设备连接，请先在「此设备的连接」移除旧连接。") : detailEntry.connection.state.status !== "online" ? (page ? t("连接这台电脑后，才能修改名称或共享线路。") : t("连接这台主机后，才能修改名称或共享线路。如果只是暂时连不上，请先在下方「连接状态与线路」检查主机是否运行与线路可达性，无需退出网络。")) : !detailEntry.connection.state.user ? t("正在读取网络管理权限…") : detailEntry.connection.state.user.role !== "owner" ? t("此设备没有这台主机的管理权限，无法修改名称或共享线路。") : detailEntry.connection.state.networkAvailable === false ? t("这台主机需要更新后，才能在此修改名称或共享线路。") : t("正在读取网络管理能力…")}</p>}
       {detailIssue && <p className="network-note" role="status">{detailIssue.detail}</p>}
       {page && savedHosts && detailEntry?.host.networkBlocked && <button type="button" className="network-secondary" disabled={busy || !detailEntry.connection} onClick={() => savedHosts.history(detailEntry)}>{t("查看历史记录")}</button>}
       {detailRevokedHost && <div className="network-recovery-panel">
@@ -866,21 +886,27 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
         {localHostStart ? <LocalHostStartError control={localHostStart}/> : <p className="network-note">{t("停止后这台电脑上的 Bot 不再工作，手机也连不上它；随时可以在这里重新启动。")}</p>}
         {!localHostStart && !stopConfirm && localHostStop?.error && <p role="alert" className="error-text">{localHostStop.error}</p>}
       </section>}
-      {!detailRevokedHost && <section className="network-detail-section">
-        <h4>{t("连接")}</h4>
+      {page && detailEntry?.connection && !detailEntry.host.networkBlocked && !detailRevokedHost && <RuntimeHostContext.Provider value={detailName}><ComputerRoutes key={detailEntry.host.registrationId} connection={connectionOf(detailEntry)!} refresh={routesRead} disabled={busy || preparingLocal || routeBusy} open={openRoutePage} busyChange={setRouteBusy}/></RuntimeHostContext.Provider>}
+      {!detailRevokedHost && !(page && detailEntry && !currentNetwork(detailEntry)) && <section className="network-detail-section">
+        <h4>{page ? t("共享给网络成员") : t("连接")}</h4>
         <div className="network-detail-card">
-        {detailEntry && connectionButton(detailEntry)}
-        <div className="network-detail-row"><span>{t("网络线路")}</span><strong>{(detailEntry ? publicRoutes(detailEntry) : detailHost?.routes ?? []).length ? t("已共享 {0} 条线路", (detailEntry ? publicRoutes(detailEntry) : detailHost!.routes).length) : t("尚未共享线路")}</strong>{detailEntry && <div className="network-sync-actions"><button type="button" className="network-secondary" disabled={busy || !canManage(detailEntry)} onClick={() => { setRoutesFor(details); setError(""); }}><Link size={15} aria-hidden="true"/>{t("同步主机地址")}</button><HostAddressSyncHelp/></div>}</div>
+        {!page && detailEntry && connectionButton(detailEntry)}
+        {page && detailEntry ? <div className="network-sync-shortcut">
+          <button type="button" disabled={busy || !canManage(detailEntry)} onClick={() => { setRoutesFor(details); setError(""); }}><Link size={18} aria-hidden="true"/><span><strong>{t("同步主机地址")}</strong><small>{(detailEntry ? publicRoutes(detailEntry) : detailHost?.routes ?? []).length ? t("已共享 {0} 条线路", (detailEntry ? publicRoutes(detailEntry) : detailHost!.routes).length) : t("尚未共享线路")}</small></span><ChevronRight size={15} aria-hidden="true"/></button>
+          <HostAddressSyncHelp/>
+        </div> :
+        <div className="network-detail-row"><span>{t("网络线路")}</span><strong>{(detailEntry ? publicRoutes(detailEntry) : detailHost?.routes ?? []).length ? t("已共享 {0} 条线路", (detailEntry ? publicRoutes(detailEntry) : detailHost!.routes).length) : t("尚未共享线路")}</strong>{detailEntry && <div className="network-sync-actions"><button type="button" className="network-secondary" disabled={busy || !canManage(detailEntry)} onClick={() => { setRoutesFor(details); setError(""); }}><Link size={15} aria-hidden="true"/>{t("同步主机地址")}</button><HostAddressSyncHelp/></div>}</div>}
         {!!(detailEntry ? publicRoutes(detailEntry) : detailHost?.routes ?? []).length && <ul className="network-route-list">{(detailEntry ? publicRoutes(detailEntry) : detailHost!.routes).map(route => <li key={route.url}>{route.url}</li>)}</ul>}
         </div>
         <p className="network-note">{t("共享只是把地址告诉网络成员，不检测连通，也不部署中转。")}</p>
       </section>}
-      {page && detailEntry && !detailRevokedHost && hasScreenViewer() && <section className="network-detail-section">
+      {page && detailEntry && !detailRevokedHost && (hasScreenViewer() || hostWakeSupported()) && <section className="network-detail-section computer-remote">
         <h4>{t("远程控制")}</h4>
         <div className="network-detail-card">
-        <button type="button" className="network-option" data-settings-entry="screen" disabled={busy || preparingLocal || !detailEntry.connection || detailEntry.host.networkBlocked} onClick={() => setScreenFor(detailEntry.host.publicKey)}>
+        {hasScreenViewer() && <button type="button" className="network-option" data-settings-entry="screen" disabled={busy || preparingLocal || !detailEntry.connection || detailEntry.host.networkBlocked} onClick={() => setScreenFor(detailEntry.host.publicKey)}>
           <MonitorCog size={18} aria-hidden="true"/><span><strong>{t("屏幕控制设置")}</strong><small>{t("允许远程屏幕、设备授权和查看屏幕")}</small></span><ChevronRight size={15} aria-hidden="true"/>
-        </button>
+        </button>}
+        {detailEntry.connection && !detailEntry.host.networkBlocked && <ComputerWakeRow connection={connectionOf(detailEntry)!} refresh={routesRead} disabled={busy || preparingLocal || routeBusy} open={openRoutePage}/>}
         </div>
       </section>}
       {error && <p role="alert" className="error-text">{error}</p>}
@@ -922,6 +948,11 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
       consent={consent} setConsent={setConsent} busy={busy} preparing={preparingLocal} setPreparing={setPreparingLocal} error={error} changes={reviewChanges}
       close={() => { setJoining(undefined); setError(""); }} decline={declineJoin} cancel={() => void run(() => cancelJoin(source))}
       openRoutes={key => { setRoutesFor(key); setError(""); }} confirm={recheck => run(() => completeJoin(recheck))}/>}
+
+    {discardRoute && routePage && <CreationDialog title={t("放弃未保存的修改？")} close={() => setDiscardRoute(false)} closeLabel={t("继续编辑")} showHost={false} className="network-subpage network-confirm">
+      <p className="network-note">{t("连接修改尚未保存。放弃这些修改并返回？")}</p>
+      <footer className="network-actions"><button type="button" className="primary" onClick={() => setDiscardRoute(false)}>{t("继续编辑")}</button><button type="button" className="text-danger" onClick={() => { setDiscardRoute(false); setLeaveRoute(true); }}>{t("放弃修改")}</button></footer>
+    </CreationDialog>}
 
     {discardRename && details && <CreationDialog title={t("放弃未保存的修改？")} close={() => setDiscardRename(false)} closeLabel={t("继续编辑")} showHost={false} className="network-subpage network-confirm">
       <p className="network-note">{t("主机名称尚未保存，返回会放弃这次修改。")}</p>
@@ -1019,7 +1050,7 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
       {confirm.operation === "remove" && <p className="network-note">{t("由协调主机直接移出，不等待这台主机确认。离线主机需要重新连接后才能获知成员变更。")}</p>}
       {(confirm.state === "active" || confirm.dissolve) && <div className="network-confirm-help">
         <p>{t("如果只是暂时连不上（例如 Tailscale、局域网或中转线路异常），无需退出网络。")}</p>
-        {troubleshootEntry && <button type="button" className="network-text-button" disabled={busy} onClick={() => { setError(""); setConnectionFor(troubleshootEntry.host.publicKey); }}>{t("检查连接状态与线路")}</button>}
+        {troubleshootEntry && <button type="button" className="network-text-button" disabled={busy} onClick={() => { setError(""); if (page) { setConfirm(undefined); setConfirmConsent(false); openDetails(troubleshootEntry.host.publicKey); } else setConnectionFor(troubleshootEntry.host.publicKey); }}>{t("检查连接状态与线路")}</button>}
         {!confirm.dissolve && <button type="button" className="network-text-button" disabled={busy} onClick={event => { event.currentTarget.focus({ preventScroll: true }); manageConnections(); }}>{t("只想从此设备移除这台主机的连接？")}</button>}
       </div>}
       {!!staying.length && <section className="network-staying" aria-label={t("会留在网络中的设备")}>
@@ -1131,7 +1162,8 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
           </div>}
         </section>}
       </div>
-      {view === "details" && <NetworkSubpage phone={page.phone} title={viewTitle} busy={pageBusy} back={closeDetails} className="network-detail" named badge={tags(details!, true)} edit={renameButton} aside={detailStatus}>{detailContent}</NetworkSubpage>}
+      {detailsShown && <NetworkSubpage phone={page.phone} hidden={view !== "details"} title={detailTitle} busy={pageBusy} back={closeDetails} className="network-detail" named badge={tags(details!, true)} edit={renameButton} aside={detailStatus}>{detailContent}</NetworkSubpage>}
+      {routeEntry && routePage && <NetworkSubpage phone={page.phone} title={routeTitleText} parent={detailTitle} busy={pageBusy} back={closeRoutePage} className="computer-route"><RuntimeHostContext.Provider value={hostName(routeEntry)}><ComputerRoutePage key={`${routeEntry.host.registrationId}:${routePage.kind}`} connection={connectionOf(routeEntry)!} target={routePage} dirtyChange={setRouteDirty} busyChange={setRouteBusy}/></RuntimeHostContext.Provider></NetworkSubpage>}
       {networkOpen && network && <NetworkSubpage phone={page.phone} hidden={view !== "network"} title={network.name} named aside={<span className={`network-member-status${state.tone === "ok" ? " is-online" : ""}`} data-tone={state.tone}><i aria-hidden="true"/>{state.label}</span>} busy={pageBusy} back={() => viewBack.current()}>{networkSwitch}{notices}{summary}{revokedSection}{help}</NetworkSubpage>}
       {view === "balancing" && <NetworkSubpage phone={page.phone} title={viewTitle} back={() => setBalancingOpen(false)}>{page.balancing?.content}</NetworkSubpage>}
       {dialogs}

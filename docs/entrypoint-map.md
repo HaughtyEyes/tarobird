@@ -4754,6 +4754,19 @@ No membership, transport, storage or adapter semantics change. Regressions:
 `host-route-sync`, `desktop-tailscale`, `host-cli-tailscale-status` and existing
 host/CLI network suites. [Behavior and acceptance boundaries](client/local-connection-settings-2026-10-23.md).
 
+### Routes as pages of a computer (2026-12-19)
+
+- Inside the settings page 「设备与网络」, `NetworkManager.tsx` shows one
+  computer; `ComputerRoutes.tsx` lists its ways to connect (LAN, Tailscale, own
+  server, Cloudflare Tunnel, wake on send) and draws the page behind each row.
+  For this computer the pages are the Host's own entries
+  (`LocalConnectionSettings`, `LocalRelaySettings`, `LocalCloudflareSettings`);
+  for another one they edit the addresses saved on this device.
+- `routes-draft.ts` holds the draft, checks and save that the page shares with
+  `RoutesEditor.tsx`. A page edits one kind and keeps every other address, its
+  order and its certificate. Host APIs and the CLI are unchanged.
+- Regression: `client/e2e/computer-routes.spec.ts` with its fixture.
+
 ## Device invitation and connection navigation (2026-10-23)
 
 - `DeviceInviteCode.tsx` reads the selected host’s existing routes and shows a connection QR directly; loopback/unspecified/insecure routes are excluded, host identity must match, failed reads are retryable, and obsolete responses cannot replace another host’s QR. First-time listener setup remains explicit in `DesktopHostInvite.tsx`.

@@ -1,3 +1,4 @@
+import { backToComputer, routeRow } from "./fixtures/settings.js";
 import { selectConversation, setListOption } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { showDisconnectedBots } from "./fixtures/mobile.js";
@@ -165,14 +166,14 @@ test("duplicate host labels remain distinguishable and offline local removal req
     await visible(page).getByRole("textbox", { name: "消息", exact: true }).fill("B 的离线移除保护草稿");
     await clickAppAction(page, "设备与网络");
     const computers = page.locator(".network-page .network-member[data-host-key]"), detail = page.locator(".network-detail"), toList = page.getByRole("button", { name: "返回设备与网络", exact: true }).filter({ visible: true });
-    const routes = detail.getByRole("button", { name: /^连接状态与线路/ }), fingerprints = computers.locator(".network-member-name>small:not(.network-member-note)");
+    const routes = routeRow(page, "lan"), fingerprints = computers.locator(".network-member-name>small:not(.network-member-note)");
     // Different names need no key; once two hosts share a name, both show it.
     await expect(computers).toHaveCount(2); await expect(fingerprints).toHaveCount(0);
     const currentWorkspace = await page.locator(".host-workspace:not([hidden])").getAttribute("data-active-host");
     await openComputer(page, "电脑 A"); await routes.click();
-    await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toContainText("电脑 A");
+    await expect(backToComputer(page)).toContainText("电脑 A");
     expect(await page.locator(".host-workspace:not([hidden])").getAttribute("data-active-host")).toBe(currentWorkspace);
-    await page.getByRole("button", { name: "返回主机详情", exact: true }).click();
+    await backToComputer(page).click();
     await expect(routes).toBeFocused();
     await toList.click(); await expect(computers.filter({ hasText: "电脑 A" })).toBeFocused();
     await openComputer(page, "电脑 B"); await detail.getByRole("button", { name: "修改主机名称", exact: true }).click();

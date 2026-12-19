@@ -1,4 +1,4 @@
-import { QrCode, ScanLine } from "lucide-react";
+import { ChevronRight, QrCode, ScanLine } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { deploymentMatchesRoutes, isDirectRoute, isRelayRoute, localRoutesSchema, MAX_DIRECT_ROUTES, type Deployment } from "../../src/client-protocol/routes.js";
 import { CreationDialog } from "./CreationDialog.js";
@@ -103,7 +103,7 @@ export function renewedPairingRoutes(identity: Pick<Identity, "hubPublicKey" | "
   return repair;
 }
 
-export function RepairHostRoute({ connection, online, busyChange }: { connection: HubConnection; online: boolean; busyChange?: (busy: boolean) => void }) {
+export function RepairHostRoute({ connection, online, busyChange, row = false }: { /** One row of a list instead of a card with its own button. */ row?: boolean; connection: HubConnection; online: boolean; busyChange?: (busy: boolean) => void }) {
   useLocale();
   const [scan, setScan] = useState(false), [proposal, setProposal] = useState<{ payload: PairingPayload; repair: RouteRepair }>();
   const [status, setStatus] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -151,12 +151,13 @@ export function RepairHostRoute({ connection, online, busyChange }: { connection
       .finally(() => { busyRef.current = false; setBusy(false); });
   };
   const shown = proposal?.repair, moved = !!shown?.replaced && shown.replaced.url !== shown.direct.url;
+  const open = (event: React.MouseEvent<HTMLButtonElement>) => { event.currentTarget.focus(); setStatus(""); setError(""); camera.current = requestPhoneCamera(); setScan(true); };
   return <>
-    <div className="device-add">
+    {row ? <button ref={button} type="button" className="network-option" aria-haspopup="dialog" disabled={busy} onClick={open}><ScanLine size={18} aria-hidden="true"/><span><strong>{t("扫码更新地址")}</strong><small>{t("电脑换了网络或地址时使用，无需重新配对")}</small></span><ChevronRight size={15} aria-hidden="true"/></button> : <div className="device-add">
       <span className="device-add-icon" aria-hidden="true"><QrCode size={20}/></span>
       <div className="device-add-text"><strong id={titleId}>{t("主机换了网络或地址？")}</strong><small>{t("在电脑或其他已连接的设备上打开「设备与网络 → 添加设备」，扫描连接二维码即可更新。无需重新配对，聊天记录保持不变。")}</small></div>
-      <button ref={button} type="button" className={online ? "secondary" : "primary"} aria-haspopup="dialog" aria-describedby={titleId} disabled={busy} onClick={(event) => { event.currentTarget.focus(); setStatus(""); setError(""); camera.current = requestPhoneCamera(); setScan(true); }}><ScanLine size={16}/>{t("扫描二维码更新连接")}</button>
-    </div>
+      <button ref={button} type="button" className={online ? "secondary" : "primary"} aria-haspopup="dialog" aria-describedby={titleId} disabled={busy} onClick={open}><ScanLine size={16}/>{t("扫描二维码更新连接")}</button>
+    </div>}
     {!shown && error && <p role="alert" className="error-text">{error}</p>}
     {status && <p role="status" className="settings-feedback">{status}</p>}
     {scan && <PairingScanner camera={camera.current} close={() => setScan(false)} receive={receive}/>}

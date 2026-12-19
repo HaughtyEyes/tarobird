@@ -54,6 +54,8 @@ export async function clickAppAction(page: Page, name: string, target?: Locator)
       if (plugins || name === '设备与网络') return;
       if (name === '连接另一台主机') { await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click(); return; }
       await openComputer(page);
+      // The computer's own page lists its routes.
+      if (name === '连接状态与线路' || name === 'Connection status & routes') return;
       await page.locator('.network-detail .network-option').filter({ has: page.getByText(name, { exact: true }) }).click();
       return;
     }

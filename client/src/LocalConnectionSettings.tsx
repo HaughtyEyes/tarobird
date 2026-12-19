@@ -14,7 +14,7 @@ import { t, useLocale } from "./i18n.js";
 import "./desktop-host.css";
 
 /** Configure this host's listeners, independently of enrolling a new device. */
-export function LocalConnectionSettings({ connection, busyChange }: { connection: HubConnection; busyChange: (busy: boolean) => void }) {
+export function LocalConnectionSettings({ connection, busyChange, method }: { connection: HubConnection; busyChange: (busy: boolean) => void; /** One way only, when the page around it is about that one. */ method?: "network" | "tailscale" }) {
   useLocale();
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
   const hubKey = connection.identity.hubPublicKey!;
@@ -26,7 +26,7 @@ export function LocalConnectionSettings({ connection, busyChange }: { connection
   const activeHubKey = useRef(hubKey);
   activeHubKey.current = hubKey;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const access = useDesktopHostAccess({ hubKey, connection, purpose: "connection", disabled: !allowed || switchingShared });
+  const access = useDesktopHostAccess({ hubKey, connection, purpose: "connection", disabled: !allowed || switchingShared, initialMethod: method });
   const busy = access.operationBusy || switchingShared;
   useEffect(() => { busyChange(busy); return () => busyChange(false); }, [busy, busyChange]);
   const [attempt, setAttempt] = useState(0);
@@ -173,12 +173,12 @@ export function LocalConnectionSettings({ connection, busyChange }: { connection
     }
   };
   return <section className="local-connection-settings">
-    <p className="local-access-lede">{t("已配对设备会通过已保存的可用线路自动重连，无需再次配对。")}</p>
-    <div className="local-access-choices" role="group" aria-label={t("本机连接方式")}>
+    {!method && <p className="local-access-lede">{t("已配对设备会通过已保存的可用线路自动重连，无需再次配对。")}</p>}
+    {!method && <div className="local-access-choices" role="group" aria-label={t("本机连接方式")}>
       {(["network", "tailscale"] as const).map(method => <button type="button" key={method} aria-pressed={access.method === method} disabled={busy || !allowed} onClick={() => { setSwitchNotice(""); setSwitchError(""); access.chooseMethod(method); }}>
         {method === "network" ? <Wifi size={20}/> : <Globe size={20}/>}<span><strong>{method === "network" ? t("局域网") : "Tailscale"}</strong><small>{status(method === "network" ? "lan" : "tailscale")}</small></span>
       </button>)}
-    </div>
+    </div>}
     <div className="local-access-body">
       <p>{access.method === "tailscale" ? t("外出也能连接。各设备需连接同一个 Tailscale 网络，并允许相互访问。") : t("适合同一 Wi-Fi 或有线局域网内的设备。")}</p>
       {listening && !needsSelection && <p className="local-access-ready"><CheckCircle2 size={16}/>{t("本机入口已就绪")}</p>}

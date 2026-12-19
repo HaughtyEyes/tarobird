@@ -1,3 +1,4 @@
+import { backToComputer, routeRow } from "./fixtures/settings.js";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -86,7 +87,7 @@ test("hides Wake on Send settings completely in plain Web browsers", async ({ pa
   try {
     await pairAndCreateChat(page, hub);
     await openWorkspacePage(page, "连接状态与线路");
-    await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toBeVisible();
+    await expect(routeRow(page, "lan")).toBeVisible();
     await expect(page.getByText("发送时唤醒主机", { exact: true })).toHaveCount(0);
   } finally {
     await page.close();
@@ -106,13 +107,10 @@ test("Wake on Send configures HTTPS URL + token, wakes only on offline Send (60s
 
     // 1. Open Connection Settings and configure Wake on Send.
     await openWorkspacePage(page, "连接状态与线路");
-    const dialog = page.getByRole("dialog", { name: "连接状态与线路", exact: true });
-    await expect(dialog).toBeVisible();
-    const wakeDetails = dialog.locator("details.host-wake-settings");
+    const dialog = page.locator(".computer-route"), wakeRow = routeRow(page, "wake");
+    await expect(wakeRow).toContainText("去设置"); await wakeRow.click();
+    const wakeDetails = dialog.locator(".host-wake-page");
     await expect(wakeDetails).toBeVisible();
-    await expect(wakeDetails).not.toHaveAttribute("open", "");
-    await wakeDetails.locator("summary").click();
-    await expect(wakeDetails).toHaveAttribute("open", "");
 
     // Reject http:// URL.
     await dialog.getByLabel("唤醒地址（https://…）", { exact: true }).fill("http://192.168.1.10/wake");
@@ -146,7 +144,8 @@ test("Wake on Send configures HTTPS URL + token, wakes only on offline Send (60s
       f.wakeCalls.length = 0;
       f.nextWakeResult = { ok: false, kind: "http", status: 403 };
     });
-    await dialog.getByRole("button", { name: "返回主机详情", exact: true }).click();
+    await backToComputer(page).click(); await expect(wakeRow).toContainText("已设置"); await expect(wakeRow).toBeFocused();
+    await page.getByRole("button", { name: "返回设备与网络", exact: true }).filter({ visible: true }).click();
     await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(dialog).toBeHidden();
 

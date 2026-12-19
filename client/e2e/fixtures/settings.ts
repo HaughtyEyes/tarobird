@@ -3,12 +3,22 @@ import { openWorkspacePage } from "./mobile.js";
 import type { ColorPalette } from "../../src/palettes.js";
 
 /** User-facing category navigation, shared by desktop and phone journeys. */
-export async function openSettings(page: Page, section: "general" | "connection" | "devices" | "security" | "notifications" = "general") {
-  if (section === "connection") { await openWorkspacePage(page, "连接状态与线路"); await page.getByRole("button", { name: "编辑线路", exact: true }).click(); return; }
+export async function openSettings(page: Page, section: "general" | "connection" | "devices" | "security" | "notifications" = "general", route: "lan" | "tailscale" | "server" | "cloudflare" = "lan") {
+  if (section === "connection") {
+    await openWorkspacePage(page, "连接状态与线路");
+    // Desktop edits one kind of route on its own page; phones still use the dialog.
+    if ((page.viewportSize()?.width ?? 1360) > 760) await routeRow(page, route).click();
+    else await page.getByRole("button", { name: "编辑线路", exact: true }).click();
+    return;
+  }
   await openWorkspacePage(page, "设置");
   const names = { general: /^通用/, connection: /^连接/, devices: /^设备与网络/, security: /^安全/, notifications: /^通知/ };
   await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: names[section] }).click();
 }
+
+/** One way to reach the opened computer, and the way back from its page. */
+export const routeRow = (page: Page, kind: "lan" | "tailscale" | "server" | "cloudflare" | "wake") => page.locator(`.network-detail [data-route-kind="${kind}"]`);
+export const backToComputer = (page: Page) => page.getByRole("button", { name: "返回主机详情", exact: true }).filter({ visible: true });
 
 /** Exercise supported themes through the visible picker. */
 export async function selectPaletteForCoverage(page: Page, palette: ColorPalette) {

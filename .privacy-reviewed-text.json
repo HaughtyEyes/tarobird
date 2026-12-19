@@ -2624,6 +2624,18 @@
           "fingerprint": "2079695da6202179f4c90ced8312f47074a69c2b318f9a97f6f7039f6478d8bf"
         }
       ]
+    },
+    {
+      "path": "client/e2e/pairing-route-repair.spec.ts",
+      "sha256": "435e7def6db23511af5ef24eda6433c82bdbd4bfffae06eef5ed6967a9bb2959",
+      "reviewer": "claude",
+      "note": "Same synthetic CGNAT test address as in the reviewed versions before; only the way to the route pages changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
     }
   ]
 }

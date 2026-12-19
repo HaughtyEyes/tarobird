@@ -240,8 +240,8 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   // One device opens in place of the list, like one computer; only the pairing
   // flow's own device page is still a dialog.
   const deviceInPage = !!networkPage && !singleSection;
-  const networkSub = section !== "network" || phone && overview ? undefined : deviceInPage && detailDevice ? { title: deviceDisplayName(detailDevice), back: () => closeDevice() } : networkView;
-  const headerBackLabel = phone && networkSub ? t("返回设备与网络") : phone && aboutSubActive && aboutNav.backLabel
+  const networkSub: NetworkPageView | undefined = section !== "network" || phone && overview ? undefined : deviceInPage && detailDevice ? { title: deviceDisplayName(detailDevice), back: () => closeDevice() } : networkView;
+  const headerBackLabel = phone && networkSub ? networkSub.backLabel ?? t("返回设备与网络") : phone && aboutSubActive && aboutNav.backLabel
     ? aboutNav.backLabel
     : upToCategories ? t("返回设置分类") : backLabel ?? t("关闭设置");
   const headerTitle = phone && networkSub ? networkSub.title : phone && aboutSubActive && aboutNav.title

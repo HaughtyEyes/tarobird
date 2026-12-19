@@ -111,6 +111,36 @@
 .network-danger-button > span { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .network-danger-button strong { color: var(--red); font-size: 14px; font-weight: 600; }
 .network-danger-button small { color: var(--muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+/* Ways to reach a computer, and the page behind each of them. */
+.network-settings .network-detail-section > h4 > small { margin-left: 8px; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.network-settings .network-option > :is(.network-member-status,.network-page-value) { flex: none; max-width: 45%; }
+.network-settings .network-option > .network-member-status { display: flex; }
+.network-settings .network-detail-card > .network-sync-shortcut:first-child { border-top: 0; }
+.network-settings .network-sync-shortcut > button:first-child > svg:last-child { width: 15px; color: var(--muted); }
+.network-settings .computer-remote:not(:has(button)) { display: none; }
+.network-settings .network-detail-card > :is(.error-text,.settings-feedback) { margin: 0; padding: 10px 14px 12px 44px; }
+.computer-routes .connection-checks { margin: 0 0 22px; }
+.computer-routes .connection-checks > p { margin: 0 0 6px; }
+.computer-routes .connection-checks > button { margin-top: 10px; }
+.computer-routes-help { margin: 8px 2px 0; }
+.computer-routes-help .settings-help { margin: 0; }
+.computer-route .computer-route-repair { margin: 0 0 22px; }
+.computer-route .computer-route-repair:empty { display: none; }
+.computer-route .direct-route-groups.is-single { display: block; }
+.computer-route :is(.vps-routes,.direct-route-groups .direct-route-group) { margin: 0; }
+.computer-route .direct-route-group > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.computer-route .routes-editor .vps-route { border-radius: 12px; background: var(--raised); }
+.computer-route .route-save-bar { position: static; margin: 18px 0 0; padding: 0; border: 0; background: none; }
+.computer-route .route-save-bar > span { flex: 1; }
+.computer-route-states { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.computer-route-states > li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.computer-route-states code { min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+/* The page title already names these sections. */
+.computer-route > :is(.local-relay-settings,.local-cloudflare-settings) { margin: 0; padding: 0; border: 0; }
+.computer-route > :is(.local-relay-settings,.local-cloudflare-settings) > .settings-group-heading { display: none; }
+.computer-route > .local-relay-settings > * + * { margin-top: 12px; }
+.computer-route > .local-connection-settings > .local-access-body { margin-top: 0; }
+.computer-route > .host-wake-page > .host-wake-body { padding: 0; }
 .network-page-view.device-detail .device-detail-heading { gap: 8px; margin: 0 2px 10px; }
 .network-page-view.device-detail .device-detail-heading > svg { width: 16px; height: 16px; }
 .network-page-view.device-detail .device-detail-heading p { margin: 0; font-size: 12.5px; }

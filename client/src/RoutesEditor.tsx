@@ -1,10 +1,9 @@
 import { ExplanationList } from "./ExplanationList.js";
-import { localActionErrorMessage } from "./connection-verification.js";
 import { deviceOperationError } from "./device-errors.js";
-import { isPrivateLanHost, isTailscaleIp, routeDiagnosisMessage, routeHealthStatusLabel } from "./route-diagnostics.js";
-import { isDirectRoute, isRelayRoute, orderedRoutes } from "../../src/client-protocol/routes.js";
+import { routeDiagnosisMessage } from "./route-diagnostics.js";
+import { orderedRoutes } from "../../src/client-protocol/routes.js";
 import { DeploymentGuide } from "./DeploymentGuide.js";
-import { multipathConfiguration } from "./connection-routes.js";
+import { savedRouteState, unanchoredPrivateDirect, useRoutesDraft } from "./routes-draft.js";
 import { DirectRouteFields, RelaySetupNote, VpsRouteFields, routeTitle } from "./RouteFields.js";
 import { HostRoutesStatus, hostEntries, useHostRoutesView } from "./HostRoutesStatus.js";
 import { RepairHostRoute } from "./RepairHostRoute.js";
@@ -19,50 +18,21 @@ export function RoutesEditor({ connection, dirtyChange, busyChange, localHost = 
   useLocale();
   const state = useSyncExternalStore((notify) => connection.subscribe(notify), () => connection.state);
   const [editing, setEditing] = useState(false);
-  const [direct, setDirect] = useState<Route[]>(connection.identity.routes.filter(isDirectRoute));
-  const [relays, setRelays] = useState<Route[]>(connection.identity.routes.filter(isRelayRoute));
-  const [status, setStatus] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [repairBusy, setRepairBusy] = useState(false);
-  const serialized = JSON.stringify({ direct, relays });
-  const [baseline, setBaseline] = useState(serialized);
-  const savedRoutes = useRef(JSON.stringify(connection.identity.routes));
-  const dirty = editing && !localHost && !identityPending && serialized !== baseline;
+  const draft = useRoutesDraft(connection);
+  const { direct, relays, status, setStatus, error, busy, reset } = draft;
+  const [repairBusy, setRepairBusy] = useState(false);
+  const dirty = editing && !localHost && !identityPending && draft.dirty;
   useEffect(() => { if (localHost || identityPending) setEditing(false); }, [localHost, identityPending]);
   // Publish exit guards in the same commit as an edit/save. A native Back can
   // arrive before passive effects and must not silently discard a fresh edit.
   useLayoutEffect(() => { dirtyChange?.(dirty); }, [dirty, dirtyChange]);
   useLayoutEffect(() => { busyChange?.(busy || repairBusy); }, [busy, repairBusy, busyChange]);
-  const reset = () => {
-    savedRoutes.current = JSON.stringify(connection.identity.routes);
-    const identity = connection.identity, nextDirect = identity.routes.filter(isDirectRoute), next = identity.routes.filter(isRelayRoute);
-    setDirect(nextDirect); setRelays(next);
-    setBaseline(JSON.stringify({ direct: nextDirect, relays: next })); setError("");
-  };
-  const changed = () => { setStatus(""); setError(""); };
   const online = state.status === "online", title = (route: Route) => routeTitle(route, connection.identity.routes, connection.identity.deployment);
   const hostView = useHostRoutesView(connection);
   // On the host itself the saved list is only loopback; also list the LAN and
   // Tailscale entries other devices use, with the host's own listener state.
   const entries = localHost && hostView ? hostEntries(hostView) : [];
-  // Same labels as the editor's per-route status, from the client's own probes.
-  const routeState = (route: Route): { label: string; tone: string } | undefined => {
-    if (online && state.route?.url === route.url) return { label: t("当前使用"), tone: "current" };
-    const probe = state.routeHealth?.find((h) => h.url === route.url);
-    return probe ? routeHealthStatusLabel(probe) : undefined;
-  };
   const summaryError = state.routeDiagnosis ? routeDiagnosisMessage(state.routeDiagnosis) : state.error;
-  const unanchoredPrivateDirect = editing && direct.some((route) => {
-    const raw = route.url.trim();
-    if (!raw) return false;
-    try {
-      const parsed = new URL(raw);
-      if (parsed.protocol !== "https:") return false;
-      const host = parsed.hostname.toLowerCase();
-      if (!isTailscaleIp(host) && !isPrivateLanHost(host)) return false;
-      return !connection.identity.routes.some((saved) => saved.url === parsed.origin && !!saved.certificateAuthority);
-    } catch {
-      return false;
-    }
-  });
   return <div className="routes-settings">
     <div className="connection-summary" data-status={state.status}>
       <span className="connection-dot" aria-hidden="true"/>
@@ -88,24 +58,16 @@ export function RoutesEditor({ connection, dirtyChange, busyChange, localHost = 
         { label: t("往返延迟"), description: t("显示的是当前已建立连接下到主机的实时心跳往返耗时，不含首次建连与加密握手时间。") },
       ]}/></details>}
       <HostRoutesStatus connection={connection} view={hostView}/>
-      <ol className="saved-routes">{orderedRoutes(connection.identity.routes).map((route, index) => { const routeStatus = routeState(route); return <li key={route.url}><span className="saved-route-index" aria-hidden="true">{index + 1}</span><div><strong>{title(route)}</strong><span>{route.url}</span></div>{routeStatus && <small className="route-state" data-tone={routeStatus.tone}>{routeStatus.label}</small>}</li>; })}{entries.map((entry, index) => <li key={`host-entry-${entry.route.url}`} data-host-entry={entry.mode}><span className="saved-route-index" aria-hidden="true">{connection.identity.routes.length + index + 1}</span><div><strong>{entry.mode === "lan" ? t("局域网") : "Tailscale"}</strong><span>{entry.route.url}</span></div><small className="route-state" data-tone={entry.listening && !entry.confirmationRequired ? "current" : "warn"}>{entry.confirmationRequired ? t("地址需确认") : entry.listening ? t("已就绪") : t("等待网络连接")}</small></li>)}</ol>
+      <ol className="saved-routes">{orderedRoutes(connection.identity.routes).map((route, index) => { const routeStatus = savedRouteState(state, route); return <li key={route.url}><span className="saved-route-index" aria-hidden="true">{index + 1}</span><div><strong>{title(route)}</strong><span>{route.url}</span></div>{routeStatus && <small className="route-state" data-tone={routeStatus.tone}>{routeStatus.label}</small>}</li>; })}{entries.map((entry, index) => <li key={`host-entry-${entry.route.url}`} data-host-entry={entry.mode}><span className="saved-route-index" aria-hidden="true">{connection.identity.routes.length + index + 1}</span><div><strong>{entry.mode === "lan" ? t("局域网") : "Tailscale"}</strong><span>{entry.route.url}</span></div><small className="route-state" data-tone={entry.listening && !entry.confirmationRequired ? "current" : "warn"}>{entry.confirmationRequired ? t("地址需确认") : entry.listening ? t("已就绪") : t("等待网络连接")}</small></li>)}</ol>
       {identityPending ? <p role="status">{t("正在确认本机身份，暂不修改连接线路。")}{retryIdentity && <button type="button" onClick={retryIdentity}>{t("重试")}</button>}</p> : localHost ? <>{configureLocal && <button type="button" className="secondary" disabled={localBusy} onClick={configureLocal}>{t("局域网与 Tailscale")}</button>}</> : <button className="secondary" disabled={repairBusy} onClick={() => { reset(); setEditing(true); setStatus(""); }}>{t("编辑线路")}</button>}
       {!localHost && <RelaySetupNote/>}
     </> :
-      <form noValidate className="routes-editor" onSubmit={(e) => { e.preventDefault(); if (busy || localHost || identityPending) return; setBusy(true); setStatus(""); setError(""); void (async () => {
-        if (savedRoutes.current !== JSON.stringify(connection.identity.routes)) throw new Error(t("主机线路刚刚更新。请取消编辑，再重新打开核对后保存。"));
-        const { routes, deployment } = multipathConfiguration(direct, relays, connection.identity.routes, connection.identity.deployment);
-        await connection.updateRoutes(routes, { deployment, expected: connection.identity.routes, reason: "user" }); reset(); setStatus(t("线路已保存。将自动检测可用性，并在合适时机选择更稳定的线路。"));
-      })().catch((e: unknown) => setError(
-        e instanceof Error && e.message === "routes_changed"
-          ? t("主机线路刚刚更新。请取消编辑，再重新打开核对后保存。")
-          : localActionErrorMessage(e, t("保存失败")),
-      )).finally(() => setBusy(false)); }}>
+      <form noValidate className="routes-editor" onSubmit={(e) => { e.preventDefault(); if (localHost || identityPending) return; draft.save(); }}>
         <p className="settings-note muted">{t("通常只在主机换了地址，或要增加备用中转时才需要修改。保存之前，当前连接不受影响。")}</p>
-        <DirectRouteFields routes={direct} change={value => { setDirect(value); changed(); }} disabled={busy}/>
-        <VpsRouteFields routes={relays} change={(value) => { setRelays(value); changed(); }} current={state.status === "online" ? state.route?.url : undefined} health={state.routeHealth} disabled={busy}/>
+        <DirectRouteFields routes={direct} change={draft.changeDirect} disabled={busy}/>
+        <VpsRouteFields routes={relays} change={draft.changeRelays} current={state.status === "online" ? state.route?.url : undefined} health={state.routeHealth} disabled={busy}/>
         <DeploymentGuide/>
-        {unanchoredPrivateDirect && <p className="settings-warning">{t("手动填写的局域网或 Tailscale IP 不会携带主机的私有 TLS 证书，保存后原生 App 会提示「主机证书不受信任」。建议点「取消」，改用「扫描二维码更新连接」扫描主机「添加设备」中对应网络（局域网或 Tailscale）的二维码。")}</p>}
+        {unanchoredPrivateDirect(direct, connection.identity.routes) && <p className="settings-warning">{t("手动填写的局域网或 Tailscale IP 不会携带主机的私有 TLS 证书，保存后原生 App 会提示「主机证书不受信任」。建议点「取消」，改用「扫描二维码更新连接」扫描主机「添加设备」中对应网络（局域网或 Tailscale）的二维码。")}</p>}
         {error && <p role="alert" className="error-text">{error}</p>}
         <div className="route-save-bar"><span>{dirty ? t("有未保存的修改") : t("尚未修改")}</span><button type="button" disabled={busy} onClick={() => { reset(); setEditing(false); setStatus(""); }}>{t("取消")}</button><button className="primary" type="submit" disabled={busy}>{busy ? t("正在保存…") : t("保存线路")}</button></div>
       </form>}

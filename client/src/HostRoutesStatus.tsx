@@ -5,7 +5,7 @@ import type { HubConnection } from "./connection.js";
 import { t } from "./i18n.js";
 
 /** Owner-only read of the host's own LAN/Tailscale listener view. */
-export function useHostRoutesView(connection: HubConnection): HostRoutesView | undefined {
+export function useHostRoutesView(connection: HubConnection, /** Read again after a change made on another page. */ refresh = 0): HostRoutesView | undefined {
   const [view, setView] = useState<HostRoutesView>();
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state), key = connection.identity.hubPublicKey;
   const available = state.hostRoutesAvailable && state.user?.role === "owner" && state.status === "online";
@@ -18,7 +18,7 @@ export function useHostRoutesView(connection: HubConnection): HostRoutesView | u
       if (!controller.signal.aborted && result.hostPublicKey === key) setView(result);
     }).catch(() => undefined);
     return () => controller.abort();
-  }, [connection, available, key]);
+  }, [connection, available, key, refresh]);
   return available ? view : undefined;
 }
 

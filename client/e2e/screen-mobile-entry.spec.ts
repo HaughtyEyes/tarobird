@@ -151,7 +151,8 @@ for (const width of [390, 950]) test(`native phone uses More while keeping wide/
       await page.getByRole("button", { name: "打开连接设置", exact: true }).filter({ visible: true }).click();
     } else await openWorkspacePage(page, "连接状态与线路"); // Online, the desktop header keeps the pill out of the way.
     // The connection page keeps one row to Screen control, now its own page.
-    const settings = page.getByRole("dialog", { name: "连接状态与线路", exact: true }); await expect(settings.locator(".screen-settings")).toHaveCount(0);
+    // Wide layouts list that row on the computer's own page in settings.
+    const settings = width <= 760 ? page.getByRole("dialog", { name: "连接状态与线路", exact: true }) : page.locator(".network-detail"); await expect(settings.locator(".screen-settings")).toHaveCount(0);
     await settings.getByRole("button", { name: /^屏幕控制设置/ }).click();
     const screen = page.getByRole("dialog", { name: "屏幕控制设置", exact: true }); await expect(screen.locator(".screen-settings")).toBeVisible(); await expect(screen.getByRole("button", { name: "查看屏幕", exact: true })).toBeVisible();
     await page.keyboard.press("Escape"); await expect(screen).toBeHidden(); await page.keyboard.press("Escape"); await expect(settings).toBeHidden();

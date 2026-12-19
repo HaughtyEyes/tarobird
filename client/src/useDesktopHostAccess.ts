@@ -54,7 +54,9 @@ export function useDesktopHostAccess({
   disabled = false,
   busyChange,
   onReady,
+  initialMethod = "network",
 }: {
+  initialMethod?: "network" | "tailscale";
   hubKey: string;
   connection?: HubConnection;
   purpose: "pairing" | "network" | "connection";
@@ -62,7 +64,7 @@ export function useDesktopHostAccess({
   busyChange?: (busy: boolean) => void;
   onReady?: DesktopHostAccessReady;
 }) {
-  const [method, setMethod] = useState<"network" | "tailscale">("network");
+  const [method, setMethod] = useState<"network" | "tailscale">(initialMethod);
   const [routes, setRoutes] = useState<Route[]>([]), [selected, setSelected] = useState(-1);
   const [candidates, setCandidates] = useState<NetworkCandidateMeta[]>([]);
   const [windowsFirewall, setWindowsFirewall] = useState<WindowsFirewallStatus>();

@@ -1,4 +1,4 @@
-import { openSettings, closeSettings } from "./fixtures/settings.js";
+import { openSettings, closeSettings, routeRow } from "./fixtures/settings.js";
 import { setListOption } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect, type Locator, type Page } from "@playwright/test";
@@ -862,8 +862,8 @@ test("ADHD keeps workspace tools and the last composer reachable without outer s
     await expect(page.getByRole("navigation", { name: "设置分类", exact: true })).toBeVisible();
     await page.getByRole("navigation", { name: "设置分类", exact: true }).getByRole("button", { name: /^设备与网络/ }).click();
     await openComputer(page);
-    const routes = page.locator(".network-detail").getByRole("button", { name: /^连接状态与线路/ }); await routes.click();
-    await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toContainText("Mac mini");
+    const routes = routeRow(page, "lan"), routePage = page.locator(".computer-route"); await routes.click();
+    await expect(routePage).toContainText("Mac mini");
     // Each level goes back to the row that opened it.
     await page.keyboard.press("Escape"); await expect(routes).toBeFocused();
     await page.keyboard.press("Escape"); await expect(page.locator(".network-page .network-member[data-host-key]")).toBeFocused();
@@ -892,7 +892,7 @@ test("ADHD keeps workspace tools and the last composer reachable without outer s
     }
     await clickAppAction(page, "设备与网络");
     await openComputer(page); await routes.click();
-    await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toBeVisible();
+    await expect(routePage).toBeVisible();
     await page.keyboard.press("Escape"); await expect(routes).toBeFocused();
     await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(page.locator(".adhd-shell")).toBeVisible();
