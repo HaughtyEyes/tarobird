@@ -67,6 +67,7 @@ export class HubAuth {
   private trustedLimits = new Map<string, { count: number; until: number }>();
   private nextLimitExpiry = Infinity;
   private revocationListeners = new Set<(deviceId: string) => void>();
+  private approvalListeners = new Set<(deviceId: string) => void>();
   private readonly invites: PairingInviteRegistry;
   private heartbeatReader?: Promise<HubDatabase>;
   private constructor(readonly store: HubStore, identity: z.infer<typeof identitySchema>, private readonly now: () => number, monotonic: () => number) {
@@ -290,6 +291,7 @@ export class HubAuth {
         return row.device_id;
       });
       this.invites.approved(id);
+      for (const listener of this.approvalListeners) { try { listener(id); } catch { /* A listener cannot undo a committed approval. */ } }
       await this.store.audit("pairing.approved", session?.deviceId ?? approver, { deviceId: id }); return id;
     } catch (error) { await this.store.audit("pairing.rejected", session?.deviceId ?? approver); throw error; }
   }
@@ -567,6 +569,8 @@ export class HubAuth {
     if (session.expiresAt <= this.now()) throw new HubError("session_expired", 401);
     return device;
   }
+  /** Called after the approval is stored; the device can already sign in. */
+  onApprove(listener: (deviceId: string) => void): () => void { this.approvalListeners.add(listener); return () => this.approvalListeners.delete(listener); }
   onRevoke(listener: (deviceId: string) => void): () => void { this.revocationListeners.add(listener); return () => this.revocationListeners.delete(listener); }
   signNetworkManifest(value: NetworkManifest): string {
     if (value.authorityKey !== this.publicKey) throw new HubError("network_not_authority", 403);

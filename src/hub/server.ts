@@ -1126,14 +1126,19 @@ export class HubServer {
   get shutdownComplete(): boolean { return this.closed; }
   close(): Promise<void> { this.beginShutdown(); return this.closing ??= this.finishClose(); }
   private startNetworkSync(): void {
+    let again = false;
     const tick = () => {
       if (this.stopping || this.networkTick) return;
       this.networkTick = this.network.tick().catch(() => { if (!this.stopping) this.options.onWarning?.("network_sync_failed"); })
-        .finally(() => { this.networkTick = undefined; });
+        .finally(() => { this.networkTick = undefined; if (again) { again = false; tick(); } });
     };
     tick();
     const timer = setInterval(tick, 5_000); timer.unref();
-    this.disposers.push(() => clearInterval(timer));
+    // A new device belongs in the signed member list at once. Left to the timer,
+    // the list changed up to five seconds after pairing, under the eyes of
+    // whoever had just reviewed it to join, and their confirmation was refused.
+    const approved = this.auth.onApprove(() => { if (this.networkTick) again = true; else tick(); });
+    this.disposers.push(() => { clearInterval(timer); approved(); });
   }
   private async finishClose(): Promise<void> {
     const errors = new ShutdownErrors();
