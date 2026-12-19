@@ -1,5 +1,29 @@
 # README artwork and product screenshots
 
+## Homepage picture layout (2026-12-19)
+
+The three homepages open with a headline, four download buttons, the product
+video, four large scenes and eight feature tiles. The longer explanations,
+animations and full-size screenshots are still on the page, inside folds.
+
+- `home-title-*` (with a `-dark` version for GitHub's dark theme),
+  `home-button-*`, `home-phone-*`, `home-bots-*`, `home-network-*`,
+  `home-teamwork-*`, `home-tile-*` and `home-steps-*` exist for `zh`, `en` and
+  `ja`; `home-engines.webp` is shared.
+- [`scripts/render-readme-scenes.mjs`](../../scripts/render-readme-scenes.mjs)
+  composes them from real UI captures. `README_SCENE_SOURCE` points to the
+  1.11.6 captures of the homepage film, the preset avatars, the engine marks
+  and the fonts, which are kept outside this repository; the tiles also use the
+  captures in this directory. [`home-scenes.json`](home-scenes.json) records
+  the SHA-256 of every picture and source.
+- The captures show the real UI on disposable loopback Hubs with fictional
+  hosts, Bots and conversations. Bot replies are demonstration data and no
+  model ran. Headlines, window frames, computers and arrows are drawn around
+  the captures. In the Team work scene the cut-off corner of the canvas minimap
+  is covered.
+- The earlier covers, GIFs and screenshots stay in the repository; most are
+  still shown inside the folds.
+
 ## 1.7.0 refresh and Japanese homepage (2026-11-29)
 
 The English, Chinese and new Japanese homepages share one media set per
