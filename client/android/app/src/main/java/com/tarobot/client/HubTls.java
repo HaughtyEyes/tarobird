@@ -198,6 +198,29 @@ final class HubTls implements AutoCloseable {
         public void checkServerTrusted(X509Certificate[] chain, String auth, Socket socket) throws CertificateException { read(chain); }
         public void checkServerTrusted(X509Certificate[] chain, String auth, SSLEngine engine) throws CertificateException { read(chain); }
     }
+    // OkHttp can hand a connected socket from its TCP worker to its TLS worker
+    // between registration intervals for Call.cancel(). Keep the raw sockets
+    // owned by this one lookup for that entire interval, including parallel IPs.
+    static final class ProbeSockets extends javax.net.SocketFactory implements AutoCloseable {
+        private final java.util.List<Socket> sockets = new java.util.ArrayList<>();
+        private boolean closed;
+        @Override public synchronized Socket createSocket() throws IOException {
+            if (closed) throw new IOException("native_request_cancelled");
+            Socket socket = new Socket(Proxy.NO_PROXY);
+            sockets.add(socket);
+            return socket;
+        }
+        // Only OkHttp's unconnected, direct socket path is supported.
+        @Override public Socket createSocket(String h,int p) throws IOException { throw new java.net.SocketException("unconnected socket required"); }
+        @Override public Socket createSocket(String h,int p,java.net.InetAddress l,int lp) throws IOException { throw new java.net.SocketException("unconnected socket required"); }
+        @Override public Socket createSocket(java.net.InetAddress h,int p) throws IOException { throw new java.net.SocketException("unconnected socket required"); }
+        @Override public Socket createSocket(java.net.InetAddress h,int p,java.net.InetAddress l,int lp) throws IOException { throw new java.net.SocketException("unconnected socket required"); }
+        @Override public synchronized void close() {
+            closed = true;
+            for (Socket socket : sockets) try { socket.close(); } catch (IOException ignored) {}
+            sockets.clear();
+        }
+    }
     /** Reads the certificate a compact pairing code names by its SHA-256.
      * Nothing is trusted here and no request leaves this device; the caller
      * uses the result as an ordinary route authority, with every later check. */
@@ -206,14 +229,23 @@ final class HubTls implements AutoCloseable {
         byte[] wanted = decode(sha256);
         if (wanted.length != 32) throw new IOException("invalid_host_authority");
         AuthorityProbe probe = new AuthorityProbe(wanted);
-        OkHttpClient client = https(probe);
-        Call call = client.newCall(new Request.Builder().url(base).build());
-        call.timeout().timeout(12, TimeUnit.SECONDS); track.call(call);
-        try (Response response = call.execute()) { throw new IOException("tls_certificate_unavailable"); }
-        catch (IOException error) {
-            if (probe.found != null) return probe.found;
-            throw probe.presented ? new IOException("tls_identity_mismatch") : error;
-        } finally { client.connectionPool().evictAll(); client.dispatcher().executorService().shutdown(); }
+        try (ProbeSockets sockets = new ProbeSockets()) {
+            OkHttpClient client = https(probe).newBuilder().socketFactory(sockets)
+                .eventListener(new okhttp3.EventListener() {
+                    @Override public void canceled(Call call) { sockets.close(); }
+                }).build();
+            try {
+                Call call = client.newCall(new Request.Builder().url(base).build());
+                call.timeout().timeout(12, TimeUnit.SECONDS);
+                track.call(call);
+                try (Response response = call.execute()) { throw new IOException("tls_certificate_unavailable"); }
+                catch (IOException error) {
+                    if (call.isCanceled()) throw error;
+                    if (probe.found != null) return probe.found;
+                    throw probe.presented ? new IOException("tls_identity_mismatch") : error;
+                }
+            } finally { client.connectionPool().evictAll(); client.dispatcher().executorService().shutdown(); }
+        }
     }
     Route prepare(String raw, String publicKey, String authority, Track track) throws IOException {
         return prepare(raw, publicKey, authority, false, track);
