@@ -2062,8 +2062,17 @@ test("narrow group and topic panes keep their own titles and compact topic navig
         await expect(card.locator(".adhd-card-host")).toHaveCSS("font-size", `${Math.max(11, fontSize - 2)}px`);
         const bounds = await card.locator(".conversation-header").evaluate(n => { const header = n.getBoundingClientRect(); return [...n.querySelectorAll("button")].filter(b => b.getClientRects().length).every(b => { const r = b.getBoundingClientRect(); return r.right <= header.right + 1 && r.left >= header.left - 1; }); });
         expect(bounds).toBe(true);
+        // The recipient button gives way; the send button stays inside the input box.
+        expect(await card.locator(".composer").evaluate(n => n.querySelector(".send-button")!.getBoundingClientRect().right <= n.getBoundingClientRect().right)).toBe(true);
       }
     }
+    // The narrowest pane keeps one group button; it opens the members and the work items.
+    const activity = pane(page, group.id).getByRole("button", { name: /^群组活动/ });
+    await expect(pane(page, group.id).getByRole("button", { name: "打开全群事项", exact: true })).toBeHidden();
+    await activity.click();
+    await page.getByRole("dialog", { name: "群组活动" }).getByRole("button", { name: "全群事项", exact: true }).click();
+    await expect(page.locator(".group-work-items")).toBeVisible();
+    await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toHaveCount(0);
     const shortTitle = await pane(page, a.id).locator(".chat-identity>span[title]").evaluate(n => ({ width: n.getBoundingClientRect().width, font: parseFloat(getComputedStyle(n).fontSize) }));
     expect(shortTitle.width).toBeLessThanOrEqual(shortTitle.font * 3 + 1);
     const groupCard = pane(page, group.id);

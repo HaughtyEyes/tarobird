@@ -166,6 +166,7 @@
 .adhd-card .composer-toolbar :is(.icon-button,.composer-steer,.send-button)>svg{width:18px;height:18px;flex:none}
 /* Anchor the first available task action without relying on draft/status text
    as a spacer. Its following actions form one evenly spaced right-hand group. */
+.adhd-card .composer-toolbar>button.composer-recipients{flex:0 1 auto;min-width:0}
 .adhd-card .composer-toolbar>:is(.composer-steer,.composer-stop,.send-button){margin-left:auto}
 .adhd-card .composer-toolbar>:is(.composer-steer,.composer-stop)+:is(.composer-stop,.send-button){margin-left:0}
 .adhd-card .conversation-details{inset:0}
@@ -187,6 +188,26 @@
 .adhd-card .header-topic.is-compact>svg:last-child{display:none}
 .adhd-card .adhd-unread{font-size:max(11px,calc(var(--font-size) - 2px));padding:0 4px;border-radius:3px;background:var(--selected);line-height:1.2}
 .adhd-card .composer-hint{font-size:max(11px,calc(var(--font-size) - 3px))}
+
+/* A group's pane also carries the member and work-item buttons. Their words
+   only fit a wide pane; below that they are icons with the same names. In the
+   narrowest panes the member button opens both views, and a waiting answer
+   takes its place, so the title and the pane's own buttons always fit. */
+.adhd-card .conversation-header:has(>.desktop-group-activity){padding-inline:4px;gap:0}
+@container adhd-header (max-width:540px){
+  .adhd-card .desktop-group-activity{gap:0}
+  .adhd-card .group-activity-trigger{justify-content:center;width:24px;height:26px;padding:0;border-radius:5px;background:none;color:var(--muted)}
+  .adhd-card .group-activity-trigger:hover{background:var(--hover);color:var(--text)}
+  .adhd-card .group-activity-trigger>span{display:none}
+}
+@container adhd-header (max-width:360px){
+  .adhd-card .group-items-trigger,.adhd-card .header-title:has(.adhd-attention)~.desktop-group-activity{display:none}
+  /* With large text a group has no room for the host's name: it wraps out of
+     sight instead of being cut to one letter. The dot and tooltip stay. */
+  .adhd-card .conversation-header:has(>.desktop-group-activity) .adhd-card-source{flex-wrap:wrap;align-content:flex-start;height:26px;min-width:12px;margin-inline-start:-3px;padding-inline-start:3px;overflow:hidden}
+  .adhd-card .conversation-header:has(>.desktop-group-activity) .adhd-card-source>.status-dot{margin-block:11px}
+  .adhd-card .conversation-header:has(>.desktop-group-activity) .adhd-card-host{flex:1 1 1.6em;line-height:26px}
+}
 
 /* Header density follows the pane, not the desktop window. The title and host
    share one baseline; status text stays available to assistive technology. */
