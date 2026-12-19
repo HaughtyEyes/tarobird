@@ -33,7 +33,7 @@ test("the desktop welcome pairing button clears the action card and keeps its le
   const fixture = await noviceNetworkFixture();
   try {
     await page.goto(fixture.origin + "__novice");
-    await page.getByRole("button", { name: "将这台电脑设为主机", exact: true }).click();
+    await page.getByRole("button", { name: "开始使用", exact: true }).click();
     await waitForClientOnline(page);
     // The first-Bot card opens over the start page on a fresh host.
     await expect(page.getByRole("dialog", { name: "创建你的第一个 Bot", exact: true })).toBeVisible();

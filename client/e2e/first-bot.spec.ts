@@ -18,7 +18,7 @@ const startHost = async (page: Page, width: number) => {
   const fixture = await noviceNetworkFixture({ entrypoint: path.resolve("../tests/fixtures/managed-bot-worker.mjs"), env: { ...process.env, CODEX_EXECUTABLE: process.execPath } });
   await page.setViewportSize({ width, height: 816 });
   await page.goto(fixture.origin + "__novice");
-  await page.getByRole("button", { name: "将这台电脑设为主机", exact: true }).click();
+  await page.getByRole("button", { name: "开始使用", exact: true }).click();
   await waitForClientOnline(page);
   return fixture;
 };
@@ -37,7 +37,7 @@ for (const width of [1240, 700]) test(`the first local Bot opens its chat from a
     await expect(cardName).toBeFocused();
     await expect(cardName).toHaveValue("");
     // Permissions are never folded away; only these four wait in the full form.
-    await expect(card.getByRole("combobox", { name: "权限与批准", exact: true })).toHaveValue("bypass");
+    await expect(card.getByRole("combobox", { name: "权限与批准", exact: true })).toHaveValue("bypass", { timeout: 20_000 }); // after the model catalog
     await expect(card.getByRole("combobox", { name: "推理强度（effort）", exact: true })).toBeVisible();
     await expect(card.locator(".new-bot-directory, .new-bot-role, .new-bot-engine-settings, .bot-fields > details")).toHaveCount(0);
     await cardName.fill("研究助手");
