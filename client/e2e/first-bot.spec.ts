@@ -42,6 +42,8 @@ for (const width of [1240, 700]) test(`the first local Bot opens its chat from a
     await expect(card.locator(".new-bot-directory, .new-bot-role, .new-bot-engine-settings, .bot-fields > details")).toHaveCount(0);
     await cardName.fill("研究助手");
     await newBotEngine(card).selectOption("codex");
+    await expect(card.locator(".creation-intro > img")).toHaveAttribute("src", /pastel-phoenix/);
+    await expect.poll(() => card.locator(".creation-intro > img").evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(256);
     await expect(card.locator(".new-bot-cli")).toHaveText("已检测到 Codex。第一次对话前，请先在终端里登录。");
     await expect(card.locator(".permission-select > p")).toHaveText(["跳过工具权限确认，并允许工作区以外的访问。想更严格可在上面改。"]);
     // Both widths draw the coloured engine marks.
