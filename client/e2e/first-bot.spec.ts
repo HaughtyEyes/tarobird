@@ -42,6 +42,8 @@ for (const width of [1240, 700]) test(`the first local Bot opens its chat from a
     await expect(card.locator(".new-bot-directory, .new-bot-role, .new-bot-engine-settings, .bot-fields > details")).toHaveCount(0);
     await cardName.fill("研究助手");
     await newBotEngine(card).selectOption("codex");
+    await expect(card.locator(".new-bot-cli")).toHaveText("已检测到 Codex。第一次对话前，请先在终端里登录。");
+    await expect(card.locator(".permission-select > p")).toHaveText(["跳过工具权限确认，并允许工作区以外的访问。想更严格可在上面改。"]);
     // Both widths draw the coloured engine marks.
     await expect(card.locator(".new-bot-engine-trigger [data-model-brand]")).toBeVisible();
     await expect(card.locator(".new-bot-footer .primary")).toHaveText([/创建并开始对话/]);
@@ -70,6 +72,7 @@ for (const width of [1240, 700]) test(`the first local Bot opens its chat from a
         const [link, button] = await Promise.all([page.locator(".first-bot-card .first-bot-full").boundingBox(), submit.boundingBox()]);
         expect(link!.x + link!.width, `${locale} actions`).toBeLessThanOrEqual(button!.x);
         await expect(submit).toBeInViewport({ ratio: 1 });
+        expect((await page.locator(".first-bot-card .permission-select > p").boundingBox())!.height, `${locale} permission note on one line`).toBeLessThan(24);
         await page.screenshot({ path: info.outputPath(`first-bot-${locale}.png`), animations: "disabled" });
       }
       await page.setViewportSize({ width, height: 816 });

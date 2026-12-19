@@ -29,7 +29,7 @@ import { effortValueSchema } from "../../src/client-protocol/effort.js";
 import { defaultDispatcherSettings, type DispatcherSettings } from "../../src/client-protocol/dispatch.js";
 import { DispatcherSettingsFields, installedEngines, normalizedDispatcherSettings } from "./DispatcherSettings.js";
 import { DispatcherRoutingHelp } from "./DispatcherRoutingHelp.js";
-import { formatUnavailableEngineList, unavailableEngines } from "./new-bot-hints.js";
+import { formatUnavailableEngineList, unavailableEngines, newBotDetectedHint } from "./new-bot-hints.js";
 import taroBirdMark from "./brand/tarobot.png";
 import "./conversation-creation.css";
 import "./new-bot.css";
@@ -125,6 +125,7 @@ export function NewBot({ hostName, localHost = false, soleHost = false, desktopP
   const displayedEffort = selectedModelEffort(selectedModel, { model, effort }), levels = selectedModel?.efforts ?? [""];
   // Following a DSH default that does not exist is known to be refused; keep the choice, ask for a model.
   const defaultUnavailable = deepSeekDefaultUnavailable(engine, options?.catalogStatus, options?.models), followsUnavailableDefault = defaultUnavailable && selectedModel?.id === "";
+  const engineDetected = engine === "custom-acp" ? !!selectedCustomAgent?.available : !!options?.available;
   const validSelection = engine === "custom-acp"
     ? Boolean(selectedCustomAgent?.available)
     : !!selectedModel && levels.includes(displayedEffort) && !followsUnavailableDefault;
@@ -343,7 +344,7 @@ export function NewBot({ hostName, localHost = false, soleHost = false, desktopP
   const enginePaths = state.engineSettingsAvailable && <fieldset className="engine-path-gate" disabled={busy || !!pending.current}><details className="new-bot-engine-settings" onToggle={event => setPathsOpen(event.currentTarget.open)}><summary onClick={event => { if (phoneActions && (pathsBusy || pathsDirty)) event.preventDefault(); }}>
         {phoneActions ? t("检查 CLI 路径") : t("找不到引擎？检查 CLI 路径")}</summary><EngineSettings key={connection.identity.hubPublicKey} connection={connection} active={pathsOpen} allowBackgroundReads onBusy={setPathsBusy} onReading={setPathsReading} onDirty={setPathsDirty} onSaved={reloadCatalog} onDetected={pathsDetected}/></details></fieldset>;
   const dispatcherDetails = dispatcher && <div className="new-bot-role-details"><p className="new-bot-hint">{t("不需要另外建 Bot；过程不占对话列表，只在需要你决定或验收时提醒你。")}</p><p className="new-bot-hint">{t("上面的引擎、模型和推理强度是它自己思考用的；派出去的每张工单可以各自选择。")}</p><details><summary>{t("幕僚长设置")}</summary><DispatcherSettingsFields value={dispatch} change={setDispatch} engines={targets} loading={!catalog}/></details></div>;
-  const permissionField = permissions && <PermissionSelect phone={phoneActions} value={permission} choices={permissions.choices} defaultChoice={permissions.defaultChoice} change={setPermission}/>;
+  const permissionField = permissions && <PermissionSelect phone={phoneActions} brief={shortForm} value={permission} choices={permissions.choices} defaultChoice={permissions.defaultChoice} change={setPermission}/>;
   const roleFields = (dispatcherAvailable || options?.permissions) && <div className="new-bot-block" role="group" aria-labelledby={`${cliHelp}-role`}>
       <h3 id={`${cliHelp}-role`} className="new-bot-heading">{dispatcherAvailable && options?.permissions ? t("角色与权限") : dispatcherAvailable ? t("角色") : t("权限")}</h3>
       {dispatcherAvailable && (phoneActions ? (
@@ -404,7 +405,9 @@ export function NewBot({ hostName, localHost = false, soleHost = false, desktopP
       {selectedCustomAgent && <CustomAgentCapabilityBadges capabilities={selectedCustomAgent.capabilities}/>}
       {/* Detection only proves the executable exists; sign-in is still the owner's step. */}
       {!phoneActions && <>
-      <p id={cliHelp} className="new-bot-hint new-bot-cli"><SquareTerminal size={14} aria-hidden="true"/><span>{hostName ? t("需先在「{0}」安装此引擎的 CLI，并完成登录或 API 密钥配置。", hostName) : t("需先在运行主机上安装此引擎的 CLI，并完成登录或 API 密钥配置。")}</span></p>
+      <p id={cliHelp} className="new-bot-hint new-bot-cli"><SquareTerminal size={14} aria-hidden="true"/><span>{shortForm && !catalog && catalogLoading ? "\u00a0"
+        : shortForm && engineDetected ? newBotDetectedHint(engine, selectedCustomAgent?.name)
+        : hostName ? t("需先在「{0}」安装此引擎的 CLI，并完成登录或 API 密钥配置。", hostName) : t("需先在运行主机上安装此引擎的 CLI，并完成登录或 API 密钥配置。")}</span></p>
       {availability.partialUnavailable && !shortForm && <div className="new-bot-unavailable"><p className="new-bot-hint">{t(state.engineSettingsAvailable ? "未检测到 {0}。若刚安装 CLI，可点击重新检测或在「找不到引擎？检查 CLI 路径」中指定路径；如仍找不到，请重启主机。" : "未检测到 {0}。若刚安装 CLI，可点击重新检测或在「设置 → 引擎程序路径」中配置；如仍找不到，请重启主机。", formatUnavailableEngineList(availability.unavailableLabels, t("、")))}</p><button type="button" className="secondary new-bot-redetect" disabled={busy || catalogLoading || !online || !!pending.current} onClick={redetectCatalog}>{t("重新检测引擎")}</button></div>}
       {availability.unsupportedLabels.length > 0 && <p className="new-bot-hint" role="status">{t("当前主机系统暂不支持 {0}。", formatUnavailableEngineList(availability.unsupportedLabels, t("、")))}</p>}
       </>}
