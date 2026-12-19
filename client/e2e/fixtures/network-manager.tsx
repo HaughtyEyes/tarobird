@@ -11,6 +11,7 @@ import "../../src/styles.css";
 import "../../src/brand-theme.css";
 import "../../src/palette-tokens.css";
 import "../../src/mobile-shell.css";
+import "../../src/viewport.css";
 import "../../src/safe-area.css";
 import "../../src/porcelain-details.css";
 
@@ -152,7 +153,13 @@ class FixtureConnection {
     this.emit(); return { view: this.state.network };
   }
   resume() {}
-  async http(_url: string, init?: RequestInit) {
+  failRevoke = false;
+  async http(url: string, init?: RequestInit) {
+    if (url === "/api/devices/revoke") {
+      revocations.push({ host: this.index, deviceId: JSON.parse(init!.body as string).deviceId as string, after: calls.map(call => call.command.operation) });
+      if (this.failRevoke) throw new Error("network_unreachable");
+      return undefined;
+    }
     if (init?.method === "PATCH") {
       profileWrites.push(init.body as string);
       if (heldProfile) await heldProfile.promise;
@@ -169,6 +176,7 @@ let heldCommand: { operation: string; promise: Promise<void>; release: () => voi
 let heldRefresh: { promise: Promise<void>; release: () => void } | undefined;
 let heldProfile: { promise: Promise<void>; release: () => void } | undefined;
 const profileWrites: string[] = [];
+const revocations: Array<{ host: number; deviceId: string; after: string[] }> = [];
 const entries = connections.map((connection, index) => ({ host: { id: runtimeHostId(keys[index]!), publicKey: keys[index], name: "同名主机", registrationId: `fixture-${index}`, state: "ready", deviceId: `device-${index}`, databaseName: `fixture-${index}`, createdAt: index }, connection })) as unknown as ConnectedHost[];
 (window as unknown as { networkFixture: unknown }).networkFixture = {
   calls,
@@ -257,6 +265,20 @@ const entries = connections.map((connection, index) => ({ host: { id: runtimeHos
   routesWaiting(index: number) { connections[index]!.routesWaiting = true; },
   /** The route this device currently uses to reach that host. */
   reach(index: number, route: { name: string; url: string; label?: string }) { const state = connections[index]!.state as { route?: unknown }; state.route = route; connections[index]!.emit(); },
+  revocations,
+  failRevoke() { connections[0]!.failRevoke = true; },
+  /** Phones first paired through host `via` that already reach the other host,
+   * one phone that reached only `via`, and this device itself on demand. */
+  pairedThrough(via: number, withThisDevice = false) {
+    const other = 1 - via, membership = structuredClone(connections[0]!.state.network.membership!); membership.manifest.revision++;
+    const device = (member: string, host: number, id: string, name: string, platform: "ios" | "android" | "web") => ({ id, publicKey: key(20 + membership.manifest.devices.length), host: keys[host]!, name, platform, memberId: member, originHost: keys[via]!, attestedBy: keys[via]!, scope: "network" as const, revoked: false });
+    const add = (...args: Parameters<typeof device>) => membership.manifest.devices.push(device(...args));
+    add("member-phone", via, "phone-first", "旧手机", "android"); add("member-phone", other, "phone-other", "旧手机", "android");
+    add("member-tablet", via, "tablet-first", "客厅平板", "ios"); add("member-tablet", other, "tablet-other", "客厅平板", "ios");
+    add("member-lost", via, "lost-first", "没开过的手机", "ios");
+    if (withThisDevice) { add("member-self", via, `device-${via}`, "浏览器", "web"); add("member-self", other, `device-${other}`, "浏览器", "web"); }
+    connections.forEach(connection => { connection.state.network = { ...connection.state.network, membership }; connection.emit(); });
+  },
   sourceAccess(role: string) { connections[1]!.state.user.role = role; connections[1]!.emit(); },
   noShareableRoutes(index: number) {
     const connection = connections[index]!;

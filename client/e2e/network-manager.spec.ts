@@ -804,6 +804,71 @@ test("a reachable member offers one departure action; coordinator removal is the
   } finally { await page.close(); await vite.close(); }
 });
 
+test("removing a host names the phones it leaves in the network and revokes them only on request", async ({ page }, info) => {
+  const vite = await fixture(page);
+  const open = async (name = "示例电脑") => {
+    await overview(page).locator(".network-member").filter({ hasText: name }).click();
+    await page.getByRole("dialog", { name, exact: true }).getByRole("button", { name: "移出网络", exact: true }).click();
+    return page.getByRole("dialog", { name: `将「${name}」移出网络？`, exact: true });
+  };
+  const revocations = () => page.evaluate(() => (window as any).networkFixture.revocations as unknown[]);
+  try {
+    await page.evaluate(() => { const f = (window as any).networkFixture; f.overview(); f.sourceAccess("member"); f.pairedThrough(1, true); });
+    let dialog = await open(); const staying = dialog.getByRole("region", { name: "会留在网络中的设备", exact: true });
+    // The phone that never reached another host goes with it and is not listed.
+    await expect(staying.getByRole("listitem")).toHaveText([/旧手机/, /客厅平板/, /浏览器.*你正在使用/]);
+    const also = staying.getByRole("checkbox");
+    await expect(also).not.toBeChecked();
+    for (const width of [1200, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth), String(width)).toBe(true);
+      await dialog.screenshot({ path: info.outputPath(`remove-host-${width}.png`) });
+    }
+    // Coming back asks again: the choice belongs to one review.
+    await also.check(); await dialog.getByRole("button", { name: "返回", exact: true }).first().click();
+    await page.getByRole("dialog", { name: "示例电脑", exact: true }).getByRole("button", { name: "移出网络", exact: true }).click();
+    await expect(also).not.toBeChecked();
+    await also.check(); await dialog.getByRole("checkbox").last().check();
+    await dialog.getByRole("button", { name: "移出网络", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    // Removed first, then one grant per device; never the device in use.
+    expect(await revocations()).toEqual([{ host: 0, deviceId: "phone-other", after: ["remove"] }, { host: 0, deviceId: "tablet-other", after: ["remove"] }]);
+    await expect(overview(page).getByRole("alert")).toHaveCount(0);
+  } finally { await page.close(); await vite.close(); }
+});
+
+for (const revoke of [false, true]) test(`removing a host ${revoke ? "reports phones whose revocation is unconfirmed" : "keeps its phones unless asked"}`, async ({ page }) => {
+  const vite = await fixture(page);
+  try {
+    await page.evaluate(() => { const f = (window as any).networkFixture; f.overview(); f.sourceAccess("member"); f.pairedThrough(1); f.failRevoke(); });
+    await overview(page).locator(".network-member").nth(1).click();
+    await page.getByRole("dialog", { name: "示例电脑", exact: true }).getByRole("button", { name: "移出网络", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "将「示例电脑」移出网络？", exact: true });
+    if (revoke) await dialog.getByRole("region", { name: "会留在网络中的设备", exact: true }).getByRole("checkbox").check();
+    await dialog.getByRole("checkbox").last().check();
+    await dialog.getByRole("button", { name: "移出网络", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect((await inspectCalls(page)).map(call => call.command.operation)).toEqual(["remove"]);
+    expect(await page.evaluate(() => (window as any).networkFixture.revocations.length)).toBe(revoke ? 2 : 0);
+    const alert = overview(page).getByRole("alert");
+    if (revoke) await expect(alert).toHaveText("「示例电脑」已移出网络，但未能确认撤销 「旧手机」、「客厅平板」。请在「管理访问设备」中检查并撤销。");
+    else await expect(alert).toHaveCount(0);
+  } finally { await page.close(); await vite.close(); }
+});
+
+test("a host that cannot leave says which device still needs another host", async ({ page }) => {
+  const vite = await fixture(page);
+  try {
+    await page.evaluate(() => { const f = (window as any).networkFixture; f.overview(); f.pairedThrough(1); f.failLeave(1, "network_devices_not_ready"); });
+    await overview(page).locator(".network-member").nth(1).click();
+    await page.getByRole("dialog", { name: "示例电脑", exact: true }).getByRole("button", { name: "退出网络", exact: true }).click();
+    const leave = page.getByRole("dialog", { name: "让「示例电脑」退出网络？", exact: true });
+    await expect(leave.getByRole("region", { name: "会留在网络中的设备", exact: true })).toHaveCount(0);
+    await leave.getByRole("checkbox").check(); await leave.getByRole("button", { name: "退出网络", exact: true }).click();
+    await expect(leave.getByRole("alert")).toHaveText("「没开过的手机」还没有连接过网络中的其他主机。请先在它上面打开 App；如果已不再使用，请先撤销它的授权，再退出此主机。");
+  } finally { await page.close(); await vite.close(); }
+});
+
 test("adding a device opens its coordinator QR directly and keeps reverse connection separate", async ({ page }, info) => {
   const vite = await fixture(page);
   try {

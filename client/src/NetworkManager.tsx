@@ -21,6 +21,9 @@ import { browserPeerRouteUnavailable, connectedHostName, type ConnectedHost } fr
 import { browserPeerRouteGuidance, browserPeerRouteLabel } from "./browser-peer-routes.js";
 import type { HubConnection } from "./connection.js";
 import { CreationDialog } from "./CreationDialog.js";
+import { devicesHoldingDeparture, devicesStayingWithout } from "./departing-devices.js";
+import { deviceDisplayName } from "./device-presentation.js";
+import { timeoutSignal } from "./abort-signals.js";
 import { isOnlyReinstatementChange, joinNetworkHosts, reviewedNetworkHash, type NetworkJoinAttempt } from "./network-join.js";
 import { clearNetworkJoinAttempt, loadNetworkJoinAttempt, saveNetworkJoinAttempt } from "./network-join-storage.js";
 import { claimNetworkJoin } from "./own-network.js";
@@ -165,7 +168,7 @@ export function NetworkManager({ entries, browserUnavailablePeers, close, addHos
   const [networkChange, setNetworkChange] = useState<{ sourceKey: string; view: NetworkView }>();
   const [changeConsent, setChangeConsent] = useState(false);
   const [confirm, setConfirm] = useState<{ operation: "leave" | "remove"; publicKey: string; networkId: string; authorityKey: string; name: string; state: "pending" | "active"; dissolve?: boolean }>();
-  const [confirmConsent, setConfirmConsent] = useState(false);
+  const [confirmConsent, setConfirmConsent] = useState(false), [revokeStay, setRevokeStay] = useState(false);
   const [reinstateConfirm, setReinstateConfirm] = useState<{ publicKey: string; networkId: string; name: string; generation: number }>();
   const [reinstateConsent, setReinstateConsent] = useState(false);
   // This computer's own Host details: running (App-managed) with a stop entry,
@@ -327,6 +330,21 @@ export function NetworkManager({ entries, browserUnavailablePeers, close, addHos
     attempt.current = value; setJoining(value);
   }, [joiningNetwork, consent, busy, joining]);
   const changed = async () => { await joined?.(); onChanged?.(); };
+  // Phones paired through a host stay in the network without it. Whoever
+  // removes a lost computer has to know which ones, and may end their access.
+  const staying = confirm?.operation === "remove" && confirm.state === "active" ? devicesStayingWithout(network?.id === confirm.networkId ? network : undefined, confirm.publicKey) : [];
+  const isThisDevice = (device: { bindings: Array<{ host: string; id: string }> }) => device.bindings.some(binding => entries.some(entry => entry.host.publicKey === binding.host && (connectionOf(entry)?.identity.deviceId ?? entry.host.deviceId) === binding.id));
+  const revocable = staying.filter(device => !isThisDevice(device));
+  /** One host ends the access; it reaches the others with the member list. */
+  const revokeStaying = async (device: (typeof staying)[number]) => {
+    for (const binding of [...device.bindings].sort((a, b) => Number(b.host === network?.authorityKey) - Number(a.host === network?.authorityKey))) {
+      const entry = entries.find(item => item.host.publicKey === binding.host);
+      if (!canManage(entry)) continue;
+      try { await connectionOf(entry)!.http("/api/devices/revoke", { method: "POST", signal: timeoutSignal(20_000), body: JSON.stringify({ deviceId: binding.id }) }); return true; }
+      catch { /* Another host of the network can revoke it as well. */ }
+    }
+    return false;
+  };
 
   async function run(work: () => Promise<void>) {
     if (busyRef.current) return;
@@ -593,7 +611,7 @@ export function NetworkManager({ entries, browserUnavailablePeers, close, addHos
     }
     const rows = <>
       {canSelfAct && dangerRow(t("退出网络"), t("退出后当前网络不会自动重新接受这台主机；若只是连不上，请先检查连接状态与线路。"), t("退出网络"), () => confirmLeave(details, detailName, "active"))}
-      {removable && dangerRow(t("移出网络"), t("由协调主机「{0}」直接移出，需要协调主机重新允许后才能恢复加入。", authorityName), t("移出网络"), () => { setConfirm({ operation: "remove", publicKey: details, networkId: network.id, authorityKey: network.authorityKey, name: detailName, state: "active" }); setConfirmConsent(false); setError(""); })}
+      {removable && dangerRow(t("移出网络"), t("由协调主机「{0}」直接移出，需要协调主机重新允许后才能恢复加入。", authorityName), t("移出网络"), () => { setRevokeStay(false); setConfirm({ operation: "remove", publicKey: details, networkId: network.id, authorityKey: network.authorityKey, name: detailName, state: "active" }); setConfirmConsent(false); setError(""); })}
     </>;
     if (canSelfAct || removable) return rows;
     return <p className="network-note">{t("需要这台主机或协调主机在线，且此设备有管理权限，才能让它离开网络。")}</p>;
@@ -936,6 +954,11 @@ export function NetworkManager({ entries, browserUnavailablePeers, close, addHos
         {troubleshootEntry && <button type="button" className="network-text-button" disabled={busy} onClick={() => { setError(""); setConnectionFor(troubleshootEntry.host.publicKey); }}>{t("检查连接状态与线路")}</button>}
         {!confirm.dissolve && <button type="button" className="network-text-button" disabled={busy} onClick={event => { event.currentTarget.focus({ preventScroll: true }); manageConnections(); }}>{t("只想从此设备移除这台主机的连接？")}</button>}
       </div>}
+      {!!staying.length && <section className="network-staying" aria-label={t("会留在网络中的设备")}>
+        <p>{t("这些设备最初通过「{0}」配对。移出后，它们仍能访问网络中的其他主机：", confirm.name)}</p>
+        <ul>{staying.map(device => <li key={device.memberId}><strong>{deviceDisplayName(device)}</strong><small>{platformName(device.platform)}{isThisDevice(device) && ` · ${t("你正在使用")}`}</small></li>)}</ul>
+        {!!revocable.length && <label className="network-consent"><input type="checkbox" checked={revokeStay} disabled={busy} onChange={event => setRevokeStay(event.target.checked)}/><span>{revocable.length < staying.length ? t("同时撤销其他设备的访问。如果这台电脑丢失、转让或不再可信，请勾选。") : t("同时撤销这些设备的访问。如果这台电脑丢失、转让或不再可信，请勾选。")}</span></label>}
+      </section>}
       {(confirm.state === "active" || confirm.dissolve) && <label className="network-consent network-danger-consent">
         <input type="checkbox" checked={confirmConsent} disabled={busy} onChange={event => setConfirmConsent(event.target.checked)}/>
         <span>{confirm.dissolve
@@ -958,11 +981,19 @@ export function NetworkManager({ entries, browserUnavailablePeers, close, addHos
           // A refused self-departure keeps its reason and offers the coordinator
           // path, except where waiting (devices, upgrades) is the actual remedy.
           if (confirm.operation === "leave" && confirm.state === "active" && !confirm.dissolve && !(cause instanceof Error && ["network_devices_not_ready", "network_upgrade_required"].includes(cause.message))) setLeaveFailed(old => ({ ...old, [confirm.publicKey]: true }));
+          if (confirm.operation === "leave" && cause instanceof Error && cause.message === "network_devices_not_ready") {
+            const names = devicesHoldingDeparture(currentNetwork(owner!), confirm.publicKey).map(device => `「${deviceDisplayName(device)}」`).join(t("、"));
+            if (names) throw new Error(t("{0}还没有连接过网络中的其他主机。请先在它上面打开 App；如果已不再使用，请先撤销它的授权，再退出此主机。", names));
+          }
           if (cause instanceof Error && cause.message === "network_host_state_changed") { await refresh().catch(() => undefined); setConfirm(undefined); setConfirmConsent(false); }
           throw cause;
         }
         clearNetworkJoinAttempt(confirm.networkId, confirm.authorityKey, confirm.publicKey);
+        // Only after the removal: until then that host could admit them again.
+        const kept: typeof revocable = [];
+        if (revokeStay) for (const device of revocable) if (!await revokeStaying(device)) kept.push(device);
         setConfirm(undefined); setConfirmConsent(false); setLeaveDetails(true); await Promise.allSettled([refresh(), changed()]);
+        if (kept.length) throw new Error(t("「{0}」已移出网络，但未能确认撤销 {1}。请在「管理访问设备」中检查并撤销。", confirm.name, kept.map(device => `「${deviceDisplayName(device)}」`).join(t("、"))));
       })}>{busy ? t("处理中…") : confirm.dissolve ? t("解散网络") : confirm.state === "pending" ? t("取消加入") : confirm.operation === "remove" ? t("移出网络") : t("退出网络")}</button></footer>
     </CreationDialog>}
 

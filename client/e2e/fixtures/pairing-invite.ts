@@ -3,14 +3,23 @@ import type { HubServer } from "../../../src/hub/server.js";
 import { enrollTrusted, issueInvite, sessionFor, pairingRequestId, testDevice, type TestDevice } from "../../../tests/helpers/pairing-invite.js";
 import { pairingLink, type PairingPayload } from "../../src/pairing-link.js";
 
-const issuers = new WeakMap<HubServer, Promise<{ device: TestDevice; requestId: string }>>();
+const issuers = new WeakMap<HubServer, Promise<{ device: TestDevice; requestId: string }>>(), retired = new WeakMap<HubServer, number>();
 /** A real, explicitly trusted fixture owner issues the same bounded invitation
  * as production. Test setup does not weaken public /api/pair or mutate requests. */
 export async function fixtureInvitation(hub: HubServer) {
   let owner = issuers.get(hub);
-  if (!owner) { const device = testDevice("pairing_fixture_owner", "Fixture invitation issuer"); owner = enrollTrusted(hub.auth, device).then(() => ({ device, requestId: pairingRequestId() })); issuers.set(hub, owner); }
+  if (!owner) { const round = retired.get(hub) ?? 0, device = testDevice(round ? `pairing_fixture_owner_${round + 1}` : "pairing_fixture_owner", "Fixture invitation issuer"); owner = enrollTrusted(hub.auth, device).then(() => ({ device, requestId: pairingRequestId() })); issuers.set(hub, owner); }
   const issuer = await owner;
   return issueInvite(hub.auth, await sessionFor(hub.auth, issuer.device), { requestId: issuer.requestId });
+}
+/** The issuer is a paired device like any other. A host that wants to leave its
+ * network waits for it, so a test revokes it as an owner would; the next
+ * invitation comes from a newly paired issuer. */
+export async function retireInvitationIssuer(hub: HubServer) {
+  const issuer = await issuers.get(hub);
+  if (!issuer) return;
+  issuers.delete(hub); retired.set(hub, (retired.get(hub) ?? 0) + 1);
+  await hub.auth.revoke(issuer.device.deviceId, "local-owner");
 }
 /** Import through the visible paste flow, retaining any device name already
  * entered by the test. Approval remains the caller's separate explicit step. */
