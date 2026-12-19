@@ -45,11 +45,20 @@ async function show(options?: Parameters<typeof host>[0]) {
   return { ...fixture, found, skip };
 }
 
-it("covers every engine a host can detect, and repeats no command it cannot vouch for", () => {
+it("covers every engine a host can detect, and repeats no command its vendor does not have", () => {
   expect(Object.keys(CLI_SETUP).sort()).toEqual([...hostEngineSchema.options].sort());
-  expect(Object.entries(CLI_SETUP).filter(([, item]) => !item.install).map(([id]) => id)).toEqual(["omp", "opencode"]);
+  expect(Object.entries(CLI_SETUP).filter(([, item]) => !item.install.win32).map(([id]) => id)).toEqual(["opencode"]);
   for (const item of Object.values(CLI_SETUP)) expect(item.docs).toMatch(/^https:\/\//);
   expect(CLI_SETUP.pi.install?.unix).toContain("--ignore-scripts");
+});
+
+it("starts the sign-in with the installed file when the installer leaves it off PATH", () => {
+  // Seen on a Mac without any CLI: a new terminal finds neither of these by name.
+  for (const id of ["claude", "antigravity", "omp"] as const) {
+    expect(CLI_SETUP[id].run.unix).toBe(`~/.local/bin/${CLI_SETUP[id].command}`);
+    expect(CLI_SETUP[id].run.win32).toMatch(new RegExp(`^& "\\$env:[A-Z]+\\\\.*\\\\${CLI_SETUP[id].command}\\.exe"$`));
+  }
+  for (const item of Object.values(CLI_SETUP)) for (const run of [item.run.unix, item.run.win32]) expect(run).toContain(item.command);
 });
 
 it("counts a working custom ACP agent as a usable CLI", async () => {
@@ -70,8 +79,19 @@ it("starts on the host's system and shows the chosen engine's own command", asyn
   await press(button("复制"));
   expect(mocks.copy).toHaveBeenCalledWith("curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash");
   expect(container.querySelector(".cli-setup-command button")?.textContent).toBe("已复制");
+  const signIn = () => container.querySelectorAll(".cli-setup-detail li")[1]!;
+  expect(signIn().textContent).toBe("运行 ~/.kimi-code/bin/kimi login，按提示完成登录");
+  await press(signIn().querySelector("button")!);
+  expect(mocks.copy).toHaveBeenLastCalledWith("~/.kimi-code/bin/kimi login");
+  expect(signIn().querySelector("button")?.getAttribute("aria-label")).toBe("已复制");
+  expect(container.querySelector(".cli-setup-command button")?.textContent).toBe("复制");
+  await press(container.querySelector("[data-engine=pi]")!);
+  expect(signIn().textContent).toBe("运行 pi，输入 /login 完成登录");
   await press(container.querySelector("[data-engine=opencode]")!);
+  expect(container.querySelector(".cli-setup-command div code")?.textContent).toBe("curl -fsSL https://opencode.ai/v2/install | bash");
+  await press(button("Windows"));
   expect(container.querySelector(".cli-setup-command code")).toBeNull();
+  expect(container.querySelector(".cli-setup-detail li")?.textContent).toBe("打开官网文档，按对应系统安装");
   await press(button("打开官网文档"));
   expect(mocks.open).toHaveBeenCalledWith("https://opencode.ai/docs/");
 });

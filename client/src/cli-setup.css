@@ -1,6 +1,6 @@
 /* First run without any supported CLI. The page covers the window below error
    notices; its background moves the window like the other full pages. */
-.cli-setup-page{position:fixed;inset:0;z-index:85;display:grid;padding:32px;overflow:auto;background:var(--canvas,var(--surface));color:var(--text)}
+.cli-setup-page{position:fixed;inset:0;z-index:85;display:grid;padding:32px 32px 0;overflow:auto;background:var(--canvas,var(--surface));color:var(--text)}
 :root[data-window-chrome] .cli-setup-page{padding-top:60px}
 .cli-setup-content{display:flex;flex-direction:column;gap:16px;width:min(1000px,100%);margin:auto;min-width:0}
 .cli-setup-content>header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 24px;padding-bottom:16px;border-bottom:1px solid var(--border)}
@@ -36,6 +36,9 @@
 .cli-setup-detail>ol{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 18px;margin:0;padding:0;list-style:none;counter-reset:step;font-size:12px;line-height:1.6;color:var(--muted)}
 .cli-setup-detail li{counter-increment:step}
 .cli-setup-detail li::before{content:counter(step) ". "}
+.cli-setup-run{display:inline-flex;align-items:center;gap:2px;max-width:100%;margin:0 5px;padding:0 2px 0 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text)}
+.cli-setup-run code{font:11.5px/1.6 var(--font-mono,monospace);overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.cli-setup-run button{display:grid;flex:none;place-items:center;width:24px;height:22px;min-height:0;padding:0;border:0;border-radius:5px;color:var(--grey)}
 .cli-setup-command{min-width:0}
 .cli-setup-command>p:not(.error-text){display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;font-size:12px;font-weight:600;color:var(--grey)}
 .cli-setup-command>p>code{font-family:var(--font-mono,monospace)}
@@ -46,10 +49,11 @@
 .cli-setup-docs{min-height:36px;font-size:13px;font-weight:600}
 .cli-setup-detail:not(:has(.cli-setup-command code)) .cli-setup-command{display:none}
 .cli-setup-detail:not(:has(.cli-setup-command code)){grid-template-columns:minmax(0,1fr) auto}
-.cli-setup-notice{font-size:13px;line-height:1.5;color:var(--text)}
+.cli-setup-notice{flex:1 0 100%;font-size:13px;line-height:1.5;color:var(--text)}
 /* Stays in the page for screen readers, without leaving an empty line. */
 .cli-setup-notice:empty{position:absolute}
-.cli-setup-content>footer{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
+/* Both ways on, and the answer to a new check, stay in view in a low window. */
+.cli-setup-content>footer{position:sticky;bottom:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px 0 22px;background:var(--canvas,var(--surface))}
 .cli-setup-content>footer>button{min-height:38px;font-size:13.5px;font-weight:600}
 .cli-setup-content>footer>.primary{padding-inline:18px}
 .cli-setup-content>footer>.cli-setup-skip{margin-left:auto}
