@@ -30,7 +30,7 @@ import { defaultDispatcherSettings, type DispatcherSettings } from "../../src/cl
 import { DispatcherSettingsFields, installedEngines, normalizedDispatcherSettings } from "./DispatcherSettings.js";
 import { DispatcherRoutingHelp } from "./DispatcherRoutingHelp.js";
 import { formatUnavailableEngineList, unavailableEngines } from "./new-bot-hints.js";
-import { brandAsset } from "./brand-assets.js";
+import taroBirdMark from "./brand/tarobot.png";
 import "./conversation-creation.css";
 import "./new-bot.css";
 
@@ -357,7 +357,7 @@ export function NewBot({ hostName, localHost = false, soleHost = false, desktopP
       </div>)}
       {permissionField}
     </div>;
-  return <CreationDialog className={`bot-setup${bot ? "" : " conversation-creation"}${!bot && desktopPicker && !hostRail ? " single-host-creation" : ""}${!bot && shortForm ? " first-bot-card" : ""}`} title={shortForm && !bot ? t("创建你的第一个 Bot") : t("新建 Bot")} subtitle={shortForm && !bot ? t("设置一次，开对话、开群和开话题都能直接选用。") : undefined} titleArt={brandAsset("fox")} showHost={!shortForm} initialFocus={nameField} close={close} busy={busy || pathsBusy || chatBusy} hostRail={bot ? undefined : hostRail} inlineHost={!desktopPicker && !!hostRail} hostLocked={fieldsLocked || pathsDirty || !!registrationHost}>{bot ? <div className="bot-created"><Avatar kind="bot" id={bot.id} name={bot.name} size={64}/><h3>{t("{0} 已创建", bot.name)}</h3><p>{bot.engine} · {bot.model || t("引擎默认")} · {bot.effort || t("引擎默认")}</p><p role="status">{bot.online ? t("Bot 已上线，可以开始对话。") : slowStart ? t("Bot 已创建但尚未上线，可在运行状态中查看详情并重试启动。") : t("Bot 正在启动，进入对话后可以先写消息。")}</p>
+  return <CreationDialog className={`bot-setup${bot ? "" : " conversation-creation"}${!bot && desktopPicker && !hostRail ? " single-host-creation" : ""}${!bot && shortForm ? " first-bot-card" : ""}`} title={shortForm && !bot ? t("创建你的第一个 Bot") : t("新建 Bot")} subtitle={shortForm && !bot ? t("设置一次，开对话、开群和开话题都能直接选用。") : undefined} titleArt={taroBirdMark} showHost={!shortForm} initialFocus={nameField} close={close} busy={busy || pathsBusy || chatBusy} hostRail={bot ? undefined : hostRail} inlineHost={!desktopPicker && !!hostRail} hostLocked={fieldsLocked || pathsDirty || !!registrationHost}>{bot ? <div className="bot-created"><Avatar kind="bot" id={bot.id} name={bot.name} size={64}/><h3>{t("{0} 已创建", bot.name)}</h3><p>{bot.engine} · {bot.model || t("引擎默认")} · {bot.effort || t("引擎默认")}</p><p role="status">{bot.online ? t("Bot 已上线，可以开始对话。") : slowStart ? t("Bot 已创建但尚未上线，可在运行状态中查看详情并重试启动。") : t("Bot 正在启动，进入对话后可以先写消息。")}</p>
     {workspaceSaveFailure && <div className="new-bot-alert is-warning">
       <p role="alert">{t("Bot 已创建，目录尚未收藏。{0}", workspaceSaveFailure.message)}</p>
       <button type="button" disabled={busy || chatBusy || !canBrowseWorkspaces} onClick={() => { void retryWorkspaceSave(); }}>{t("重试收藏工作区")}</button>
@@ -405,7 +405,7 @@ export function NewBot({ hostName, localHost = false, soleHost = false, desktopP
       {/* Detection only proves the executable exists; sign-in is still the owner's step. */}
       {!phoneActions && <>
       <p id={cliHelp} className="new-bot-hint new-bot-cli"><SquareTerminal size={14} aria-hidden="true"/><span>{hostName ? t("需先在「{0}」安装此引擎的 CLI，并完成登录或 API 密钥配置。", hostName) : t("需先在运行主机上安装此引擎的 CLI，并完成登录或 API 密钥配置。")}</span></p>
-      {availability.partialUnavailable && <div className="new-bot-unavailable"><p className="new-bot-hint">{t(state.engineSettingsAvailable && !shortForm ? "未检测到 {0}。若刚安装 CLI，可点击重新检测或在「找不到引擎？检查 CLI 路径」中指定路径；如仍找不到，请重启主机。" : "未检测到 {0}。若刚安装 CLI，可点击重新检测或在「设置 → 引擎程序路径」中配置；如仍找不到，请重启主机。", formatUnavailableEngineList(availability.unavailableLabels, t("、")))}</p><button type="button" className="secondary new-bot-redetect" disabled={busy || catalogLoading || !online || !!pending.current} onClick={redetectCatalog}>{t("重新检测引擎")}</button></div>}
+      {availability.partialUnavailable && !shortForm && <div className="new-bot-unavailable"><p className="new-bot-hint">{t(state.engineSettingsAvailable ? "未检测到 {0}。若刚安装 CLI，可点击重新检测或在「找不到引擎？检查 CLI 路径」中指定路径；如仍找不到，请重启主机。" : "未检测到 {0}。若刚安装 CLI，可点击重新检测或在「设置 → 引擎程序路径」中配置；如仍找不到，请重启主机。", formatUnavailableEngineList(availability.unavailableLabels, t("、")))}</p><button type="button" className="secondary new-bot-redetect" disabled={busy || catalogLoading || !online || !!pending.current} onClick={redetectCatalog}>{t("重新检测引擎")}</button></div>}
       {availability.unsupportedLabels.length > 0 && <p className="new-bot-hint" role="status">{t("当前主机系统暂不支持 {0}。", formatUnavailableEngineList(availability.unsupportedLabels, t("、")))}</p>}
       </>}
       {engine === "deepseek" && catalog?.deepseekConfigSource && <DeepSeekSourceSelect source={deepseekSource} disabled={catalogLoading} change={source => {
