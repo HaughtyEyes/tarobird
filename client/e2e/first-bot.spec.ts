@@ -39,6 +39,16 @@ for (const width of [1240, 700]) test(`the first local Bot opens its chat from a
     // The wide form scrolls under its title, so both stay on screen at the button.
     await form.locator(".new-bot-footer").scrollIntoViewIfNeeded();
     if (width > 760) for (const item of [form.getByRole("heading", { name: "新建 Bot", exact: true }), form.locator(".new-bot-footer button")]) await expect(item).toBeInViewport({ ratio: 1 });
+    if (width > 760) {
+      // The engine menu closes once its button has scrolled under the title.
+      const trigger = form.locator(".new-bot-engine-trigger"), menu = form.getByRole("menu", { name: "引擎", exact: true });
+      await page.setViewportSize({ width, height: 420 });
+      await trigger.click();
+      await expect(menu).toBeVisible();
+      await form.locator("form").evaluate(node => { node.scrollTop = node.scrollHeight; });
+      await expect(menu).toBeHidden();
+      await page.setViewportSize({ width, height: 816 });
+    }
     await name.press("Enter");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "与 研究助手 的新对话", exact: true })).toBeVisible();
