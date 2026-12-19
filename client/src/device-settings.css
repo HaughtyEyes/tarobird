@@ -114,8 +114,8 @@
   .pairing-wizard .pair-approve button{grid-column:2;justify-content:center;min-width:168px}
   .pairing-wizard .pair-approve button[type=submit]{grid-row:1}
 }
-.pairing-waiting{display:inline-flex;align-items:center;gap:8px;color:var(--grey);font-size:13px}
-.pairing-waiting::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green)}
+.pairing-code-waiting{display:inline-flex;align-items:center;gap:8px;color:var(--grey);font-size:13px}
+.pairing-code-waiting::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green)}
 /* Phones held sideways: put the QR beside its details so a step fits the height. */
 @media(orientation:landscape) and (max-height:520px){
   .creation-dialog.pairing-wizard{max-height:calc(100dvh - 16px)}

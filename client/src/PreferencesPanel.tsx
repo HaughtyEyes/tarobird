@@ -765,7 +765,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
       </div>
       <div className="pairing-actions">
         {step > 0 && <button type="button" className="secondary" disabled={busy} onClick={wizardBack}><ChevronLeft size={16}/>{t("上一步")}</button>}
-        {step === 0 && columns && codeWaiting && <span className="pairing-waiting">{t("正在等待新设备…")}</span>}
+        {step === 0 && columns && codeWaiting && <span className="pairing-code-waiting">{t("正在等待新设备…")}</span>}
         {step === 0 && <button type="button" className="primary pairing-forward" disabled={busy || inviteBusy} onClick={() => setStep(1)}>{t("已扫码，输入配对码")}<ChevronRight size={16}/></button>}
       </div>
       {scan && <PairingScanner purpose="approve" close={() => setScan(false)} receive={(payload) => {
