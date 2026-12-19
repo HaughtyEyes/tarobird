@@ -5,9 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { HubConnection } from "../src/connection.js";
 import { FirstBotOffer } from "../src/FirstBotOffer.js";
 
-const detection = vi.hoisted(() => ({ usable: true, fail: false }));
-vi.mock("../src/cli-setup.js", () => ({ detectClis: async () => { if (detection.fail) throw new Error("offline"); return { rows: [], usable: detection.usable }; } }));
-vi.mock("../src/CliSetupPage.js", () => ({ CliSetupPage: ({ found, skip }: { found: () => void; skip: () => void }) => <main><button onClick={found}>found</button><button onClick={skip}>skip</button></main> }));
+const detection = vi.hoisted(() => ({ usable: true, fail: false, rows: [] as { available: boolean }[] }));
+vi.mock("../src/cli-setup.js", () => ({ detectClis: async () => { if (detection.fail) throw new Error("offline"); return { rows: detection.rows, usable: detection.usable }; } }));
+vi.mock("../src/CliSetupPage.js", () => ({ CliSetupPage: ({ next, skip }: { next: () => void; skip: () => void }) => <main><button onClick={next}>next</button><button onClick={skip}>skip</button></main> }));
 
 let root: Root, writable = true;
 const saved = new Map<string, string>(), open = vi.fn(), cover = vi.fn();
@@ -18,7 +18,7 @@ beforeEach(() => {
   vi.stubGlobal("window", dom.window);
   vi.stubGlobal("document", dom.document);
   vi.stubGlobal("HTMLElement", dom.HTMLElement);
-  saved.clear(); open.mockReset(); cover.mockReset(); writable = true; Object.assign(detection, { usable: true, fail: false });
+  saved.clear(); open.mockReset(); cover.mockReset(); writable = true; Object.assign(detection, { usable: true, fail: false, rows: [] });
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => saved.get(key) ?? null,
     setItem: (key: string, value: string) => { if (!writable) throw new Error("blocked"); saved.set(key, value); },
@@ -69,15 +69,15 @@ it("stays closed when the device cannot remember the offer", async () => {
 
 const press = (text: string) => act(async () => { [...document.querySelectorAll("button")].find(node => node.textContent === text)!.dispatchEvent(new window.Event("click", { bubbles: true })); });
 
-it("shows the setup page on a host without any CLI and offers the card once one is found", async () => {
-  detection.usable = false;
+it.each([["no CLI", false, []], ["a CLI", true, [{ available: true }]]])("says first what a host with %s has, then offers the card", async (_name, usable, rows) => {
+  Object.assign(detection, { usable, rows });
   const fresh = host();
   await show(fresh.connection);
   expect(document.querySelector("main")).not.toBeNull();
   expect(cover).toHaveBeenLastCalledWith(true);
   // Nothing is claimed yet: quitting to install a CLI continues here next time.
   expect(open).not.toHaveBeenCalled(); expect(saved.size).toBe(0);
-  await press("found");
+  await press("next");
   expect(document.querySelector("main")).toBeNull();
   expect(cover).toHaveBeenLastCalledWith(false);
   expect(open).toHaveBeenCalledTimes(1);

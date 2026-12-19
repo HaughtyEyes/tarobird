@@ -4,11 +4,14 @@ import { monoAccents } from "../src/palettes.js";
 import { waitForClientOnline } from "./fixtures/mobile.js";
 import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { noviceNetworkFixture } from "./fixtures/novice-network.js";
+import { passCliCheck } from "./fixtures/first-run.js";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1280, height: 820 }, permissions: ["clipboard-read", "clipboard-write"] });
 
 const ids = ["codex", "claude", "antigravity", "kimi", "deepseek", "pi", "omp", "opencode"];
 const setup = (page: Page) => page.locator(".cli-setup-page");
+/** The part between the title and the buttons scrolls in a low window. */
+const body = (page: Page) => page.locator(".cli-setup-body");
 const firstCard = (page: Page) => page.getByRole("dialog", { name: "创建你的第一个 Bot", exact: true });
 
 /** A disposable host whose CLI detection starts empty; everything else is real. */
@@ -34,7 +37,11 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
   try {
     const view = setup(page), command = view.locator(".cli-setup-detail li").first().locator("code");
     await expect(firstCard(page)).toHaveCount(0);
-    // It covers the app, which must not stay reachable behind it.
+    // A card over the dimmed main window, which must not stay reachable behind it.
+    const frame = page.getByRole("dialog", { name: "安装并登录一个 AI 命令行工具（CLI）", exact: true });
+    await expect.poll(async () => (await frame.boundingBox())!.width).toBe(840);
+    expect(await view.evaluate(node => getComputedStyle(node).backgroundColor), "the main window shows through").toMatch(/rgba\(.*, 0?\.\d+\)|\/ 0?\.\d+\)/);
+    await expect.poll(() => frame.locator("header > img").evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(256);
     await expect(page.locator(".host-workspace")).toHaveAttribute("inert", "");
     await expect(view.locator(".cli-setup-grid > button")).toHaveCount(8);
     const system = { darwin: "macOS", win32: "Windows", linux: "Linux" }[process.platform as "darwin"];
@@ -71,13 +78,13 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
     await expect(view.getByRole("status")).toHaveText("还没有检测到可用的 CLI。请确认安装已完成，或指定程序路径。");
     // The window of a small laptop screen: the answer and both ways on stay in view.
     await page.setViewportSize({ width: 1120, height: 624 });
-    await view.evaluate(node => { node.scrollTop = 0; });
+    await body(page).evaluate(node => { node.scrollTop = 0; });
     for (const item of [view.getByRole("status"), view.getByRole("button", { name: "装好了，重新检测", exact: true }), view.getByRole("button", { name: "先跳过", exact: true })]) await expect(item).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath("cli-setup-low.png"), animations: "disabled" });
     // Both steps stay above the buttons, in every language and for every engine.
     for (const locale of ["en", "ja", "zh"]) {
       await page.evaluate(async value => { const module = "/src/i18n.ts"; (await import(module)).setLocale(value); }, locale);
-      await view.evaluate(node => { node.scrollTop = 0; });
+      await body(page).evaluate(node => { node.scrollTop = 0; });
       for (const engine of ["codex", "antigravity", "kimi", "deepseek", "pi", "omp", "opencode", "claude"]) {
         await view.locator(`[data-engine=${engine}]`).click();
         await expect.poll(async () => {
@@ -87,7 +94,7 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
       }
       await page.screenshot({ path: info.outputPath(`cli-setup-low-${locale}.png`), animations: "disabled" });
     }
-    await view.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await body(page).evaluate(node => { node.scrollTop = node.scrollHeight; });
     const [steps, footer] = await Promise.all([view.locator(".cli-setup-detail").boundingBox(), view.locator("footer").boundingBox()]);
     expect(steps!.y + steps!.height, "nothing stays hidden below the buttons").toBeLessThanOrEqual(footer!.y);
     await page.setViewportSize({ width: 1280, height: 820 });
@@ -98,6 +105,19 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
     await expect(view).toBeVisible();
     host.installed.add("codex");
     await view.getByRole("button", { name: "装好了，重新检测", exact: true }).click();
+    // What was found is shown first, with the sign-in for that very file.
+    await expect(view.getByRole("heading", { name: "已检测到可用的 AI 命令行工具（CLI）", exact: true })).toBeVisible();
+    await expect(view.locator(".cli-setup-grid > button").first()).toHaveText(/Codex\s*已检测到/);
+    await expect(view.locator(".cli-setup-signin code")).toHaveText(process.platform === "win32" ? "& '/bin/codex'" : "/bin/codex");
+    await expect(firstCard(page)).toHaveCount(0);
+    await page.setViewportSize({ width: 1120, height: 624 });
+    for (const locale of ["en", "ja", "zh"]) {
+      await page.evaluate(async value => { const module = "/src/i18n.ts"; (await import(module)).setLocale(value); }, locale);
+      await expect(view.locator("footer .primary")).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: info.outputPath(`cli-found-${locale}.png`), animations: "disabled" });
+    }
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await passCliCheck(page);
     await expect(firstCard(page)).toBeVisible();
     await expect(view).toHaveCount(0);
     await newBotEngine(firstCard(page)).expectValue("codex");
@@ -116,14 +136,14 @@ test("the setup page can be skipped for good and works in a small window", async
       for (const [width, height] of [[1280, 820], [600, 480]] as const) {
         await page.setViewportSize({ width, height });
         expect(await grid.evaluate(node => getComputedStyle(node).display), `${locale} ${width}`).toBe(width > 820 ? "flex" : "grid");
-        expect(await view.evaluate(node => node.scrollWidth <= node.clientWidth), `${locale} ${width}`).toBe(true);
+        for (const part of [view, body(page)]) expect(await part.evaluate(node => node.scrollWidth <= node.clientWidth), `${locale} ${width}`).toBe(true);
         await page.screenshot({ path: info.outputPath(`cli-setup-${locale}-${width}.png`), animations: "disabled" });
         // Engine names never break inside a word, and the default window needs no scrolling.
         expect(await view.locator(".cli-setup-grid strong").evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth || node.getClientRects().length !== 1 || node.getBoundingClientRect().height > 24).map(node => node.textContent)), `${locale} ${width}`).toEqual([]);
-        if (width === 1280) expect(await view.evaluate(node => node.scrollHeight <= node.clientHeight), `${locale} ${width}`).toBe(true);
+        if (width === 1280) expect(await body(page).evaluate(node => node.scrollHeight <= node.clientHeight), `${locale} ${width}`).toBe(true);
         await view.locator("footer .primary").scrollIntoViewIfNeeded();
         await expect(view.locator("footer .primary")).toBeInViewport({ ratio: 1 });
-        await view.evaluate(node => { node.scrollTop = 0; });
+        await body(page).evaluate(node => { node.scrollTop = 0; });
       }
     }
     await page.evaluate(async () => { const module = "/src/i18n.ts"; (await import(module)).setLocale("zh"); });

@@ -81,6 +81,15 @@ export const CLI_SETUP: Record<HostEngine, {
   },
 };
 
+/** The sign-in for a CLI the host has already found, started with that very file:
+ * it may come from another installer than the one this page shows. */
+export function signInCommand(id: HostEngine, executable: string | null | undefined, windows: boolean): string {
+  const { run } = CLI_SETUP[id];
+  if (!executable) return windows ? run.win32 : run.unix;
+  const file = windows ? `& '${executable.replace(/'/g, "''")}'` : /[^\w@%+=:,./-]/.test(executable) ? `'${executable.replace(/'/g, "'\\''")}'` : executable;
+  return [file, ...run.unix.split(" ").slice(1)].join(" ");
+}
+
 export type EngineRows = EngineSettingsState["engines"];
 /** Which supported CLIs this host has. This reads the same detection as the
  * path settings and starts no model catalog, so a first launch stays quick. */
