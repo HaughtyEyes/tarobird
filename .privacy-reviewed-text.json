@@ -2232,6 +2232,42 @@
           "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
         }
       ]
+    },
+    {
+      "path": "README.ja.md",
+      "sha256": "6fa2ff2a09f887f7a61c4858fbf4b84a081287b259cf8bde4c99dd8ee4678fd0",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version, moved to the bottom of the page; the homepage layout changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.md",
+      "sha256": "e8c5c417380a37de79962a07ef6c09cc4f7c173f26e9c2dca8032698f4e7f236",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version, moved to the bottom of the page; the homepage layout changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.zh-CN.md",
+      "sha256": "64abf1e6e87284041790d815adb06ecc9e510333e583a2e0df3d91cfb68fe35b",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version, moved to the bottom of the page; the homepage layout changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
     }
   ]
 }

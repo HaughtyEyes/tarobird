@@ -5740,6 +5740,412 @@
       "reviewer": "claude",
       "method": "visual-review",
       "note": "Reviewed synthetic product UI for the 1.11.5 README re-record (zh/en/ja): visual review of every still and of contact sheets of sampled animation frames, Vision OCR of all stills and of every eighth animation frame with searches for user names, home paths, machine names, network addresses, email addresses and tokens. Disposable loopback Hubs, fictional hosts, conversations and data, preset avatars (the Overview uses the owner-approved demonstration roster); no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-bots-en.webp",
+      "sha256": "0ca5cc376318e97e34a5ba580214b75b0401039c6a1eb8af0a463a5cc65c974b",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-bots-ja.webp",
+      "sha256": "3358862a390d15aa4a4e038fa405a2bc08288655d1c3fc374979033b775a4e7a",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-bots-zh.webp",
+      "sha256": "4ed12f8ef25ec0823f4c4acc7a0f74aff318ad5c2160278d145e5926cd53febe",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-android-en.webp",
+      "sha256": "7d158e63ffba110bdf0ea381c93d12ec459e2ae61f30d05e2ba37c3362f8d583",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-android-ja.webp",
+      "sha256": "7d158e63ffba110bdf0ea381c93d12ec459e2ae61f30d05e2ba37c3362f8d583",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-android-zh.webp",
+      "sha256": "7d158e63ffba110bdf0ea381c93d12ec459e2ae61f30d05e2ba37c3362f8d583",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-desktop-en.webp",
+      "sha256": "55fe1b7ab83f872ae7e83f7f30f3f0922971ef339a66c9e720237bd5830ab504",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-desktop-ja.webp",
+      "sha256": "f47bab7acd1aecab1476bc6ca4ea2e3929b4f3cc00a93965b57af97c7495632e",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-desktop-zh.webp",
+      "sha256": "70e278b01ec6531652adf8a4c7e450e366e84e946d98569c5c1ab9ba56d2e111",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-ios-en.webp",
+      "sha256": "c35fd03d5e7f394cc7cd08f93565bb1f857a5bc5ba632b414821f47bba2326ed",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-ios-ja.webp",
+      "sha256": "c35fd03d5e7f394cc7cd08f93565bb1f857a5bc5ba632b414821f47bba2326ed",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-ios-zh.webp",
+      "sha256": "c35fd03d5e7f394cc7cd08f93565bb1f857a5bc5ba632b414821f47bba2326ed",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-web-en.webp",
+      "sha256": "d395b7d8fcb9b4c7ebe321720d1e6b26af9835ad7ba6656af2b9f1a6db3814ef",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-web-ja.webp",
+      "sha256": "64d4260aa7d661e6acb1db2143c6db3821541120379c99dcd9d960390d4b5fff",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-web-zh.webp",
+      "sha256": "534dda6dd012a3d95bb72fffba821095eae503be55ae75e2ffdacef6df7ff548",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-engines.webp",
+      "sha256": "66147129b97a3d1400ab0ae4dbfce4e28c9e3499ade8bb8c8366e3aab6328cae",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-network-en.webp",
+      "sha256": "c95181aa73474d2720297b510ac5cd45b0c1553ba0f978257dbf0ce308fc3b3f",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-network-ja.webp",
+      "sha256": "f2e133cabec8b5ef423b8654e038e71f2c7ed18dbac691e5f56d291ace09890e",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-network-zh.webp",
+      "sha256": "428942ac049eb27c8a766b1b4c0e04bc395a2d27eb4f1608d14cea46e3388cc0",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-phone-en.webp",
+      "sha256": "beeb1b863ce282807f3c432a32db34bea4a88cbca5e9477eb38cc36e8d61e9ac",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-phone-ja.webp",
+      "sha256": "3e2a0bf45389e6871094e0739e15d2c02496b15e30c58bea7cbb37decb585753",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-phone-zh.webp",
+      "sha256": "9d6507c51cdf4c79779209c6dc764044b6b3aa8bc13958786b5f05c954d2a00d",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-steps-en.webp",
+      "sha256": "e6d317c664f1675b11b7f55044ce25af30d1e004c80f60cc49f6829566de6e53",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-steps-ja.webp",
+      "sha256": "d8e71ee8020a3a252c70fa1e56dbdb2a68f53c0d20b5a837f8594934882bd717",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-steps-zh.webp",
+      "sha256": "e298da91fdf24a122b35bc5a0c10f40b3133fb06ef774d905c3837f7c9887ea0",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-teamwork-en.webp",
+      "sha256": "494fa0fcf48b6241055f2469e511d773657d6b46dbb6cc73701ac978a2f17566",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-teamwork-ja.webp",
+      "sha256": "2c85fb89e54f01fd5d92d4d13b64bd7bb581b40c2eb7902683b42f8e4878434a",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-teamwork-zh.webp",
+      "sha256": "8e92a353ab38ed2d89a3c568655187e1965becc473614c9f53234d69f6cad6fc",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-adhd-en.webp",
+      "sha256": "602518d245f88acc0ac7ee49303c0b62302da986492ac8c3ff08c0b0cffd8357",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-adhd-ja.webp",
+      "sha256": "ffee2e8b721cfec704f2df672c624a920a46a9148ca6e82b0f95e980c44cc78c",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-adhd-zh.webp",
+      "sha256": "0fa19b636ae62c14a12e6e3b2c08a3bd988eed7dab67023bd66005fc1995f227",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-groups-en.webp",
+      "sha256": "0ade04d51e4c5986da838360a5b94a7fbb3787ea64e26a57bc0159d6775c33de",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-groups-ja.webp",
+      "sha256": "b98bd1e58d5984fe78a95ceffc84c458082a21d899f8fae6d2c95a0466ac187e",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-groups-zh.webp",
+      "sha256": "a18db4a3c220c43f269b5d39d74790dbb5a1a44de21fd35a862c7087babac6b2",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-overview-en.webp",
+      "sha256": "82c068fac1c029bb976ed39fbd76f8874def52de16995611a2aa2fdf6ccb15c3",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-overview-ja.webp",
+      "sha256": "6c444f7b1d89d5c08be5fce6a9b07a31be10fe7389509034b1dfaf276f73743e",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-overview-zh.webp",
+      "sha256": "05fcdfe35fb05a8e30ce7ed2d0890cb6b1bff0dd8e1f334173b96770547a6cc1",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-plugins-en.webp",
+      "sha256": "8d156b5686c2e0a73fa9a303fd1c60766ac50a7b12671151a63a7254bafed217",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-plugins-ja.webp",
+      "sha256": "3892d4b1ffc9d4bcceb420c61cae7793916af55e7c905a70def2bf064c0354da",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-plugins-zh.webp",
+      "sha256": "e92e7f28a9351bad343957597b40e282767d134563dddedf647de8da6d6ee5e1",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-screen-en.webp",
+      "sha256": "d1226afc95298036781a2aff48f3ba2748b67a3d6e5deb4bd03e21636ce2890b",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-screen-ja.webp",
+      "sha256": "4aea17dba302b191892f4383a9443e15cfaa09e809de5d20933f3caf061a03fc",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-screen-zh.webp",
+      "sha256": "2870f51678b4adcbbf713a24fbec42378d1074c21342e027e82f8ff3044266a1",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-superagent-en.webp",
+      "sha256": "4d65af73d8e005231ac32348082a4f924b9d65abc7c4c3789e0656660c34a428",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-superagent-ja.webp",
+      "sha256": "8b88cd7b8446cf8f6ea73862d52f05add1687853d6d42f3088503755a575933e",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-superagent-zh.webp",
+      "sha256": "997d284b939b350251f6d5e2d7bd2cc88876ac683adc2af55bbab6984ab3c682",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-workbench-en.webp",
+      "sha256": "2429fe1ecf24758f1c8db605a718e73ad1af30197b7a8cb9c4242611d5ea1798",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-workbench-ja.webp",
+      "sha256": "ebef98679ce6ab046a4d93bd705d0d82300560de2b6582373e5552e010ce6181",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-workbench-zh.webp",
+      "sha256": "94468ac9c4bb72f1dc518cccec5d4720ff40317e3b0b8a034ea7d1802b37cc28",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-workspace-en.webp",
+      "sha256": "abe95bc828e16f49c8c694c2d14858ad3fd2e7d53e64cfc1c2b0be9b84d687f1",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-workspace-ja.webp",
+      "sha256": "e89327d588bc5fe45afe240c55c30710116964091d5f38b7391fd78b4cf2e6d0",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-tile-workspace-zh.webp",
+      "sha256": "baef47aa337744972591cc91d1a1ba029cd331065ef2680cf070fdeb3d74e4c2",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-title-en-dark.webp",
+      "sha256": "2161a71a0c4337d40a6578ce9e7b64b4449a7871b4abc87dba6c435ca514d0f5",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-title-en.webp",
+      "sha256": "44a56ca070dfcee054caefac699cda2ff168cc265a7ee91ab7be7261313b8797",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-title-ja-dark.webp",
+      "sha256": "2beed0d9d6d10cf3f84bc6c30b0bdd1eea826fd8cb4ded622b24ace795fab312",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-title-ja.webp",
+      "sha256": "c6d93635cbb63139402aa024a76834316aea0ffd6b9f2959b9cb195fef6efc5e",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-title-zh-dark.webp",
+      "sha256": "72d3b6717bcfb26db5afd8b4da80d871f25094810a35f7a149d633c796f9f7ac",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-title-zh.webp",
+      "sha256": "1016df1ef5ce8940fa0a009c2233dfdeff4684625dbf43e6f45e2e3b88a71349",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
     }
   ]
 }

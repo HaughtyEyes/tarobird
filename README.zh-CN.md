@@ -1,69 +1,44 @@
 <p align="center">
-  <img src="assets/tarobot-cover-zh.png" width="100%" alt="TaroBird — 和你的 AI 搭档，随时接着聊。">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/product/home-title-zh-dark.webp">
+    <img src="assets/product/home-title-zh.webp" width="660" alt="TaroBird：像聊天一样，指挥电脑上的 AI 智能体。">
+  </picture>
 </p>
 
-<h3 align="center">开源 ADE + IM：像聊天一样指挥电脑上的 AI 智能体。<br>开发者顺手，普通人也会用；桌面与手机，延续同一段对话。</h3>
-
-<p align="center">
-  Codex · Claude Code · Kimi Code · DeepSeek Harness · Antigravity · Pi · oh-my-pi (omp) · OpenCode
-</p>
-
-<p align="center">
-  <a href="https://github.com/cloveric/tarobird/releases/latest"><b>下载</b></a> &nbsp;·&nbsp;
-  <a href="https://apps.apple.com/app/tarobird/id6828071641"><b>iOS App Store 正式版</b></a> &nbsp;·&nbsp;
-  <a href="https://play.google.com/store/apps/details?id=com.tarobot.client"><b>Android · Google Play</b></a> &nbsp;·&nbsp;
-  <a href="https://testflight.apple.com/join/ByFWEfFW"><b>iOS TestFlight 公测</b></a> &nbsp;·&nbsp;
-  <a href="docs/client/web-client.zh-CN.md"><b>浏览器网页版</b></a> &nbsp;·&nbsp;
-  <a href="#快速开始"><b>快速开始</b></a> &nbsp;·&nbsp;
-  <a href="#whats-new">最近更新</a> &nbsp;·&nbsp;
-  <a href="#联机方式">联机方式</a> &nbsp;·&nbsp;
-  <a href="docs/details.zh-CN.md">详细说明</a> &nbsp;·&nbsp;
-  <a href="#常见问题">常见问题</a> &nbsp;·&nbsp;
-  <a href="docs/README.md">文档</a> &nbsp;·&nbsp;
-  <a href="README.md">English</a> &nbsp;·&nbsp;
-  <a href="README.ja.md">日本語</a>
-</p>
+<p align="center">TaroBird 是开源、自己部署的 ADE + IM。<br>Codex、Claude Code、DeepSeek 等八种智能体，像联系人一样排在一起。<br>电脑上开始的对话，手机上接着聊。</p>
 
 <p align="center">
-  项目联系 &nbsp;·&nbsp; <a href="mailto:erictea@gmail.com">erictea@gmail.com</a> &nbsp;·&nbsp; <a href="https://x.com/cloveric">X @cloveric</a>
+  <a href="https://github.com/cloveric/tarobird/releases/latest"><img src="assets/product/home-button-desktop-zh.webp" height="40" alt="下载桌面版"></a> &nbsp;
+  <a href="https://apps.apple.com/app/tarobird/id6828071641"><img src="assets/product/home-button-ios-zh.webp" height="40" alt="App Store"></a> &nbsp;
+  <a href="https://play.google.com/store/apps/details?id=com.tarobot.client"><img src="assets/product/home-button-android-zh.webp" height="40" alt="Google Play"></a> &nbsp;
+  <a href="docs/client/web-client.zh-CN.md"><img src="assets/product/home-button-web-zh.webp" height="40" alt="网页版"></a>
 </p>
+
+<p align="center"><sub><a href="#快速开始">快速开始</a> &nbsp;·&nbsp; <a href="#whats-new">最近更新</a> &nbsp;·&nbsp; <a href="#联机方式">联机方式</a> &nbsp;·&nbsp; <a href="docs/README.md">文档</a> &nbsp;·&nbsp; <a href="#常见问题">常见问题</a> &nbsp;·&nbsp; <a href="README.md">English</a> &nbsp;·&nbsp; <a href="README.ja.md">日本語</a></sub></p>
 
 https://github.com/user-attachments/assets/41323edd-e33d-4c79-b14a-54c0b33c99f0
 
-<p align="center"><sub>66 秒产品演示 · <a href="https://www.youtube.com/watch?v=WX2MQSdv0Yg">YouTube</a> · <a href="assets/product/demo-zh.gif">原版动图</a></sub></p>
+<p align="center"><sub>66 秒产品演示 · <a href="https://www.youtube.com/watch?v=WX2MQSdv0Yg">YouTube</a></sub></p>
 
-TaroBird 是像聊天软件（IM）一样的开源、自托管 ADE（Agentic Development Environment，智能体开发环境），支持 Codex、Claude Code、DeepSeek 等终端智能体，零门槛上手。电脑上的任务，手机随时接得上：不在电脑前，也能派任务、看进度、收结果。Bot、对话与文件始终保存在你自己的主机上。
-
-<table>
-  <tr>
-    <td width="33%" valign="top"><b>原生引擎</b><br>直接运行官方 CLI，沿用各引擎原生的智能体能力。</td>
-    <td width="33%" valign="top"><b>桌面与手机</b><br>macOS、Windows、Linux 与手机共享同一批 Bot 和对话，随时接续处理。</td>
-    <td width="33%" valign="top"><b>多主机网络</b><br>每台电脑携带自己的 Bot 加入私有网络，统一调度。</td>
-  </tr>
-  <tr>
-    <td valign="top"><b>Agent 之间互相沟通</b><br>Bot 之间可以互发消息、托付任务、回传结果，同一台电脑或跨电脑都行。</td>
-    <td valign="top"><b>群组与多 Bot 协作</b><br>多 Bot 同群、按话题讨论，群成员可来自不同主机，也可用 Team work 把各主机上的对话连成可视化工作流。</td>
-    <td valign="top"><b>全览与 ADHD</b><br>按主机和状态看全部对话，或让最多 12 个对话同屏并行。</td>
-  </tr>
-</table>
-
-<h3 align="center">桌面端</h3>
-<p align="center">macOS · Windows · Linux（x64/arm64，第一阶段）<br>按 Bot 或按对话整理工作，展开执行过程、查看回复与文件。</p>
-
-<p align="center">
-  <a href="assets/product/desktop-zh.png"><img src="assets/product/workspace-zh.png" width="100%" alt="桌面端：黑白与浅暖灰配色的 TaroBird 桌面界面，包含七个 Bot、文件附件和表格回复"></a>
-</p>
-
-<h3 align="center">手机端</h3>
-<p align="center">在电脑上开始，在手机上继续。<br>随时查看回复、回答提问、接收文件，延续同一段对话。</p>
-
-<p align="center">
-  <a href="assets/product/phone-pair-zh.png"><img src="assets/product/phone-pair-zh.png" width="100%" alt="手机端：并排展示消息列表与聊天界面，保留完整手机边框和原始比例"></a>
-</p>
-<p align="center"><sub><a href="assets/product/mobile-zh.png">消息列表原图</a> · <a href="assets/product/mobile-chat-zh.png">聊天界面原图</a></sub></p>
+<p align="center"><img src="assets/product/home-phone-zh.webp" width="100%" alt="电脑上开始，手机上接着：桌面端和手机打开的是同一段对话，Codex 正在等你批准推送代码"></p>
+<p align="center"><sub>macOS · Windows · Linux · iOS · Android · 网页版 · <a href="#快速开始">快速开始</a></sub></p>
 
 <a id="bot-network"></a><a id="agents-together"></a>
-<h2 align="center">Agent 协作 · 同一台电脑，或跨多台电脑</h2>
+<p align="center"><img src="assets/product/home-bots-zh.webp" width="100%" alt="Bot 之间，相互通信：在手机上说一句「让 Antigravity 检查一下」，Codex 发消息给 Antigravity，问了什么、回了什么都能看到"></p>
+<p align="center"><sub>同一台电脑或跨电脑都行，每个方向都可以单独授权 · <a href="#bot-details">详细说明</a></sub></p>
+
+<p align="center"><img src="assets/product/home-network-zh.webp" width="100%" alt="几台电脑，一个网络：MacBook Pro、Mac mini、Windows PC 和 Linux 各自带着自己的 Bot 加入，归到同一个列表里"></p>
+<p align="center"><sub>经你自己的私有网络连接 · <a href="#联机方式">联机方式</a></sub></p>
+
+<a id="teamwork-workspace"></a><a id="agent-bus-workspace"></a>
+<p align="center"><img src="assets/product/home-teamwork-zh.webp" width="100%" alt="Team work：把步骤连起来。画布上四个对话连成流程，前三步已完成，最终检查正在执行"></p>
+<p align="center"><sub>步骤可以来自不同电脑，也可以停下来等你回答 · <a href="#bot-details">详细说明</a></sub></p>
+
+<a id="bot-details"></a>
+<details>
+<summary><b>Bot 协作的详细说明：Team work、同一台电脑、跨多台电脑</b></summary>
+
+<h3 align="center">Agent 协作 · 同一台电脑，或跨多台电脑</h3>
 <p align="center">Bot 不只是陪你聊天。它们可以互相求助、把工作交出去、再把结果带回来，<br>无论是在同一台电脑上，还是分布在你私有网络里的不同电脑上。</p>
 
 <p align="center">
@@ -71,7 +46,6 @@ TaroBird 是像聊天软件（IM）一样的开源、自托管 ADE（Agentic Dev
 </p>
 <p align="center"><sub>消息路径示意图，不是实际运行 · 两个 Bot 之间的每个方向都需要你授权</sub></p>
 
-<a id="teamwork-workspace"></a><a id="agent-bus-workspace"></a>
 <h3 align="center">Team work · 跨主机可视化多会话工作流</h3>
 <p align="center">从侧栏打开 TeamWork，把任意已连接主机上的对话或 Bot 拖进画布，再把各步骤连起来。<br>给工作流写好总任务目标即可运行；保存后可以换一份新简报再次运行。</p>
 
@@ -134,15 +108,275 @@ Team work 工作流可以用到私有网络内每台已连接主机上的对话�
 
 </details>
 
-## 快速开始
+</details>
+
+<a id="more-features"></a>
+## 更多功能
+
+<p align="center"><a href="assets/product/adhd-zh.png"><img src="assets/product/home-tile-adhd-zh.webp" width="50%" alt="ADHD：最多 12 个对话同屏"></a><a href="assets/product/overview-zh.png"><img src="assets/product/home-tile-overview-zh.webp" width="50%" alt="全览：一个对话一个头像，谁在忙一眼看清"></a></p>
+
+<p align="center"><a href="assets/product/feature-groups-zh.png"><img src="assets/product/home-tile-groups-zh.webp" width="50%" alt="群组与话题：几个 Bot 一个群，一起讨论"></a><a href="assets/product/chancellor-zh.png"><img src="assets/product/home-tile-superagent-zh.webp" width="50%" alt="幕僚长：交代一个目标，它拆成工单再汇报"></a></p>
+
+<p align="center"><a href="assets/product/workbench-whiteboard-zh.png"><img src="assets/product/home-tile-workbench-zh.webp" width="50%" alt="工作台：网页、白板、笔记，就在对话旁边"></a><a href="assets/product/plugins-zh.png"><img src="assets/product/home-tile-plugins-zh.webp" width="50%" alt="插件：从市场一键安装，各自在沙箱里运行"></a></p>
+
+<p align="center"><a href="assets/product/remote-screen-zh.png"><img src="assets/product/home-tile-screen-zh.webp" width="50%" alt="远程看屏：在手机或另一台电脑上看 Mac 的屏幕"></a><a href="assets/product/workspace-rail-zh.png"><img src="assets/product/home-tile-workspace-zh.webp" width="50%" alt="会话工作区：环境、任务、额度和改动的文件"></a></p>
+
+<p align="center"><sub>截图为真实界面，使用演示数据 · <a href="assets/product/README.md">截图来源</a> · <a href="docs/client/adhd-board-2026-10-17.md">ADHD 设计与验证</a></sub></p>
+
+<a id="overview"></a><a id="adhd-workspace"></a><a id="group-chats"></a><a id="chancellor"></a><a id="workbench"></a><a id="workspace-rail"></a><a id="workbench-browser"></a><a id="workbench-whiteboard-notes"></a><a id="workbench-side"></a><a id="plugins"></a><a id="remote-screen"></a><a id="conversation-features"></a>
+<details>
+<summary><b>各项功能的详细说明</b></summary>
+
+TaroBird 是像聊天软件（IM）一样的开源、自托管 ADE（Agentic Development Environment，智能体开发环境），支持 Codex、Claude Code、DeepSeek 等终端智能体，零门槛上手。电脑上的任务，手机随时接得上：不在电脑前，也能派任务、看进度、收结果。Bot、对话与文件始终保存在你自己的主机上。
 
 <table>
   <tr>
-    <td width="33%" valign="top"><b>01 · 安装主机</b><br>在电脑上安装 TaroBird，设为主机并创建 Bot。</td>
-    <td width="33%" valign="top"><b>02 · 配对手机</b><br>手机扫描二维码，在电脑上确认 8 位配对码。</td>
-    <td width="33%" valign="top"><b>03 · 外出访问</b><br>通过 Tailscale 或 VPS 中转，随时随地连接。</td>
+    <td width="33%" valign="top"><b>原生引擎</b><br>直接运行官方 CLI，沿用各引擎原生的智能体能力。</td>
+    <td width="33%" valign="top"><b>桌面与手机</b><br>macOS、Windows、Linux 与手机共享同一批 Bot 和对话，随时接续处理。</td>
+    <td width="33%" valign="top"><b>多主机网络</b><br>每台电脑携带自己的 Bot 加入私有网络，统一调度。</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Agent 之间互相沟通</b><br>Bot 之间可以互发消息、托付任务、回传结果，同一台电脑或跨电脑都行。</td>
+    <td valign="top"><b>群组与多 Bot 协作</b><br>多 Bot 同群、按话题讨论，群成员可来自不同主机，也可用 Team work 把各主机上的对话连成可视化工作流。</td>
+    <td valign="top"><b>全览与 ADHD</b><br>按主机和状态看全部对话，或让最多 12 个对话同屏并行。</td>
   </tr>
 </table>
+
+<details>
+<summary><b>全览</b></summary>
+
+<p align="center">把列表切到「全览」，每个对话都是一个头像，按主机分组，再分成工作中、已完成 · 未读和待机中。<br>Bot 开始或结束工作时，头像会换到对应的组。每组都能收起，也能把全览展开到主区。</p>
+
+<p align="center">
+  <a href="assets/product/overview-zh.png"><img src="assets/product/overview-demo-zh.gif" width="100%" alt="全览演示"></a>
+</p>
+<p align="center"><sub>桌面端 · 真实界面、演示数据 · 点头像即在对应主机上打开那段对话</sub></p>
+
+</details>
+
+<details>
+<summary><b>ADHD · 多对话并行面板</b></summary>
+
+<p align="center">多条 Bot 对话同屏展开，各自独立推进。<br>在「按 Bot / 按对话」旁切换到 ADHD，勾选对话即可加入面板。</p>
+
+<p align="center">
+  <a href="assets/product/adhd-zh.png"><img src="assets/product/adhd-demo-zh.gif" width="100%" alt="ADHD 演示"></a>
+</p>
+<p align="center"><sub>桌面端专属 · macOS / Windows · 真实界面录制，使用演示数据 · <a href="assets/product/adhd-zh.png">查看原图</a></sub></p>
+
+- **并行推进。** 跨主机选取最多 12 个对话，每个面板独立保留消息、草稿与输入框；移除面板不会关闭对话，也不会中断正在执行的任务。
+- **灵活布局。** 支持自动排布或每行 2–6 列，可调整侧栏、重排面板或放大单个面板；ADHD 字号可在 11–16 px 间单独设置。
+- **操作就近。** 提问、回复与文件都在各自对话中处理，面板组合保存在当前设备。
+
+</details>
+
+<details>
+<summary><b>群组与话题</b></summary>
+
+<p align="center">把研究、写作和审阅的 Bot 放进一个群，一起讨论同一个问题。<br>桌面和手机都可进入群组，按项目或问题划分话题，继续交流。</p>
+
+<p align="center">
+  <a href="assets/product/feature-groups-zh.png"><img src="assets/product/feature-groups-zh.png" width="100%" alt="群组与话题"></a>
+</p>
+<p align="center"><sub>真实界面、演示数据；回复内容为示例，未运行模型 · 从 1.7.0 起，群成员可以来自其他主机 · <a href="assets/product/feature-group-modes-zh.png">讨论方式设置</a> · <a href="docs/client/group-discussion-2026-10-20.md">群组说明</a></sub></p>
+
+- **指定谁回复。** 普通群聊中选择或 @ 想让它回答的 Bot；切换为并行回复，让全员分别给出自己的答案。
+- **按话题整理。** 在群内为不同项目或问题新建话题，沿用群组成员，讨论记录按话题分别保留。
+- **讨论方式可选。** 支持普通群聊、指定 Bot 回复（默认由一位成员回复）、并行回复、轮流讨论与独立评议。自动讨论可设置发言顺序和轮数，并可暂停、恢复或结束。
+
+</details>
+
+<details>
+<summary><b>幕僚长</b></summary>
+
+<p align="center">新建 Bot 时选择「作为幕僚长」，在它的对话里交代目标。<br>它把工作拆成工单，交给引擎 CLI 执行，再向你汇报；从 1.7.0 起也能把工单委派给已授权的主机。</p>
+
+<p align="center">
+  <a href="assets/product/chancellor-zh.png"><img src="assets/product/chancellor-demo-zh.gif" width="100%" alt="幕僚长演示"></a>
+</p>
+<p align="center"><sub>截图为真实界面，使用演示数据；工单状态为示例，未运行模型 · <a href="docs/client/dispatcher-bot-2026-11-01.md">幕僚长说明</a></sub></p>
+
+- **工单可见。** 排队、进行中、待回答与待验收的工单一目了然，可打开任一工单的执行对话。
+- **节奏由你定。** 先确认分工再派出，或让它自行派出；可设置允许使用的引擎和同时进行的工单上限，随时暂停、取消或补充要求。
+- **各有分工。** 幕僚长负责拆解与派发；Team work 执行你预先定义的流程；ADHD 用于同时查看多个对话。
+
+</details>
+
+<details>
+<summary><b>会话工作区</b></summary>
+
+<p align="center">在任意对话旁打开会话工作区，看清这个 Bot 在用什么、在做什么。<br>三个标签：总览（等你确认、环境与上下文、任务、产物与改动）、Bot 通信和文件。</p>
+
+<p align="center">
+  <a href="assets/product/workspace-rail-zh.png"><img src="assets/product/workspace-rail-zh.png" width="100%" alt="会话工作区"></a>
+</p>
+<p align="center"><sub>桌面端 · 真实界面、演示数据</sub></p>
+
+- **环境与上下文。** 主机、Bot、模型和连接状态，上下文还剩多少，以及这个账号在引擎原生接口里的额度读数。
+- **任务。** 正在回复什么、什么在排队、有哪些后台小任务在跑，还有等你同意的事项。
+- **文件与改动。** 文件标签里能看到每次回复改了哪些文件、增删了多少行，旁边是这段对话的文件和工作台内容。
+- **按模型看额度。** 设置里每个引擎一行，显示其下 Bot 中剩得最少的额度，点一下打开对应的账号。
+
+</details>
+
+<details>
+<summary><b>工作台：浏览器、白板与笔记、侧边分屏</b></summary>
+
+<p align="center">网页浏览、白板、Markdown 笔记与演示文稿，在同一个工作台切换；更多功能可从<a href="#plugins">插件市场</a>安装。<br>每段对话保留自己的工作台，可放在侧边，也可展开到主区。</p>
+
+<p align="center">在对话的工作台中打开网页；该对话的 Bot 可在限定范围内查看和操作页面。<br>页面工具包括查找、缩放、尺寸预览、打印为 PDF、截图与下载。</p>
+
+<p align="center">
+  <a href="assets/product/workbench-browser-zh.png"><img src="assets/product/browser-demo-zh.gif" width="100%" alt="工作台浏览器演示"></a>
+</p>
+<p align="center"><sub>仅限桌面 App · 截图为真实界面，使用演示数据 · <a href="docs/client/browser-page-tools-2026-10-31.md">页面工具</a></sub></p>
+
+<p align="center">在白板上画图形、写文字、连线、放图片；用 Markdown 笔记编辑，支持预览与自动保存。<br>你和 Bot 的修改共用同一套版本与撤销。</p>
+
+<p align="center">
+  <a href="assets/product/workbench-whiteboard-zh.png"><img src="assets/product/workbench-whiteboard-framed-zh.png" width="100%" alt="白板在对话主区展开：标题与研究、创作、审阅三个相连的方框，上方有绘图工具、撤销、导出和发给 Bot"></a>
+</p>
+<p align="center">
+  <a href="assets/product/workbench-notes-zh.png"><img src="assets/product/workbench-notes-framed-zh.png" width="100%" alt="Markdown 笔记在对话主区展开，处于编辑模式，包含标题、待办清单与决定，已保存在本机"></a>
+</p>
+<p align="center"><sub>截图为真实界面，使用演示数据 · 白板基于 Excalidraw · 笔记基于 Vditor · <a href="docs/client/conversation-workbench-2026-10-30.md">工作台说明</a></sub></p>
+
+<p align="center">工作台在对话右侧打开，边聊边改。<br>可调整侧栏宽度，用「分屏」同时显示 2–4 个标签，或放大单个标签专注处理。</p>
+
+<p align="center">
+  <a href="assets/product/workbench-side-zh.png"><img src="assets/product/workbench-side-framed-zh.png" width="100%" alt="左侧为对话，右侧侧栏打开工作台"></a>
+</p>
+<p align="center"><sub>截图为真实界面，使用演示数据 · 每个对话保留自己的工作台 · 内容保存在本设备，可导出项目迁移或备份</sub></p>
+
+</details>
+
+<details>
+<summary><b>插件</b></summary>
+
+<p align="center">从侧栏、对话顶栏、工作台的 + 菜单或设置里打开插件市场，手机上在「我的」里。<br>官方插件一键安装，每个插件都在自己的沙箱里运行；刷新目录就能拿到新插件和更新，不用升级 App。</p>
+
+<p align="center">
+  <a href="assets/product/plugins-zh.png"><img src="assets/product/plugins-zh.png" width="85%" alt="刷新目录后的插件市场：探索、已安装（3）、开发者三个标签，「刷新目录」和「从文件安装」按钮，官方插件分区里每个插件都有自己的图标；已安装的计算器卡片上有「打开」和「卸载」，无限画布、速记面板和汇率换算显示版本、大小和所需能力"></a>
+</p>
+<p align="center"><sub>真实界面、演示数据 · 已刷新带签名的官方插件目录，截图前安装了天气、计算器和绘画板</sub></p>
+
+<p align="center">
+  <a href="assets/product/plugins-zh.png"><img src="assets/product/plugins-demo-zh.gif" width="100%" alt="插件演示"></a>
+</p>
+<p align="center"><sub>桌面端 · 真实界面 · 从官方插件目录安装 · 天气为 Open-Meteo 实时数据</sub></p>
+
+- **官方插件。** 内置：无限画布，basketikun 的完整画布工作台，可与对话里的 Bot 联动（桌面端）；速记面板，侧边栏记事本（桌面和手机）。官方目录（桌面端）：计算器、汇率换算、天气、词典、股票行情、绘画板、图片压缩与转换。
+- **新插件和更新不用等 App。** 从 1.8 起，「刷新目录」会拉取带签名的官方目录，新插件和新版本直接出现，不用升级 App。不会自动安装或自动更新，每次安装和更新都先让你确认权限。
+- **卡片更清楚。** 官方插件和第三方插件分区显示；卡片上写明版本、大小和所需能力，已安装的插件可以直接在卡片上卸载。每个官方插件都有自己的图标，插件市场、对话顶栏、侧边面板、工作台入口和手机插件面板里都能看到。
+- **从文件安装。** 桌面端可以安装收到的插件文件：与官方目录 SHA-256 一致的官方发布文件，或发布方签名的预览包。[说明](docs/client/official-plugin-catalog-publishing.md#install-a-plugin-received-as-a-file)
+- **校验加沙箱。** 每次安装都核对 SHA-256，官方插件带签名；每个插件隔离运行，只能用它声明的能力和网络域名，安装前由你确认。在桌面 App 里，插件可以提交自己的表单、访问你批准的域名，不会带上 Cookie 或登录凭据。
+- **第三方默认关闭。** 第三方插件默认关闭，这一版也不运行未经审核的第三方插件；开发者可以在桌面端开启开发者模式，从本地文件夹加载插件。
+
+</details>
+
+<details>
+<summary><b>远程看屏</b></summary>
+
+<p align="center">在桌面 App 中打开已授权 Mac 的屏幕，或在手机上查看，默认只查看；<br>在桌面端需要操作时点击「开始控制」，点击「停止控制」或回到本地聊天即释放控制。</p>
+
+<p align="center">
+  <a href="assets/product/remote-screen-zh.png"><img src="assets/product/screen-demo-zh.gif" width="100%" alt="远程看屏演示"></a>
+</p>
+<p align="center">
+  <a href="assets/product/screen-upgrade-zh.png"><img src="assets/product/screen-upgrade-zh.png" width="100%" alt="屏幕控制升级：手机上查看 Mac 屏幕，以及包含 UDP 加速、2K 和 3K 的画质选项"></a>
+</p>
+<p align="center"><sub>需在目标 Mac 上授权并开启系统权限 · 图中使用真实查看器与模拟画面、模拟连接 · <a href="docs/client/remote-screen-2026-10-31.md">使用与权限说明</a></sub></p>
+
+- **手机和 Windows 也能看。** 从 1.6.0 起，手机 App 和 Windows App 都能查看同一块屏幕，比如随时看一眼正在跑的任务。
+- **更清晰、更流畅。** 从 1.7.0 起，可选的 UDP 加速（实验性）负责传输画面，支持 2K 和 3K 画质；会自动选择兼容的中继线路，UDP 不可用时回落到 TCP。
+
+</details>
+
+<details>
+<summary><b>讨论、可视化与审阅</b></summary>
+
+<p align="center">群组讨论、交互式回复、改动审阅与语音转写。</p>
+
+<p align="center">
+  <a href="assets/product/features-zh.png"><img src="assets/product/features-zh.png" width="100%" alt="TaroBird 四格功能展示：Codex、Claude、Kimi 在群内讨论；可切换日期的交付图表；带行内批注的本轮代码改动；本地、云端与按时长自动选择的语音转写设置"></a>
+</p>
+<p align="center"><sub>查看原图：<a href="assets/product/feature-groups-zh.png">群聊</a> · <a href="assets/product/feature-group-modes-zh.png">讨论方式</a> · <a href="assets/product/feature-visual-zh.png">交互报告</a> · <a href="assets/product/feature-changes-zh.png">本轮改动</a> · <a href="assets/product/feature-voice-zh.png">语音设置</a></sub></p>
+
+- **交互式回复。** Bot 可在回复中直接呈现图表、时间线与筛选器，支持放大查看与历史回溯。[可视化回复](docs/client/inline-widgets-2026-10-22.md)
+- **改动审阅。** 逐步查看每次回复修改的文件；在桌面端可对代码行添加批注并发回 Bot。[本轮改动](docs/client/run-diff-2026-10-20.md)
+- **语音转写。** 每台主机可选择全部本地、全部云端或按时长自动切换。[语音设置](docs/client/voice-transcription-settings-2026-10-21.md)
+
+</details>
+
+<details>
+<summary><b>更多界面：主题、分组与列表选项</b></summary>
+
+<h3 align="center">桌面端</h3>
+<p align="center">macOS · Windows · Linux（x64/arm64，第一阶段）<br>按 Bot 或按对话整理工作，展开执行过程、查看回复与文件。</p>
+
+<p align="center">
+  <a href="assets/product/desktop-zh.png"><img src="assets/product/workspace-zh.png" width="100%" alt="桌面端：黑白与浅暖灰配色的 TaroBird 桌面界面，包含七个 Bot、文件附件和表格回复"></a>
+</p>
+
+<h3 align="center">手机端</h3>
+<p align="center">在电脑上开始，在手机上继续。<br>随时查看回复、回答提问、接收文件，延续同一段对话。</p>
+
+<p align="center">
+  <a href="assets/product/phone-pair-zh.png"><img src="assets/product/phone-pair-zh.png" width="100%" alt="手机端：并排展示消息列表与聊天界面，保留完整手机边框和原始比例"></a>
+</p>
+<p align="center"><sub><a href="assets/product/mobile-zh.png">消息列表原图</a> · <a href="assets/product/mobile-chat-zh.png">聊天界面原图</a></sub></p>
+
+<p align="center"><sub><a href="assets/product/demo-zh.gif">原版动图</a></sub></p>
+
+<img src="assets/product/themes-zh.png" width="100%" alt="共享客户端的黑白主题与浅暖灰点缀色，展示浅色与深色外观">
+<img src="assets/product/folders-zh.png" width="100%" alt="桌面按对话排列：项目分组与多 Bot 群组">
+
+右键点击分组名称或桌面列表的空白处，可以按主机分组、显示未连接 Bot，或管理对话分组。
+
+<a href="assets/product/list-options-zh.png"><img src="assets/product/list-options-zh.png" width="100%" alt="桌面列表选项菜单：按主机分组、显示未连接 Bot 与管理分组"></a>
+
+</details>
+
+</details>
+
+## 支持的引擎
+
+<p align="center"><img src="assets/product/home-engines.webp" width="100%" alt="支持的引擎：Codex（codex）、Claude Code（claude）、Kimi Code（kimi）、DeepSeek Harness（dsh）、Antigravity（agy）、Pi（pi）、oh-my-pi（omp）、OpenCode（opencode）"></p>
+
+直接运行各家官方 CLI，用你自己的账号和额度；装好并登录任意一种就能开始。[引擎对照](docs/details.zh-CN.md#引擎对照)
+
+<a id="引擎"></a>
+
+多数引擎默认使用完全访问权限，可在 Bot 的「权限与批准」中调整。[引擎与权限](docs/details.zh-CN.md#引擎与权限)
+
+<details>
+<summary><b>关于引擎的更多说明：官方 CLI、Pi、OpenCode、oh-my-pi</b></summary>
+
+**基于官方原生 CLI 构建。** TaroBird 不重新实现智能体，而是直接调用 Codex、Claude Code、Kimi Code、DeepSeek Harness、Antigravity、Pi、oh-my-pi（omp）与 OpenCode 的官方命令行工具。Harness 是模型背后的执行系统，涵盖智能体循环、工具调用、上下文与会话管理；由模型厂商亲自打磨的 harness，最能发挥模型的能力。TaroBird 在此之上提供桌面与手机入口、多 Bot 协作与统一的对话界面。
+
+**随上游演进持续增强。** 主机上的 CLI 升级后，其在执行、上下文处理与稳定性方面的改进会直接惠及 TaroBird 中的 Bot。具体能力取决于所安装的 CLI、账号与适配器，新增接口可能需要 TaroBird 进一步适配。[引擎能力对照](docs/client/capability-map.md)
+
+在运行 Bot 的电脑上安装并登录任意一种引擎即可开始使用；TaroBird 不附带 AI 引擎、模型账号或额度。各引擎的适配差异见[引擎对照](docs/details.zh-CN.md#引擎对照)。
+
+**1.6.0 起支持 Pi：** [Pi 原生接入](docs/client/pi-engine.md)，按提供商选择模型，并支持原生对话控制。Pi 仅作为普通 Bot，不加入幕僚长及其派工引擎。
+
+**1.10.0 起支持 OpenCode：** TaroBird 以独立引擎运行 `opencode acp`。模型按 `provider/model` 选择；OpenCode 没有统一的账号额度接口，TaroBird 统计每个会话的 token 用量和费用。幕僚长可以把工单派给 OpenCode。
+
+**oh-my-pi（`omp`）原生接入：** [oh-my-pi 引擎接入说明](docs/client/omp-engine.md)，作为独立引擎接入 `omp --mode rpc-ui` 协议（支持 v2 协议协商、`prompt_result` + `session_settled` 轮次边界、三队列 `steer` / `follow_up` / `aside` 及原生子代理任务面板），与 Pi 并存且互不混淆。
+
+</details>
+
+## 快速开始
+
+<p align="center"><img src="assets/product/home-steps-zh.webp" width="100%" alt="三步开始：装在电脑上，手机扫个码，出门也能用"></p>
+
+1. [下载桌面版](https://github.com/cloveric/tarobird/releases/latest)，首次启动时选「将这台电脑设为主机」，新建一个 Bot。
+2. 手机装好 TaroBird，扫描电脑上的二维码，再到电脑上输入 8 位配对码。
+3. 外出使用，选 Tailscale 或一台 VPS 做中转。Bot 和文件始终在你自己的电脑上。
+
+<a id="setup-steps"></a>
+<details>
+<summary><b>安装与配对的完整步骤（macOS、Windows、Linux、TestFlight、APK）</b></summary>
 
 ### 01 · 安装主机
 
@@ -157,9 +391,11 @@ Team work 工作流可以用到私有网络内每台已连接主机上的对话�
 3. 在手机上打开 TaroBird，点击 **扫描连接二维码**；也可以选择 **导入二维码图片** 或 **粘贴连接信息**。
 4. 手机将显示 **8 位配对码**（5 分钟内有效）。在电脑上输入该配对码并点击 **确认配对**，手机即自动进入聊天。
 
-### 03 · 外出访问
+</details>
 
 <a id="联机方式"></a>
+<details>
+<summary><b>联机方式详解：局域网、Tailscale、VPS 中转、Cloudflare Tunnel、多台电脑</b></summary>
 
 | 方式 | 适用场景 | 准备工作 |
 | :--- | :--- | :--- |
@@ -170,11 +406,7 @@ Team work 工作流可以用到私有网络内每台已连接主机上的对话�
 
 采用上述任一种方式，Bot 都运行在你的电脑上，聊天记录、文件与登录信息也保存在电脑上，因此电脑需保持开机联网。**这里的 VPS 只做中转，不运行 Bot。** 如需在电脑关机后继续运行 Bot，请参阅[在 VPS 上运行完整主机](docs/client/host-deployment.md)。
 
-> [!TIP]
 > **可以让你自己的 Agent 帮忙配置 VPS 中转。** 将[可直接复制的部署说明](docs/client/remote-access.md#方式一让有终端和-ssh-能力的-agent-配置)交给 Codex、Claude Code 等 Agent，让它按项目文档完成部署与连通验证。Agent 需要运行主机上的终端权限，以及你授权的 VPS SSH 访问权限。
-
-<details>
-<summary><b>联机方式详解：示意图、Tailscale、VPS 中转、多线路、多台电脑</b></summary>
 
 **联机方式对比**
 
@@ -218,7 +450,7 @@ flowchart TB
 
 1. 在电脑和手机上安装 [Tailscale](https://tailscale.com/download)，登录并加入同一个 Tailscale 网络。
 2. 在电脑上打开 **设置 → 网络与连接 → 添加设备**，选择 **Tailscale 异地连接**，点击 **生成 Tailscale 二维码**。TaroBird 会自动检测本机的 Tailscale 地址。
-3. 按[配对手机](#02--配对手机)的步骤扫码并确认配对码。已配对的手机可在 **我的 → 连接状态与线路** 中点击 **扫描二维码更新连接**，直接添加 Tailscale 线路，无需重新配对。
+3. 按[配对手机](#setup-steps)的步骤扫码并确认配对码。已配对的手机可在 **我的 → 连接状态与线路** 中点击 **扫描二维码更新连接**，直接添加 Tailscale 线路，无需重新配对。
 
 两端需保持 Tailscale 在线，且 Tailscale 的访问规则需允许手机访问电脑。
 
@@ -239,221 +471,15 @@ flowchart TB
 
 </details>
 
-## 支持的引擎
-
-<p align="center"><img src="assets/product/engines.png" width="100%" alt="支持的引擎：Codex（codex）、Claude Code（claude）、Kimi Code（kimi）、DeepSeek Harness（dsh）、Antigravity（agy）、Pi（pi）、oh-my-pi（omp）、OpenCode（opencode）"></p>
-
-**基于官方原生 CLI 构建。** TaroBird 不重新实现智能体，而是直接调用 Codex、Claude Code、Kimi Code、DeepSeek Harness、Antigravity、Pi、oh-my-pi（omp）与 OpenCode 的官方命令行工具。Harness 是模型背后的执行系统，涵盖智能体循环、工具调用、上下文与会话管理；由模型厂商亲自打磨的 harness，最能发挥模型的能力。TaroBird 在此之上提供桌面与手机入口、多 Bot 协作与统一的对话界面。
-
-**随上游演进持续增强。** 主机上的 CLI 升级后，其在执行、上下文处理与稳定性方面的改进会直接惠及 TaroBird 中的 Bot。具体能力取决于所安装的 CLI、账号与适配器，新增接口可能需要 TaroBird 进一步适配。[引擎能力对照](docs/client/capability-map.md)
-
-在运行 Bot 的电脑上安装并登录任意一种引擎即可开始使用；TaroBird 不附带 AI 引擎、模型账号或额度。各引擎的适配差异见[引擎对照](docs/details.zh-CN.md#引擎对照)。
-
-<details>
-<summary><b>Pi、OpenCode、oh-my-pi 的接入说明</b></summary>
-
-**1.6.0 起支持 Pi：** [Pi 原生接入](docs/client/pi-engine.md)，按提供商选择模型，并支持原生对话控制。Pi 仅作为普通 Bot，不加入幕僚长及其派工引擎。
-
-**1.10.0 起支持 OpenCode：** TaroBird 以独立引擎运行 `opencode acp`。模型按 `provider/model` 选择；OpenCode 没有统一的账号额度接口，TaroBird 统计每个会话的 token 用量和费用。幕僚长可以把工单派给 OpenCode。
-
-**oh-my-pi（`omp`）原生接入：** [oh-my-pi 引擎接入说明](docs/client/omp-engine.md)，作为独立引擎接入 `omp --mode rpc-ui` 协议（支持 v2 协议协商、`prompt_result` + `session_settled` 轮次边界、三队列 `steer` / `follow_up` / `aside` 及原生子代理任务面板），与 Pi 并存且互不混淆。
-
-</details>
-
-<a id="引擎"></a>
-
-> [!IMPORTANT]
-> 多数引擎默认使用完全访问权限，可在 Bot 的「权限与批准」中调整。模型、effort 与权限的完整说明见[引擎与权限](docs/details.zh-CN.md#引擎与权限)。
-
-<a id="more-features"></a>
-## 更多功能
-
-<table>
-  <tr>
-    <td width="50%" valign="top"><a href="#overview"><b>全览</b></a><br>每个对话一个头像，按主机和工作状态分组。<br><a href="assets/product/overview-zh.png"><img src="assets/product/overview-demo-zh.gif" width="100%" alt="全览演示"></a></td>
-    <td width="50%" valign="top"><a href="#adhd-workspace"><b>ADHD</b></a><br>最多 12 个对话同屏并行，各自独立推进。<br><a href="assets/product/adhd-zh.png"><img src="assets/product/adhd-demo-zh.gif" width="100%" alt="ADHD 演示"></a></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><a href="#group-chats"><b>群组与话题</b></a><br>多个 Bot 一个群，按话题讨论，成员可来自不同主机。<br><a href="assets/product/feature-groups-zh.png"><img src="assets/product/feature-groups-zh.png" width="100%" alt="群组与话题"></a></td>
-    <td width="50%" valign="top"><a href="#chancellor"><b>幕僚长</b></a><br>交代一个目标，它拆成工单派给各引擎，再向你汇报。<br><a href="assets/product/chancellor-zh.png"><img src="assets/product/chancellor-demo-zh.gif" width="100%" alt="幕僚长演示"></a></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><a href="#workbench-browser"><b>工作台</b></a><br>在对话旁打开网页、白板、笔记和演示文稿。<br><a href="assets/product/workbench-browser-zh.png"><img src="assets/product/browser-demo-zh.gif" width="100%" alt="工作台浏览器演示"></a></td>
-    <td width="50%" valign="top"><a href="#plugins"><b>插件</b></a><br>从插件市场一键安装，每个插件在自己的沙箱里运行。<br><a href="assets/product/plugins-zh.png"><img src="assets/product/plugins-demo-zh.gif" width="100%" alt="插件演示"></a></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><a href="#remote-screen"><b>远程看屏</b></a><br>桌面或手机查看已授权的 Mac，桌面端可接管操作。<br><a href="assets/product/remote-screen-zh.png"><img src="assets/product/screen-demo-zh.gif" width="100%" alt="远程看屏演示"></a></td>
-    <td width="50%" valign="top"><a href="#workspace-rail"><b>会话工作区</b></a><br>看清 Bot 的环境、任务、额度和改动的文件。<br><a href="assets/product/workspace-rail-zh.png"><img src="assets/product/workspace-rail-zh.png" width="100%" alt="会话工作区"></a></td>
-  </tr>
-</table>
-
-<a id="overview"></a>
-<details>
-<summary><b>全览</b></summary>
-
-<p align="center">把列表切到「全览」，每个对话都是一个头像，按主机分组，再分成工作中、已完成 · 未读和待机中。<br>Bot 开始或结束工作时，头像会换到对应的组。每组都能收起，也能把全览展开到主区。</p>
-
-<p align="center"><sub>桌面端 · 真实界面、演示数据 · 点头像即在对应主机上打开那段对话</sub></p>
-
-</details>
-
-<a id="adhd-workspace"></a>
-<details>
-<summary><b>ADHD · 多对话并行面板</b></summary>
-
-<p align="center">多条 Bot 对话同屏展开，各自独立推进。<br>在「按 Bot / 按对话」旁切换到 ADHD，勾选对话即可加入面板。</p>
-
-<p align="center"><sub>桌面端专属 · macOS / Windows · 真实界面录制，使用演示数据 · <a href="assets/product/adhd-zh.png">查看原图</a></sub></p>
-
-- **并行推进。** 跨主机选取最多 12 个对话，每个面板独立保留消息、草稿与输入框；移除面板不会关闭对话，也不会中断正在执行的任务。
-- **灵活布局。** 支持自动排布或每行 2–6 列，可调整侧栏、重排面板或放大单个面板；ADHD 字号可在 11–16 px 间单独设置。
-- **操作就近。** 提问、回复与文件都在各自对话中处理，面板组合保存在当前设备。
-
-</details>
-
-<a id="group-chats"></a>
-<details>
-<summary><b>群组与话题</b></summary>
-
-<p align="center">把研究、写作和审阅的 Bot 放进一个群，一起讨论同一个问题。<br>桌面和手机都可进入群组，按项目或问题划分话题，继续交流。</p>
-
-<p align="center"><sub>真实界面、演示数据；回复内容为示例，未运行模型 · 从 1.7.0 起，群成员可以来自其他主机 · <a href="assets/product/feature-group-modes-zh.png">讨论方式设置</a> · <a href="docs/client/group-discussion-2026-10-20.md">群组说明</a></sub></p>
-
-- **指定谁回复。** 普通群聊中选择或 @ 想让它回答的 Bot；切换为并行回复，让全员分别给出自己的答案。
-- **按话题整理。** 在群内为不同项目或问题新建话题，沿用群组成员，讨论记录按话题分别保留。
-- **讨论方式可选。** 支持普通群聊、指定 Bot 回复（默认由一位成员回复）、并行回复、轮流讨论与独立评议。自动讨论可设置发言顺序和轮数，并可暂停、恢复或结束。
-
-</details>
-
-<a id="chancellor"></a>
-<details>
-<summary><b>幕僚长</b></summary>
-
-<p align="center">新建 Bot 时选择「作为幕僚长」，在它的对话里交代目标。<br>它把工作拆成工单，交给引擎 CLI 执行，再向你汇报；从 1.7.0 起也能把工单委派给已授权的主机。</p>
-
-<p align="center"><sub>截图为真实界面，使用演示数据；工单状态为示例，未运行模型 · <a href="docs/client/dispatcher-bot-2026-11-01.md">幕僚长说明</a></sub></p>
-
-- **工单可见。** 排队、进行中、待回答与待验收的工单一目了然，可打开任一工单的执行对话。
-- **节奏由你定。** 先确认分工再派出，或让它自行派出；可设置允许使用的引擎和同时进行的工单上限，随时暂停、取消或补充要求。
-- **各有分工。** 幕僚长负责拆解与派发；Team work 执行你预先定义的流程；ADHD 用于同时查看多个对话。
-
-</details>
-
-<a id="workbench"></a><a id="workspace-rail"></a>
-<details>
-<summary><b>会话工作区</b></summary>
-
-<p align="center">在任意对话旁打开会话工作区，看清这个 Bot 在用什么、在做什么。<br>三个标签：总览（等你确认、环境与上下文、任务、产物与改动）、Bot 通信和文件。</p>
-
-<p align="center"><sub>桌面端 · 真实界面、演示数据</sub></p>
-
-- **环境与上下文。** 主机、Bot、模型和连接状态，上下文还剩多少，以及这个账号在引擎原生接口里的额度读数。
-- **任务。** 正在回复什么、什么在排队、有哪些后台小任务在跑，还有等你同意的事项。
-- **文件与改动。** 文件标签里能看到每次回复改了哪些文件、增删了多少行，旁边是这段对话的文件和工作台内容。
-- **按模型看额度。** 设置里每个引擎一行，显示其下 Bot 中剩得最少的额度，点一下打开对应的账号。
-
-</details>
-
-<a id="workbench-browser"></a><a id="workbench-whiteboard-notes"></a><a id="workbench-side"></a>
-<details>
-<summary><b>工作台：浏览器、白板与笔记、侧边分屏</b></summary>
-
-<p align="center">网页浏览、白板、Markdown 笔记与演示文稿，在同一个工作台切换；更多功能可从<a href="#plugins">插件市场</a>安装。<br>每段对话保留自己的工作台，可放在侧边，也可展开到主区。</p>
-
-<p align="center">在对话的工作台中打开网页；该对话的 Bot 可在限定范围内查看和操作页面。<br>页面工具包括查找、缩放、尺寸预览、打印为 PDF、截图与下载。</p>
-
-<p align="center"><sub>仅限桌面 App · 截图为真实界面，使用演示数据 · <a href="docs/client/browser-page-tools-2026-10-31.md">页面工具</a></sub></p>
-
-<p align="center">在白板上画图形、写文字、连线、放图片；用 Markdown 笔记编辑，支持预览与自动保存。<br>你和 Bot 的修改共用同一套版本与撤销。</p>
-
-<p align="center">
-  <a href="assets/product/workbench-whiteboard-zh.png"><img src="assets/product/workbench-whiteboard-framed-zh.png" width="100%" alt="白板在对话主区展开：标题与研究、创作、审阅三个相连的方框，上方有绘图工具、撤销、导出和发给 Bot"></a>
-</p>
-<p align="center">
-  <a href="assets/product/workbench-notes-zh.png"><img src="assets/product/workbench-notes-framed-zh.png" width="100%" alt="Markdown 笔记在对话主区展开，处于编辑模式，包含标题、待办清单与决定，已保存在本机"></a>
-</p>
-<p align="center"><sub>截图为真实界面，使用演示数据 · 白板基于 Excalidraw · 笔记基于 Vditor · <a href="docs/client/conversation-workbench-2026-10-30.md">工作台说明</a></sub></p>
-
-<p align="center">工作台在对话右侧打开，边聊边改。<br>可调整侧栏宽度，用「分屏」同时显示 2–4 个标签，或放大单个标签专注处理。</p>
-
-<p align="center">
-  <a href="assets/product/workbench-side-zh.png"><img src="assets/product/workbench-side-framed-zh.png" width="100%" alt="左侧为对话，右侧侧栏打开工作台"></a>
-</p>
-<p align="center"><sub>截图为真实界面，使用演示数据 · 每个对话保留自己的工作台 · 内容保存在本设备，可导出项目迁移或备份</sub></p>
-
-</details>
-
-<a id="plugins"></a>
-<details>
-<summary><b>插件</b></summary>
-
-<p align="center">从侧栏、对话顶栏、工作台的 + 菜单或设置里打开插件市场，手机上在「我的」里。<br>官方插件一键安装，每个插件都在自己的沙箱里运行；刷新目录就能拿到新插件和更新，不用升级 App。</p>
-
-<p align="center">
-  <a href="assets/product/plugins-zh.png"><img src="assets/product/plugins-zh.png" width="85%" alt="刷新目录后的插件市场：探索、已安装（3）、开发者三个标签，「刷新目录」和「从文件安装」按钮，官方插件分区里每个插件都有自己的图标；已安装的计算器卡片上有「打开」和「卸载」，无限画布、速记面板和汇率换算显示版本、大小和所需能力"></a>
-</p>
-<p align="center"><sub>真实界面、演示数据 · 已刷新带签名的官方插件目录，截图前安装了天气、计算器和绘画板</sub></p>
-
-<p align="center"><sub>桌面端 · 真实界面 · 从官方插件目录安装 · 天气为 Open-Meteo 实时数据</sub></p>
-
-- **官方插件。** 内置：无限画布，basketikun 的完整画布工作台，可与对话里的 Bot 联动（桌面端）；速记面板，侧边栏记事本（桌面和手机）。官方目录（桌面端）：计算器、汇率换算、天气、词典、股票行情、绘画板、图片压缩与转换。
-- **新插件和更新不用等 App。** 从 1.8 起，「刷新目录」会拉取带签名的官方目录，新插件和新版本直接出现，不用升级 App。不会自动安装或自动更新，每次安装和更新都先让你确认权限。
-- **卡片更清楚。** 官方插件和第三方插件分区显示；卡片上写明版本、大小和所需能力，已安装的插件可以直接在卡片上卸载。每个官方插件都有自己的图标，插件市场、对话顶栏、侧边面板、工作台入口和手机插件面板里都能看到。
-- **从文件安装。** 桌面端可以安装收到的插件文件：与官方目录 SHA-256 一致的官方发布文件，或发布方签名的预览包。[说明](docs/client/official-plugin-catalog-publishing.md#install-a-plugin-received-as-a-file)
-- **校验加沙箱。** 每次安装都核对 SHA-256，官方插件带签名；每个插件隔离运行，只能用它声明的能力和网络域名，安装前由你确认。在桌面 App 里，插件可以提交自己的表单、访问你批准的域名，不会带上 Cookie 或登录凭据。
-- **第三方默认关闭。** 第三方插件默认关闭，这一版也不运行未经审核的第三方插件；开发者可以在桌面端开启开发者模式，从本地文件夹加载插件。
-
-</details>
-
-<a id="remote-screen"></a>
-<details>
-<summary><b>远程看屏</b></summary>
-
-<p align="center">在桌面 App 中打开已授权 Mac 的屏幕，或在手机上查看，默认只查看；<br>在桌面端需要操作时点击「开始控制」，点击「停止控制」或回到本地聊天即释放控制。</p>
-
-<p align="center">
-  <a href="assets/product/screen-upgrade-zh.png"><img src="assets/product/screen-upgrade-zh.png" width="100%" alt="屏幕控制升级：手机上查看 Mac 屏幕，以及包含 UDP 加速、2K 和 3K 的画质选项"></a>
-</p>
-<p align="center"><sub>需在目标 Mac 上授权并开启系统权限 · 图中使用真实查看器与模拟画面、模拟连接 · <a href="docs/client/remote-screen-2026-10-31.md">使用与权限说明</a></sub></p>
-
-- **手机和 Windows 也能看。** 从 1.6.0 起，手机 App 和 Windows App 都能查看同一块屏幕，比如随时看一眼正在跑的任务。
-- **更清晰、更流畅。** 从 1.7.0 起，可选的 UDP 加速（实验性）负责传输画面，支持 2K 和 3K 画质；会自动选择兼容的中继线路，UDP 不可用时回落到 TCP。
-
-</details>
-
-<a id="conversation-features"></a>
-<details>
-<summary><b>讨论、可视化与审阅</b></summary>
-
-<p align="center">群组讨论、交互式回复、改动审阅与语音转写。</p>
-
-<p align="center">
-  <a href="assets/product/features-zh.png"><img src="assets/product/features-zh.png" width="100%" alt="TaroBird 四格功能展示：Codex、Claude、Kimi 在群内讨论；可切换日期的交付图表；带行内批注的本轮代码改动；本地、云端与按时长自动选择的语音转写设置"></a>
-</p>
-<p align="center"><sub>查看原图：<a href="assets/product/feature-groups-zh.png">群聊</a> · <a href="assets/product/feature-group-modes-zh.png">讨论方式</a> · <a href="assets/product/feature-visual-zh.png">交互报告</a> · <a href="assets/product/feature-changes-zh.png">本轮改动</a> · <a href="assets/product/feature-voice-zh.png">语音设置</a></sub></p>
-
-- **交互式回复。** Bot 可在回复中直接呈现图表、时间线与筛选器，支持放大查看与历史回溯。[可视化回复](docs/client/inline-widgets-2026-10-22.md)
-- **改动审阅。** 逐步查看每次回复修改的文件；在桌面端可对代码行添加批注并发回 Bot。[本轮改动](docs/client/run-diff-2026-10-20.md)
-- **语音转写。** 每台主机可选择全部本地、全部云端或按时长自动切换。[语音设置](docs/client/voice-transcription-settings-2026-10-21.md)
-
-</details>
-
-<details>
-<summary><b>更多界面：主题、分组与列表选项</b></summary>
-
-<img src="assets/product/themes-zh.png" width="100%" alt="共享客户端的黑白主题与浅暖灰点缀色，展示浅色与深色外观">
-<img src="assets/product/folders-zh.png" width="100%" alt="桌面按对话排列：项目分组与多 Bot 群组">
-
-右键点击分组名称或桌面列表的空白处，可以按主机分组、显示未连接 Bot，或管理对话分组。
-
-<a href="assets/product/list-options-zh.png"><img src="assets/product/list-options-zh.png" width="100%" alt="桌面列表选项菜单：按主机分组、显示未连接 Bot 与管理分组"></a>
-
-</details>
-
-<p align="center"><sub>截图为真实界面，使用演示数据 · <a href="assets/product/README.md">截图来源</a> · <a href="docs/client/adhd-board-2026-10-17.md">ADHD 设计与验证</a></sub></p>
-
 <a id="whats-new"></a>
 ## 最近更新
+
+- **桌面端新界面。** 常用的对话和 Bot 可以固定到侧边栏。
+- **Team work。** 手机上也能启动已保存的工作流，并查看每一步的进展。
+- **跨主机 Bot 通信。** 同一私有网络内，两台主机都同意后，Bot 就能互相发消息。
+
+<details>
+<summary><b>1.11.5 和近期更新的完整说明</b></summary>
 
 - **1.11.5。** ADHD 模式首次打开更快，面板配色与聊天一致，外框少了一层。Windows 上「返回聊天」和浏览器按钮不再和窗口按钮挤在一起。主机在慢速路径（包括 WSL 里挂载的 Windows 盘）查找引擎时，仍能及时响应。本次更新 macOS、Windows 和主机 / CLI，手机端仍为 1.11.4。
 - **桌面端新界面。** 常用的对话和 Bot 可以固定到侧边栏，点开 Bot 就能看到它的对话。侧边栏和工作区可以调宽，在文件、远程看屏和工作区之间切换时会保留原来的位置。右键 Bot 选择「运行状态」，在同一个窗口查看当前活动、定时任务和用量。
@@ -465,7 +491,13 @@ flowchart TB
 
 更早版本的更新见 [Releases](https://github.com/cloveric/tarobird/releases)；完整功能请见[功能清单](docs/details.zh-CN.md#功能清单)。
 
-## 无界面主机（TaroBird CLI）
+</details>
+
+## 更多
+
+<a id="无界面主机tarobird-cli"></a>
+<details>
+<summary><b>无界面主机（TaroBird CLI）</b></summary>
 
 在电脑或服务器上安装 TaroBird CLI（包括 Linux，支持 `systemd --user` 用户服务并与 Linux 桌面端共用 `$XDG_DATA_HOME/com.tarobot.client/host`），无需打开桌面 App 即可作为主机运行，也无需先安装原生客户端：主机直接提供完整网页版，可在终端生成一次性浏览器配对链接并批准首个浏览器，手机之后也可照常连接。
 
@@ -474,11 +506,19 @@ flowchart TB
 
 Dot、Grok 等能够执行命令的助手，也可以通过 CLI 调用 TaroBird 中的 Bot 完成工作。[浏览器网页版指南](docs/client/web-client.zh-CN.md) · [安装与命令](docs/host-cli.md) · [详细说明](docs/details.zh-CN.md#不开桌面窗口也可以运行主机)
 
-## Bot 隔离与共享
+</details>
+
+<a id="bot-隔离与共享"></a>
+<details>
+<summary><b>Bot 隔离与共享</b></summary>
 
 同一个 Bot 可以开启多个独立对话，共享人设、模型与工作区。多个 Bot 指向同一文件夹时会读写同一批文件；Bot 进程并非操作系统级沙箱。[详细说明](docs/details.zh-CN.md#bot-隔离与共享)
 
-## 更多资源
+</details>
+
+<a id="更多资源"></a>
+<details>
+<summary><b>更多资源</b></summary>
 
 | 文档 | 内容 |
 | :--- | :--- |
@@ -487,7 +527,11 @@ Dot、Grok 等能够执行命令的助手，也可以通过 CLI 调用 TaroBird 
 | [官网](https://cloveric.github.io/tarobird-site/zh/) | 产品演示与各平台下载 |
 | [Releases](https://github.com/cloveric/tarobird/releases/latest) | 安装包下载与发布说明 |
 
-## 常见问题
+</details>
+
+<a id="常见问题"></a>
+<details>
+<summary><b>常见问题</b></summary>
 
 <details>
 <summary><b>TaroBird 是什么？</b></summary>
@@ -566,6 +610,8 @@ Bot、对话和文件保存在你自己的主机上。引擎处理的提示词�
 
 </details>
 
+</details>
+
 ## 致谢
 
 感谢 [LINUX DO](https://linux.do/) 社区对 TaroBird 的支持。
@@ -581,3 +627,7 @@ Bot、对话和文件保存在你自己的主机上。引擎处理的提示词�
 Copyright (c) 2026 Cloveric。TaroBird 采用
 [GNU Affero General Public License v3.0 only（AGPL-3.0-only）](LICENSE)。
 详见[适用范围及第三方许可说明](LICENSING.md)。
+
+<p align="center"><sub>
+  项目联系 &nbsp;·&nbsp; <a href="mailto:erictea@gmail.com">erictea@gmail.com</a> &nbsp;·&nbsp; <a href="https://x.com/cloveric">X @cloveric</a></sub>
+</p>
