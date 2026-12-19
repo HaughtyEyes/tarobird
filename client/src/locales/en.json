@@ -9085,5 +9085,7 @@
   "已安装在这台电脑上。": "Installed on this computer.",
   "还没登录的话，运行并按提示登录": "Not signed in yet? Run this and follow the prompts",
   "还没登录的话，运行后输入 /login 登录": "Not signed in yet? Run this, then enter /login",
-  "下一步：创建 Bot": "Next: create a Bot"
+  "下一步：创建 Bot": "Next: create a Bot",
+  "这台主机已申请加入另一个网络。请先完成加入，或取消这次加入后再创建。": "This host has asked to join another network. Finish joining, or cancel this request first, then create a network.",
+  "取消这次加入": "Cancel this request"
 }
