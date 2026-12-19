@@ -84,9 +84,13 @@ final class HubTransport implements AutoCloseable {
         }
         Call[] started=new Call[1];
         try {
-            return org.bouncycastle.util.encoders.Base64.toBase64String(HubTls.authority(origin,sha256,call->{
+            byte[] result=HubTls.authority(origin,sha256,call->{
                 synchronized(this) { if(!owner.equals(document)) { call.cancel(); throw new IOException("native_document_retired"); } started[0]=call; probeCalls.add(call); }
-            }));
+            });
+            synchronized(this) {
+                if (!owner.equals(document)) throw new IOException("native_document_retired");
+                return org.bouncycastle.util.encoders.Base64.toBase64String(result);
+            }
         } finally { synchronized(this) { probes.remove(probe); if(started[0]!=null) probeCalls.remove(started[0]); } }
     }
     synchronized String allocate(String kind, String document) throws IOException {

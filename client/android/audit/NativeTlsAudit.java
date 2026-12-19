@@ -88,10 +88,29 @@ public final class NativeTlsAudit {
                 check(system.prepare(lan,peers.getString("hubKey"),ca,c->{}).client!=null,"compactCodeCertificateWorks");
                 rejects(()->system.prepare(lan,peers.getString("hubKey"),c->{}),"compactCodeNeverChangesTrust");
             }
-            try(java.net.ServerSocket silent=new java.net.ServerSocket(0,1,java.net.InetAddress.getLoopbackAddress())) {
-                FutureTask<String> pending=new FutureTask<>(()->code(()->lookup.authority("https://127.0.0.1:"+silent.getLocalPort(),sha))); new Thread(pending).start();
-                silent.accept(); lookup.document(); check(!pending.get(3,TimeUnit.SECONDS).equals("ok"),"compactCodeLookupEndsWithItsPage");
+            HubTls.ProbeSockets sockets=new HubTls.ProbeSockets();
+            java.net.Socket first=sockets.createSocket(), second=sockets.createSocket();
+            sockets.close();
+            check(first.isClosed() && second.isClosed(),"compactCodeRetiresAllProbeSockets");
+            rejects(()->sockets.createSocket(),"compactCodeRetiredProbeCannotStart");
+            // Cancel both immediately after TCP and while a silent peer holds
+            // the TLS handshake open. Keep the peer open until the lookup ends.
+            for (int i=0; i<12; i++) {
+                try(java.net.ServerSocket silent=new java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))) {
+                    silent.setSoTimeout(3000);
+                    FutureTask<String> pending=new FutureTask<>(()->code(()->lookup.authority("https://127.0.0.1:"+silent.getLocalPort(),sha)));
+                    new Thread(pending).start();
+                    try (java.net.Socket accepted=silent.accept()) {
+                        if (i%2==1) {
+                            accepted.setSoTimeout(3000);
+                            check(accepted.getInputStream().read()>=0,"compactCodeStartedHandshake");
+                        }
+                        lookup.document();
+                        check(!pending.get(3,TimeUnit.SECONDS).equals("ok"),"compactCodeLookupEndsWithItsPage");
+                    }
+                }
             }
+            check(lookup.authority(lan,sha).equals(ca),"compactCodeNextPageCanRead");
         } finally { host.destroy(); }
     }
     static String command(BufferedWriter input,BufferedReader output,String text) throws Exception { input.write(text+"\n"); input.flush(); return output.readLine(); }
