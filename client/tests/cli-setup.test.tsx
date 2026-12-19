@@ -7,7 +7,7 @@ import { CliSetupPage } from "../src/CliSetupPage.js";
 import { CLI_SETUP, detectClis } from "../src/cli-setup.js";
 import { hostEngineSchema, type EngineSettingsState } from "../../src/client-protocol/engine-settings.js";
 
-const mocks = vi.hoisted(() => ({ copy: vi.fn(async () => undefined), open: vi.fn(async () => undefined) }));
+const mocks = vi.hoisted(() => ({ copy: vi.fn(async () => undefined), open: vi.fn(async () => undefined), reveal: vi.fn() }));
 vi.mock("../src/clipboard-write.js", () => ({ writeClipboardText: mocks.copy }));
 vi.mock("../src/desktop-bridge.js", async load => ({ ...await load<object>(), openDesktopUrl: mocks.open }));
 vi.mock("../src/CustomAgentsSettings.js", () => ({ CustomAgentRegistrationDialog: () => null, CustomAgentsSettings: () => null }));
@@ -23,8 +23,9 @@ beforeEach(() => {
   const dom = parseHTML("<html><body><div id='root'></div></body></html>");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("window", dom.window); vi.stubGlobal("document", dom.document); vi.stubGlobal("HTMLElement", dom.HTMLElement);
+  vi.stubGlobal("matchMedia", () => ({ matches: false })); dom.HTMLElement.prototype.scrollIntoView = mocks.reveal;
   container = dom.document.getElementById("root") as unknown as HTMLElement; root = createRoot(container);
-  mocks.copy.mockClear(); mocks.open.mockClear();
+  mocks.copy.mockClear(); mocks.open.mockClear(); mocks.reveal.mockClear();
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
 
@@ -73,6 +74,7 @@ it("starts on the host's system and shows the chosen engine's own command", asyn
   await show({ platform: "win32" });
   expect(container.querySelector("[aria-pressed=true]")?.textContent).toBe("Windows");
   expect(container.querySelectorAll(".cli-setup-grid > button")).toHaveLength(8);
+  expect(mocks.reveal).not.toHaveBeenCalled();
   expect(container.querySelector(".cli-setup-command div code")?.textContent).toBe("irm https://claude.ai/install.ps1 | iex");
   await press(button("macOS"));
   await press(container.querySelector("[data-engine=kimi]")!);
