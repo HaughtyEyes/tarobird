@@ -9029,5 +9029,7 @@
   "桌面界面风格": "Desktop interface style",
   "可随时切回旧版桌面布局作为过渡，仅影响此设备。": "Switch back to the classic desktop layout anytime during transition. Applies to this device only.",
   "新版界面（默认）": "Modern (Default)",
-  "经典旧版（过渡）": "Classic (Transition)"
+  "经典旧版（过渡）": "Classic (Transition)",
+  "还没有 Bot。先创建一个，就能开始对话。": "No Bots yet. Create one to start a conversation.",
+  "创建第一个 Bot": "Create your first Bot"
 }
