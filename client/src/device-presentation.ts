@@ -1,6 +1,7 @@
 import { t } from './i18n.js';
 import { relativeDeviceName } from '../../src/client-protocol/device-name.js';
 import type { NetworkView } from '../../src/client-protocol/private-network.js';
+import { removedOriginHost } from './departing-devices.js';
 
 /** Display labels never identify a device or change its authorization. */
 export function defaultDeviceName(platform: string): string {
@@ -31,4 +32,9 @@ export function deviceRevokeScope(network: NetworkView | undefined, hostKey: str
   }
   // A missing or stale directory is not evidence of host-only authorization.
   return t('该设备将与此主机断开；如果它已加入网络，撤销也会同步到整个网络。再次访问需要重新配对。');
+}
+/** A device outlives the host it first paired through; say so where it is managed. */
+export function deviceOriginNote(network: NetworkView | undefined, hostKey: string | undefined, deviceId: string): string {
+  const name = network?.sync !== 'removed' ? removedOriginHost(network?.membership?.manifest, hostKey, deviceId) : undefined;
+  return name ? t('此设备最初通过「{0}」配对。那台主机已不在网络中，此设备仍能访问网络里的其他主机。', name) : '';
 }

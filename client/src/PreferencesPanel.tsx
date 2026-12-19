@@ -49,7 +49,7 @@ import { HubHttpError } from "./http-error.js";
 import type { HubConnection } from "./connection.js";
 import { localeIntlTag, SUPPORTED_LANGUAGES, t, useLocale } from "./i18n.js";
 import type { Preferences } from "./storage.js";
-import { ambiguousDeviceName, deviceDisplayName, deviceRevokeScope } from "./device-presentation.js";
+import { ambiguousDeviceName, deviceDisplayName, deviceOriginNote, deviceRevokeScope } from "./device-presentation.js";
 import "./device-settings.css";
 import "./desktop-preferences.css";
 import { BotMessageGrants } from "./BotMessageGrants.js";
@@ -368,6 +368,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   const otherDevices = namedDevices.filter(device => !device.revoked && device.id !== current);
   const revokedDevices = namedDevices.filter(device => !!device.revoked && device.id !== current);
   const detailDevice = namedDevices.find(device => device.id === selectedDevice);
+  const originNote = detailDevice ? deviceOriginNote(state.network, connection.identity.hubPublicKey, detailDevice.id) : "";
   const closeDevice = () => {
     if (busyRef.current) return;
     if (selectedDevice && deviceDrafts[selectedDevice]) setDiscardDeviceDraft(true);
@@ -670,7 +671,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
           const saved = await act({ area: "devices", operation: { kind: "rename" }, action: () => connection.http("/api/devices/rename", { method: "PATCH", signal: timeoutSignal(20_000), body: JSON.stringify({ deviceId, name }) }), success: () => t("设备名称已更新"), accepted: () => setDevices(previous => previous.map(device => device.id === deviceId ? { ...device, name } : device)), inlineError: true });
           if (!saved) throw new Error(t("重命名失败"));
         }}/></>}
-        {detailDevice.id === current ? <p className="settings-note muted">{hostName ? t("这是当前使用的设备。移除已保存的连接，请到「网络与连接 → 此设备的连接」操作。") : t("这是当前使用的设备。如需断开，请返回设备列表底部操作。")}</p> : <div className="device-revoke-action"><p>{deviceRevokeScope(state.network, connection.identity.hubPublicKey, detailDevice.id)}</p><p className="muted">{t("撤销设备访问不会让电脑退出组网，也不会删除 Bot。主机退出网络请到「设备与网络」操作。")}</p><button type="button" className="text-danger" disabled={busy || !online || !!deviceDrafts[detailDevice.id]} onClick={() => { if (!busyRef.current) setConfirmation({ kind: "revoke", device: detailDevice }); }}>{pending?.operation.kind === "revoke" ? t("正在撤销…") : t("撤销授权")}</button></div>}
+        {detailDevice.id === current ? <p className="settings-note muted">{hostName ? t("这是当前使用的设备。移除已保存的连接，请到「网络与连接 → 此设备的连接」操作。") : t("这是当前使用的设备。如需断开，请返回设备列表底部操作。")}</p> : <div className="device-revoke-action">{originNote && <p role="note">{originNote}</p>}<p>{deviceRevokeScope(state.network, connection.identity.hubPublicKey, detailDevice.id)}</p><p className="muted">{t("撤销设备访问不会让电脑退出组网，也不会删除 Bot。主机退出网络请到「设备与网络」操作。")}</p><button type="button" className="text-danger" disabled={busy || !online || !!deviceDrafts[detailDevice.id]} onClick={() => { if (!busyRef.current) setConfirmation({ kind: "revoke", device: detailDevice }); }}>{pending?.operation.kind === "revoke" ? t("正在撤销…") : t("撤销授权")}</button></div>}
       </>}
       {message("devices")}
     </CreationDialog>}

@@ -202,6 +202,13 @@
 .network-confirm-help { margin: 12px 0 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--grey); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .network-confirm-help p { margin: 0 0 6px; }
 .network-danger-consent { margin-top: 12px; }
+.network-staying { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font-size: 13px; line-height: 1.6; }
+.network-staying > p { margin: 0; }
+.network-staying > ul { display: grid; gap: 4px; max-height: 148px; margin: 8px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.network-staying li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.network-staying li strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.network-staying li small { color: var(--muted); font-size: 12px; }
+.network-staying > .network-consent { margin-top: 10px; }
 .network-onboarding-note { margin-bottom: 14px; padding: 12px 14px; border-left: 2px solid var(--accent); background: var(--surface); }
 .network-onboarding-note h3 { margin: 0 0 4px; font-size: 14px; }
 

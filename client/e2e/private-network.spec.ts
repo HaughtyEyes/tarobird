@@ -1,6 +1,6 @@
 import { setListOption } from "./fixtures/mobile.js";
 import { expectListOption } from './fixtures/mobile.js';
-import { preparePairing } from "./fixtures/pairing-invite.js";
+import { preparePairing, retireInvitationIssuer } from "./fixtures/pairing-invite.js";
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, sign, X509Certificate, type KeyObject } from 'node:crypto';
@@ -403,6 +403,10 @@ test('a phone first paired to C keeps A/B and its drafts after C leaves, then ex
 
     // This actor is the trusted local desktop controller, not the phone whose
     // original pairing happened to be made on C.
+    // The invitation came from a fixture device that never reached A or B, so
+    // the host rightly waits for it; an owner revokes such a device first.
+    await expect(mutate(c, fixture.actors[2]!, { operation: 'leave', expectedState: 'active' })).rejects.toThrow('network_peer_rejected');
+    await retireInvitationIssuer(c);
     await mutate(c, fixture.actors[2]!, { operation: 'leave', expectedState: 'active' });
     await expect.poll(async () => (await browserHosts(page)).find(host => host.publicKey === c.auth.publicKey)?.networkBlocked, { timeout: 30000 }).toBe(true);
     for (const name of ['主机 A', '主机 B']) await connected(name);
