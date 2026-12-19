@@ -2492,6 +2492,18 @@
           "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
         }
       ]
+    },
+    {
+      "path": "client/e2e/fixtures/tailscale-pairing.tsx",
+      "sha256": "43fc255ff75f6be5ce10a9ea9fb98bead425eebdf72f081b009ff2913de669a1",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic CGNAT addresses in isolated Tailscale route fixtures and negative cases; no owner deployment addresses or credentials.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
     }
   ]
 }
