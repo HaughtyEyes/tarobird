@@ -20,10 +20,10 @@ import { browserPeerRouteUnavailable, connectedHostName, type ConnectedHost } fr
 import { browserPeerRouteGuidance, browserPeerRouteLabel } from "./browser-peer-routes.js";
 import type { HubConnection } from "./connection.js";
 import { CreationDialog } from "./CreationDialog.js";
-import { networkReviewChanges } from "./network-review-changes.js";
 import { isOnlyReinstatementChange, joinNetworkHosts, reviewedNetworkHash, type NetworkJoinAttempt } from "./network-join.js";
 import { clearNetworkJoinAttempt, loadNetworkJoinAttempt, saveNetworkJoinAttempt } from "./network-join-storage.js";
 import { claimNetworkJoin } from "./own-network.js";
+import { networkReviewChanges } from "./network-review-changes.js";
 import { t, useLocale } from "./i18n.js";
 import "./network-manager.css";
 
