@@ -32,14 +32,13 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
   test.setTimeout(120_000);
   const host = await freshHost(page);
   try {
-    const view = setup(page), command = view.locator(".cli-setup-command > div > code");
+    const view = setup(page), command = view.locator(".cli-setup-detail li").first().locator("code");
     await expect(firstCard(page)).toHaveCount(0);
     // It covers the app, which must not stay reachable behind it.
     await expect(page.locator(".host-workspace")).toHaveAttribute("inert", "");
     await expect(view.locator(".cli-setup-grid > button")).toHaveCount(8);
     const system = { darwin: "macOS", win32: "Windows", linux: "Linux" }[process.platform as "darwin"];
     await expect(view.getByRole("button", { name: system, exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(view.getByText(`引擎环境检查 · 当前主机 ${system}`, { exact: true })).toBeVisible();
     // Everything fits the default window, including the two ways on.
     await expect(view.getByRole("button", { name: "装好了，重新检测", exact: true })).toBeInViewport({ ratio: 1 });
     await expect(view.locator(".cli-setup-content > header")).toBeInViewport({ ratio: 1 });
@@ -47,9 +46,9 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
 
     await view.getByRole("button", { name: "Windows", exact: true }).click();
     await view.locator("[data-engine=kimi]").click();
-    await expect(view.getByRole("heading", { name: "安装 Kimi（Windows）", exact: true })).toBeVisible();
+    await expect(view.getByRole("heading", { name: "Kimi", exact: true })).toBeVisible();
     await expect(command).toHaveText("irm https://code.kimi.com/kimi-code/install.ps1 | iex");
-    await view.getByRole("button", { name: "复制", exact: true }).click();
+    await view.getByRole("button", { name: "复制安装命令", exact: true }).click();
     await expect(view.getByRole("button", { name: "已复制", exact: true })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("irm https://code.kimi.com/kimi-code/install.ps1 | iex");
     await view.getByRole("button", { name: "复制登录命令", exact: true }).click();
@@ -59,7 +58,7 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
     await expect(view.getByRole("button", { name: "打开官网文档", exact: true })).toBeVisible();
 
     // The path and ACP dialogs reuse the existing settings and return here.
-    for (const [entry, title] of [["已安装但未检测到？指定程序路径", "指定程序路径"], ["添加其他 CLI（ACP）", "添加其他 CLI（ACP）…"]] as const) {
+    for (const [entry, title] of [["装过了但没检测到？", "指定程序路径"], ["用其他 CLI（ACP）", "添加其他 CLI（ACP）…"]] as const) {
       await view.getByRole("button", { name: entry, exact: true }).click();
       const dialog = page.getByRole("dialog", { name: title, exact: true });
       await expect(dialog).toBeVisible();
@@ -73,17 +72,19 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
     // The window of a small laptop screen: the answer and both ways on stay in view.
     await page.setViewportSize({ width: 1120, height: 624 });
     await view.evaluate(node => { node.scrollTop = 0; });
-    for (const item of [view.getByRole("status"), view.getByRole("button", { name: "装好了，重新检测", exact: true }), view.getByRole("button", { name: "先跳过，进入界面", exact: true })]) await expect(item).toBeInViewport({ ratio: 1 });
+    for (const item of [view.getByRole("status"), view.getByRole("button", { name: "装好了，重新检测", exact: true }), view.getByRole("button", { name: "先跳过", exact: true })]) await expect(item).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath("cli-setup-low.png"), animations: "disabled" });
-    // Choosing an engine brings its steps up, in every language.
+    // Both steps stay above the buttons, in every language and for every engine.
     for (const locale of ["en", "ja", "zh"]) {
       await page.evaluate(async value => { const module = "/src/i18n.ts"; (await import(module)).setLocale(value); }, locale);
       await view.evaluate(node => { node.scrollTop = 0; });
-      await view.locator("[data-engine=claude]").click();
-      await expect.poll(async () => {
-        const [run, footer] = await Promise.all([view.locator(".cli-setup-run").boundingBox(), view.locator("footer").boundingBox()]);
-        return run!.y + run!.height <= footer!.y;
-      }, { message: `${locale} steps above the buttons` }).toBe(true);
+      for (const engine of ["codex", "antigravity", "kimi", "deepseek", "pi", "omp", "opencode", "claude"]) {
+        await view.locator(`[data-engine=${engine}]`).click();
+        await expect.poll(async () => {
+          const [step, footer] = await Promise.all([view.locator(".cli-setup-detail li").last().boundingBox(), view.locator("footer").boundingBox()]);
+          return step!.y + step!.height <= footer!.y;
+        }, { message: `${locale} ${engine} steps above the buttons` }).toBe(true);
+      }
       await page.screenshot({ path: info.outputPath(`cli-setup-low-${locale}.png`), animations: "disabled" });
     }
     await view.evaluate(node => { node.scrollTop = node.scrollHeight; });
@@ -114,12 +115,12 @@ test("the setup page can be skipped for good and works in a small window", async
       await page.evaluate(async value => { const module = "/src/i18n.ts"; (await import(module)).setLocale(value); }, locale);
       for (const [width, height] of [[1280, 820], [600, 480]] as const) {
         await page.setViewportSize({ width, height });
-        expect(await grid.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(" ").length), `${locale} ${width}`).toBe(width > 940 ? 4 : 2);
+        expect(await grid.evaluate(node => getComputedStyle(node).display), `${locale} ${width}`).toBe(width > 820 ? "flex" : "grid");
         expect(await view.evaluate(node => node.scrollWidth <= node.clientWidth), `${locale} ${width}`).toBe(true);
         await page.screenshot({ path: info.outputPath(`cli-setup-${locale}-${width}.png`), animations: "disabled" });
         // Engine names never break inside a word, and the default window needs no scrolling.
-        expect(await view.locator(".cli-setup-name strong").evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth || node.getClientRects().length !== 1 || node.getBoundingClientRect().height > 24).map(node => node.textContent)), `${locale} ${width}`).toEqual([]);
-        if (width === 1280) await expect(view.locator("footer .primary")).toBeInViewport({ ratio: 1 });
+        expect(await view.locator(".cli-setup-grid strong").evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth || node.getClientRects().length !== 1 || node.getBoundingClientRect().height > 24).map(node => node.textContent)), `${locale} ${width}`).toEqual([]);
+        if (width === 1280) expect(await view.evaluate(node => node.scrollHeight <= node.clientHeight), `${locale} ${width}`).toBe(true);
         await view.locator("footer .primary").scrollIntoViewIfNeeded();
         await expect(view.locator("footer .primary")).toBeInViewport({ ratio: 1 });
         await view.evaluate(node => { node.scrollTop = 0; });
@@ -138,7 +139,7 @@ test("the setup page can be skipped for good and works in a small window", async
     await page.evaluate(() => Object.assign(document.documentElement.dataset, { theme: "dark", monoAccent: "none" }));
     await page.screenshot({ path: info.outputPath("cli-setup-dark.png"), animations: "disabled" });
 
-    await view.getByRole("button", { name: "先跳过，进入界面", exact: true }).click();
+    await view.getByRole("button", { name: "先跳过", exact: true }).click();
     await expect(view).toHaveCount(0);
     await expect(page.locator(".welcome-actions")).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
