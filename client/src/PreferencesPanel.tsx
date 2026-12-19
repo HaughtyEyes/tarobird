@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { subscribeMediaQuery } from "./global-event-hub.js";
 import { WorkbenchLibrary } from "./WorkbenchLibrary.js";
 import type { WorkbenchFileTarget } from "./workbench-library-context.js";
@@ -24,16 +25,13 @@ import { normalizeReplyColors, replyColorOptions } from "./reply-colors.js";
 import { LayoutDensityPicker } from "./LayoutDensityPicker.js";
 import { useBackAction } from "./back-navigation.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, AudioLines, Bell, Database, FolderOpen, Check, ChevronLeft, ChevronRight, Globe, Info, Keyboard, Link, Monitor, MonitorCog, Plus, Puzzle, QrCode, ScanLine, Settings2, ShieldCheck, Gauge, X } from "lucide-react";
+import { ArrowLeft, AudioLines, Bell, Database, FolderOpen, Check, ChevronLeft, ChevronRight, Globe, Info, Keyboard, Link, Monitor, Puzzle, QrCode, RefreshCw, ScanLine, Settings2, ShieldCheck, Gauge, X } from "lucide-react";
 import { KeyboardShortcutsSettings } from "./KeyboardShortcutsSettings.js";
 import { PluginsView } from "./PluginsPanel.js";
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from "./plugin-registry.js";
-import { ConnectionPanel } from "./ConnectionPanel.js";
-import { ScreenControlPanel } from "./ScreenControlPanel.js";
-import { hasScreenViewer } from "./mobile-screen-viewer-transport.js";
 import { HostTerminalSettings } from "./TerminalPanel.js";
-import type { OpenNetwork } from "./network-navigation.js";
-import "./network-settings.css";
+import { NetworkPageContext, NetworkSubpage, type NetworkPageView } from "./network-page.js";
+import "./network-page.css";
 import { CreationDialog } from "./CreationDialog.js";
 import { useSettingsPageViewport } from "./SettingsPageHeader.js";
 import { PersonalAvatarEditor } from "./Avatar.js";
@@ -58,7 +56,7 @@ import "./device-settings.css";
 import "./desktop-preferences.css";
 import { BotMessageGrants } from "./BotMessageGrants.js";
 import { AboutSettings, type AboutNavigationState } from "./AboutSettings.js";
-import { LoadBalancingSettings } from "./LoadBalancingSettings.js";
+import { LoadBalancingSettings, useLoadBalancingHosts } from "./LoadBalancingSettings.js";
 import { CloudMembershipSettings, useCloudAccountSurface } from "./CloudMembershipSettings.js";
 
 type Section = "workbench" | "plugins" | "backups" | "general" | "shortcuts" | "network" | "notifications" | "devices" | "botMessages" | "voice" | "engines" | "quota" | "about" | "cloudAccount";
@@ -112,10 +110,10 @@ function FlowDialog({ title, closeLabel, busy, back, close, returnFocus, classNa
     return () => { leaving.current = true; node?.close(); (returnFocus.current ?? before)?.focus({ preventScroll: true }); };
   }, [returnFocus]);
   return <dialog ref={dialog} className={`creation-dialog new-chat-panel mobile-settings-dialog is-movable ${className}`} aria-label={title} onCancel={(event) => {
-    if (event.target !== event.currentTarget) return;
+    if (event.target !== event.currentTarget || !event.nativeEvent.cancelable) return;
     event.preventDefault(); if (!busy) back();
   }} onClose={(event) => {
-    // A repeated Escape can close a dialog without a cancel event; treat it as Escape.
+    // A repeated Escape closes a dialog without a cancel that can be prevented; treat it as Escape.
     if (event.target !== event.currentTarget || leaving.current || event.currentTarget.open) return;
     event.currentTarget.showModal(); if (!busy) back();
   }}>
@@ -124,7 +122,7 @@ function FlowDialog({ title, closeLabel, busy, back, close, returnFocus, classNa
   </dialog>;
 }
 
-export function PreferencesPanel({ connection, preferences, update, close, forget, manageNetwork, manageConnections, openWorkbenchFile, onOpenPluginContribution, returnFocus, initialSection = "general", backLabel, initialPairingStep, initialRevoke, singleSection = false }: { /** Opens the usual confirmation to revoke this device. */ initialRevoke?: string; openWorkbenchFile?: (file: WorkbenchFileTarget) => Promise<void>; onOpenPluginContribution?: (pluginId: string, contributionId: string, kind: "workbench-item" | "side-panel", title: string) => void; initialPairingStep?: 0 | 1; singleSection?: boolean; returnFocus?: RefObject<HTMLElement | null>; initialSection?: Section; backLabel?: string; connection: HubConnection; preferences: Preferences; update: (next: Preferences) => void; close: () => void; forget: () => Promise<void>; manageNetwork?: OpenNetwork; manageConnections?: OpenNetwork }) {
+export function PreferencesPanel({ connection, preferences, update, close, forget, openWorkbenchFile, onOpenPluginContribution, returnFocus, initialSection = "general", backLabel, initialPairingStep, initialRevoke, singleSection = false }: { /** Opens the usual confirmation to revoke this device. */ initialRevoke?: string; openWorkbenchFile?: (file: WorkbenchFileTarget) => Promise<void>; onOpenPluginContribution?: (pluginId: string, contributionId: string, kind: "workbench-item" | "side-panel", title: string) => void; initialPairingStep?: 0 | 1; singleSection?: boolean; returnFocus?: RefObject<HTMLElement | null>; initialSection?: Section; backLabel?: string; connection: HubConnection; preferences: Preferences; update: (next: Preferences) => void; close: () => void; forget: () => Promise<void> }) {
   const activeLocale = useLocale(); const hostName = useContext(RuntimeHostContext), approved = useContext(AddDeviceContext)?.approved;
   const cloudAccount = useCloudAccountSurface();
   const state = useSyncExternalStore((notify) => connection.subscribe(notify), () => connection.state);
@@ -141,14 +139,18 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   const [section, setSection] = useState<Section>(startSection), [overview, setOverview] = useState(startSection === "general");
   const aboutBackRef = useRef<(() => boolean) | undefined>(undefined);
   const [aboutNav, setAboutNav] = useState<AboutNavigationState>({ inSubView: false });
-  const [connectionOpen, setConnectionOpen] = useState(false), [screenOpen, setScreenOpen] = useState(false);
+  // 「设备与网络」 mounts on its first visit and then stays, so a name being
+  // typed there survives a look at another category.
+  const networkPage = useContext(NetworkPageContext), networkSeen = useRef(false);
+  const [terminalStatus, setTerminalStatus] = useState<{ canManage: boolean }>();
+  const [networkView, setNetworkView] = useState<NetworkPageView>(), [networkState, setNetworkState] = useState({ dirty: false, busy: false });
+  const [networkRequest, setNetworkRequest] = useState<{ hostKey: string; serial: number }>();
   useSceneMotion(dialog, `${overview}:${section}`, phone, overview ? -1 : 1, overview ? ".settings-navigation" : ".settings-content");
   // A category opened directly (Devices from the phone home) is the first phone page:
   // its Back returns to where it was opened, not to categories never shown.
   const [direct, setDirect] = useState(startSection !== "general");
   const [confirmationKey, setConfirmationKey] = useState(0);
-  // `hosts`: the discard was requested by opening host management, which follows it.
-  const [confirmation, setConfirmation] = useState<{ kind: "discard"; next?: "hosts" | "navigate" } | { kind: "forget" } | { kind: "revoke"; device: Device }>();
+  const [confirmation, setConfirmation] = useState<{ kind: "discard"; next?: "navigate" } | { kind: "forget" } | { kind: "revoke"; device: Device }>();
   const pendingNavigation = useRef<(() => void) | undefined>(undefined);
   const [notificationDirty, setNotificationDirty] = useState(false), [notificationBusy, setNotificationBusy] = useState(false);
   const [backupDirty, setBackupDirty] = useState(false), [backupBusy, setBackupBusy] = useState(false);
@@ -161,7 +163,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   const [deviceDrafts, setDeviceDrafts] = useState<Record<string, boolean>>({});
   const deviceDirty = Object.values(deviceDrafts).some(Boolean);
   const deviceDraftChange = useCallback((id: string, value: boolean) => setDeviceDrafts(previous => previous[id] === value ? previous : { ...previous, [id]: value }), []);
-  const dirty = notificationDirty || deviceDirty || messageGrantsDirty || voiceDirty || backupDirty || engineDirty, settingsBusy = libraryBusy || notificationBusy || messageGrantsBusy || terminalBusy || voiceBusy || widgetBusy || backupBusy || engineBusy;
+  const dirty = notificationDirty || deviceDirty || messageGrantsDirty || voiceDirty || backupDirty || engineDirty || networkState.dirty, settingsBusy = libraryBusy || notificationBusy || messageGrantsBusy || terminalBusy || voiceBusy || widgetBusy || backupBusy || engineBusy || networkState.busy;
   const [scan, setScan] = useState(false);
   const [devices, setDevices] = useState<Device[]>([]), [code, setCode] = useState("");
   const [selectedDevice, setSelectedDevice] = useState<string>(), [discardDeviceDraft, setDiscardDeviceDraft] = useState(false);
@@ -187,14 +189,14 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
     ...(!phone ? [{ id: "shortcuts" as const, title: t("快捷键"), detail: t("桌面语音与常用操作快捷键"), icon: Keyboard }] : []),
     { id: "engines" as const, title: t("引擎程序"), detail: t("检测 CLI 与手动指定程序路径"), icon: Monitor },
     ...(quotaPage ? [{ id: "quota" as const, title: t("模型额度"), detail: t("原生剩余额度与重置时间"), icon: Gauge }] : []),
-    { id: "network" as const, title: t("网络与连接"), detail: t("连接线路、VPS 与主机组网"), icon: Globe },
+    { id: "network" as const, title: t("设备与网络"), detail: t("电脑、手机与它们的连接"), icon: Globe },
     ...(cloudAccount ? [{ id: "cloudAccount" as const, title: t("云账号与会员"), detail: t("登录方式与跨设备会员状态"), icon: ShieldCheck }] : []),
     { id: "workbench" as const, title: t("工作台文件"), detail: t("集中管理白板、笔记与设计"), icon: FolderOpen },
     { id: "plugins" as const, title: t("插件市场"), detail: t("探索、安装与管理隔离沙箱插件"), icon: Puzzle },
     { id: "backups" as const, title: t("数据与备份"), detail: t("自动备份、保留天数与空间占用"), icon: Database },
     { id: "voice" as const, title: t("语音转写"), detail: t("本地语音与通义长录音转写"), icon: AudioLines },
     { id: "notifications" as const, title: t("通知"), detail: t("此设备的提醒与勿扰时段"), icon: Bell },
-    { id: "devices" as const, title: t("设备与安全"), detail: t("查看设备、修改名称与撤销授权"), icon: ShieldCheck },
+    { id: "devices" as const, title: singleSection ? t("手机和其他设备") : t("安全"), detail: t("远程终端与应用锁"), icon: ShieldCheck },
     { id: "botMessages" as const, title: t("Bot 消息授权"), detail: t("管理本机与跨主机 Bot 的直接消息权限"), icon: Link },
     { id: "about" as const, title: t("关于"), detail: t("版本、协议与开源致谢"), icon: Info },
   ];
@@ -210,15 +212,23 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
     if (dirty) { pendingNavigation.current = navigate; setConfirmation({ kind: "discard", next: "navigate" }); }
     else { close(); navigate(); }
   };
-  const openHosts = (details = false) => {
-    if (settingsBusy || busy) return;
-    // This opens a child page; settings and unsaved drafts stay mounted.
-    if (manageNetwork) {
-      manageNetwork(guardNetworkNavigation, connection.identity.hubPublicKey, { details });
-      return;
-    }
-    if (dirty) { setConfirmation({ kind: "discard", next: "hosts" }); return; }
-    close(); void forget();
+  const current = connection.identity.deviceId;
+  // Only the host's native enrollment receipt links a device name. Neither
+  // being the current client nor claiming a desktop platform proves ownership.
+  const namedDevices = devices.map(device => device.nameSource === "host" && state.hostProfile ? { ...device, name: state.hostProfile.name } : device);
+  // Same-name devices are told apart by the end of their ID wherever they are named.
+  const nameCount = new Map<string, number>();
+  for (const device of namedDevices) nameCount.set(nameKey(deviceDisplayName(device)), (nameCount.get(nameKey(deviceDisplayName(device))) ?? 0) + 1);
+  const sameName = (device: Device) => (nameCount.get(nameKey(deviceDisplayName(device))) ?? 0) > 1;
+  const deviceLabel = (device: Device) => [deviceDisplayName(device), platformName(device.platform), ...(sameName(device) ? [`ID …${idTail(device.id)}`] : [])].join(" · ");
+  const currentDevice = namedDevices.find(device => device.id === current);
+  const otherDevices = namedDevices.filter(device => !device.revoked && device.id !== current);
+  const revokedDevices = namedDevices.filter(device => !!device.revoked && device.id !== current);
+  const detailDevice = namedDevices.find(device => device.id === selectedDevice);
+  const closeDevice = () => {
+    if (busyRef.current) return;
+    if (selectedDevice && deviceDrafts[selectedDevice]) setDiscardDeviceDraft(true);
+    else setSelectedDevice(undefined);
   };
   // Phones show one level at a time, titled in the header. The header button,
   // native Back and Escape all go up one level; only leaving settings asks
@@ -227,16 +237,21 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   const pageTitle = sections.find(({ id }) => id === section)?.title;
   const aboutActive = section === "about" && (!phone || !overview);
   const aboutSubActive = aboutActive && aboutNav.inSubView;
-  const headerBackLabel = phone && aboutSubActive && aboutNav.backLabel
+  // One device opens in place of the list, like one computer; only the pairing
+  // flow's own device page is still a dialog.
+  const deviceInPage = !!networkPage && !singleSection;
+  const networkSub = section !== "network" || phone && overview ? undefined : deviceInPage && detailDevice ? { title: deviceDisplayName(detailDevice), back: () => closeDevice() } : networkView;
+  const headerBackLabel = phone && networkSub ? t("返回设备与网络") : phone && aboutSubActive && aboutNav.backLabel
     ? aboutNav.backLabel
     : upToCategories ? t("返回设置分类") : backLabel ?? t("关闭设置");
-  const headerTitle = phone && aboutSubActive && aboutNav.title
+  const headerTitle = phone && networkSub ? networkSub.title : phone && aboutSubActive && aboutNav.title
     ? aboutNav.title
     : (page || backLabel && !overview ? pageTitle : t("设置"));
   const goBack = () => {
     if (settingsBusy || busy) return;
     if (section === "plugins" && (!phone || !overview) && pluginsBackRef.current?.()) return;
     if (aboutActive && aboutBackRef.current?.()) return;
+    if (networkSub) { networkSub.back(); return; }
     if (upToCategories) setOverview(true);
     else requestClose();
   };
@@ -258,7 +273,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
       (visible(preferred) ? preferred : replacement)?.focus({ preventScroll: true });
     };
   }, []);
-  useLayoutEffect(() => { if (content.current) content.current.scrollTop = 0; }, [section, overview]);
+  useLayoutEffect(() => { if (content.current) content.current.scrollTop = 0; }, [section, overview, networkSub?.title]);
   // Reads can finish out of order across retries, reconnects and acknowledged
   // writes. Only the latest read in the mounted connection may replace the list.
   const load = useCallback(async () => {
@@ -334,7 +349,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
     // Phone pages are titled in the header; returning to categories focuses the
     // row just left. Desktop pages are titled by their first h3 only: nested
     // sections (app lock, updates) keep their own h3.
-    const target = page ? heading.current : overview && phone ? dialog.current?.querySelector<HTMLElement>(`.settings-navigation [data-section="${section}"]`) : content.current?.querySelector<HTMLElement>(":scope > section:not([hidden]) > h3, :scope > section:not([hidden]) .engine-toolbar > h3, :scope > section:not([hidden]) .quota-toolbar > h3");
+    const target = page ? heading.current : overview && phone ? dialog.current?.querySelector<HTMLElement>(`.settings-navigation [data-section="${section}"]`) : content.current?.querySelector<HTMLElement>(":scope > section:not([hidden]) > h3, :scope > section:not([hidden]) .engine-toolbar > h3, :scope > section:not([hidden]) .quota-toolbar > h3, :scope > section:not([hidden]) .network-page-head > h3");
     if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); if (target.tagName === "BUTTON") target.removeAttribute("tabindex"); }
   }, [overview, section]);
   const feedbackNode = useRef<HTMLParagraphElement>(null);
@@ -364,7 +379,6 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
     const active = document.activeElement;
     if (active === document.body || active === dialog.current || active === addButton.current) { row.focus({ preventScroll: true }); row.scrollIntoView({ block: "nearest" }); }
   }, [wizard, devices, added]);
-  const current = connection.identity.deviceId;
   const localRoutes = connection.identity.routes.some((route) => loopback(route.url));
   const localHostIdentity = useDesktopLocalHost(connection.identity.hubPublicKey);
   const desktopLocalHost = localHostIdentity.localHost;
@@ -378,24 +392,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
     return () => { active = false; };
   }, [wizard, online, desktopLocalHost, connection]);
   const keyTail = connection.identity.hubPublicKey?.slice(-8);
-  // Only the host's native enrollment receipt links a device name. Neither
-  // being the current client nor claiming a desktop platform proves ownership.
-  const namedDevices = devices.map(device => device.nameSource === "host" && state.hostProfile ? { ...device, name: state.hostProfile.name } : device);
-  // Same-name devices are told apart by the end of their ID wherever they are named.
-  const nameCount = new Map<string, number>();
-  for (const device of namedDevices) nameCount.set(nameKey(deviceDisplayName(device)), (nameCount.get(nameKey(deviceDisplayName(device))) ?? 0) + 1);
-  const sameName = (device: Device) => (nameCount.get(nameKey(deviceDisplayName(device))) ?? 0) > 1;
-  const deviceLabel = (device: Device) => [deviceDisplayName(device), platformName(device.platform), ...(sameName(device) ? [`ID …${idTail(device.id)}`] : [])].join(" · ");
-  const currentDevice = namedDevices.find(device => device.id === current);
-  const otherDevices = namedDevices.filter(device => !device.revoked && device.id !== current);
-  const revokedDevices = namedDevices.filter(device => !!device.revoked && device.id !== current);
-  const detailDevice = namedDevices.find(device => device.id === selectedDevice);
   const originNote = detailDevice ? deviceOriginNote(state.network, connection.identity.hubPublicKey, detailDevice.id) : "";
-  const closeDevice = () => {
-    if (busyRef.current) return;
-    if (selectedDevice && deviceDrafts[selectedDevice]) setDiscardDeviceDraft(true);
-    else setSelectedDevice(undefined);
-  };
   const nameHintKey = (device: Device) => `tarobot.device-name-hint:${connection.identity.hubPublicKey}:${device.id}:${device.name}`;
   const nameHintDismissed = (device: Device) => {
     const key = nameHintKey(device);
@@ -404,12 +401,21 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   const deviceRow = (d: Device) => {
     const seen = timestamp(d.last_seen), justAdded = d.id === added, isCurrent = d.id === current;
     return <div className={`device-row${d.revoked ? " revoked" : ""}${justAdded ? " just-added" : ""}`} key={d.id} data-device-id={d.id} role="group" aria-label={deviceLabel(d)} tabIndex={justAdded ? -1 : undefined}>
-      <PlatformIcon platform={d.platform}/><div><strong className="device-display-name">{deviceDisplayName(d)}</strong>
-        <small>{platformName(d.platform)}{isCurrent && <span className="settings-device-tag">{d.revoked ? t("已撤销授权") : online ? t("现在已连接") : state.status === "connecting" ? t("正在连接…") : t("已断开连接")}</span>}{!!d.revoked && !isCurrent && <span className="settings-device-tag" data-tone="muted">{t("已撤销授权")}</span>}{justAdded && <span className="settings-device-tag" data-tone="new">{t("刚刚添加")}</span>}</small>
-        <small className="device-meta">{!isCurrent && (seen ? <time dateTime={new Date(seen).toISOString()} title={dateText(seen, locale)}>{t("上次连接 {0}", sinceText(seen, locale))}</time> : <span>{t("暂无连接记录")}</span>)}<span className="device-id">ID …{idTail(d.id)}</span></small>
-      </div><button type="button" className="secondary" disabled={busy} onClick={() => { setFeedback(undefined); setSelectedDevice(d.id); }}>{d.revoked ? t("查看记录") : t("管理")}</button>
+      <span className="network-member-icon"><PlatformIcon platform={d.platform}/></span>
+      <div><span className="network-member-title"><strong className="device-display-name">{deviceDisplayName(d)}</strong>{isCurrent && <span className="settings-device-tag">{t("此设备")}</span>}{justAdded && <span className="settings-device-tag" data-tone="new">{t("刚刚添加")}</span>}</span>
+        <small>{platformName(d.platform)}{sameName(d) && <span className="device-id">ID …{idTail(d.id)}</span>}</small></div>
+      <small className="device-meta" data-online={isCurrent && !d.revoked && online || undefined}>{d.revoked ? t("已撤销授权") : isCurrent ? online ? t("现在已连接") : state.status === "connecting" ? t("正在连接…") : t("已断开连接")
+        : seen ? <time dateTime={new Date(seen).toISOString()} title={t("上次连接 {0}", dateText(seen, locale))}>{sinceText(seen, locale)}</time> : t("暂无连接记录")}</small>
+      {/* One button covers the whole row; its name stays the action. */}
+      <button type="button" className="device-open" aria-label={d.revoked ? t("查看记录") : t("管理")} disabled={busy} onClick={() => { setFeedback(undefined); openedDevice.current = d.id; setSelectedDevice(d.id); }}><ChevronRight size={15} aria-hidden="true"/></button>
     </div>;
   };
+  // Back from one device, focus returns to its row.
+  const openedDevice = useRef("");
+  useLayoutEffect(() => {
+    if (!deviceInPage || selectedDevice || !openedDevice.current) return;
+    content.current?.querySelector<HTMLElement>(`[data-device-id="${openedDevice.current}"] .device-open`)?.focus({ preventScroll: true }); openedDevice.current = "";
+  }, [deviceInPage, selectedDevice]);
   const approving = pending?.operation.kind === "approve";
   const pairingSteps = [
     { title: t("让新手机或电脑扫描二维码"), short: t("新设备扫码"), device: t("新设备") },
@@ -475,19 +481,52 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
       <div><dt>{t("设备 ID")}</dt><dd><code>…{idTail(device.id)}</code></dd></div>
     </dl>;
   };
+  const balancingHosts = useLoadBalancingHosts().length > 1;
+  // A browser on a host without a terminal has nothing of its own to set here.
+  const securityEmpty = !!hostName && !Capacitor.isNativePlatform() && (!state.hostTerminalAvailable || terminalStatus?.canManage === false);
+  const listed = currentDevice ? [currentDevice, ...otherDevices] : otherDevices;
+  const devicesBlock = <section className="network-members device-list" aria-label={t("手机和其他设备")}>
+    {online && state.user && state.user.role !== "owner" && <p role="status" className="settings-note">{t("此设备没有管理权限，请用已授权的管理设备添加或确认新设备。")}</p>}
+    {!online && !detailDevice && <p role="status" className="settings-offline">{t("连接恢复后即可操作")}</p>}
+    {!wizard && section === (singleSection ? "devices" : "network") && online && <PendingPairings connection={connection} confirm={() => openWizard(1)}/>}
+    <header><h3>{t("手机和其他设备")}{!!listed.length && <span>{listed.length}</span>}</h3>{hostName && (singleSection || balancingHosts) && <small className="device-host-scope">{t("管理主机：{0}", hostName)}</small>}{!deviceInPage && <button type="button" className="icon-button network-refresh" disabled={!online || busy} aria-disabled={devicesLoading} aria-label={t("刷新设备列表")} title={t("刷新设备列表")} onClick={() => { if (!devicesLoading) void load(); }}><RefreshCw size={16} className={devicesLoading ? "spin" : undefined} aria-hidden="true"/></button>}</header>
+    {!devicesLoaded && !devicesReadError && state.user?.role === "owner" && <p role="status" className="settings-note muted">{online ? t("正在读取设备列表…") : t("连接恢复后可查看已授权设备。")}</p>}
+    {devicesReadError && state.user?.role === "owner" && !detailDevice && <p role="alert" className="settings-warning">{devicesLoaded ? t("设备列表未能刷新，已完成的操作仍然有效。") : t("暂时无法读取设备列表，请重试。")}</p>}
+    <div ref={deviceList}>
+      {!!listed.length && <div className="network-member-list settings-devices">{listed.map(deviceRow)}</div>}
+      {devicesLoaded && !otherDevices.length && <p className="settings-note muted">{t("暂无其他已授权设备。")}</p>}
+      {!!revokedDevices.length && <details className="device-revoked"><summary>{t("已撤销记录")} <span>{revokedDevices.length}</span></summary><p className="settings-note muted">{t("这些授权已失效，记录保留以供核对。")}</p><div className="network-member-list settings-devices">{revokedDevices.map(deviceRow)}</div></details>}
+    </div>
+    {!detailDevice && message("devices")}
+    {!wizard && message("pair")}
+  </section>;
+  const balancing = <LoadBalancingSettings value={preferences.loadBalancing} onChange={loadBalancing => update({ ...preferences, loadBalancing })} active={section === "network" && (!phone || !overview)}/>;
+  if (section === "network" && (!phone || !overview)) networkSeen.current = true;
+  const deviceDetail = detailDevice && <>
+      {!online && <p role="status" className="settings-offline">{t("连接恢复后即可操作")}</p>}
+      {devicesReadError && <p role="alert" className="settings-warning">{t("设备列表未能刷新，已完成的操作仍然有效。")}</p>}
+      <div className="device-detail-heading"><PlatformIcon platform={detailDevice.platform}/><div>{!deviceInPage && <strong>{deviceDisplayName(detailDevice)}</strong>}<p className="muted">{platformName(detailDevice.platform)}{detailDevice.id === current && ` · ${t("你正在使用")}`}</p></div></div>
+      {revokeFacts(detailDevice)}
+      {!!detailDevice.revoked ? <p className="settings-note muted">{t("已撤销授权")}</p> : <>
+        {detailDevice.nameSource === "host" ? <><p className="settings-note muted">{t("这台电脑运行当前主机，名称与主机保持一致，无需单独改名。")}</p>{deviceInPage && <button type="button" disabled={busy || settingsBusy} onClick={() => { closeDevice(); setNetworkRequest(old => ({ hostKey: connection.identity.hubPublicKey ?? "", serial: (old?.serial ?? 0) + 1 })); }}>{t("修改主机名称")}</button>}</> : <>
+        {ambiguousDeviceName(detailDevice.name) && !nameHintDismissed(detailDevice) && <div className="device-name-hint"><p>{t("这个旧名称在不同设备上容易混淆，建议改成你认得出的名字，例如 MacBook Pro 或 vivo 手机。")}</p><button type="button" onClick={() => { const key = nameHintKey(detailDevice); try { localStorage.setItem(key, "dismissed"); } catch {} setDismissedNames(old => ({ ...old, [key]: true })); }}>{t("不再提示")}</button></div>}
+        <DeviceName label={t("修改设备名称")} id={detailDevice.id} name={deviceDisplayName(detailDevice)} disabled={busy || !online} dirtyChange={deviceDraftChange} rename={async (deviceId, name) => {
+          const saved = await act({ area: "devices", operation: { kind: "rename" }, action: () => connection.http("/api/devices/rename", { method: "PATCH", signal: timeoutSignal(20_000), body: JSON.stringify({ deviceId, name }) }), success: () => t("设备名称已更新"), accepted: () => setDevices(previous => previous.map(device => device.id === deviceId ? { ...device, name } : device)), inlineError: true });
+          if (!saved) throw new Error(t("重命名失败"));
+        }}/><p className="settings-note muted">{t("此名称用于在当前主机的设备列表中辨认设备，不会修改主机名称。")}</p></>}
+        {detailDevice.id === current ? <p className="settings-note muted">{hostName ? t("这是当前使用的设备。要移除已保存的连接，请返回后点开那台电脑。") : t("这是当前使用的设备。如需断开，请到「安全」页底部操作。")}</p> : deviceInPage ? <section className="network-danger" aria-label={t("移除")}><h4>{t("移除")}</h4><div className="network-detail-card"><button type="button" className="network-danger-button" aria-label={pending?.operation.kind === "revoke" ? t("正在撤销…") : t("撤销授权")} disabled={busy || !online || !!deviceDrafts[detailDevice.id]} onClick={() => { if (!busyRef.current) setConfirmation({ kind: "revoke", device: detailDevice }); }}><span><strong>{pending?.operation.kind === "revoke" ? t("正在撤销…") : t("撤销授权")}</strong><small>{deviceRevokeScope(state.network, connection.identity.hubPublicKey, detailDevice.id)}</small></span><ChevronRight size={15} aria-hidden="true"/></button></div>{originNote && <p role="note" className="network-note">{originNote}</p>}<p className="network-note">{t("撤销设备访问不会让电脑退出组网，也不会删除 Bot。让电脑退出网络，请在「设备与网络」点开那台电脑。")}</p></section> : <div className="device-revoke-action">{originNote && <p role="note">{originNote}</p>}<p>{deviceRevokeScope(state.network, connection.identity.hubPublicKey, detailDevice.id)}</p><p className="muted">{t("撤销设备访问不会让电脑退出组网，也不会删除 Bot。让电脑退出网络，请在「设备与网络」点开那台电脑。")}</p><button type="button" className="text-danger" disabled={busy || !online || !!deviceDrafts[detailDevice.id]} onClick={() => { if (!busyRef.current) setConfirmation({ kind: "revoke", device: detailDevice }); }}>{pending?.operation.kind === "revoke" ? t("正在撤销…") : t("撤销授权")}</button></div>}
+      </>}
+      {message("devices")}
+  </>;
   return <>{initialPairingStep === undefined && <dialog ref={dialog} className={`preferences-dialog ${desktopPage ? "desktop-preferences" : "is-movable"} ${overview ? "settings-overview" : "settings-detail"}${singleSection ? " preferences-single-section" : ""}`} aria-label={backLabel && !overview ? pageTitle : t("设置")} onClose={(event) => {
     if (event.target !== event.currentTarget || intentionalClose.current || event.currentTarget.open) return;
-    // A repeated Escape can close a dialog without firing cancel; unwind sub-views first.
-    if (aboutActive && aboutBackRef.current?.()) {
-      event.currentTarget.showModal();
-      return;
-    }
-    if (dirty || settingsBusy || busy) {
-      event.currentTarget.showModal();
-      if (dirty && !settingsBusy && !busy) { setConfirmationKey((value) => value + 1); setConfirmation({ kind: "discard" }); }
-    } else close();
+    // The browser closes a dialog on a repeated Escape, whatever cancel says.
+    // Open it again and go up one level, like any other Escape.
+    event.currentTarget.showModal(); setConfirmationKey((value) => value + 1);
+    if (scan) setScan(false); else goBack();
   }} onCancel={(event) => {
-    if (event.target !== event.currentTarget) return;
+    // One that cannot be prevented is followed by close, which handles it.
+    if (event.target !== event.currentTarget || !event.nativeEvent.cancelable) return;
     event.preventDefault(); if (scan) setScan(false); else goBack();
   }}>
     {desktopPage && <div className="settings-titlebar" aria-hidden="true" data-tauri-drag-region=""/>}
@@ -500,38 +539,21 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
     </header>
     <div className="preferences-body">
       {!singleSection && <nav className="settings-navigation" aria-label={t("设置分类")}>
-        {sections.map(({ id, title, detail, icon: Icon }) => <button key={id} type="button" data-section={id} disabled={busy || settingsBusy} aria-current={!phone && section === id ? "page" : undefined} onClick={() => select(id)}><Icon size={20}/><span><strong>{title}</strong><small>{detail}</small></span>{((id === "notifications" && notificationDirty) || (id === "devices" && deviceDirty) || (id === "botMessages" && messageGrantsDirty) || (id === "voice" && voiceDirty) || (id === "backups" && backupDirty) || (id === "engines" && engineDirty)) && <span role="img" className="settings-unsaved-dot" aria-label={t("有未保存的修改")}/>}<ChevronRight className="settings-chevron" size={17}/></button>)}
+        {sections.map(({ id, title, detail, icon: Icon }) => <button key={id} type="button" data-section={id} disabled={busy || settingsBusy} aria-current={!phone && section === id ? "page" : undefined} onClick={() => select(id)}><Icon size={20}/><span><strong>{title}</strong><small>{detail}</small></span>{((id === "notifications" && notificationDirty) || (id === "network" && (deviceDirty || networkState.dirty)) || (id === "botMessages" && messageGrantsDirty) || (id === "voice" && voiceDirty) || (id === "backups" && backupDirty) || (id === "engines" && engineDirty)) && <span role="img" className="settings-unsaved-dot" aria-label={t("有未保存的修改")}/>}<ChevronRight className="settings-chevron" size={17}/></button>)}
       </nav>}
       <div ref={content} className="settings-content">
         {cloudAccount && section === "cloudAccount" && (!phone || !overview) && <section aria-label={t("云账号与会员")}>
           {!phone && <h3>{t("云账号与会员")}</h3>}
           <CloudMembershipSettings surface={cloudAccount}/>
         </section>}
-        <section hidden={section !== "network"} aria-label={t("网络与连接")} className="network-settings">
-          <h3>{t("网络与连接")}</h3>
-          <p className="settings-lede">{t("添加手机或电脑，管理设备所属网络，或查看当前连接状态。")}</p>
-          <div className="network-settings-current">
-            <span className="network-settings-host-icon"><Monitor size={20} aria-hidden="true"/></span>
-            <div><small>{t("当前主机")}</small><strong>{hostName || state.hostProfile?.name || t("当前连接的主机")}</strong></div>
-            <span className="network-settings-status" data-online={online}><i aria-hidden="true"/>{online ? t("已连接") : state.status === "connecting" ? t("连接中…") : t("离线")}</span>
-          </div>
-          <div className="network-settings-options">
-            <button type="button" className="network-settings-option" disabled={busy || !online || state.user?.role !== "owner"} onClick={() => openWizard()}><QrCode size={20}/><span><strong>{t("添加设备")}</strong><small>{t("手机、平板或电脑 · 显示连接二维码")}</small></span><ChevronRight size={17}/></button>
-            <button type="button" className="network-settings-option" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setConnectionOpen(true); }}>
-              <Link size={20} aria-hidden="true"/><span><strong>{t("连接状态与线路")}</strong><small>{desktopLocalHost ? t("本机的局域网、Tailscale 和 VPS 中转") : t("此设备访问当前主机的直连和 VPS 中转")}</small></span><ChevronRight size={17} aria-hidden="true"/>
-            </button>
-            {hasScreenViewer() && <button type="button" className="network-settings-option" data-settings-entry="screen" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setScreenOpen(true); }}>
-              <MonitorCog size={20} aria-hidden="true"/><span><strong>{t("屏幕控制设置")}</strong><small>{t("允许远程屏幕、设备授权和查看屏幕")}</small></span><ChevronRight size={17} aria-hidden="true"/>
-            </button>}
-            {manageNetwork && <button type="button" className="network-settings-option" onClick={event => { event.currentTarget.focus({ preventScroll: true }); openHosts(); }}>
-              <Globe size={20} aria-hidden="true"/><span><strong>{t("设备与网络")}</strong><small>{t("添加手机或电脑、管理设备与主机组网")}</small></span><ChevronRight size={17} aria-hidden="true"/>
-            </button>}
-            <button type="button" className="network-settings-option" onClick={event => { event.currentTarget.focus({ preventScroll: true }); manageConnections?.(guardNetworkNavigation); }} disabled={!manageConnections}>
-              <Monitor size={20} aria-hidden="true"/><span><strong>{t("此设备的连接")}</strong><small>{t("查看已保存的主机、改名或移除本地连接")}</small></span><ChevronRight size={17} aria-hidden="true"/>
-            </button>
-          </div>
-          <details className="network-settings-help"><summary>{t("第一次连接，应该从哪里开始？")}</summary><p>{t("新手机或电脑：点击「添加设备」展示二维码，让新设备扫码，再输入新设备上的 8 位配对码确认。")}</p><p>{t("外出时需要访问主机：到「连接状态与线路」配置可用的 VPS 中转或 Tailscale。填写地址不会自动部署服务器和隧道。")}</p></details>
-          <LoadBalancingSettings value={preferences.loadBalancing} onChange={loadBalancing => update({ ...preferences, loadBalancing })} active={section === "network" && (!phone || !overview)}/>
+        <section hidden={section !== "network"} aria-label={t("设备与网络")} className="network-settings">
+          {networkSeen.current && (networkPage ? networkPage({
+            hostKey: connection.identity.hubPublicKey, phone, covered: !!detailDevice, request: networkRequest, addButton,
+            addDevice: (hostKey, mode) => { if (hostKey !== connection.identity.hubPublicKey) return false; openWizard(mode === "approve" ? 1 : 0); return true; },
+            devices: devicesBlock, balancing: balancingHosts ? { on: !!preferences.loadBalancing?.enabled, content: balancing } : undefined,
+            leave: guardNetworkNavigation, refreshing: devicesLoading, refresh: () => void load(), viewChange: setNetworkView, stateChange: setNetworkState,
+          }) : <><h3>{t("设备与网络")}</h3>{devicesBlock}</>)}
+          {deviceInPage && detailDevice && <NetworkSubpage phone={phone} title={deviceDisplayName(detailDevice)} busy={busy} back={closeDevice} className="device-detail">{deviceDetail}</NetworkSubpage>}
         </section>
         <section hidden={section !== "engines"} aria-label={t("引擎程序")}>{!desktopPage && <h3>{t("引擎程序")}</h3>}<EngineSettings allowBackgroundReads overview={desktopPage} key={connection.identity.hubPublicKey} connection={connection} active={section === "engines" && (!phone || !overview)} onDirty={setEngineDirty} onBusy={setEngineBusy}/></section>
         {!phone && <section hidden={section !== "shortcuts"} aria-label={t("快捷键")}><h3>{t("快捷键")}</h3><KeyboardShortcutsSettings active={section === "shortcuts" && !overview}/></section>}
@@ -664,33 +686,21 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
           <DesktopPreferences/><DesktopUpdates visible={section === "general" && (!phone || !overview)}/><AndroidUpdates/>
         </section>
         <section hidden={section !== "notifications"} aria-label={t("通知")}><NotificationSettings connection={connection} dirtyChange={setNotificationDirty} busyChange={setNotificationBusy}/></section>
-        <section hidden={section !== "devices"} aria-label={t("设备与安全")}>
-          <h3>{t("设备与安全")}</h3>
-          <p className="device-host-scope">{hostName ? t("管理主机：{0}", hostName) : t("管理当前连接主机的设备")}</p><p className="settings-lede">{t("查看和管理获准访问此主机的设备。主机的组网关系在「设备与网络」中管理。")}</p>
-          {online && state.user && state.user.role !== "owner" && <p role="status" className="settings-note">{t("此设备没有管理权限，请用已授权的管理设备添加或确认新设备。")}</p>}
-          {!online && !detailDevice && <p role="status" className="settings-offline">{t("连接恢复后即可操作")}</p>}
-          {!wizard && section === "devices" && online && <PendingPairings connection={connection} confirm={() => openWizard(1)}/>}
-          <div className="device-approval-actions"><button ref={addButton} type="button" className="primary" disabled={busy || !online || state.user?.role !== "owner"} onClick={() => openWizard()}><QrCode size={18}/>{t("添加设备")}</button><button type="button" className="secondary" disabled={busy || !online || state.user?.role !== "owner"} onClick={() => openWizard(1)}><ShieldCheck size={16}/>{t("输入配对码确认")}</button></div>
-          <div className="settings-device-heading"><SettingsGroupHeading>{t("访问设备")}</SettingsGroupHeading><button type="button" className="secondary" disabled={!online || busy} aria-disabled={devicesLoading} onClick={() => { if (!devicesLoading) void load(); }}>{devicesLoading ? t("正在刷新…") : t("刷新设备列表")}</button></div>
-          {!devicesLoaded && !devicesReadError && state.user?.role === "owner" && <p role="status" className="settings-note muted">{online ? t("正在读取设备列表…") : t("连接恢复后可查看已授权设备。")}</p>}
-          {devicesReadError && state.user?.role === "owner" && !detailDevice && <p role="alert" className="settings-warning">{devicesLoaded ? t("设备列表未能刷新，已完成的操作仍然有效。") : t("暂时无法读取设备列表，请重试。")}</p>}
-          <div ref={deviceList}>
-            {currentDevice && <section className="device-section" aria-label={t("你正在使用")}><SettingsGroupHeading>{t("你正在使用")}</SettingsGroupHeading><div className="settings-group settings-devices">{deviceRow(currentDevice)}</div></section>}
-            <section className="device-section" aria-label={t("其他可访问设备")}><SettingsGroupHeading>{t("其他可访问设备")} <span className="muted">{otherDevices.length}</span></SettingsGroupHeading>
-              {otherDevices.length ? <div className="settings-group settings-devices">{otherDevices.map(deviceRow)}</div> : devicesLoaded && <p className="settings-note muted">{t("暂无其他已授权设备。")}</p>}
-            </section>
-            <p className="settings-note muted">{t("分不清是哪台？在那台设备上打开此页，「你正在使用」就是它。其他设备的上次连接时间不代表当前在线。")}</p>
-            {!!revokedDevices.length && <details className="device-revoked"><summary>{t("已撤销记录")} <span>{revokedDevices.length}</span></summary><p className="settings-note muted">{t("这些授权已失效，记录保留以供核对。")}</p><div className="settings-group settings-devices">{revokedDevices.map(deviceRow)}</div></details>}
-          </div>
-          {!detailDevice && message("devices")}
-          {!wizard && message("pair")}
+        <section hidden={section !== "devices"} aria-label={singleSection ? t("手机和其他设备") : t("安全")}>
+          {singleSection ? <>
+            <div className="device-approval-actions"><button ref={addButton} type="button" className="primary" disabled={busy || !online || state.user?.role !== "owner"} onClick={() => openWizard()}><QrCode size={18}/>{t("添加设备")}</button><button type="button" className="secondary" disabled={busy || !online || state.user?.role !== "owner"} onClick={() => openWizard(1)}><ShieldCheck size={16}/>{t("输入配对码确认")}</button></div>
+            {devicesBlock}
+          </> : <>
+          <h3>{t("安全")}</h3>
           <HostTerminalSettings
             connection={connection}
             active={section === "devices"}
             refreshKey={devices.map((device) => `${device.id}:${device.revoked}:${device.name}`).join("|")}
             busyChange={setTerminalBusy}
+            onChanged={setTerminalStatus}
           />
           <MobileLockSettings/>
+          {securityEmpty && <p className="settings-note muted">{t("当前设备和主机没有可调整的安全设置。应用锁可在手机 App 中开启。")}</p>}
           {!hostName && <div className="settings-danger">
             <h4>{t("危险操作")}</h4>
             <div className="settings-danger-row">
@@ -699,35 +709,20 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
             </div>
             {message("danger")}
           </div>}
+          </>}
         </section>
       </div>
     </div>
-    {screenOpen && <ScreenControlPanel connection={connection} close={() => setScreenOpen(false)} backLabel={t("返回网络与连接")}/>}
-    {connectionOpen && <ConnectionPanel connection={connection} close={() => setConnectionOpen(false)} backLabel={t("返回网络与连接")}/>}
-    {detailDevice && <CreationDialog mobilePage title={t("管理设备")} close={closeDevice} closeLabel={t("返回设备列表")} busy={busy} back={phone} showHost={false} className="device-detail">
-      {!online && <p role="status" className="settings-offline">{t("连接恢复后即可操作")}</p>}
-      {devicesReadError && <p role="alert" className="settings-warning">{t("设备列表未能刷新，已完成的操作仍然有效。")}</p>}
-      <div className="device-detail-heading"><PlatformIcon platform={detailDevice.platform}/><div><strong>{deviceDisplayName(detailDevice)}</strong><p className="muted">{platformName(detailDevice.platform)}{detailDevice.id === current && ` · ${t("你正在使用")}`}</p></div></div>
-      {revokeFacts(detailDevice)}
-      {!!detailDevice.revoked ? <p className="settings-note muted">{t("已撤销授权")}</p> : <>
-        {detailDevice.nameSource === "host" ? <><p className="settings-note muted">{t("这台电脑运行当前主机，名称与主机保持一致，无需单独改名。")}</p>{!singleSection && <button type="button" disabled={busy || settingsBusy} onClick={() => openHosts(true)}>{t("修改主机名称")}</button>}</> : <>
-        <p className="settings-note muted">{t("此名称用于在当前主机的设备列表中辨认设备，不会修改主机名称。")}</p>
-        {ambiguousDeviceName(detailDevice.name) && !nameHintDismissed(detailDevice) && <div className="device-name-hint"><p>{t("这个旧名称在不同设备上容易混淆，建议改成你认得出的名字，例如 MacBook Pro 或 vivo 手机。")}</p><button type="button" onClick={() => { const key = nameHintKey(detailDevice); try { localStorage.setItem(key, "dismissed"); } catch {} setDismissedNames(old => ({ ...old, [key]: true })); }}>{t("不再提示")}</button></div>}
-        <DeviceName label={t("修改设备名称")} id={detailDevice.id} name={deviceDisplayName(detailDevice)} disabled={busy || !online} dirtyChange={deviceDraftChange} rename={async (deviceId, name) => {
-          const saved = await act({ area: "devices", operation: { kind: "rename" }, action: () => connection.http("/api/devices/rename", { method: "PATCH", signal: timeoutSignal(20_000), body: JSON.stringify({ deviceId, name }) }), success: () => t("设备名称已更新"), accepted: () => setDevices(previous => previous.map(device => device.id === deviceId ? { ...device, name } : device)), inlineError: true });
-          if (!saved) throw new Error(t("重命名失败"));
-        }}/></>}
-        {detailDevice.id === current ? <p className="settings-note muted">{hostName ? t("这是当前使用的设备。移除已保存的连接，请到「网络与连接 → 此设备的连接」操作。") : t("这是当前使用的设备。如需断开，请返回设备列表底部操作。")}</p> : <div className="device-revoke-action">{originNote && <p role="note">{originNote}</p>}<p>{deviceRevokeScope(state.network, connection.identity.hubPublicKey, detailDevice.id)}</p><p className="muted">{t("撤销设备访问不会让电脑退出组网，也不会删除 Bot。主机退出网络请到「设备与网络」操作。")}</p><button type="button" className="text-danger" disabled={busy || !online || !!deviceDrafts[detailDevice.id]} onClick={() => { if (!busyRef.current) setConfirmation({ kind: "revoke", device: detailDevice }); }}>{pending?.operation.kind === "revoke" ? t("正在撤销…") : t("撤销授权")}</button></div>}
-      </>}
-      {message("devices")}
+    {!deviceInPage && detailDevice && <CreationDialog mobilePage title={t("管理设备")} close={closeDevice} closeLabel={t("返回设备列表")} busy={busy} back={phone} showHost={false} className="device-detail">
+      {deviceDetail}
     </CreationDialog>}
     {discardDeviceDraft && <CreationDialog title={t("放弃设备名称修改？")} close={() => setDiscardDeviceDraft(false)} showHost={false} closeLabel={t("关闭确认")}><p>{t("设备名称尚未保存，返回列表会放弃这次修改。")}</p><div className="quick-actions"><button onClick={() => setDiscardDeviceDraft(false)}>{t("继续编辑")}</button><button onClick={() => { setDiscardDeviceDraft(false); setSelectedDevice(undefined); }}>{t("放弃修改")}</button></div></CreationDialog>}
     {confirmation && <CreationDialog key={confirmationKey} title={confirmation.kind === "discard" ? t("放弃未保存的修改？") : confirmation.kind === "revoke" ? t("撤销设备授权？") : t("断开并重新配对？")} close={() => setConfirmation(undefined)} closeLabel={t("关闭确认")}>
-      {confirmation.kind === "revoke" && <><p><strong>{deviceLabel(confirmation.device)}</strong></p>{revokeFacts(confirmation.device)}<p>{deviceRevokeScope(state.network, connection.identity.hubPublicKey, confirmation.device.id)}</p><p className="muted">{t("撤销设备访问不会让电脑退出组网，也不会删除 Bot。主机退出网络请到「设备与网络」操作。")}</p></>}
-      <p className="muted">{confirmation.kind === "discard" ? confirmation.next === "hosts" ? t("设置修改尚未保存。放弃这些修改并打开主机管理？") : confirmation.next === "navigate" ? t("设置修改尚未保存。放弃这些修改并继续？") : t("设置修改尚未保存。放弃这些修改并关闭设置？") : confirmation.kind === "revoke" ? t("该设备上已缓存的历史消息和完整文件会保留。不确定是哪台设备时，请先取消并到那台设备上核对。") : t("将清除此设备上的缓存、草稿和未发送消息，并回到配对页。主机上的历史消息会保留，此设备的授权不会自动撤销。")}</p>
-      <div className="quick-actions"><button onClick={() => { setConfirmation(undefined); if (confirmation.kind === "discard") { if (notificationDirty) select("notifications"); else if (deviceDirty) select("devices"); else if (messageGrantsDirty) select("botMessages"); else if (voiceDirty) select("voice"); else if (backupDirty) select("backups"); else if (engineDirty) select("engines"); } }}>{confirmation.kind === "discard" ? t("继续编辑") : t("取消")}</button><button className="text-danger" disabled={busy || (confirmation.kind === "revoke" && !online)} onClick={() => {
+      {confirmation.kind === "revoke" && <><p><strong>{deviceLabel(confirmation.device)}</strong></p>{revokeFacts(confirmation.device)}<p>{deviceRevokeScope(state.network, connection.identity.hubPublicKey, confirmation.device.id)}</p><p className="muted">{t("撤销设备访问不会让电脑退出组网，也不会删除 Bot。让电脑退出网络，请在「设备与网络」点开那台电脑。")}</p></>}
+      <p className="muted">{confirmation.kind === "discard" ? confirmation.next === "navigate" ? t("设置修改尚未保存。放弃这些修改并继续？") : t("设置修改尚未保存。放弃这些修改并关闭设置？") : confirmation.kind === "revoke" ? t("该设备上已缓存的历史消息和完整文件会保留。不确定是哪台设备时，请先取消并到那台设备上核对。") : t("将清除此设备上的缓存、草稿和未发送消息，并回到配对页。主机上的历史消息会保留，此设备的授权不会自动撤销。")}</p>
+      <div className="quick-actions"><button onClick={() => { setConfirmation(undefined); if (confirmation.kind === "discard") { if (notificationDirty) select("notifications"); else if (deviceDirty || networkState.dirty) select("network"); else if (messageGrantsDirty) select("botMessages"); else if (voiceDirty) select("voice"); else if (backupDirty) select("backups"); else if (engineDirty) select("engines"); } }}>{confirmation.kind === "discard" ? t("继续编辑") : t("取消")}</button><button className="text-danger" disabled={busy || (confirmation.kind === "revoke" && !online)} onClick={() => {
         const action = confirmation; setConfirmation(undefined);
-        if (action.kind === "discard") { close(); if (action.next === "hosts") void forget(); else if (action.next === "navigate") { const navigate = pendingNavigation.current; pendingNavigation.current = undefined; navigate?.(); } }
+        if (action.kind === "discard") { close(); if (action.next === "navigate") { const navigate = pendingNavigation.current; pendingNavigation.current = undefined; navigate?.(); } }
         else if (action.kind === "revoke") {
           const target = action.device, label = deviceLabel(target);
           void act({ area: "devices", operation: { kind: "revoke", id: target.id, label }, action: () => connection.http("/api/devices/revoke", { method: "POST", signal: timeoutSignal(20_000), body: JSON.stringify({ deviceId: target.id }) }), success: () => t("已撤销「{0}」的授权", label), accepted: () => setDevices(previous => previous.map(device => device.id === target.id ? { ...device, revoked: 1 } : device)) });

@@ -1,3 +1,4 @@
+import { openSettings } from "./fixtures/settings.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -58,7 +59,7 @@ test("phone confirmation shortcut skips sharing and wrong-host approval QR stays
     await page.goto(hub.url); await preparePairing(page, hub); await page.getByRole("button", { name: "配对此设备", exact: true }).click();
     await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
     await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden", timeout: 20000 }); await waitForClientOnline(page); await page.setViewportSize({ width: 320, height: 740 });
-    await openWorkspacePage(page, "设备与安全 设备名称与访问授权");
+    await openSettings(page, "devices");
     await page.getByRole("button", { name: "输入配对码确认", exact: true }).click();
     await expect(page.getByRole("heading", { name: "输入新设备上的 8 位配对码", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "扫描新设备配对码", exact: true }).click();

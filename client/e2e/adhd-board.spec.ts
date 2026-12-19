@@ -16,7 +16,7 @@ import { hashSecret } from "../../src/hub/auth.js";
 import { attachGateway } from "../../src/gateway/service.js";
 import { createCoreServiceRuntime } from "../../src/core/runtime.js";
 import type { CoreBridgeLike } from "../../src/core/types.js";
-import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { clickAppAction, openComputer } from "./fixtures/desktop-actions.js";
 import { settleReadingLayout } from "./fixtures/reading-position.js";
 import { selectConversation } from "./fixtures/mobile.js";
 // Keep route-controlled upload tests independent of service-worker fetch ownership.
@@ -860,16 +860,13 @@ test("ADHD keeps workspace tools and the last composer reachable without outer s
     await expect(footer.getByRole("button", { name: "设置", exact: true })).toBeInViewport();
     await footer.getByRole("button", { name: "设置", exact: true }).click();
     await expect(page.getByRole("navigation", { name: "设置分类", exact: true })).toBeVisible();
-    await page.getByRole("navigation", { name: "设置分类", exact: true }).getByRole("button", { name: /^网络与连接/ }).click();
-    const networkSettings = page.getByRole("region", { name: "网络与连接", exact: true });
-    await networkSettings.getByRole("button", { name: /^连接状态与线路/ }).click();
+    await page.getByRole("navigation", { name: "设置分类", exact: true }).getByRole("button", { name: /^设备与网络/ }).click();
+    await openComputer(page);
+    const routes = page.locator(".network-detail").getByRole("button", { name: /^连接状态与线路/ }); await routes.click();
     await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toContainText("Mac mini");
-    await page.keyboard.press("Escape");
-    await expect(networkSettings.getByRole("button", { name: /^连接状态与线路/ })).toBeFocused();
-    await networkSettings.getByRole("button", { name: /^设备与网络/ }).click();
-    await expect(page.getByRole("dialog", { name: "设备与网络", exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(networkSettings.getByRole("button", { name: /^设备与网络/ })).toBeFocused();
+    // Each level goes back to the row that opened it.
+    await page.keyboard.press("Escape"); await expect(routes).toBeFocused();
+    await page.keyboard.press("Escape"); await expect(page.locator(".network-page .network-member[data-host-key]")).toBeFocused();
     await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(footer.getByRole("button", { name: "设置", exact: true })).toBeFocused();
     // Every host tool remains available even before selecting a conversation.
@@ -894,15 +891,9 @@ test("ADHD keeps workspace tools and the last composer reachable without outer s
       await expect(page.locator(".adhd-shell")).toBeVisible();
     }
     await clickAppAction(page, "设备与网络");
-    await page.getByRole("button", { name: "此设备的连接", exact: true }).click();
-    await page.getByRole("button", { name: "设置连接", exact: true }).click();
+    await openComputer(page); await routes.click();
     await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: "此设备的连接", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "设置连接", exact: true })).toBeFocused();
-    await page.getByRole("button", { name: "关闭连接管理", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "设备与网络", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
+    await page.keyboard.press("Escape"); await expect(routes).toBeFocused();
     await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(page.locator(".adhd-shell")).toBeVisible();
     for (const chat of chats) await page.getByRole("checkbox", { name: `加入面板：Mac mini · ${chat.title}`, exact: true }).check();

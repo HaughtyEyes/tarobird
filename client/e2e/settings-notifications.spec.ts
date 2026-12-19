@@ -1,3 +1,4 @@
+import { openComputer } from "./fixtures/desktop-actions.js";
 import { openQuietHours } from "./fixtures/settings.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { waitForClientOnline } from "./fixtures/mobile.js";
@@ -63,14 +64,12 @@ for (const phone of [false, true]) test(`quiet-hours drafts require an explicit 
     
     await expect(page.getByLabel("勿扰开始", { exact: true })).toHaveValue("22:00");
     if (phone) await page.getByRole("button", { name: "返回设置分类", exact: true }).click();
-    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^网络与连接/ }).click();
-    await page.getByRole("dialog", { name: "设置", exact: true }).getByRole("button", { name: /^设备与网络/ }).click();
+    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^设备与网络/ }).click();
+    await openComputer(page); await page.getByRole("button", { name: "返回设备与网络", exact: true }).filter({ visible: true }).click();
     // Viewing the network is safe: the dirty notification draft stays mounted.
     await expect(confirm).toHaveCount(0);
-    await page.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: "关闭设备与网络", exact: true }).click();
-    await page.getByRole("dialog", { name: "设置", exact: true }).getByRole("button", { name: /^设备与网络/ }).click();
     // Starting a new pairing leaves settings, so it must not discard that draft.
-    await page.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: /^此设备连接另一台主机/ }).click();
+    await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
     await expect(confirm).toBeVisible();
     await confirm.getByRole("button", { name: "继续编辑", exact: true }).click();
     await expect(page.getByLabel("勿扰开始", { exact: true })).toHaveValue("22:00");

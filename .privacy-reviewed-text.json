@@ -2612,6 +2612,18 @@
           "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
         }
       ]
+    },
+    {
+      "path": "client/e2e/host-name-sync.spec.ts",
+      "sha256": "7f3e06cd549111331bf246a37c2d66b3b3a3ed64f5157c6e719b0a9ec4579862",
+      "reviewer": "claude",
+      "note": "Same synthetic host name as in the reviewed version before; only the way to the settings page changed.",
+      "findings": [
+        {
+          "kind": "device-or-tailnet-name",
+          "fingerprint": "2079695da6202179f4c90ced8312f47074a69c2b318f9a97f6f7039f6478d8bf"
+        }
+      ]
     }
   ]
 }

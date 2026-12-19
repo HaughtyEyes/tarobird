@@ -146,7 +146,7 @@ test("Wake on Send configures HTTPS URL + token, wakes only on offline Send (60s
       f.wakeCalls.length = 0;
       f.nextWakeResult = { ok: false, kind: "http", status: 403 };
     });
-    await dialog.getByRole("button", { name: "返回网络与连接", exact: true }).click();
+    await dialog.getByRole("button", { name: "返回主机详情", exact: true }).click();
     await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(dialog).toBeHidden();
 

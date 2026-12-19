@@ -12,7 +12,7 @@ import { deviceProof, hashSecret, type AuthSession } from '../../src/hub/auth.js
 import { deviceActionProofText } from '../../src/client-protocol/device-actions.js';
 import { networkCanonical, networkCommandSchema, type NetworkCommandInput, type SignedNetworkPeerRequest } from '../../src/client-protocol/private-network.js';
 import { createServer } from './fixtures/vite.js';
-import { clickAppAction } from './fixtures/desktop-actions.js';
+import { clickAppAction, openComputer } from './fixtures/desktop-actions.js';
 import { openMobileHome, showDisconnectedBots } from './fixtures/mobile.js';
 
 test.use({serviceWorkers:'block', ignoreHTTPSErrors:true});
@@ -392,14 +392,13 @@ test('a phone first paired to C keeps A/B and its drafts after C leaves, then ex
     const residentBots = await c.store.bots('owner'), residentHistory = (await c.store.snapshot('owner', 'same_chat')).messages;
 
     await clickAppAction(page, '设备与网络');
-    const overview = page.getByRole('dialog', { name: '设备与网络', exact: true });
     await page.screenshot({ path: info.outputPath('desktop-network-overview.png'), animations: 'disabled' });
-    await overview.locator('.network-member').filter({ hasText: '主机 C' }).click();
-    await page.getByRole('dialog', { name: '主机 C', exact: true }).getByRole('button', { name: '退出网络', exact: true }).click();
+    await openComputer(page, '主机 C');
+    await page.locator('.network-detail').getByRole('button', { name: '退出网络', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '让「主机 C」退出网络？', exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath('desktop-network-leave-confirmation.png'), animations: 'disabled' });
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
-    await overview.getByRole('button', { name: '关闭设备与网络', exact: true }).click();
+    await expect(page.locator('.network-page .network-member[data-host-key]').filter({ hasText: '主机 C' })).toBeFocused();
 
     // This actor is the trusted local desktop controller, not the phone whose
     // original pairing happened to be made on C.
@@ -462,9 +461,7 @@ test('a phone first paired to C keeps A/B and its drafts after C leaves, then ex
     await page.setViewportSize({ width: 1360, height: 900 });
     await setListOption(page, '显示未连接 Bot', false);
     await clickAppAction(page, '设备与网络');
-    await page.getByRole('dialog', { name: '设备与网络', exact: true }).getByRole('button', { name: '此设备的连接', exact: true }).click();
-    const manager = page.getByRole('dialog', { name: '此设备的连接', exact: true });
-    await manager.locator('.host-manager-row').filter({ has: page.getByText('主机 C', {exact:true}) }).getByRole('button', { name: '查看历史记录', exact: true }).click();
+    await openComputer(page, '主机 C'); await page.locator('.network-detail').getByRole('button', { name: '查看历史记录', exact: true }).click();
     await expect(visible(page).getByText('这是已停用连接的本机历史。历史和草稿保留。', { exact: true })).toBeVisible();
     await expect(visible(page).locator('.message-blocks')).toContainText('来自主机 C');
     await expect(visible(page).getByRole('textbox', { name: '消息', exact: true })).toHaveValue('主机 C 退出前的未发送草稿');
@@ -493,14 +490,13 @@ test('a phone first paired to C keeps A/B and its drafts after C leaves, then ex
     await choose('主机 B');
     await expect(visible(page).getByRole('region', { name: '主机：主机 C', exact: true })).toHaveCount(0);
     await clickAppAction(page, '设备与网络');
-    await page.getByRole('dialog', { name: '设备与网络', exact: true }).getByRole('button', { name: '此设备的连接', exact: true }).click();
-    await manager.locator('.host-manager-row').filter({ has: page.getByText('主机 C', {exact:true}) }).getByRole('button', { name: '从此设备移除', exact: true }).click();
+    await openComputer(page, '主机 C'); await page.locator('.network-detail').getByRole('button', { name: '从此设备移除', exact: true }).click();
     const removal = page.getByRole('dialog', { name: '从此设备移除「主机 C」？', exact: true });
     await expect(removal).toContainText('1 份草稿');
     await removal.getByRole('checkbox').check();
     await removal.getByRole('button', { name: '确认移除', exact: true }).click();
     await expect.poll(async () => (await browserHosts(page)).length).toBe(2);
-    await manager.getByRole('button', { name: '连接另一台主机', exact: true }).click();
+    await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
     await page.getByLabel('Hub 地址', { exact: true }).fill(c.url);
     await preparePairing(page, c); await page.getByRole('button', { name: '配对此设备', exact: true }).click();
     await c.auth.approve(await page.getByLabel('配对码', { exact: true }).innerText(), 'local-owner');

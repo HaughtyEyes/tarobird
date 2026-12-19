@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
-import { openSettings, closeSettings, openDevicePairing, closeDevicePairing } from "./fixtures/settings.js";
+import { openSettings, closeSettings, openDevicePairing, closeDevicePairing, deviceDetail, backToDevices } from "./fixtures/settings.js";
 import { waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
@@ -58,14 +58,14 @@ test("same-name device details distinguish IDs and unknown times; delayed revoke
     await expect(known.locator("time")).toHaveAttribute("datetime",new Date(seenAt).toISOString());
     await expect(unknown).toContainText("暂无连接记录"); await expect(unknown.locator("time")).toHaveCount(0);
     await unknown.getByRole("button",{name:"管理",exact:true}).click();
-    const detail = page.getByRole("dialog",{name:"管理设备",exact:true});
+    const detail = deviceDetail(page);
     await detail.getByRole("button",{name:"撤销授权",exact:true}).click();
     const confirmation=page.getByRole("dialog",{name:"撤销设备授权？",exact:true});
     await expect(confirmation).toContainText("同名手机 · Android · ID …d4e5f6");
     await expect(confirmation.locator(".device-facts")).toContainText("未记录");
     await expect(confirmation.locator(".device-facts")).toContainText("暂无连接记录");
     await confirmation.getByRole("button",{name:"取消",exact:true}).click();
-    await detail.getByRole("button",{name:"返回设备列表",exact:true}).click();
+    await backToDevices(page);
     await known.getByRole("button",{name:"管理",exact:true}).click();
     await detail.getByRole("button",{name:"撤销授权",exact:true}).click();
     const expectedDate=await page.evaluate(at=>new Intl.DateTimeFormat("zh",{dateStyle:"medium",timeStyle:"short"}).format(at),pairedAt);
@@ -161,7 +161,7 @@ test("device detail guards name drafts and pairing Back works at 320px, 390px an
   try {
     await openSettings(page,"devices");
     await device(page,knownId).getByRole("button",{name:"管理",exact:true}).click();
-    const detail=page.getByRole("dialog",{name:"管理设备",exact:true});
+    const detail=deviceDetail(page);
     await detail.getByRole("button",{name:"重命名设备 同名手机",exact:true}).click();
     const draft=page.getByLabel("设备新名称",{exact:true}); await draft.fill("尚未保存的手机名称");
     await page.keyboard.press("Escape");
@@ -171,7 +171,7 @@ test("device detail guards name drafts and pairing Back works at 320px, 390px an
     await containedHorizontally(detail);
     await detail.getByRole("button",{name:"保存",exact:true}).click();
     await expect(detail.getByRole("button",{name:"重命名设备 尚未保存的手机名称",exact:true})).toBeVisible();
-    await detail.getByRole("button",{name:"返回设备列表",exact:true}).click();
+    await backToDevices(page);
     for(const viewport of [{width:320,height:844},{width:390,height:844},{width:844,height:390}]) {
       await page.setViewportSize(viewport); await openDevicePairing(page,false,0);
       await expect(wizard(page).getByRole("heading",{name:"让新手机或电脑扫描二维码",exact:true})).toBeVisible();
@@ -207,15 +207,15 @@ for (const width of [1280, 390]) test(`legacy device labels are neutral without 
     await expect(device(page, knownId).locator('.device-display-name')).toHaveText('Mac 电脑');
     await expect(device(page, unknownId).locator('.device-display-name')).toHaveText('Android 手机');
     await expect(device(page, duplicateId)).toHaveAttribute('aria-label', 'Mac 电脑 · Mac · ID …112233');
-    await expect(page.getByRole('region', { name: '你正在使用', exact: true }).locator('.device-row')).toHaveAttribute('data-device-id', current.id);
+    await expect(page.locator('.device-row').first()).toHaveAttribute('data-device-id', current.id);
     await device(page, duplicateId).getByRole('button', { name: '管理', exact: true }).click();
-    const detail = page.getByRole('dialog', { name: '管理设备', exact: true });
-    await expect(detail.locator('.device-detail-heading strong')).toHaveText('Mac 电脑');
+    const detail = deviceDetail(page);
+    await expect(detail).toHaveAttribute('aria-label', 'Mac 电脑');
     await detail.getByRole('button', { name: '撤销授权', exact: true }).click();
     const confirm = page.getByRole('dialog', { name: '撤销设备授权？', exact: true });
     await expect(confirm).toContainText('Mac 电脑 · Mac · ID …112233');
     await confirm.getByRole('button', { name: '取消', exact: true }).click();
-    await detail.getByRole('button', { name: '返回设备列表', exact: true }).click();
+    await backToDevices(page);
     expect(writes).toBe(0);
     expect((await hub.store.device(knownId))?.name).toBe('这台电脑');
     expect((await hub.store.device(unknownId))?.name).toBe('这台手机');
@@ -226,7 +226,7 @@ for (const width of [1280, 390]) test(`legacy device labels are neutral without 
     await detail.getByLabel('设备新名称', { exact: true }).fill('办公 Mac');
     await detail.getByRole('button', { name: '保存', exact: true }).click();
     await expect(detail.getByRole('status')).toHaveText('设备名称已更新');
-    await detail.getByRole('button', { name: '返回设备列表', exact: true }).click();
+    await backToDevices(page);
     await expect(device(page, knownId).locator('.device-display-name')).toHaveText('办公 Mac');
     expect(writes).toBe(1);
     await page.screenshot({ path: info.outputPath(`legacy-device-names-${width}.png`), animations: 'disabled' });
@@ -241,52 +241,53 @@ test('current identity leads the list, legacy labels are neutral and revoked rec
     await hub.store.db.run('UPDATE devices SET name=?,created_at=? WHERE id=?', ['我的设备', Date.now() + 1000, current.id]);
     await hub.store.db.run('UPDATE devices SET name=?,revoked=1 WHERE id=?', ['我的设备', unknownId]);
     await openSettings(page, 'devices');
-    const active = page.getByRole('region', {name:'你正在使用',exact:true});
-    await expect(active.locator('.device-row')).toHaveAttribute('data-device-id', current.id);
-    await expect(active).toContainText('浏览器设备'); await expect(active).toContainText('现在已连接');
+    const active = device(page, current.id);
+    await expect(active).toContainText('此设备'); await expect(active).toContainText('浏览器设备'); await expect(active).toContainText('现在已连接');
     await expect(active.locator('time')).toHaveCount(0);
     expect(await page.locator('.device-row').first().getAttribute('data-device-id')).toBe(current.id);
     await expect(page.locator('.device-revoked')).not.toHaveAttribute('open');
     await expect(device(page,unknownId)).not.toBeVisible();
     await expect(page.getByRole('button',{name:'撤销授权',exact:true})).toHaveCount(0);
     await active.getByRole('button',{name:'管理',exact:true}).click();
-    const detail=page.getByRole('dialog',{name:'管理设备',exact:true});
+    const detail=deviceDetail(page);
     await expect(detail.getByRole('button',{name:'撤销授权',exact:true})).toHaveCount(0);
     await expect(detail.locator('.device-name-hint')).toBeVisible();
     await detail.getByRole('button',{name:'不再提示',exact:true}).click();
-    await detail.getByRole('button',{name:'返回设备列表',exact:true}).click();
+    await backToDevices(page);
     await active.getByRole('button',{name:'管理',exact:true}).click();
     await expect(detail.locator('.device-name-hint')).toHaveCount(0);
     await detail.getByRole('button',{name:'重命名设备 浏览器设备',exact:true}).click();
     await detail.getByLabel('设备新名称',{exact:true}).fill('MacBook Pro');
     await detail.getByRole('button',{name:'保存',exact:true}).click();
     await expect(detail.getByRole('status')).toHaveText('设备名称已更新');
-    await detail.getByRole('button',{name:'返回设备列表',exact:true}).click();
+    await backToDevices(page);
     await expect(active).toContainText('MacBook Pro');
     await page.locator('.device-revoked > summary').click();
     await device(page,unknownId).getByRole('button',{name:'查看记录',exact:true}).click();
-    await expect(detail.locator('.device-detail-heading strong')).toHaveText('Android 手机');
+    await expect(detail).toHaveAttribute('aria-label', 'Android 手机');
     await expect(detail.getByRole('status')).toHaveCount(0); // A prior device's rename result must not follow into another record.
     await expect(detail.getByRole('button',{name:/重命名设备|撤销授权/})).toHaveCount(0);
-    await detail.getByRole('button',{name:'返回设备列表',exact:true}).click();
+    await backToDevices(page);
     await page.reload(); await waitForClientOnline(page); await openSettings(page,'devices');
-    await expect(page.getByRole('region',{name:'你正在使用',exact:true})).toContainText('MacBook Pro');
+    await expect(active).toContainText('MacBook Pro');
     await expect(page.locator('.device-revoked')).not.toHaveAttribute('open');
     await page.screenshot({path:info.outputPath('devices-phone.png'),animations:'disabled'});
     await page.setViewportSize({width:1280,height:900});
-    await expect(page.getByRole('region',{name:'你正在使用',exact:true})).toBeVisible();
+    await expect(active).toBeVisible();
     await page.screenshot({path:info.outputPath('devices-desktop.png'),animations:'disabled'});
   } finally { await dispose(); }
 });
 
-test('phone device details fill the viewport and keep their header below the safe area', async ({ page }) => {
+test('phone device details stay on the settings page and keep the header below the safe area', async ({ page }) => {
   await page.setViewportSize({width:390,height:844}); const {dispose}=await fixture(page);
   try {
     await openSettings(page,'devices');
     await page.evaluate(()=>document.documentElement.style.setProperty('--app-safe-top','47px'));
     await device(page,knownId).getByRole('button',{name:'管理',exact:true}).click();
-    const detail=page.getByRole('dialog',{name:'管理设备',exact:true});
-    const geometry=await detail.evaluate(element=>{const r=element.getBoundingClientRect(),h=element.querySelector('header')!.getBoundingClientRect();return {top:r.top,left:r.left,width:r.width,height:r.height,header:h.top,w:innerWidth,h:innerHeight};});
+    const detail=deviceDetail(page);
+    const settings=page.getByRole('dialog',{name:'设置',exact:true});
+    await expect(settings.getByRole('heading',{name:'同名手机',level:2,exact:true})).toBeVisible();
+    const geometry=await settings.evaluate(element=>{const r=element.getBoundingClientRect(),h=element.querySelector('header')!.getBoundingClientRect();return {top:r.top,left:r.left,width:r.width,height:r.height,header:h.top+parseFloat(getComputedStyle(element.querySelector('header')!).paddingTop),w:innerWidth,h:innerHeight};});
     expect(geometry.top).toBeCloseTo(0,0); expect(geometry.left).toBeCloseTo(0,0);
     expect(geometry.width).toBeCloseTo(geometry.w,0); expect(geometry.height).toBeCloseTo(geometry.h,0); expect(geometry.header).toBeGreaterThanOrEqual(47);
     await containedHorizontally(detail);

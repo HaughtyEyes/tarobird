@@ -54,7 +54,7 @@ for (const phone of phones) for (const lang of ["zh", "en"]) test(`phone welcome
   expect(heading.y - logo.y - logo.height).toBeLessThanOrEqual(24);
   await fits(page);
   // Both places that show the code, then scanning as the one filled action.
-  await expect(page.locator(".pairing-qr-source dl>div")).toHaveText([label("电脑端") + label("设置 → 网络与连接 → 添加设备"), label("已连手机") + label("我的 → 设备与网络 → 添加设备")]);
+  await expect(page.locator(".pairing-qr-source dl>div")).toHaveText([label("电脑端") + label("设置 → 设备与网络 → 添加设备"), label("已连手机") + label("我的 → 设备与网络 → 添加设备")]);
   const actions = page.locator(".pairing-import-actions button");
   await expect(actions).toHaveText([label("扫描连接二维码"), label("粘贴连接信息"), label("导入二维码图片")]);
   await expect(page.locator(".pairing-card .primary")).toHaveText([label("扫描连接二维码")]);

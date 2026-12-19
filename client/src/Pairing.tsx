@@ -508,7 +508,7 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
       {!reviewing && !fromBrowserLink && <div className="pairing-qr-source" role="note">
         <strong>{t("打开连接二维码的位置")}</strong>
         <dl>
-          <div><dt>{t("电脑端")}</dt><dd>{t("设置 → 网络与连接 → 添加设备")}</dd></div>
+          <div><dt>{t("电脑端")}</dt><dd>{t("设置 → 设备与网络 → 添加设备")}</dd></div>
           <div><dt>{t("已连手机")}</dt><dd>{t("我的 → 设备与网络 → 添加设备")}</dd></div>
         </dl>
       </div>}

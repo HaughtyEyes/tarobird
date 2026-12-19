@@ -1,3 +1,4 @@
+import { closeSettings } from "./fixtures/settings.js";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -154,6 +155,7 @@ for (const width of [390, 950]) test(`native phone uses More while keeping wide/
     await settings.getByRole("button", { name: /^屏幕控制设置/ }).click();
     const screen = page.getByRole("dialog", { name: "屏幕控制设置", exact: true }); await expect(screen.locator(".screen-settings")).toBeVisible(); await expect(screen.getByRole("button", { name: "查看屏幕", exact: true })).toBeVisible();
     await page.keyboard.press("Escape"); await expect(screen).toBeHidden(); await page.keyboard.press("Escape"); await expect(settings).toBeHidden();
+    if (width > 760) await closeSettings(page); // Wide layouts open it from settings.
     // The chat menu also opens Screen control settings directly.
     await page.getByRole("button", { name: "更多聊天操作", exact: true }).filter({ visible: true }).click();
     const direct = page.getByRole("button", { name: "屏幕控制设置", exact: true }).filter({ visible: true }); await expect(direct).toBeVisible(); await expect.poll(async () => (await direct.boundingBox())!.height).toBeGreaterThanOrEqual(44); await direct.click();

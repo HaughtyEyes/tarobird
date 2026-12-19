@@ -1073,7 +1073,7 @@ function MePane({ hosts, activeHost, selectHost, open, usageOverviewAvailable = 
           <Cell icon={<CalendarClock />} label={t('定时任务')} disabled={!activeHost} onClick={() => open('schedules')} />
           <Cell settingsEntry="operations" icon={<ActivityIcon />} label={t('Bot 运行状态')} disabled={!activeHost} onClick={() => open('operations')} />
           {resourcesAvailable && <Cell labelOnly icon={<Cpu size={20}/>} label={t('资源管理')} description={t('CPU 与内存（只读）')} disabled={!activeHost} onClick={() => open('resources')} />}
-          <Cell icon={<ShieldCheck size={20}/>} label={t('设备与安全')} description={t('设备名称与访问授权')} disabled={!activeHost} onClick={() => open('devices')} />
+          <Cell icon={<ShieldCheck size={20}/>} label={t('安全')} description={t('远程终端与应用锁')} disabled={!activeHost} onClick={() => open('devices')} />
           <Cell icon={<ArchiveIcon />} label={t('已归档对话')} disabled={!activeHost} onClick={() => open('archives')} />
         </ul>
       </section>

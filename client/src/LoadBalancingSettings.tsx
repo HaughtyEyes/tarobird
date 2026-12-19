@@ -26,6 +26,12 @@ const PREFERENCE_OPTIONS: Array<{ value: HostBalancePreference; label: () => str
 
 type HostTelemetryState = HostBalanceResources | "error" | "unsupported";
 
+/** Computers a new conversation may be sent to. */
+export function useLoadBalancingHosts() {
+  const allHosts = useContext(BotMessageHostsContext), localHostKey = useContext(LocalHostKeyContext);
+  return allHosts.filter((entry) => !networkHostBlocked(entry, localHostKey));
+}
+
 export function LoadBalancingSettings({
   value,
   onChange,
@@ -36,9 +42,7 @@ export function LoadBalancingSettings({
   active: boolean;
 }) {
   useLocale();
-  const allHosts = useContext(BotMessageHostsContext);
-  const localHostKey = useContext(LocalHostKeyContext);
-  const hosts = allHosts.filter((entry) => !networkHostBlocked(entry, localHostKey));
+  const hosts = useLoadBalancingHosts();
   const current: LoadBalancingPreferences = {
     ...defaultLoadBalancingPreferences,
     ...value,

@@ -1,3 +1,4 @@
+import { openComputer } from "./fixtures/desktop-actions.js";
 import { test, expect, type Page } from "@playwright/test";
 import type { ViteDevServer } from "vite";
 import { createServer } from "./fixtures/vite.js";
@@ -280,13 +281,13 @@ test("screen control and connection routes live together in settings without dup
  await page.locator('.sidebar-footer [data-settings-entry="settings"]').filter({visible:true}).focus();
  await page.keyboard.press("Enter");
  await page.locator('.settings-navigation [data-section="network"]').click();
- const network=page.locator(".network-settings"),entry=network.getByRole("button",{name:/^屏幕控制设置/});
+ await openComputer(page);
+ const network=page.locator(".network-detail"),entry=network.getByRole("button",{name:/^屏幕控制设置/});
  await expect(entry).toBeVisible();
- expect(await entry.evaluate(node=>node.previousElementSibling?.querySelector("strong")?.textContent)).toBe("连接状态与线路");
  await network.screenshot({path:info.outputPath("network-screen-control.png")});
  await entry.click();const dialog=page.getByRole("dialog",{name:"屏幕控制设置",exact:true});
  await expect(dialog.getByRole("region",{name:"远程屏幕",exact:true})).toBeVisible();await expect(dialog.getByRole("button",{name:"查看屏幕",exact:true})).toBeVisible();
- await dialog.getByRole("button",{name:"返回网络与连接",exact:true}).click();await expect(dialog).toHaveCount(0);
+ await dialog.getByRole("button",{name:"返回主机详情",exact:true}).click();await expect(dialog).toHaveCount(0);
  // The connection page keeps a row that leads here instead of repeating the section.
  await network.getByRole("button",{name:/^连接状态与线路/}).click();
  const connection=page.getByRole("dialog",{name:"连接状态与线路",exact:true});await expect(connection.locator(".screen-settings")).toHaveCount(0);

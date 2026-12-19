@@ -123,5 +123,5 @@ export function beforePairRefusalMessage(existing: RuntimeHost, entry: Connected
   if (requiresRemoval) {
     return t("请先在「此设备的连接」移除此旧连接，再重新配对。历史和草稿会在移除前提示。");
   }
-  return t("此主机已经添加。请在「设置 → 网络与连接 → 此设备的连接」中选择对应主机，打开连接设置并更新线路。");
+  return t("此主机已经添加。请在「设置 → 设备与网络」中点开对应主机，在「连接状态与线路」中更新线路。");
 }

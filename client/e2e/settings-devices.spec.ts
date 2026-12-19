@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
-import { openSettings, closeSettings, openDevicePairing } from "./fixtures/settings.js";
+import { openSettings, closeSettings, openDevicePairing, deviceDetail as detail, backToDevices as backToList } from "./fixtures/settings.js";
 import { waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
@@ -18,7 +18,6 @@ async function fixture(page: Page) {
   return { hub, dispose: async () => { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); } };
 }
 
-const detail = (page: Page) => page.getByRole("dialog", { name: "管理设备", exact: true });
 async function manage(page: Page, name = "测试手机") {
   await page.locator(".device-row").filter({ hasText: name }).getByRole("button", { name: "管理", exact: true }).click();
 }
@@ -26,7 +25,6 @@ async function rename(page: Page, name = "测试手机") {
   if (!await detail(page).isVisible()) await manage(page, name);
   await detail(page).getByRole("button", { name: `重命名设备 ${name}`, exact: true }).click();
 }
-async function backToList(page: Page) { await detail(page).getByRole("button", { name: "返回设备列表", exact: true }).click(); }
 
 for (const phone of [false, true]) {
   test(`successful device revocation survives a failed list refresh (${phone ? "phone" : "desktop"})`, async ({ page }, info) => {
@@ -95,7 +93,8 @@ test("device-list retry recovers initial failure and keeps keyboard focus", asyn
     fail = false;
     await page.getByRole("button", { name: "刷新设备列表", exact: true }).press("Enter");
     await expect.poll(() => held).toBe(true);
-    const refreshing = page.getByRole("button", { name: "正在刷新…", exact: true });
+    const refreshing = page.getByRole("button", { name: "刷新设备列表", exact: true });
+    await expect(refreshing).toHaveAttribute("aria-busy", "true"); await expect(refreshing).toHaveAttribute("aria-disabled", "true");
     await expect(refreshing).toBeFocused(); await refreshing.press("Enter");
     expect(gets).toBe(2);
     release();
@@ -148,7 +147,7 @@ test("renaming guards in-flight writes, preserves rejected drafts and supports r
     await expect(page.getByRole("alert")).toHaveCount(1); await expect(page.getByRole("alert")).toHaveText("操作未完成，请检查输入内容后重试。"); await expect(input).toHaveValue("出差手机"); await expect(input).toBeFocused();
     fail = false; await page.getByRole("button", { name: "保存", exact: true }).click(); await expect.poll(() => requested).toBe(true);
     await expect(page.getByRole("button", { name: "关闭设置", exact: true })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "刷新设备列表", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "返回设备与网络", exact: true })).toBeDisabled();
     await expect(input).toBeDisabled();
     await page.keyboard.press("Escape"); await expect(page.getByRole("dialog", { name: "设置", exact: true })).toBeVisible();
     expect(puts).toBe(2); release();
@@ -185,7 +184,7 @@ test("offline device-name editing keeps its draft but cannot submit", async ({ p
     await rename(page);
     const input = page.getByLabel("设备新名称", { exact: true }); await input.fill("旅行手机");
     await hub.close();
-    await expect(page.getByRole("dialog", { name: "管理设备", exact: true }).getByText("连接恢复后即可操作", { exact: true })).toBeVisible();
+    await expect(detail(page).getByText("连接恢复后即可操作", { exact: true })).toBeVisible();
     await expect(input).toHaveValue("旅行手机"); await expect(input).toBeDisabled();
     await expect(page.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
     await page.getByRole("button", { name: "取消", exact: true }).click();
@@ -212,10 +211,11 @@ test("device feedback follows language changes and a narrow screen keeps control
     await expect(page.getByRole("status").filter({ hasText: "Device name updated" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Refresh device list", exact: true })).toBeInViewport();
     const row = page.locator(".device-row").filter({ hasText: "My travel phone" });
-    expect(await row.evaluate(element => [...element.querySelectorAll("button")].every(button => {
-      const bounds = button.getBoundingClientRect(), parent = element.getBoundingClientRect();
-      return bounds.left >= parent.left - 1 && bounds.right <= parent.right + 1 && bounds.height >= 44;
-    }))).toBe(true);
+    // The whole row opens the device, without leaving the card.
+    expect(await row.evaluate(element => {
+      const bounds = element.querySelector("button")!.getBoundingClientRect(), parent = element.getBoundingClientRect();
+      return element.querySelectorAll("button").length === 1 && bounds.left >= parent.left - 1 && bounds.right <= parent.right + 1 && bounds.width >= parent.width - 2 && bounds.height >= 44;
+    })).toBe(true);
     await expect(row.getByRole("button", { name: "Manage", exact: true })).toBeVisible();
   } finally { await dispose(); }
 });

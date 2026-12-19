@@ -178,7 +178,7 @@ function foreignCodeMessage(value: string): string {
     const page = url.hostname.toLowerCase() + url.pathname;
     if (/^(?:apps\.apple\.com\/.*\/id6828071641|testflight\.apple\.com\/join\/ByFWEfFW|github\.com\/cloveric\/taro(?:bird|bot)|cloveric\.github\.io\/tarobird-site)(?:\/|$)/i.test(page)
       || page === "play.google.com/store/apps/details" && url.searchParams.get("id") === "com.tarobot.client")
-      return t("这是下载 App 的二维码，不是连接码。请在电脑上打开「设置 → 网络与连接 → 添加设备」，扫描里面的连接二维码。");
+      return t("这是下载 App 的二维码，不是连接码。请在电脑上打开「设置 → 设备与网络 → 添加设备」，扫描里面的连接二维码。");
     if (/^#(?:pair|invite)=/.test(url.hash)) return t("这是给浏览器打开的配对链接，App 用不了。请在显示它的页面改选手机或 App，再扫新的二维码。");
   }
   return t("这不是 TaroBird 配对码");

@@ -112,7 +112,7 @@ still uses **Me → Settings → Connection** and the local-computer deployment 
 
 Do not remove/re-pair an already trusted host just to add a route. Phones need
 neither the SSH private key nor engine API credentials. A new device still needs
-the trusted Hub identity from the original host's **Settings → Devices & security
+the trusted Hub identity from the original host's **Settings → Devices & network
 → Add device**, then owner approval of its pairing code. Update a LAN-only QR
 address to the deployed public endpoint in the pairing form before connecting;
 never trust a new Hub key merely because an unverified `/health` returned it.

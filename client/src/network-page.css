@@ -1,0 +1,147 @@
+/* 「设备与网络」 as one settings page: grouped lists, one level of child pages in
+   the same pane. Surfaces and text follow the selected palette. */
+.settings-content .network-page-head { display: flex; align-items: center; gap: 10px; margin: 0 0 26px; }
+.settings-content :is(.network-page-head,.network-page-title) > h3 { margin: 0; color: var(--text); font-size: 23px; font-weight: 600; line-height: 1.4; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.network-page-head > h3 { flex: 1; min-width: 0; }
+.settings-content .network-page-head > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 13px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; font-weight: 550; white-space: nowrap; }
+.settings-content .network-page-head > button.primary { border-color: transparent; }
+.network-settings [hidden] { display: none; }
+
+/* Groups */
+.network-settings .network-members { margin: 0 0 26px; }
+.network-settings .network-members > header { align-items: center; min-height: 24px; margin: 0 2px 7px; }
+.network-settings .network-members > header h3 { margin: 0; color: var(--text); font-size: 13px; font-weight: 600; }
+.network-settings .network-members > header h3 > span { margin-left: 7px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.network-settings .network-members > header h3:focus { outline: none; }
+.settings-content .device-list > header > .device-host-scope { align-self: center; margin: 0; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.settings-content .network-settings .network-refresh,.settings-content .network-page .network-refresh { flex: none; display: grid; place-items: center; width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; border-radius: var(--radius-sm); color: var(--muted); }
+:is(.network-settings,.preferences-single-section) :is(.network-member-list,.network-detail-card) { padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); }
+
+/* Rows: 56px, one icon column, dividers start at the text. */
+.network-settings :is(.network-member,.network-add-row,.network-option) { position: relative; min-height: 56px; gap: 12px; margin: 0; padding: 8px 14px; border: 0; border-radius: 0; background: transparent; }
+.network-settings :is(.network-member,.network-add-row,.network-option):hover:not(:disabled) { background: var(--hover); }
+.network-settings :is(.network-member,.network-add-row,.network-option,.network-danger-button):focus-visible { outline-offset: -2px; }
+.network-settings .network-member-list > * + :is(.network-member,.network-candidate,.network-add-row) { border-top: 0; }
+.network-settings .network-member-list > * { position: relative; }
+.network-settings :is(.network-member-list,.network-detail-card) > * + *::before { content: ""; position: absolute; inset: 0 0 auto 44px; height: 1px; background: var(--border); pointer-events: none; }
+.network-settings .network-member-list > .network-local-start::before { content: none; }
+.network-settings .network-member-icon,.preferences-single-section .network-member-icon,.network-settings .network-member:has(.network-member-status.is-online) .network-member-icon { width: 18px; height: 18px; border-radius: 0; background: none; color: var(--grey); }
+.network-settings .network-member-icon > svg { width: 18px; height: 18px; }
+.network-settings .network-member-title strong { font-size: 14px; font-weight: 600; }
+.network-settings .network-member-name { gap: 1px; }
+.network-settings .network-member-name > small { font-size: 12.5px; word-break: keep-all; }
+.network-settings .network-tag { padding: 1px 7px; border-color: transparent; border-radius: 999px; background: var(--surface); color: var(--grey); font-size: 11.5px; font-weight: 500; line-height: 17px; }
+.network-settings .network-member-status { min-width: 0; gap: 6px; font-size: 12.5px; }
+.network-settings .network-member-status[data-tone=ok] { color: var(--text); }
+.network-settings .network-member-status > i { width: 7px; height: 7px; }
+.network-settings .network-member-status[data-tone=ok] > i { background: var(--green); }
+.network-settings .network-member-status[data-tone=muted] > i { background: var(--border-strong); }
+.network-page-value { flex: none; color: var(--muted); font-size: 12.5px; }
+.network-settings .network-add-row { min-height: 48px; color: var(--grey); font-size: 14px; font-weight: 500; }
+.network-settings .network-add-row > svg { width: 18px; }
+.network-settings .network-add-row > span { flex: 1; min-width: 0; }
+.network-settings :is(.network-add-row,.network-member,.network-option,.network-danger-button,.device-open) > svg:last-child { flex: none; width: 15px; color: var(--muted); }
+/* A row with its own action beside it, such as joining the network. */
+.network-row-action { display: flex; align-items: center; }
+.network-row-action > .network-member { flex: 1; min-width: 0; }
+.network-settings .network-row-action > .network-member > svg:last-child { display: none; }
+.network-row-action > .network-secondary { margin: 0 14px 0 2px; }
+.network-settings .network-member-list > .network-local-start { padding: 0 14px 12px 44px; }
+.network-settings .network-availability { margin: 0 0 10px; }
+.network-settings .network-empty { padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); }
+.network-settings .network-empty-head { min-height: 0; gap: 12px; }
+.network-settings .network-empty-head > svg { width: 18px; color: var(--grey); }
+.settings-content .network-empty-head h3 { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+.network-settings .network-empty-head .network-refresh { display: none; }
+.network-settings .network-empty > p { margin: 4px 0 12px 30px; font-size: 12.5px; }
+.network-settings .network-empty > .primary { min-height: 34px; margin-left: 30px; font-size: 13px; }
+.network-settings .network-empty + .network-member-list { margin-top: 10px; }
+
+/* Devices of this computer. The button covers the row, so the whole row opens. */
+.settings-content .device-list .device-row { position: relative; min-height: 56px; align-items: center; gap: 12px; padding: 8px 41px 8px 14px; border: 0; border-radius: 0; box-shadow: none; }
+.settings-content .device-list .device-row + .device-row::before { content: ""; position: absolute; inset: 0 0 auto 44px; height: 1px; background: var(--border); }
+.settings-content .device-list .device-row:has(> .device-open:hover:not(:disabled)) { background: var(--hover); }
+.settings-content .device-list .device-row.just-added { background: var(--accent-soft); }
+.settings-content .device-list .device-row > div { flex: 1; min-width: 0; }
+.settings-content .device-list .device-row > div > small { gap: 0 8px; font-size: 12.5px; }
+.settings-content .device-list .settings-device-tag { flex: none; padding: 1px 7px; border-radius: 999px; background: var(--surface); color: var(--grey); font-size: 11.5px; font-weight: 500; line-height: 17px; }
+.settings-content .device-list .settings-device-tag[data-tone=new] { background: var(--green-soft); color: var(--green); }
+.settings-content .device-list .device-row > .device-meta { flex: none; flex-wrap: nowrap; gap: 6px; max-width: 45%; text-align: right; font-size: 12.5px; }
+.settings-content .device-list .device-meta[data-online] { color: var(--text); }
+.settings-content .device-list .device-meta[data-online]::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.settings-content .device-list .device-row > .device-open { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; width: 100%; min-width: 0; padding: 0 14px; border: 0; border-radius: 0; background: none; color: var(--muted); }
+.settings-content .device-list .device-row > .device-open:focus-visible { outline-offset: -2px; }
+.device-list > div > .settings-note { margin: 8px 2px 0; }
+.device-list .device-revoked { margin: 12px 2px 0; padding: 0; border: 0; }
+.device-list .device-revoked > summary { min-height: 32px; color: var(--muted); font-weight: 500; align-content: center; }
+.device-list .device-revoked .network-member-list { margin-top: 8px; }
+
+/* Child pages */
+.network-page-view { outline: none; }
+.settings-content .network-page-back { display: inline-flex; align-items: center; gap: 3px; min-height: 28px; margin: -6px 0 8px -5px; padding: 0 6px 0 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: 13px; }
+.settings-content .network-page-back:hover:not(:disabled) { color: var(--text); }
+.network-page-title { display: flex; align-items: center; gap: 9px; min-width: 0; margin: 0 0 22px; }
+.network-page-title > h3 { min-width: 0; }
+.network-page-title > .network-member-status { margin-left: auto; }
+.settings-content .network-page-edit { flex: none; display: grid; place-items: center; width: 30px; height: 30px; min-width: 30px; min-height: 30px; margin-left: -4px; padding: 0; border-radius: var(--radius-sm); color: var(--muted); }
+.network-page-title:has(+ .network-detail-facts) { margin-bottom: 4px; }
+.settings-content .network-detail-facts { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0 0 22px; color: var(--muted); font-size: 12.5px; }
+.network-detail-facts > .network-fingerprint::before { content: "·"; margin-right: 8px; }
+.network-settings .network-rename { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 520px; margin: -8px 0 0; }
+.network-settings .network-rename > .network-field { flex: 1 1 260px; margin: 0; }
+.network-settings .network-rename > .network-note { order: 1; flex-basis: 100%; }
+.settings-content .network-settings .network-rename > button { min-height: 34px; }
+.network-settings .network-page-view > .network-note { margin: 0 0 14px; }
+.network-settings :is(.network-detail-section,.network-danger) { margin: 0 0 24px; padding: 0; border: 0; }
+.network-settings :is(.network-detail-section,.network-danger) > h4 { margin: 0 2px 8px; color: var(--text); font-size: 13px; font-weight: 600; }
+.network-settings :is(.network-detail-section,.network-danger) > .network-note { margin: 8px 2px 0; }
+.network-settings .network-detail-card > * { position: relative; }
+.network-settings .network-detail-card > .network-note { margin: 0; padding: 12px 14px; }
+.network-settings .network-option > svg:first-child { color: var(--grey); }
+.network-settings .network-option strong { font-size: 14px; }
+.network-settings .network-option small { font-size: 12.5px; }
+.network-settings .network-detail-card.network-detail-row,.network-settings .network-detail-card > .network-detail-row { min-height: 56px; padding: 8px 14px; }
+.network-settings .network-detail-card > .network-detail-row { padding-left: 44px; }
+.network-settings .network-detail-card.network-detail-row > *::before { content: none; }
+.network-settings .network-detail-card > .network-route-list { margin: 0; padding: 0 14px 12px 62px; }
+.network-settings .network-detail-card > .network-route-list::before { content: none; }
+.network-settings .network-danger-button { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px; border: 0; border-radius: 0; background: transparent; text-align: left; }
+.network-settings .network-danger-button:hover:not(:disabled) { background: var(--red-soft); }
+.network-settings .network-detail-card > .network-danger-button + .network-danger-button::before { left: 14px; }
+.network-danger-button > span { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.network-danger-button strong { color: var(--red); font-size: 14px; font-weight: 600; }
+.network-danger-button small { color: var(--muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.network-page-view.device-detail .device-detail-heading { gap: 8px; margin: 0 2px 10px; }
+.network-page-view.device-detail .device-detail-heading > svg { width: 16px; height: 16px; }
+.network-page-view.device-detail .device-detail-heading p { margin: 0; font-size: 12.5px; }
+.network-page-view.device-detail .device-facts { gap: 0; padding: 0 14px; border-radius: 12px; background: var(--raised); }
+.network-page-view.device-detail .device-facts > div { padding: 11px 0; }
+.network-page-view.device-detail .device-facts > div + div { border-top: 1px solid var(--border); }
+.network-page-view.device-detail .network-danger { margin-top: 24px; }
+.settings-content .device-detail .device-name { justify-content: space-between; width: 100%; min-height: 48px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); font-size: 14px; font-weight: 600; }
+.network-page-view.device-detail > .settings-note { margin: 8px 2px 0; }
+/* The network itself: a plain card, its name and state are the page title. */
+.network-settings .network-page-view .network-summary { padding: 0; overflow: hidden; border-color: var(--border); border-radius: 12px; background: var(--raised); }
+.network-settings .network-page-view .network-summary-meta { margin: 0; padding: 12px 14px; font-size: 13px; }
+.network-settings .network-page-view .network-summary > .network-availability { margin: 0 14px 12px; }
+.network-settings .network-page-view .network-sync-shortcut { margin: 0; padding: 0 10px 0 0; border-top: 1px solid var(--border); }
+.network-settings .network-page-view .network-sync-shortcut > button:first-child { min-height: 56px; padding: 8px 14px; border-radius: 0; color: var(--text); }
+.network-settings .network-page-view .network-sync-shortcut > button:first-child > svg { color: var(--grey); }
+.network-settings .network-page-view > .network-help { margin-top: 10px; }
+/* The page title already says what this is. */
+.network-page-view > .lb-settings { margin: -14px 0 0; padding: 0; border: 0; }
+.network-page-view > .lb-settings .lb-settings-title { display: none; }
+.network-page-view > .lb-settings .lb-settings-header { float: right; margin: 0; }
+.network-page-view > .lb-settings > .settings-note { margin: 0 0 14px; }
+
+@media (max-width: 760px) {
+  .settings-content .network-page-head { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 24px; }
+  .settings-content .network-page-head > button { min-height: 44px; border-radius: 12px; background: var(--raised); font-size: 14.5px; }
+  .settings-content .network-page-head > button.primary { order: -1; background: var(--primary-bg, var(--accent)); }
+  .network-settings .network-rename > .network-field { flex-basis: 100%; }
+  .network-page-view > .lb-settings { margin-top: 0; }
+  .network-settings :is(.network-member,.network-option,.network-danger-button) { min-height: 60px; }
+  .network-settings .network-members > header { min-height: 28px; }
+  .settings-content .network-page .network-refresh { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+  .settings-content .network-page-edit { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+}

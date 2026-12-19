@@ -1,3 +1,4 @@
+import { openSettings, closeSettings } from "./fixtures/settings.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect } from "@playwright/test";
 import { noviceNetworkFixture } from "./fixtures/novice-network.js";
@@ -19,7 +20,7 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     await fixture.hubs[0]!.auth.approve(await phone.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
     await expect(phone.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeAttached({ timeout: 20000 });
     await waitForClientOnline(phone);
-    await openWorkspacePage(phone, "设备与安全 设备名称与访问授权");
+    await openSettings(phone, "devices");
     await phone.getByRole("button", { name: "添加设备", exact: true }).click();
     await phone.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { Object.assign(window, { invitation: text }); } } }));
     await phone.getByRole("button", { name: "复制连接信息", exact: true }).click();
@@ -91,7 +92,7 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     expect((await fixture.hubs[1]!.network.view()).host.routes).toHaveLength(1);
     const localKey = fixture.hubs[1]!.auth.publicKey;
     await expect.poll(async () => (await fixture.hubs[0]!.network.view()).membership?.manifest.hosts.find(host => host.publicKey === localKey)?.state).toBe("active");
-    await phone.getByRole("button", { name: "关闭设置", exact: true }).click();
+    await closeSettings(phone);
     await expect(phone.getByRole("button", { name: "新的 MacBook Pro 已连接", exact: true })).toBeVisible({ timeout: 30000 });
     await page.screenshot({ path: info.outputPath("joined-desktop.png") });
     await phone.screenshot({ path: info.outputPath("joined-phone.png") });

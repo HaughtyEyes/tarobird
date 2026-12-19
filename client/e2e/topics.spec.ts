@@ -1,5 +1,5 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { clickAppAction, openComputer } from "./fixtures/desktop-actions.js";
 import { showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { enterMobileChat } from "./fixtures/mobile.js";
 import { openSettings } from "./fixtures/settings.js";
@@ -55,11 +55,10 @@ test("each device reopens its own group or topic while navigation targets overri
     // Forgetting this device clears the selection with the rest of its Hub state.
     await desktop.getByRole("button", { name: `返回群组「${group.title}」`, exact: true }).click();
     await openSettings(desktop);
-    await desktop.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^网络与连接/ }).click();
-    await desktop.getByRole("dialog", { name: "设置", exact: true }).getByRole("button", { name: /^此设备的连接/ }).click();
+    await desktop.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^设备与网络/ }).click();
+    await openComputer(desktop);
     await desktop.getByRole("button", { name: "从此设备移除", exact: true }).click();
     await desktop.getByRole("button", { name: "确认移除", exact: true }).click();
-    await expect(desktop.locator(".host-manager-row")).toHaveCount(0); await desktop.keyboard.press("Escape");
     await expect(desktop.getByRole("button", { name: "配对此设备", exact: true })).toBeVisible();
     expect(await saved(desktop)).toBeNull();
     await expect(phone.getByRole("heading", { name: topic.title, exact: true })).toBeVisible();

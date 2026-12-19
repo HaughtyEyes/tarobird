@@ -1,5 +1,5 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { clickAppAction, openComputer } from "./fixtures/desktop-actions.js";
 import { selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
 import { openSettings } from "./fixtures/settings.js";
 import { test, expect } from "@playwright/test";
@@ -76,8 +76,8 @@ test("pair, render a real streamed reply, use offline outbox, search and revoke"
     await page.reload(); await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible(); await page.getByRole("button", { name: "Settings", exact: true }).click(); await expect(page.getByLabel("Language", { exact: true })).toHaveValue("en"); await page.getByLabel("Language", { exact: true }).selectOption("zh"); await page.getByRole("button", { name: "关闭设置" }).click();
     await page.setViewportSize({ width: 390, height: 844 }); await expect(page.locator(".sidebar")).not.toBeInViewport(); await expect(page.getByRole("textbox", { name: "消息", exact: true })).toBeInViewport(); await page.screenshot({ path: info.outputPath("mobile-dark.png"), fullPage: true });
     const devices = (await hub.store.devices("owner")).filter(device => device.id !== "pairing_fixture_owner"); await hub.auth.revoke(devices[0]!.id, "local-owner"); await expect(page.getByText("此设备已被吊销，请重新配对")).toBeVisible();
-    await page.setViewportSize({ width: 1360, height: 900 }); await openSettings(page, "general"); await page.getByRole("button", { name: "关闭设置", exact: true }).click(); await clickAppAction(page, "设备与网络"); await page.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: "此设备的连接", exact: true }).click();
-    await page.getByRole("dialog", {name:"此设备的连接",exact:true}).getByRole("button", {name:"从此设备移除",exact:true}).click();
+    await page.setViewportSize({ width: 1360, height: 900 }); await openSettings(page, "general"); await page.getByRole("button", { name: "关闭设置", exact: true }).click(); await clickAppAction(page, "设备与网络"); await openComputer(page);
+    await page.locator(".network-detail").getByRole("button", {name:"从此设备移除",exact:true}).click();
     const removal = page.getByRole("dialog", {name:`从此设备移除「${(await hub.profile.read()).name}」？`,exact:true});
     await removal.getByRole("checkbox").check(); await removal.getByRole("button", {name:"确认移除",exact:true}).click(); await expect(page.getByRole("heading", { name: "连接你的 TaroBird" })).toBeVisible();
     const remaining = await page.evaluate(async () => { const db = await new Promise<IDBDatabase>((resolve, reject) => { const req = indexedDB.open("tarocub-v1"); req.onsuccess = () => resolve(req.result); req.onerror = reject; }); const counts = await Promise.all(["conversations", "messages", "outbox", "cursors"].map((name) => new Promise<number>((resolve) => { const request = db.transaction(name).objectStore(name).count(); request.onsuccess = () => resolve(request.result); }))); db.close(); return counts; }); expect(remaining).toEqual([0, 0, 0, 0]);
