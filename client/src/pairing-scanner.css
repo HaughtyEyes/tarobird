@@ -16,6 +16,9 @@
 .pair-qr-enlarged-frame { display:flex; align-items:center; justify-content:center; padding:16px; border-radius:16px; background:white; margin:4px auto 12px; }
 .pair-qr-enlarged-frame .pair-qr-enlarged { width:min(460px,80vmin,100%); height:auto; margin:0; border-radius:0; }
 .pair-qr-enlarged-hint { margin:0; color:var(--grey); font-size:13px; line-height:1.6; }
+/* On a phone the paddings would leave less than the code had before. */
+@media (max-width:760px) { .creation-dialog.pair-qr-enlarged-dialog { width:100%; padding-inline:12px; } .pair-qr-enlarged-frame { padding:4px; } }
+@media (max-width:760px) and (orientation:portrait) { .pair-qr-enlarged-frame .pair-qr-enlarged { width:min(460px,100%); } }
 .pairing-scanner .scanner-actions { display:grid; gap:8px; margin-top:20px; }
 .pairing-scanner .scanner-actions>button { min-height:46px; border-radius:10px; gap:10px; font-size:14px; }
 .pairing-scanner .scanner-image-button { border:1px solid var(--border); background:transparent; color:var(--text); }

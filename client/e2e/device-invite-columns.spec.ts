@@ -99,7 +99,7 @@ test("an ended code leaves a placeholder of the same size and nothing to scan or
   await add(page, "A", { key: keyA, inviteTtl: 4_000, view: { routes: [route("Direct", lan)], lan: { enabled: true, listening: true } } });
   await show(page, "A"); await expect(qr(page)).toBeVisible();
   const stage = page.locator(".device-invite-stage"), code = (await qr(page).boundingBox())!, before = (await stage.boundingBox())!;
-  expect(code.width).toBeGreaterThanOrEqual(260); expect(code.width).toBe(code.height);
+  expect(code.width).toBeGreaterThanOrEqual(300); expect(code.width).toBe(code.height);
   await expect(page.locator(".pair-qr-placeholder")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator(".pair-qr")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "复制连接信息", exact: true })).toHaveCount(0);
@@ -123,6 +123,11 @@ test("two columns need both the width and the height; resizing never ends the in
     await expect(qr(page)).toBeVisible(); await expect(steps).toHaveCount(columns ? 3 : 0);
     const code = (await qr(page).boundingBox())!, copy = (await page.getByRole("button", { name: "复制连接信息", exact: true }).boundingBox())!;
     if (columns) expect(copy.x).toBeGreaterThan(code.x + code.width); else expect(copy.y).toBeGreaterThan(code.y + code.height - 1);
+    // Enlarging really enlarges, in either layout and in a short window.
+    await page.getByRole("button", { name: "放大二维码", exact: true }).click();
+    const large = page.getByRole("dialog", { name: "放大二维码", exact: true });
+    await expect.poll(async () => (await large.getByRole("img").boundingBox())?.width ?? 0, { message: `${width}x${height}` }).toBeGreaterThan(code.width + 20);
+    await page.keyboard.press("Escape"); await expect(large).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   expect(await invitations(page)).toEqual([PAIRING_INVITES_PATH]);
