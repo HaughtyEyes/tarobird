@@ -99,7 +99,7 @@
   .pairing-wizard>header{margin-bottom:8px}
   .pairing-progress{margin-bottom:10px}
   .pairing-wizard .settings-invite{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:8px 16px}
-  .pairing-wizard .settings-invite .pair-qr{grid-row:span 2;width:min(260px,40vw);height:auto;margin:0}
+  .pairing-wizard .settings-invite .pair-qr:not(.pair-qr-enlarged){grid-row:span 2;width:min(260px,40vw);height:auto;margin:0}
   .pairing-actions{padding-top:8px;padding-bottom:max(8px,var(--app-safe-bottom))}
 }
 

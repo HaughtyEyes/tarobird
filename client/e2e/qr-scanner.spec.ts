@@ -370,6 +370,29 @@ test("enlarge QR dialog displays a crisp enlarged code and auto-closes when the 
   } finally { await server.close(); }
 });
 
+test("the enlarged code is larger than the one on the page on phones and in short windows too", async ({ page }) => {
+  const server = await createServer({ server: { port: 0, strictPort: false, host: "127.0.0.1" } }); await server.listen();
+  try {
+    await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/tailscale-pairing.html");
+    await page.waitForFunction(() => !!window.tailscaleFixture);
+    // 「添加设备」 as the settings open it: the code sits inside the pairing wizard.
+    await page.evaluate(ca => { window.tailscaleFixture.state.certificateAuthority = ca; window.tailscaleFixture.renderDeviceInvite(); }, certificateAuthority);
+    const inlineQr = page.getByRole("img", { name: "连接二维码", exact: true });
+    const large = page.getByRole("dialog", { name: "放大二维码", exact: true });
+    for (const [width, height] of [[1280, 820], [430, 932], [390, 844], [360, 740], [844, 390], [1024, 520]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(inlineQr).toBeVisible();
+      const before = (await inlineQr.boundingBox())!.width;
+      await page.getByRole("button", { name: "放大二维码", exact: true }).click();
+      await expect.poll(async () => (await large.getByRole("img").boundingBox())?.width ?? 0, { message: `${width}x${height}, ${before}px on the page` }).toBeGreaterThan(before);
+      const code = (await large.getByRole("img").boundingBox())!;
+      expect(code.width).toBeCloseTo(code.height, 1);
+      expect(code.x).toBeGreaterThanOrEqual(0); expect(code.x + code.width).toBeLessThanOrEqual(width);
+      await page.keyboard.press("Escape"); await expect(large).toHaveCount(0);
+    }
+  } finally { await server.close(); }
+});
+
 test("failed host connection after QR recognition clarifies that QR scanning succeeded (#403)", async ({ page }) => {
   const server = await createServer({ server: { port: 0, strictPort: false, host: "127.0.0.1" } }); await server.listen();
   const { publicKey } = generateKeyPairSync("ed25519");

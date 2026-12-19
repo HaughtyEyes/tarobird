@@ -124,7 +124,7 @@ const renderDeviceInvite = () => {
     networkCommand: async (command: { routes: Route[] }) => { networkCalls.push(command); if (holdRoutes) await new Promise<void>(resolve => { routeRelease = resolve; }); shared.splice(0, shared.length, ...command.routes); },
   } as unknown as HubConnection;
   networkConnection = connection;
-  root.render(<FlowDialog title="添加设备" close={() => root.render(null)} className="pairing-wizard"><DeviceInviteCode connection={connection} localHost={true}/></FlowDialog>);
+  root.render(<FlowDialog title="添加设备" close={() => root.render(null)} className="pairing-wizard"><div className="settings-invite"><DeviceInviteCode connection={connection} localHost={true}/></div></FlowDialog>);
 };
 let failNextRefresh = false;
 const settingsConnection = {

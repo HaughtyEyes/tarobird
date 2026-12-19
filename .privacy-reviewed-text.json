@@ -318,6 +318,18 @@
       ]
     },
     {
+      "path": "client/e2e/fixtures/tailscale-pairing.tsx",
+      "sha256": "a9e65fe082c3e80e8f72c03e59a6ba299af81c4f42aeeb265111026f87da328b",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic CGNAT addresses in isolated Tailscale route fixtures and negative cases; no owner deployment addresses or credentials.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
+    },
+    {
       "path": "client/e2e/host-name-sync.spec.ts",
       "sha256": "5372d4f62e58c84c85a9c9d283b91881baa1a632e70e72a8983eae90ed2f813d",
       "reviewer": "codex",
