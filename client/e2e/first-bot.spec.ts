@@ -49,6 +49,21 @@ for (const width of [1240, 700]) test(`the first local Bot opens its chat from a
     await expect(card.locator(".new-bot-footer .primary")).toBeInViewport({ ratio: 1 });
     expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath("first-bot.png"), animations: "disabled" });
+    // The engine menu already says what is missing; the card does not repeat it.
+    await expect(card.locator(".new-bot-unavailable")).toHaveCount(0);
+    if (width > 760) {
+      // The window of a small laptop screen, then one lower than the card itself.
+      for (const height of [624, 440]) {
+        await page.setViewportSize({ width: 1120, height });
+        await card.locator("form").evaluate(node => { node.scrollTop = 0; });
+        await expect(card.locator(".new-bot-footer .primary")).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: info.outputPath(`first-bot-${height}.png`), animations: "disabled" });
+        await card.locator("form").evaluate(node => { node.scrollTop = node.scrollHeight; });
+        const [permissions, footer] = await Promise.all([card.getByRole("combobox", { name: "权限与批准", exact: true }).boundingBox(), card.locator(".new-bot-footer").boundingBox()]);
+        expect(permissions!.y + permissions!.height, `permissions stay reachable at ${height}px`).toBeLessThanOrEqual(footer!.y);
+      }
+      await page.setViewportSize({ width, height: 816 });
+    }
     await cardName.press("Enter");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "与 研究助手 的新对话", exact: true })).toBeVisible();
