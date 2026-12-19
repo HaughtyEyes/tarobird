@@ -1,3 +1,4 @@
+import { openSettings, closeSettings } from "./fixtures/settings.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect } from "@playwright/test";
 import { noviceNetworkFixture } from "./fixtures/novice-network.js";
@@ -8,7 +9,7 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
   const fixture = await noviceNetworkFixture();
   let releaseNetwork!: () => void;
   const networkReady = new Promise<void>(resolve => { releaseNetwork = resolve; });
-  if (approvalView === "network-loading") await page.route(/\/__novice\/proxy\/[12]\/api\/network$/, async route => { await networkReady; await route.continue().catch(() => {}); });
+  if (approvalView === "network-loading") await page.route(/\/__novice\/proxy\/[12]\/api\/network(\?.*)?$/, async route => { await networkReady; await route.continue().catch(() => {}); });
   const context = await browser.newContext({ serviceWorkers: "block" }), phone = await context.newPage();
   try {
     await phone.setViewportSize({ width: 390, height: 844 });
@@ -19,14 +20,14 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     await fixture.hubs[0]!.auth.approve(await phone.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
     await expect(phone.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeAttached({ timeout: 20000 });
     await waitForClientOnline(phone);
-    await openWorkspacePage(phone, "设备与安全 设备名称与访问授权");
+    await openSettings(phone, "devices");
     await phone.getByRole("button", { name: "添加设备", exact: true }).click();
     await phone.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { Object.assign(window, { invitation: text }); } } }));
     await phone.getByRole("button", { name: "复制连接信息", exact: true }).click();
     const invitation = await phone.evaluate(() => (window as any).invitation as string);
 
     await page.goto(fixture.origin + "__novice");
-    await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+    await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
     await expect(page.getByLabel("加入步骤")).toBeVisible();
     await page.getByRole("button", { name: "粘贴连接信息", exact: true }).click();
     await page.getByLabel("配对信息", { exact: true }).fill(invitation);
@@ -38,10 +39,10 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     await page.reload();
     await expect(page.getByLabel("配对码", { exact: true })).toHaveText(code, { timeout: 20000 });
     if (approvalView === "background") await page.getByRole("button", { name: "返回会话", exact: true }).click();
-    await phone.getByRole("button", { name: "已扫码，输入配对码", exact: true }).click();
+    // The used invitation asks the phone for the code by itself.
     await phone.getByLabel("新设备配对码", { exact: true }).fill(code);
     await phone.getByRole("button", { name: "确认配对", exact: true }).click();
-    const join = page.getByRole("dialog", { name: "加入网络", exact: true });
+    const join = page.getByRole("dialog", { name: /加入同一网络$/ });
     if (approvalView === "network-loading") {
       await expect(page.getByLabel("配对码", { exact: true })).toBeHidden({ timeout: 20000 });
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("tarobot:desktop-join-intent:v1") ?? "null"))).toEqual({ sourceKey: fixture.hubs[1]!.auth.publicKey, targetKey: fixture.hubs[0]!.auth.publicKey });
@@ -59,8 +60,8 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     await expect(join).toBeVisible({ timeout: 20000 });
     expect((await fixture.hubs[1]!.network.view()).host.routes).toHaveLength(0);
     expect((await fixture.hubs[1]!.network.view()).membership).toBeUndefined();
-    await join.getByRole("button", { name: "返回", exact: true }).click();
-    await page.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
+    await join.getByRole("button", { name: "返回设备与网络", exact: true }).click();
+    await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(page.getByRole("button", { name: "继续加入网络", exact: true })).toBeVisible();
     if (approvalView === "controller-only") {
       await page.getByRole("button", { name: "暂不加入", exact: true }).click();
@@ -73,30 +74,25 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     await page.reload();
     await page.getByRole("button", { name: "继续加入网络", exact: true }).click();
     await expect(join).toBeVisible();
-    await expect(join.getByRole("checkbox")).toBeDisabled();
-    await expect(join.getByRole("button", { name: "准备「新的 MacBook Pro」的连接线路", exact: true })).toBeEnabled();
-    await join.getByRole("button", { name: "准备局域网线路", exact: true }).click();
-    await expect(join.getByText("已共享 1 条线路", { exact: true })).toHaveCount(2);
-    expect((await fixture.hubs[1]!.network.view()).host.routes).toHaveLength(1);
-    // The owner can correct a LAN choice without leaving the join flow.
-    await join.getByText("更换本机连接方式", { exact: true }).click();
+    const go = join.getByRole("button", { name: "开启连接并加入", exact: true });
+    await expect(join.getByRole("checkbox")).not.toBeChecked();
+    await expect(go).toBeDisabled();
+    // The way to connect is chosen in the same place, before the consent.
     await join.getByRole("button", { name: "Tailscale 异地连接", exact: true }).click();
-    await expect(join.getByRole("button", { name: "准备 Tailscale 线路", exact: true })).toBeVisible();
-    await join.getByText("更换本机连接方式", { exact: true }).click();
+    await expect(join.getByText(/^确认后会先开启本机连接线路（Tailscale 异地连接），再加入。/)).toBeVisible();
+    await join.getByRole("button", { name: "同一 Wi-Fi", exact: true }).click();
     await join.getByRole("checkbox").check();
-    await expect(join.getByRole("button", { name: "确认加入", exact: true })).toBeEnabled();
+    await go.click();
     // A genuinely changed directory requires another explicit review, never an auto retry.
-    await join.getByRole("button", { name: "确认加入", exact: true }).click();
-    if (await join.isVisible() && await join.getByRole("alert").count()) {
-      await expect(join.getByRole("alert")).toContainText("网络成员已变化");
-      await join.getByRole("checkbox").check(); await join.getByRole("button", { name: "确认加入", exact: true }).click();
-    }
+    const changed = join.getByRole("alert").filter({ hasText: "网络成员已变化" });
+    await expect.poll(async () => await changed.count() > 0 || !await join.count(), { timeout: 30_000 }).toBe(true);
+    if (await join.count()) { await join.getByRole("checkbox").check(); await join.getByRole("button", { name: /^确认加入/ }).click(); }
     await expect(join).toHaveCount(0);
     await expect(page.getByRole("status").filter({ hasText: "已加入" })).toBeVisible();
+    expect((await fixture.hubs[1]!.network.view()).host.routes).toHaveLength(1);
     const localKey = fixture.hubs[1]!.auth.publicKey;
     await expect.poll(async () => (await fixture.hubs[0]!.network.view()).membership?.manifest.hosts.find(host => host.publicKey === localKey)?.state).toBe("active");
-    await phone.getByRole("button", { name: "完成", exact: true }).click();
-    await phone.getByRole("button", { name: "关闭设置", exact: true }).click();
+    await closeSettings(phone);
     await expect(phone.getByRole("button", { name: "新的 MacBook Pro 已连接", exact: true })).toBeVisible({ timeout: 30000 });
     await page.screenshot({ path: info.outputPath("joined-desktop.png") });
     await phone.screenshot({ path: info.outputPath("joined-phone.png") });

@@ -27,7 +27,7 @@ const invites = inviteApiFixture();
 const inviteConnection = { identity: { deviceId: "tailscale-fixture", hubPublicKey: key },
   state: { status: "online", user: { role: "owner" }, pairingInvitesAvailable: true, networkAvailable: false },
   subscribe: () => () => {}, http: invites.http } as unknown as HubConnection;
-const state = { calls: [] as string[], networkSettingsCalls: 0, networkSettingsFail: false, lanAddresses: ["192.168.10.20"], selectedLanUrl: "https://192.168.10.20:8788", candidates: undefined as undefined | Record<string, unknown>[], windowsFirewall: undefined as undefined | Record<string, unknown>, unavailableRouteCount: 0, networkStatus: "online" as "online" | "connecting", fail: false, unpublished: false, wrongHost: false, statusFail: false, statusWrongHost: false, legacy: false, reads: 0, lanSelectionRequired: false, replacementPending: false, switchFailCode: "", switchHttpError: undefined as undefined | { status: number; code: string; afterCommit?: boolean }, dropAckAfterCommit: false, failRefreshAfterDrop: false, syncStatus: "current" as "standalone" | "current" | "waiting", selectionAvailable: true, sharedDirectAvailable: true, local: { lan: { enabled: true, listening: true }, tailscale: { enabled: false, listening: false } }, certificateAuthority: "", hold: undefined as undefined | (() => void) };
+const state = { calls: [] as string[], busy: undefined as undefined | { bots: number; needsAnswer: boolean }, opened: [] as unknown[], networkSettingsCalls: 0, networkSettingsFail: false, lanAddresses: ["192.168.10.20"], selectedLanUrl: "https://192.168.10.20:8788", candidates: undefined as undefined | Record<string, unknown>[], windowsFirewall: undefined as undefined | Record<string, unknown>, unavailableRouteCount: 0, networkStatus: "online" as "online" | "connecting", fail: false, unpublished: false, wrongHost: false, statusFail: false, statusWrongHost: false, legacy: false, reads: 0, lanSelectionRequired: false, replacementPending: false, switchFailCode: "", switchHttpError: undefined as undefined | { status: number; code: string; afterCommit?: boolean }, dropAckAfterCommit: false, failRefreshAfterDrop: false, syncStatus: "current" as "standalone" | "current" | "waiting", selectionAvailable: true, sharedDirectAvailable: true, local: { lan: { enabled: true, listening: true }, tailscale: { enabled: false, listening: false } }, certificateAuthority: "", hold: undefined as undefined | (() => void) };
 mockIPC(async (command, args) => {
   if (command === "desktop_network_settings") {
     state.networkSettingsCalls++;
@@ -39,6 +39,9 @@ mockIPC(async (command, args) => {
   if (action === "status") return { running: true, publicKey: state.wrongHost ? "wrong-host" : key };
   if (state.hold) await new Promise<void>(resolve => { state.hold = resolve; });
   if (state.fail) throw Error("desktop_host_operation_failed");
+  const device = args?.device as { ifBusy?: string } | undefined;
+  if (state.busy && device?.ifBusy === "report") return { running: true, publicKey: key, busy: state.busy };
+  state.opened.push(device ?? null);
   state.local[action === "tailscale" ? "tailscale" : "lan"] = { enabled: true, listening: true };
   const addresses = action === "tailscale" ? ["100.101.102.103"] : state.lanAddresses;
   return {
@@ -124,7 +127,7 @@ const renderDeviceInvite = () => {
     networkCommand: async (command: { routes: Route[] }) => { networkCalls.push(command); if (holdRoutes) await new Promise<void>(resolve => { routeRelease = resolve; }); shared.splice(0, shared.length, ...command.routes); },
   } as unknown as HubConnection;
   networkConnection = connection;
-  root.render(<FlowDialog title="添加设备" close={() => root.render(null)} className="pairing-wizard"><DeviceInviteCode connection={connection} localHost={true}/></FlowDialog>);
+  root.render(<FlowDialog title="添加设备" close={() => root.render(null)} className="pairing-wizard"><div className="settings-invite"><DeviceInviteCode connection={connection} localHost={true}/></div></FlowDialog>);
 };
 let failNextRefresh = false;
 const settingsConnection = {
@@ -176,11 +179,11 @@ const settingsConnection = {
     return { view: { host: { publicKey: key, routes: [...shared] }, sync: state.syncStatus } };
   }
 } as unknown as HubConnection;
-function SettingsDialog() {
+function SettingsDialog({ method }: { method: "network" | "tailscale" }) {
   const [busy, setBusy] = useState(false);
-  return <FlowDialog title="局域网与 Tailscale" busy={busy} closeLabel="关闭本机对外连接" close={() => root.render(null)}><LocalConnectionSettings connection={settingsConnection} busyChange={setBusy}/></FlowDialog>;
+  return <FlowDialog title={method === "tailscale" ? "Tailscale" : "局域网"} busy={busy} closeLabel="关闭本机对外连接" close={() => root.render(null)}><LocalConnectionSettings connection={settingsConnection} busyChange={setBusy} method={method}/></FlowDialog>;
 }
-const renderSettings = () => { settingsConnection.state.hostRoutesAvailable = !state.legacy; settingsConnection.state.hostLanSelectionAvailable = state.selectionAvailable; settingsConnection.state.hostSharedDirectAvailable = !state.legacy && state.sharedDirectAvailable; root.render(<SettingsDialog/>); };
+const renderSettings = (method: "network" | "tailscale" = "network") => { settingsConnection.state.hostRoutesAvailable = !state.legacy; settingsConnection.state.hostLanSelectionAvailable = state.selectionAvailable; settingsConnection.state.hostSharedDirectAvailable = !state.legacy && state.sharedDirectAvailable; root.render(<SettingsDialog key={method} method={method}/>); };
 // Exercise the same bounded pixel samplers as a real imported pairing image.
 const decode = async () => {
   const image = document.querySelector(".pair-qr") as HTMLImageElement;

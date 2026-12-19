@@ -16,8 +16,9 @@ export function validProductionLaunch(argv, packaged, platform = process.platfor
       const url = new URL(arg);
       // Phase 1: tarobird:// and pairing links are registered on Linux only.
       if (!(platform === 'linux' ? ['tarocub:', 'tarobird:'] : ['tarocub:']).includes(url.protocol)) return false;
-      if (!(platform === 'linux' ? ['conversation', 'notification', 'pair'] : ['conversation', 'notification']).includes(url.hostname)) return false;
-      if (url.hostname !== 'pair' && arg.length > 2048) return false;
+      const host = url.hostname.toLowerCase(); // A compact pairing code is upper case.
+      if (!(platform === 'linux' ? ['conversation', 'notification', 'pair'] : ['conversation', 'notification']).includes(host)) return false;
+      if (host !== 'pair' && arg.length > 2048) return false;
       return !url.username && !url.password && !url.port;
     } catch { return false; }
   });

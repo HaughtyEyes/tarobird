@@ -29,6 +29,8 @@ const MAX_SOCKETS: usize = 64;
 const BODY_LIMIT: usize = 8 * 1024 * 1024;
 pub const READ_BYTES: usize = 256 * 1024;
 const SOCKET_CREDITS: usize = 8;
+/// One per route a pairing code can carry.
+const MAX_AUTHORITY_PROBES: usize = 12;
 /// One helper serves one trusted WebContents; it is the only owner.
 pub const VIEW: &str = "view";
 
@@ -71,6 +73,7 @@ pub struct Transport {
     // Lock order is documents, then slots. Reset and allocation must be atomic
     // with respect to each other, including requests queued by an unloading page.
     documents: Mutex<HashMap<String, String>>,
+    authority_probes: Semaphore,
 }
 impl Transport {
     pub fn with_network(network: pinned::Network) -> Self {
@@ -78,7 +81,16 @@ impl Transport {
             network: Arc::new(network),
             slots: Arc::new(Mutex::new(HashMap::new())),
             documents: Mutex::new(HashMap::new()),
+            authority_probes: Semaphore::new(MAX_AUTHORITY_PROBES),
         }
+    }
+    /// The certificate a compact pairing code names; see `read_authority`.
+    pub async fn authority(&self, origin: &str, sha256: &str) -> Result<String, String> {
+        let _permit = self
+            .authority_probes
+            .try_acquire()
+            .map_err(|_| "native_transport_busy")?;
+        pinned::read_authority(origin, sha256).await
     }
     pub fn new() -> Result<Self, String> {
         Ok(Self::with_network(pinned::Network::new()?))

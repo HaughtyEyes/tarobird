@@ -40,11 +40,65 @@
 .pairing-existing-host { display:grid; gap:10px; justify-items:start; margin:0 0 18px; padding:12px 14px; border-radius:12px; background:var(--orange-soft,var(--surface)); font-size:13px; line-height:1.55; }
 .pairing-existing-host p { margin:0; }
 .pairing-layout:has(.pairing-waiting) { grid-template-columns:minmax(0,460px); justify-content:center; }
-.pairing-waiting>p { font-size:14px; line-height:1.75; }
-.pair-code { margin:28px 0 12px; padding:20px 10px; border-radius:12px; background:var(--surface); color:var(--text); font:600 30px/1.25 var(--font-mono,monospace); letter-spacing:.16em; text-align:center; font-variant-numeric:tabular-nums; }
-.pairing-countdown { text-align:center; color:var(--grey); font-variant-numeric:tabular-nums; }
-.pairing-connection-status { display:flex; align-items:center; justify-content:center; gap:8px; margin:24px 0; font-size:14px; color:var(--grey); }
-.pairing-waiting>.full { margin-bottom:12px; }
+/* Waiting for approval: one white card on the warm ground holds everything
+   this device knows about the request. */
+.pairing-page:has(.pairing-waiting) { --wait-line:#ece6de; background:#faf8f5; }
+:root[data-theme=dark] .pairing-page:has(.pairing-waiting) { --wait-line:#3d3833; background:var(--bg); }
+@media (prefers-color-scheme:dark) { :root[data-theme=system] .pairing-page:has(.pairing-waiting) { --wait-line:#3d3833; background:var(--bg); } }
+.pairing-card:has(>.pairing-waiting) { padding:0; border-radius:0; box-shadow:none; background:transparent; }
+.pairing-card:has(>.pairing-waiting)>.wordmark { align-items:center; justify-content:center; gap:10px; margin-bottom:22px; }
+.pairing-card:has(>.pairing-waiting)>.wordmark .wordmark-icon { width:48px; height:48px; }
+.pairing-card:has(>.pairing-waiting)>h1 { text-align:center; margin-bottom:10px; font-size:26px; }
+.pairing-card:has(>.pairing-waiting)>footer { justify-content:center; text-align:center; }
+.pairing-waiting>p { margin:0 0 12px; font-size:14px; line-height:1.7; }
+.pairing-waiting>p:first-child { text-align:center; text-wrap:balance; color:var(--grey); }
+.pairing-state { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px 10px; margin:18px 0 14px; font-size:14px; line-height:1.5; color:var(--grey); }
+.pairing-connection-status { display:flex; align-items:center; gap:8px; min-width:0; }
+.pairing-connection-status svg { flex:none; }
+.pairing-countdown { color:var(--text); font-weight:550; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.pairing-waiting-card { margin:0 0 18px; padding:8px 20px; border-radius:20px; background:var(--raised,var(--bg)); box-shadow:inset 0 0 0 1px var(--wait-line),0 8px 24px rgb(96 70 40/.06); }
+/* Inline on purpose: flex items would put a line break into the copied code. */
+.pair-code { padding:20px 0 6px; text-align:center; white-space:nowrap; color:var(--text); font:650 clamp(30px,10vw,38px)/1.2 var(--font-mono,monospace); letter-spacing:.04em; font-variant-numeric:tabular-nums; }
+.pair-code>span+span { margin-left:.5em; }
+.pair-code.expired { color:var(--muted); text-decoration:line-through; text-decoration-thickness:1px; }
+.pairing-code-note { margin:0 0 14px; text-align:center; text-wrap:balance; font-size:12px; line-height:1.6; color:var(--grey); }
+.pairing-waiting-card dl { margin:0; }
+.pairing-waiting-card dl>div { display:flex; justify-content:space-between; align-items:baseline; gap:16px; padding:11px 0; font-size:13px; line-height:1.5; }
+.pairing-waiting-card :is(dl>div+div,.pairing-code-note+dl>div:first-child) { border-top:1px solid var(--wait-line); }
+.pairing-waiting-card dt { flex:none; color:var(--grey); }
+.pairing-waiting-card dd { min-width:0; margin:0; text-align:right; font-weight:550; overflow-wrap:anywhere; }
+.pairing-waiting-card dd .muted { font-weight:400; white-space:nowrap; }
+.pairing-waiting>.full { margin-bottom:10px; }
+/* A link opened from outside the App brought another code for this host. */
+.pairing-offer { margin:0 0 14px; padding:14px 16px; border:1px solid var(--border); border-radius:14px; }
+.pairing-offer strong { display:block; font-size:14px; font-weight:600; line-height:1.5; }
+.pairing-offer p { margin:4px 0 0; font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
+.pairing-offer-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.pairing-offer-actions>button { flex:1 1 4em; min-width:0; min-height:44px; padding:8px 12px; border-radius:10px; white-space:normal; }
+.pairing-offer-actions>.primary { flex:3 1 12em; }
+.pairing-waiting>.pairing-options { margin:4px 0; }
+
+/* Likely reasons, most common first; the same list before and after a request. */
+.pairing-troubleshooting { --help-tile:#f3efe9; display:grid; grid-template-columns:minmax(0,1fr); gap:14px; padding-top:4px; }
+:root[data-theme=dark] .pairing-troubleshooting { --help-tile:#2b2825; }
+@media (prefers-color-scheme:dark) { :root[data-theme=system] .pairing-troubleshooting { --help-tile:#2b2825; } }
+.pairing-troubleshooting>ol { display:grid; gap:14px; margin:0; padding:0; list-style:none; }
+.pairing-troubleshooting li { display:grid; grid-template-columns:22px minmax(0,1fr); gap:10px; }
+.pairing-troubleshooting li>span { display:grid; place-items:center; width:22px; height:22px; border-radius:7px; background:var(--help-tile); color:var(--grey); font-size:11px; font-variant-numeric:tabular-nums; }
+.pairing-troubleshooting li strong { display:block; font-size:13px; font-weight:600; line-height:22px; }
+.pairing-troubleshooting li p { margin:2px 0 0; font-size:12px; line-height:1.65; color:var(--grey); overflow-wrap:anywhere; }
+.pairing-troubleshooting li button { display:inline-flex; align-items:center; gap:6px; min-height:36px; margin-top:8px; padding:6px 12px; font-size:12px; }
+.pairing-troubleshooting .device-add { margin:0; border-color:transparent; border-radius:14px; background:var(--help-tile); }
+.pairing-troubleshooting .pairing-manage { justify-self:start; min-height:36px; }
+.pairing-retry { display:flex; flex-wrap:wrap; gap:8px; }
+.pairing-retry>button { flex:1 1 9em; min-width:0; min-height:44px; display:inline-flex; align-items:center; justify-content:center; gap:8px; border-radius:10px; font-size:13px; line-height:1.4; white-space:normal; }
+.pairing-retry svg { flex:none; }
+.pairing-options.pairing-log { margin:0; }
+.pairing-log>pre { max-height:200px; margin:0; padding:10px 12px; overflow:auto; border-radius:10px; background:var(--help-tile); color:var(--text); font:11px/1.7 var(--font-mono,monospace); white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.pairing-log>.muted { margin:8px 0; font-size:12px; line-height:1.6; }
+.pairing-log>button { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:6px 12px; font-size:12px; }
+.pairing-log>small { margin-left:10px; color:var(--grey); }
+@media(pointer:coarse) { :is(.pairing-troubleshooting li,.pairing-troubleshooting,.pairing-log) button { min-height:44px; } }
 .pair-command { display:block; padding:8px 10px; margin:8px 0 15px; border:1px solid var(--border); border-radius:6px; background:var(--surface); font:12px/1.5 var(--font-mono,monospace); color:var(--text); overflow-wrap:anywhere; }
 .pairing-intro { min-width:0; }
 .pairing-intro>h2 { margin:0 0 24px; font-size:14px; font-weight:550; color:var(--muted); }
@@ -63,22 +117,8 @@
 .pairing-step-key p { color:var(--text); }
 .pairing-security { display:flex; gap:8px; margin:28px 0 0; padding-top:20px; border-top:1px solid var(--border); font-size:12px; line-height:1.7; color:var(--muted); }
 .pairing-security svg { flex-shrink:0; margin-top:3px; }
-.pairing-card.desktop-welcome { width:min(580px,100%); padding:40px; }
-.desktop-welcome .pairing-heading { margin-bottom:30px; }
-.desktop-welcome h1 { font-size:32px; }
 .host-choices { display:grid; gap:12px; }
-.host-choices .host-role { display:flex; width:100%; min-width:0; align-items:center; gap:16px; padding:22px; border:1px solid var(--border); border-radius:14px; background:transparent; text-align:left; white-space:normal; }
-.host-choices .host-role-primary { align-items:flex-start; border-color:transparent; background:var(--accent-soft,var(--surface)); }
-.host-choices .host-role:hover:not(:disabled) { background:var(--surface); border-color:var(--border-strong,var(--border)); }
-.host-choices .host-role-primary:hover:not(:disabled) { background:var(--accent-soft-hover,var(--hover)); border-color:transparent; }
-.host-role>.host-role-icon { display:grid; place-items:center; flex:none; width:32px; height:32px; color:var(--accent,var(--blue)); }
-.host-role>.host-role-copy { display:grid; flex:1; min-width:0; gap:7px; }
-.host-role strong { font-size:16px; line-height:1.5; font-weight:600; }
-.host-role small { font-size:13px; line-height:1.7; color:var(--grey); }
-.host-role .host-role-action { display:flex; align-items:center; gap:8px; margin-top:10px; color:var(--accent,var(--blue)); font-size:13px; font-weight:550; }
-.host-role>svg { flex-shrink:0; color:var(--muted); }
 .pairing-card .host-welcome-note { margin-top:24px; font-size:12px; line-height:1.8; color:var(--muted); }
-.desktop-welcome footer { margin-top:18px; }
 @media(max-width:959px) {
   .pairing-layout { grid-template-columns:minmax(0,460px); justify-content:center; gap:32px; }
   .pairing-intro { padding:0 20px; }
@@ -86,32 +126,59 @@
 @media(max-width:600px) {
   .pairing-page { align-items:start; padding:calc(28px + var(--app-safe-top)) 24px max(24px,var(--app-safe-bottom)); background:var(--bg); }
   .pairing-layout { gap:36px; }
-  .pairing-card,.pairing-card.desktop-welcome { padding:0; border-radius:0; box-shadow:none; background:transparent; }
+  .pairing-card { padding:0; border-radius:0; box-shadow:none; background:transparent; }
   .pairing-card>.wordmark { margin-bottom:36px; }
-  .pairing-card h1,.desktop-welcome h1 { font-size:28px; }
+  .pairing-card h1 { font-size:28px; }
   .pairing-card input { min-height:48px; font-size:16px; }
   .pairing-card .full { min-height:48px; }
   .pairing-intro { padding:28px 0 0; border-top:1px solid var(--border); }
   .pairing-steps { gap:22px; }
   .pairing-intro>h2 { margin-bottom:20px; }
   .pairing-security { display:none; } /* Security is already next to the pairing action. */
-  .host-choices .host-role { padding:18px 16px; gap:12px; }
-  .host-role strong { font-size:15px; }
 }
 
-/* Native phone welcome only: the heading already carries the product name.
-   Pending approval, desktop setup and shared loading scenes stay compact. */
-.pairing-phone-welcome>.wordmark { justify-content:center; margin-bottom:12px; }
+/* Native phone home: a small app tile in a soft morning glow, one path card,
+   scanning first. Pending approval, desktop setup and shared loading scenes
+   keep the compact mark. */
+.pairing-page:has(.pairing-phone-welcome) { --home-ground:#faf8f5; --home-card:#f3efe9; --home-tile:#fffaf4; --home-glow:rgb(232 178 122/.34); background:var(--home-ground); }
+:root[data-theme=dark] .pairing-page:has(.pairing-phone-welcome) { --home-ground:var(--bg); --home-card:#2b2825; --home-tile:#2b2825; --home-glow:rgb(232 178 122/.16); }
+@media (prefers-color-scheme:dark) { :root[data-theme=system] .pairing-page:has(.pairing-phone-welcome) { --home-ground:var(--bg); --home-card:#2b2825; --home-tile:#2b2825; --home-glow:rgb(232 178 122/.16); } }
+.pairing-layout:has(.pairing-phone-welcome) { grid-template-columns:minmax(0,460px); justify-content:center; }
+.pairing-card.pairing-phone-welcome { padding:0; border-radius:0; box-shadow:none; background:transparent; }
+.pairing-phone-welcome>.wordmark { position:relative; justify-content:center; margin:20px 0 22px; }
+.pairing-phone-welcome>.wordmark::before { content:""; position:absolute; inset:50% auto auto 50%; width:200px; height:200px; translate:-50% -50%; border-radius:50%; background:radial-gradient(closest-side,var(--home-glow),transparent); pointer-events:none; }
 .pairing-phone-welcome>.wordmark .wordmark-text { display:none; }
-.pairing-phone-welcome>.wordmark .wordmark-icon { width:128px; height:128px; border-radius:0; }
-.pairing-phone-welcome>h1 { text-align:center; margin-bottom:16px; }
+.pairing-phone-welcome>.wordmark .wordmark-icon { position:relative; width:74px; height:74px; padding:5px; border-radius:20px; background:var(--home-tile); box-shadow:0 1px 2px rgb(96 70 40/.08),0 6px 18px rgb(96 70 40/.1); }
+.pairing-phone-welcome>h1 { text-align:center; margin-bottom:8px; }
+.pairing-phone-welcome>.pairing-lede { margin:0 0 26px; text-align:center; text-wrap:balance; font-size:14px; line-height:1.6; }
+.pairing-phone-welcome form { margin-top:0; }
+.pairing-phone-welcome .pairing-import-actions { gap:12px; }
+.pairing-phone-welcome .pairing-import-actions>.pairing-scan { flex-basis:8em; }
+.pairing-phone-welcome .pairing-import-actions>.primary { min-height:54px; gap:10px; border-radius:14px; font-size:16px; font-weight:600; }
+.pairing-phone-welcome .pairing-import-actions>.pairing-scan { min-height:48px; border-radius:12px; font-size:14px; }
+.pairing-help { margin-top:22px; font-size:13px; }
+.pairing-help>summary { display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:8px 12px; color:var(--grey); cursor:pointer; list-style:none; text-align:center; line-height:1.5; }
+.pairing-help>summary::-webkit-details-marker { display:none; }
+.pairing-help>summary::before { content:""; flex:none; width:6px; height:6px; border:solid currentColor; border-width:1.5px 1.5px 0 0; rotate:45deg; transition:rotate .16s ease; }
+.pairing-help[open]>summary::before { rotate:135deg; }
+@media (prefers-reduced-motion:reduce) { .pairing-help>summary::before { transition:none; } }
+.pairing-help .pairing-intro { padding:14px 0 0; border:0; }
+.pairing-help .pairing-intro>h2 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.pairing-help .pairing-security { display:flex; margin-top:20px; padding-top:16px; }
+.pairing-phone-welcome>footer { justify-content:center; margin-top:8px; text-align:center; text-wrap:balance; }
+@media (max-height:640px) { .pairing-phone-welcome>.wordmark { margin:4px 0 14px; } .pairing-phone-welcome>.pairing-lede { margin-bottom:18px; } .pairing-phone-welcome .pairing-qr-source { margin-bottom:16px; } }
 
-/* Where the QR code comes from: the step new users miss, kept above the import buttons. */
-.pairing-qr-source { display:flex; align-items:flex-start; gap:12px; margin:0 0 16px; padding:12px 14px; border-radius:12px; background:var(--accent-soft,var(--surface)); color:var(--text); }
-.pairing-qr-source>svg { flex-shrink:0; margin-top:1px; color:var(--accent,var(--blue)); }
-.pairing-qr-source>div { min-width:0; }
-.pairing-qr-source strong { display:block; font-size:14px; font-weight:600; line-height:1.45; overflow-wrap:anywhere; }
-.pairing-qr-source p { margin:4px 0 0; font-size:13px; line-height:1.5; color:var(--muted); overflow-wrap:anywhere; }
+/* Where the QR code comes from: the step new users miss, kept above the
+   import buttons. Both places a connected device offers it, by their labels. */
+.pairing-qr-source { --source-bg:#f3efe9; --source-line:#e4ddd4; margin:0 0 22px; color:var(--text); }
+:root[data-theme=dark] .pairing-qr-source { --source-bg:#2b2825; --source-line:#3d3833; }
+@media (prefers-color-scheme:dark) { :root[data-theme=system] .pairing-qr-source { --source-bg:#2b2825; --source-line:#3d3833; } }
+.pairing-qr-source>strong { display:block; margin:0 2px 8px; font-size:12px; font-weight:500; line-height:1.5; color:var(--grey); }
+.pairing-qr-source dl { margin:0; padding:2px 16px; border-radius:14px; background:var(--source-bg); }
+.pairing-qr-source dl>div { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 14px; padding:12px 0; }
+.pairing-qr-source dl>div+div { border-top:1px solid var(--source-line); }
+.pairing-qr-source dt { flex:none; font-size:13px; line-height:1.5; color:var(--grey); }
+.pairing-qr-source dd { min-width:0; margin:0; font-size:13px; font-weight:600; line-height:1.5; overflow-wrap:anywhere; }
 .pairing-import-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .pairing-import-actions>button { flex:1 1 10em; min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .pairing-import-actions>button:first-child { flex-basis:100%; }
@@ -133,8 +200,8 @@
    The entry points give way to one summary card where the "where to find the
    QR code" note was, and the pair action is the only filled control left.
    Nothing here claims a connection. Desktop and browser keep the plain row. */
-.pairing-phone-welcome .pairing-review { margin-top:0; }
-.pairing-phone-welcome .pairing-import { display:grid; grid-template-columns:18px minmax(0,1fr); align-items:start; gap:10px 12px; margin:0; padding:14px; border:0; border-radius:12px; background:var(--accent-soft,var(--surface)); }
+.pairing-phone-welcome .pairing-review { margin-top:8px; }
+.pairing-phone-welcome .pairing-import { display:grid; grid-template-columns:18px minmax(0,1fr); align-items:start; gap:10px 12px; margin:0; padding:14px; border:0; border-radius:14px; background:var(--home-card); }
 .pairing-phone-welcome .pairing-import>svg { margin-top:2px; color:var(--mono-signal,var(--mono-mark,var(--accent,var(--blue)))); }
 .pairing-phone-welcome .pairing-import strong { display:block; font-size:15px; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
 .pairing-phone-welcome .pairing-import p { margin:3px 0 0; font-size:13px; line-height:1.5; }

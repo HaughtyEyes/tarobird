@@ -297,7 +297,7 @@ test("phone: nothing beside the composer and no context; quota in the more sheet
     // The browser has no native screen tools. Check the quota row relative to the connection action.
     const quotaIndex = rows.findIndex(item => item.text === "额度");
     expect(quotaIndex).toBeGreaterThanOrEqual(0);
-    expect(rows[quotaIndex + 1]?.text).toBe("连接状态与线路");
+    expect(rows[quotaIndex + 1]?.text).toBe("连接线路");
     expect(rows[quotaIndex]!.height).toBeCloseTo(rows[quotaIndex + 1]!.height, 0);
     expect(rows[quotaIndex]!.overflow).toBeLessThanOrEqual(1);
     await page.screenshot({ path: info.outputPath("phone-more.png"), animations: "disabled" });

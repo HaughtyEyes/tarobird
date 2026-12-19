@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   deleteNativeIdentity: vi.fn(),
 }));
 
-vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => false, getPlatform: () => "web" } }));
+vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => false, getPlatform: () => "web" }, registerPlugin: () => ({}) }));
 vi.mock("../src/native.js", () => ({
   nativePlatform: () => "web",
   deleteNativeIdentity: mocks.deleteNativeIdentity,
@@ -34,7 +34,6 @@ vi.mock("../src/CloudMembershipSettings.js", () => ({
 }));
 vi.mock("../src/HostRoutesStatus.js", () => ({
   HostRoutesStatus: () => null,
-  hostEntries: () => [],
   useHostRoutesView: () => undefined,
 }));
 vi.mock("../src/RepairHostRoute.js", () => ({
@@ -42,7 +41,7 @@ vi.mock("../src/RepairHostRoute.js", () => ({
 }));
 
 import { Pairing } from "../src/Pairing.js";
-import { RoutesEditor } from "../src/RoutesEditor.js";
+import { ComputerRoutePage } from "../src/ComputerRoutes.js";
 
 const HUB_KEY_A = btoa(
   String.fromCharCode(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00, ...Array<number>(32).fill(11)),
@@ -105,7 +104,7 @@ function makeRoutesConnection(updateRoutes: HubConnection["updateRoutes"]): HubC
   } as unknown as HubConnection;
 }
 
-describe("RoutesEditor local save error mapping (issue #754)", () => {
+describe("Saved route page local save error mapping (issue #754)", () => {
   it.each([
     {
       label: "QuotaExceededError DOMException",
@@ -130,13 +129,7 @@ describe("RoutesEditor local save error mapping (issue #754)", () => {
     const connection = makeRoutesConnection(updateRoutes);
 
     await act(async () => {
-      root.render(createElement(RoutesEditor, { connection }));
-    });
-
-    const editButton = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("编辑线路"));
-    expect(editButton).toBeTruthy();
-    await act(async () => {
-      editButton!.click();
+      root.render(createElement(ComputerRoutePage, { connection, target: { kind: "lan", localHost: false }, dirtyChange: () => {}, busyChange: () => {} }));
     });
 
     const form = container.querySelector("form.routes-editor");

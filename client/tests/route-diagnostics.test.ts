@@ -121,11 +121,11 @@ describe("route-diagnostics", () => {
     expect(mismatch.code).toBe("identity-mismatch");
     expect(mismatch.actionRequired).toBe(true);
 
-    expect(pairingInviteError("pairing_invite_expired")).toMatch(/已过期或失效/);
-    expect(pairingInviteError("pairing_invite_invalid")).toMatch(/已过期或失效/);
+    expect(pairingInviteError("pairing_invite_expired")).toMatch(/超过 5 分钟.*重新生成二维码/);
+    expect(pairingInviteError("pairing_invite_invalid")).toMatch(/已失效.*重新打开「添加设备」/);
     expect(pairingInviteError("pairing_invite_used")).toMatch(/已用于另一份设备申请/);
     setLocale("en");
-    expect(pairingInviteError("pairing_invite_expired")).toMatch(/expired or is no longer valid/);
+    expect(pairingInviteError("pairing_invite_expired")).toMatch(/over 5 minutes old and has expired/);
 
     expect(routeHealthStatusLabel({ url: tailscale.url, status: "unreachable", reason: "local-network-denied" }).label).toBe("Local network permission denied");
     expect(routeHealthStatusLabel({ url: tailscale.url, status: "unreachable", reason: "connection-refused" }).label).toBe("Host refused connection");
@@ -211,7 +211,7 @@ describe("route-diagnostics", () => {
       expect(pairNoCa.code).toBe("tls-untrusted");
       expect(pairNoCa.actionRequired).toBe(true);
       expect(pairNoCa.message).toMatch(/Tailscale/);
-      expect(pairNoCa.message).not.toMatch(/扫描二维码更新连接|Scan QR to update connection|QR コードをスキャンして接続を更新/);
+      expect(pairNoCa.message).not.toMatch(/扫码更新地址|Scan to update the address|QR コードでアドレスを更新/);
 
       // Flow A (pairing) + Tailscale IP WITH CA -> does NOT blame manual URL entry; guides to fresh Tailscale QR & listener check.
       const pairWithCa = diagnoseRouteFailures([{ route: tsWithCa, error: "native_tls_untrusted" }], { context: "pairing", online: true });
@@ -227,7 +227,7 @@ describe("route-diagnostics", () => {
       ], { context: "paired", hostName: "macmini", online: true });
       expect(pairedMixedNoCa.code).toBe("tls-untrusted");
       expect(pairedMixedNoCa.actionRequired).toBe(true);
-      expect(pairedMixedNoCa.message).toMatch(/扫描二维码更新连接|Scan QR to update connection|QR コードをスキャンして接続を更新/);
+      expect(pairedMixedNoCa.message).toMatch(/扫码更新地址|Scan to update the address|QR コードでアドレスを更新/);
       expect(pairedMixedNoCa.message).toMatch(/所有者|owner|所有者/);
       expect(pairedMixedNoCa.message).toMatch(/成员|member|メンバー/);
 
@@ -239,7 +239,7 @@ describe("route-diagnostics", () => {
       expect(pairedWithCa.code).toBe("tls-untrusted");
       expect(pairedWithCa.actionRequired).toBe(true);
       expect(pairedWithCa.message).not.toBe(pairedMixedNoCa.message);
-      expect(pairedWithCa.message).toMatch(/扫描二维码更新连接|Scan QR to update connection|QR コードをスキャンして接続を更新/);
+      expect(pairedWithCa.message).toMatch(/扫码更新地址|Scan to update the address|QR コードでアドレスを更新/);
       expect(pairedWithCa.message).not.toMatch(/手动填写|manually entered|手動入力/);
 
       // Dual-probe v2 QR: LAN local_network_permission_denied MUST NOT hide observed Tailscale tls-untrusted + QR recovery.
@@ -260,7 +260,7 @@ describe("route-diagnostics", () => {
       ], { context: "paired", hostName: "macmini", online: true });
       expect(pairedLanDeniedPlusTsNoCa.code).toBe("local-network-denied");
       expect(pairedLanDeniedPlusTsNoCa.message).toMatch(/本地网络|Local Network|ローカルネットワーク/);
-      expect(pairedLanDeniedPlusTsNoCa.message).toMatch(/扫描二维码更新连接|Scan QR to update connection|QR コードをスキャンして接続を更新/);
+      expect(pairedLanDeniedPlusTsNoCa.message).toMatch(/扫码更新地址|Scan to update the address|QR コードでアドレスを更新/);
       expect(pairedLanDeniedPlusTsNoCa.message).toMatch(/所有者|owner|所有者/);
 
       // Confirmed host identity mismatch keeps highest priority even when LAN local network permission is denied.
@@ -291,7 +291,7 @@ describe("route-diagnostics", () => {
       ], { context: "paired", hostName: "macmini", online: true });
       expect(tsAndLanUntrusted.code).toBe("tls-untrusted");
       expect(tsAndLanUntrusted.message).toMatch(/Tailscale/);
-      expect(tsAndLanUntrusted.message).toMatch(/扫描二维码更新连接|Scan QR to update connection|QR コードをスキャンして接続を更新/);
+      expect(tsAndLanUntrusted.message).toMatch(/扫码更新地址|Scan to update the address|QR コードでアドレスを更新/);
       expect(tsAndLanUntrusted.message).toMatch(/局域网|LAN/);
     }
   });

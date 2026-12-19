@@ -1,6 +1,6 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { openMobileSearch } from "./fixtures/mobile.js";
-import { openSettings, openDevicePairing, closeDevicePairing } from "./fixtures/settings.js";
+import { openSettings, openDevicePairing, closeDevicePairing, routeRow } from "./fixtures/settings.js";
 import { enterMobileChat, mobileChatAction, mobileHome } from "./fixtures/mobile.js";
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
@@ -38,15 +38,17 @@ test("phone Back respects nested dialogs, unsaved settings, busy effort saves an
     const composer = page.getByRole("textbox", { name: "消息", exact: true });
     await composer.fill("尚未发送的消息");
     await mobileChatAction(page, "打开连接设置");
-    await page.getByRole("button", { name: "编辑线路", exact: true }).click();
+    await routeRow(page, "lan").click();
     const address = page.getByLabel("主机的直连地址（可选）", { exact: true }); await address.fill("unsaved-address");
-    expect(await back(page)).toBe(true); // Direct Connection -> chat is an exit; guard the draft.
+    expect(await back(page)).toBe(true); // Leaving the routes page; guard the draft.
     await expect(page.getByRole("heading", { name: "放弃未保存的修改？" })).toBeVisible();
     expect(await back(page)).toBe(true); // Confirmation only, no fall-through.
     await expect(page.getByRole("heading", { name: "放弃未保存的修改？" })).toHaveCount(0);
     await expect(address).toHaveValue("unsaved-address");
     await page.getByRole("button", { name: "取消", exact: true }).click();
-    expect(await back(page)).toBe(true);
+    expect(await back(page)).toBe(true); // Routes -> this computer.
+    await expect(routeRow(page, "lan")).toBeFocused();
+    expect(await back(page)).toBe(true); // This computer, opened from the chat -> chat.
     await expect(page.getByRole("button", { name: "更多聊天操作", exact: true })).toBeFocused();
     await openSettings(page, "devices"); await openDevicePairing(page);
     await page.getByRole("button", { name: "扫描新设备配对码", exact: true }).click();

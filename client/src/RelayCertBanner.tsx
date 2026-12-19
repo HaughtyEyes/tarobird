@@ -26,7 +26,7 @@ export function RelayCertBanner({ alert, onCheck, onDismiss }: {
         <ChevronDown size={16} aria-hidden="true"/>
       </summary>
       <div className="relay-cert-banner-text">{relayCertAlertMessage(alert)}</div>
-      <button type="button" className="text-button" onClick={onCheck}>{t("检查连接状态与线路")}</button>
+      <button type="button" className="text-button" onClick={onCheck}>{t("检查连接线路")}</button>
     </details>
     <button type="button" className="icon-button relay-cert-dismiss" aria-label={t("关闭提示")} title={t("关闭提示")} onClick={onDismiss}>
       <X size={16} aria-hidden="true"/>

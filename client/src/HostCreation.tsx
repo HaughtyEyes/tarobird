@@ -12,6 +12,8 @@ import { HubHttpError } from "./http-error.js";
 import { NewConversation, conversationCreationError } from "./NewConversation.js";
 import { AutoHostDialog } from "./AutoHostDialog.js";
 import type { IntegrationFeature } from "./IntegrationRecommendations.js";
+import { isDesktop } from "./desktop-bridge.js";
+import { rememberFirstChat } from "./first-chat.js";
 import type { ConnectedHost } from "./host-connections.js";
 import type { Bot, HubConnection } from "./connection.js";
 import { t, useLocale } from "./i18n.js";
@@ -21,6 +23,8 @@ export type CreationTarget = { kind: "bot" | "direct"; registration?: string; bo
 type CreationProps = {
   initial: CreationTarget;
   hosts: ConnectedHost[];
+  /** True while this device knows exactly one host, including paused ones. */
+  soleHost?: boolean;
   localHostKey?: string;
   loadBalancing?: LoadBalancingPreferences;
   recentAssignments: readonly string[];
@@ -112,9 +116,53 @@ function HostChoice({ entry, kind, pressed, select, phone }: {
   </button>;
 }
 
+/** Opens the first conversation of a Bot that was just created. The Bot already
+ * exists by then, so a failure stays in the dialog and repeats only this step. */
+function useCreatedBotChat(connection: HubConnection | undefined, opened: (conversation: Conversation) => void) {
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState("");
+  const starting = useRef(false);
+  const live = useRef(connection);
+  useLayoutEffect(() => {
+    live.current = connection;
+    return () => { live.current = undefined; };
+  }, [connection]);
+  const start = async (bot: Bot, target: HubConnection, firstRun: boolean) => {
+    const owner = target.state.user?.id;
+    if (starting.current || target !== live.current) return;
+    if (target.isReadOnly || target.isClosed || target.state.status !== "online") {
+      setError(t("连接状态已变化，请核对后重试。"));
+      return;
+    }
+    starting.current = true;
+    setOpening(true); setError("");
+    try {
+      const conversation = await target.createConversation({ v: 1, type: "conversation.create", conversationType: "direct", botIds: [bot.id],
+        title: t("与 {0} 的新对话", bot.name).slice(0, 256), titleFromFirstPrompt: true, clientActionId: `first_${bot.id}` });
+      if (live.current !== target || target.state.user?.id !== owner || target.isClosed || target.isReadOnly) return;
+      // Before opening it, so its empty page already knows it is the first chat.
+      if (firstRun) rememberFirstChat(target.identity.hubPublicKey, conversation.id);
+      opened(conversation);
+    } catch {
+      setError(t("暂未收到创建结果，请重试。重试会继续同一次创建。"));
+    } finally { starting.current = false; setOpening(false); }
+  };
+  return { start, opening, error };
+}
+
+/** New Bot inside one workspace, for a desktop window too narrow for the host
+ * list. It follows the same creation and first-chat rules as HostCreation. */
+export function WorkspaceNewBot({ connection, opened, ...props }: {
+  connection: HubConnection; opened: (conversation: Conversation) => void;
+  hostName?: string; localHost?: boolean; soleHost?: boolean; close: () => void; setup: (bot: Bot, features: IntegrationFeature[]) => void;
+}) {
+  const chat = useCreatedBotChat(connection, opened);
+  return <NewBot {...props} desktopPicker={isDesktop()} connection={connection} chat={(bot, firstRun) => chat.start(bot, connection, firstRun)} chatBusy={chat.opening} chatError={chat.error}/>;
+}
+
 /** Keep the text draft across hosts, but never carry a Bot ID, workspace, CLI,
  * permission, or mutation receipt across registration boundaries. */
-export function HostCreation({ initial, hosts, localHostKey, loadBalancing, recentAssignments, onAssigned, close, onCreated, onSetup }: CreationProps) {
+export function HostCreation({ initial, hosts, soleHost = false, localHostKey, loadBalancing, recentAssignments, onAssigned, close, onCreated, onSetup }: CreationProps) {
   useLocale();
   const [kind, setKind] = useState(initial.kind);
   const [auto, setAuto] = useState(!!initial.auto);
@@ -125,11 +173,9 @@ export function HostCreation({ initial, hosts, localHostKey, loadBalancing, rece
   });
   const [title, setTitle] = useState("");
   const [name, setName] = useState("");
-  const [opening, setOpening] = useState(false);
-  const startingChat = useRef(false);
-  const [error, setError] = useState("");
   const entry = hosts.find(item => item.host.registrationId === registration);
   const connection = entry?.connection;
+  const firstChat = useCreatedBotChat(connection, conversation => { if (entry) onCreated(entry.host.id, conversation); });
   const live = useRef(connection);
   useLayoutEffect(() => {
     live.current = connection;
@@ -138,6 +184,9 @@ export function HostCreation({ initial, hosts, localHostKey, loadBalancing, rece
   const state = useSyncExternalStore(notify => connection?.subscribe(notify) ?? (() => {}), () => connection?.state);
   const draft = { value: title, change: setTitle };
   const phone = !!initial.phone;
+  // One host leaves nothing to choose. Decide on open: adding or dropping the
+  // column later would rebuild the form around a half-written draft.
+  const [botRail] = useState(phone || !soleHost);
   const choices = hosts.map(item => <HostChoice key={item.host.registrationId} entry={item} kind={kind}
     phone={phone} pressed={!auto && item === entry} select={() => { setRegistration(item.host.registrationId); setAuto(false); }}/>);
   const allowAuto = kind === "direct" && (hosts.length > 1 || auto);
@@ -178,21 +227,6 @@ export function HostCreation({ initial, hosts, localHostKey, loadBalancing, rece
   const created = (conversation: Conversation) => {
     if (live.current === connection && connection.state.user?.id === state.user?.id && !connection.isClosed && !connection.isReadOnly) onCreated(host.id, conversation);
   };
-  const startChat = async (bot: Bot, target: HubConnection) => {
-    if (startingChat.current || target !== live.current) return;
-    if (target.isReadOnly || target.isClosed || target.state.user?.id !== state.user?.id || target.state.status !== "online") {
-      setError(t("连接状态已变化，请核对后重试。"));
-      return;
-    }
-    startingChat.current = true;
-    setOpening(true); setError("");
-    try {
-      created(await target.createConversation({ v: 1, type: "conversation.create", conversationType: "direct", botIds: [bot.id],
-        title: t("与 {0} 的新对话", bot.name).slice(0, 256), titleFromFirstPrompt: true, clientActionId: `first_${bot.id}` }));
-    } catch {
-      setError(t("暂未收到创建结果，请重试。重试会继续同一次创建。"));
-    } finally { startingChat.current = false; setOpening(false); }
-  };
   return <RuntimeHostContext.Provider value={host.name} key={host.registrationId}>
     <AvatarProvider connection={connection} conversations={[]} directory={state.bots}>
       <BotReferences bots={state.bots}>
@@ -200,9 +234,9 @@ export function HostCreation({ initial, hosts, localHostKey, loadBalancing, rece
           ? <NewConversation inlineHost={phone} hostRail={rail} titleDraft={draft} hostName={host.name} connection={connection} bots={state.bots}
             request={{ kind: "direct", botId: initial.registration === registration ? initial.botId : undefined }}
             close={close} newBot={() => setKind("bot")} created={created}/>
-          : <NewBot desktopPicker={!phone} hostRail={rail} nameDraft={{ value: name, change: setName }} hostName={host.name}
+          : <NewBot desktopPicker={!phone} soleHost={soleHost} hostRail={botRail ? rail : undefined} nameDraft={{ value: name, change: setName }} hostName={host.name}
             localHost={!!localHostKey && host.publicKey === localHostKey} connection={connection} close={close}
-            chat={bot => startChat(bot, connection)} chatBusy={opening} chatError={error}
+            chat={(bot, firstRun) => firstChat.start(bot, connection, firstRun)} chatBusy={firstChat.opening} chatError={firstChat.error}
             setup={(bot, features) => onSetup(host.id, bot, features)}/>}
       </BotReferences>
     </AvatarProvider>

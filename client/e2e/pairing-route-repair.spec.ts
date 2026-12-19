@@ -1,12 +1,15 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import QRCode from "qrcode";
 import { HubServer } from "../../src/hub/server.js";
 import { pairingLink } from "../src/pairing-link.js";
-import { openSettings } from "./fixtures/settings.js";
+import { openSettings, backToComputer, routeRow } from "./fixtures/settings.js";
+
+/** The addresses in the opened route page. */
+const addresses = (page: Page) => page.locator(".computer-route input[type=url]").evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).value));
 
 for (const name of ["Direct", "Tailscale"] as const) test(`${name} offline QR repair checks the same host, requires confirmation and preserves enrollment`, async ({ page }) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "route-repair-"));
@@ -22,9 +25,8 @@ for (const name of ["Direct", "Tailscale"] as const) test(`${name} offline QR re
     await openSettings(page, "connection");
     await page.getByLabel("主机的直连地址（可选）", { exact: true }).fill(original);
     await page.getByRole("button", { name: "保存线路", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("线路已保存");
-    await page.getByRole("button", { name: "取消", exact: true }).click();
-    await page.getByRole("button", { name: "扫描二维码更新连接", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "线路已保存" })).toBeVisible();
+    await page.getByRole("button", { name: /^扫码更新地址/ }).filter({ visible: true }).click();
     const scan = page.getByRole("dialog", { name: "扫描配对二维码", exact: true });
     await scan.getByLabel("二维码图片", { exact: true }).setInputFiles(await image(`MCowBQYDK2VwAyEA${"x".repeat(44)}`));
     await expect(scan.getByRole("alert")).toContainText("这不是当前主机的二维码");
@@ -33,15 +35,18 @@ for (const name of ["Direct", "Tailscale"] as const) test(`${name} offline QR re
     const confirm = page.getByRole("dialog", { name: "更新此主机的连接？", exact: true });
     await expect(confirm).toContainText(replacement);
     await confirm.getByRole("button", { name: "取消", exact: true }).click();
-    await expect(page.locator(".saved-routes")).toContainText(original);
-    await page.getByRole("button", { name: "扫描二维码更新连接", exact: true }).click();
+    await expect.poll(() => addresses(page)).toEqual([original]);
+    await page.getByRole("button", { name: /^扫码更新地址/ }).filter({ visible: true }).click();
     await scan.getByLabel("二维码图片", { exact: true }).setInputFiles(await image(hub.auth.publicKey));
     await confirm.getByRole("button", { name: "更新连接", exact: true }).click();
-    await expect(page.locator(".saved-routes")).toContainText(replacement);
-    await expect(page.locator(".saved-routes")).toContainText(original); // custom origin remains; QR is not permission to remove it
     await expect(page.getByText("连接已更新。已保留其他线路，将检测新地址并自动选择连接。", { exact: true })).toBeVisible();
+    // The custom origin remains; a QR code is not permission to remove it.
+    await expect.poll(() => addresses(page)).toEqual(name === "Direct" ? [replacement, original] : [original]);
+    await backToComputer(page).click();
+    if (name === "Tailscale") { await expect(routeRow(page, "tailscale")).toContainText(new URL(replacement).host); await expect(routeRow(page, "lan")).toContainText(new URL(original).host); }
+    else await expect(routeRow(page, "lan")).toContainText("2 个地址");
     expect(enrollments).toBe(1); expect(((await hub.store.devices("owner")).filter(device => device.id !== "pairing_fixture_owner"))[0]!.id).toBe(device);
-    await page.reload(); await expect(page.getByRole("button", { name: "设置", exact: true })).toBeVisible({ timeout: 20000 }); await openSettings(page, "connection");
+    await page.reload(); await expect(page.getByRole("button", { name: "设置", exact: true })).toBeVisible({ timeout: 20000 }); await openSettings(page, "connection", name === "Tailscale" ? "tailscale" : "lan");
     await expect(page.getByLabel(name === "Tailscale" ? "主机的 Tailscale 连接地址（可选）" : "主机的直连地址（可选）", { exact: true })).toHaveValue(replacement);
   } finally { await page.close(); await hub.close(); await rm(dir, { recursive: true, force: true }); }
 });
@@ -72,17 +77,14 @@ test("v2 multi-candidate QR repair displays every added direct URL in confirmati
     await openSettings(page, "connection");
     await page.getByLabel("主机的直连地址（可选）", { exact: true }).fill(original);
     await page.getByRole("button", { name: "保存线路", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("线路已保存");
-    await page.getByRole("button", { name: "取消", exact: true }).click();
-    await page.getByRole("button", { name: "扫描二维码更新连接", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "线路已保存" })).toBeVisible();
+    await page.getByRole("button", { name: /^扫码更新地址/ }).filter({ visible: true }).click();
     const scan = page.getByRole("dialog", { name: "扫描配对二维码", exact: true });
     await scan.getByLabel("二维码图片", { exact: true }).setInputFiles(image);
     const confirm = page.getByRole("dialog", { name: "更新此主机的连接？", exact: true });
     await expect(confirm).toContainText(lanA);
     await expect(confirm).toContainText(lanB);
     await confirm.getByRole("button", { name: "更新连接", exact: true }).click();
-    await expect(page.locator(".saved-routes")).toContainText(lanA);
-    await expect(page.locator(".saved-routes")).toContainText(lanB);
-    await expect(page.locator(".saved-routes")).toContainText(original);
+    await expect.poll(() => addresses(page)).toEqual([lanA, lanB, original]);
   } finally { await page.close(); await hub.close(); await rm(dir, { recursive: true, force: true }); }
 });

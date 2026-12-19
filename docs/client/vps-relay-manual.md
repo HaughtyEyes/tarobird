@@ -505,9 +505,9 @@ operation. Check both the VPS timer and the computer job, and monitor expiry.
 
 ## 7. Phone connection and acceptance
 
-For an existing paired phone: **Me → Settings → Connection → Edit routes**;
-choose **本地电脑运行 Bot / Run Bots on a local computer**, preserve the direct route,
-add the deployed `https://YOUR_VPS_IP:8443` as a VPS route, and save. Do not delete
+For an existing paired phone: **Me → Devices & network**, tap the computer, then
+**Your own server**; enter the deployed `https://YOUR_VPS_IP:8443` and save. The
+direct route stays as it is. Do not delete
 the old host or reset pairing. For a new phone, use the original host's trusted
 identity/QR and approve its pairing code: [Chinese steps](remote-access.md#手机怎么填).
 

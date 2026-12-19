@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Cloud, Plus, Trash2 } from "lucide-react";
 import { isRelayRoute, MAX_DIRECT_ROUTES, MAX_VPS_ROUTES, type Route, type RouteHealth, type Deployment } from "../../src/client-protocol/routes.js";
 import { CodeBlock } from "./CodeBlock.js";
 import { t, useLocale } from "./i18n.js";
-import { routeHealthStatusLabel } from "./route-diagnostics.js";
+import { isPrivateLanHost, routeHealthStatusLabel } from "./route-diagnostics.js";
 
 export function routeTitle(route: Route, routes: readonly Route[], deployment?: Deployment): string {
   if (route.label) return route.label;
@@ -15,6 +15,15 @@ export function routeTitle(route: Route, routes: readonly Route[], deployment?: 
   }
   const index = routes.filter((r) => r.name === "VPS").findIndex((r) => r.url === route.url);
   return t("中转 {0}", index + 1);
+}
+/** An address inside the local network; a direct one can also be public or loopback. */
+export const privateLanRoute = (route: Route) => { try { return isPrivateLanHost(new URL(route.url).hostname); } catch { return false; } };
+/** The route in use, named like its row on the computer's page. */
+export function connectedRouteTitle(route: Route, routes: readonly Route[], deployment?: Deployment): string {
+  if (!route.label && route.name === "Direct" && privateLanRoute(route)) return t("局域网");
+  if (!route.label && route.name === "VPS" && routes.filter(value => value.name === "VPS").length < 2) return t("自己的服务器");
+  if (!route.label && route.name === "Cloudflare" && routes.filter(value => value.name === "Cloudflare").length < 2) return t("Cloudflare 隧道");
+  return routeTitle(route, routes, deployment);
 }
 export function RelaySetupNote() {
   useLocale();
@@ -36,46 +45,46 @@ export function RelaySetupNote() {
     </details>
   </aside>;
 }
-export function DirectRouteFields({ routes, change, disabled = false }: { routes: Route[]; change: (routes: Route[]) => void; disabled?: boolean }) {
+/** The addresses of one kind; the others stay in `routes` and count towards the limit. */
+export function DirectRouteFields({ routes, change, disabled = false, name }: { routes: Route[]; change: (routes: Route[]) => void; disabled?: boolean; name: "Direct" | "Tailscale" }) {
   const count = routes.filter(route => route.url.trim()).length;
-  return <div className="direct-route-groups">{(["Direct", "Tailscale"] as const).map(name => {
-    const entries = routes.map((route, index) => ({ route, index })).filter(value => value.route.name === name);
-    const shown = entries.length ? entries : [{ route: { name, url: "" } as Route, index: -1 }];
-    const update = (index: number, url: string) => change(index < 0 ? [...routes, { name, url }] : routes.map((route, i) => i === index ? { ...route, url } : route));
-    return <fieldset className="vps-routes direct-route-group" disabled={disabled} key={name}><legend>{name === "Direct" ? t("局域网 / 主机直连") : "Tailscale"}</legend>
-      <p className="route-entry-help">{name === "Direct" ? t("填写这台主机的局域网连接地址，可与 Tailscale 和中转同时保留。") : t("各设备需连接同一 Tailscale 网络。首次连接此主机需配对；已通过其他方式配对的设备无需重复配对。")}</p>
-      {name === "Tailscale" && <p className="route-entry-help">{t("主机的 Tailscale IP 使用私有 TLS 证书，仅手动复制地址不会导入证书，原生 App 会提示证书不受信任。请优先在上方用「扫描二维码更新连接」扫描主机「添加设备 → Tailscale」二维码；仅主机支持自动线路同步且此设备具有所有者权限时，才会在局域网连上主机后自动同步（普通成员设备请直接扫码更新）。此处仅适用于已同步地址、或使用系统受信任证书的 Tailscale HTTPS 域名（不要填写手机自身的地址）。")}</p>}
-      {shown.map(({ route, index }, position) => <div className="direct-route-entry" key={position}>
-        <label>{name === "Direct" ? (position ? t("主机的其他直连地址 {0}", position + 1) : t("主机的直连地址（可选）")) : (position ? t("主机的其他 Tailscale 连接地址 {0}", position + 1) : t("主机的 Tailscale 连接地址（可选）"))}
-          <input type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={2048} value={route.url}
-            placeholder={name === "Direct" ? "https://192.168.1.100:8788" : "https://100.64.0.1:8788"} onChange={event => update(index, event.target.value)}/>
-        </label>{entries.length > 1 && <button type="button" className="icon-button" aria-label={t("移除地址 {0}", position + 1)} onClick={() => change(routes.filter((_, i) => i !== index))}><Trash2 size={16}/></button>}
-      </div>)}
-      {entries.length > 0 && entries.every(value => value.route.url.trim()) && <button type="button" className="secondary" disabled={count >= MAX_DIRECT_ROUTES} onClick={() => change([...routes, { name, url: "" }])}><Plus size={16}/>{t("添加此主机的其他地址")}</button>}
-    </fieldset>;
-  })}</div>;
+  const entries = routes.map((route, index) => ({ route, index })).filter(value => value.route.name === name);
+  const shown = entries.length ? entries : [{ route: { name, url: "" } as Route, index: -1 }];
+  const update = (index: number, url: string) => change(index < 0 ? [...routes, { name, url }] : routes.map((route, i) => i === index ? { ...route, url } : route));
+  return <div className="direct-route-groups"><fieldset className="vps-routes direct-route-group" disabled={disabled}><legend>{name === "Direct" ? t("局域网 / 主机直连") : "Tailscale"}</legend>
+    <p className="route-entry-help">{name === "Direct" ? t("填写这台主机的局域网连接地址，可与 Tailscale 和中转同时保留。") : t("两台设备需连接同一个 Tailscale 网络。地址变了建议用上面的「扫码更新地址」；手动填写只适合 Tailscale 的 HTTPS 域名。")}</p>
+    {shown.map(({ route, index }, position) => <div className="direct-route-entry" key={position}>
+      <label>{name === "Direct" ? (position ? t("主机的其他直连地址 {0}", position + 1) : t("主机的直连地址（可选）")) : (position ? t("主机的其他 Tailscale 连接地址 {0}", position + 1) : t("主机的 Tailscale 连接地址（可选）"))}
+        <input type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={2048} value={route.url}
+          placeholder={name === "Direct" ? "https://192.168.1.100:8788" : "https://100.64.0.1:8788"} onChange={event => update(index, event.target.value)}/>
+      </label>{entries.length > 1 && <button type="button" className="icon-button" aria-label={t("移除地址 {0}", position + 1)} onClick={() => change(routes.filter((_, i) => i !== index))}><Trash2 size={16}/></button>}
+    </div>)}
+    {entries.length > 0 && entries.every(value => value.route.url.trim()) && <button type="button" className="secondary" disabled={count >= MAX_DIRECT_ROUTES} onClick={() => change([...routes, { name, url: "" }])}><Plus size={16}/>{t("添加此主机的其他地址")}</button>}
+  </fieldset></div>;
 }
-export function VpsRouteFields({ routes, change, current, health = [], disabled = false, allowCloudflare = true }: { routes: Route[]; change: (routes: Route[]) => void; current?: string; health?: RouteHealth[]; disabled?: boolean; allowCloudflare?: boolean }) {
+export function VpsRouteFields({ routes, change, current, health = [], disabled = false, allowCloudflare = true, only }: { /** Shows one kind; the other stays in `routes` and counts towards the limit. */ only?: "VPS" | "Cloudflare"; routes: Route[]; change: (routes: Route[]) => void; current?: string; health?: RouteHealth[]; disabled?: boolean; allowCloudflare?: boolean }) {
   const update = (index: number, patch: Partial<Route>) => change(routes.map((r, i) => i === index ? { ...r, ...patch } : r));
-  const move = (index: number, offset: number) => { const next = [...routes]; [next[index], next[index + offset]] = [next[index + offset]!, next[index]!]; change(next); };
-  const hasCloudflare = routes.some((r) => r.name === "Cloudflare");
+  const neighbour = (index: number, step: number) => { let at = index + step; while (only && routes[at] && routes[at]!.name !== only) at += step; return routes[at] ? at : -1; };
+  const move = (index: number, step: number) => { const to = neighbour(index, step), next = [...routes]; if (to < 0) return; [next[index], next[to]] = [next[to]!, next[index]!]; change(next); };
+  const hasCloudflare = only !== "VPS" && routes.some((r) => r.name === "Cloudflare"), shown = only ? routes.filter(route => route.name === only).length : routes.length;
   const cfTotal = routes.filter((r) => r.name === "Cloudflare").length;
   let vpsSeen = 0, cfSeen = 0;
-  return <fieldset className="vps-routes" disabled={disabled}><legend>{allowCloudflare ? t("中转与 Cloudflare 隧道（可选）") : t("中转线路（可选）")}</legend><RelaySetupNote/>{routes.length > 0 && <p className="muted">{t("顺序仅用于整理列表；实际连接会优先局域网与 Tailscale，并比较线路的稳定性与响应速度。")}</p>}
+  return <fieldset className="vps-routes" disabled={disabled}><legend>{only ? <span className="network-visually-hidden">{only === "Cloudflare" ? t("Cloudflare 隧道") : t("自己的服务器")}</span> : allowCloudflare ? t("中转与 Cloudflare 隧道（可选）") : t("中转线路（可选）")}</legend>{!only && <RelaySetupNote/>}{shown > (only ? 1 : 0) && <p className="muted">{t("顺序仅用于整理列表；实际连接会优先局域网与 Tailscale，并比较线路的稳定性与响应速度。")}</p>}
     {routes.map((route, index) => {
       const status = health.find((h) => h.url === route.url), isCf = route.name === "Cloudflare";
       const kindIndex = isCf ? cfSeen++ : vpsSeen++;
+      if (only && route.name !== only) return null;
       const title = isCf ? (cfTotal > 1 ? t("Cloudflare 隧道 {0}", kindIndex + 1) : t("Cloudflare 隧道")) : t("中转 {0}", kindIndex + 1);
       return <div className="vps-route" key={index} data-route-kind={route.name}>
       <header><strong>{isCf && <Cloud size={14} aria-hidden="true"/>} {title}</strong>{current === route.url ? <small className="online-label">{t("当前使用")}</small> : status && <small>{routeHealthStatusLabel(status).label}</small>}
-      <div><button type="button" className="icon-button" disabled={index === 0} aria-label={isCf ? t("上移 Cloudflare 隧道 {0}", kindIndex + 1) : t("上移中转 {0}", kindIndex + 1)} onClick={() => move(index, -1)}><ArrowUp size={16}/></button><button type="button" className="icon-button" disabled={index === routes.length - 1} aria-label={isCf ? t("下移 Cloudflare 隧道 {0}", kindIndex + 1) : t("下移中转 {0}", kindIndex + 1)} onClick={() => move(index, 1)}><ArrowDown size={16}/></button><button type="button" className="icon-button" aria-label={isCf ? t("移除 Cloudflare 隧道 {0}", kindIndex + 1) : t("移除中转 {0}", kindIndex + 1)} onClick={() => change(routes.filter((_, i) => i !== index))}><Trash2 size={16}/></button></div></header>
+      <div>{(!only || shown > 1) && <><button type="button" className="icon-button" disabled={neighbour(index, -1) < 0} aria-label={isCf ? t("上移 Cloudflare 隧道 {0}", kindIndex + 1) : t("上移中转 {0}", kindIndex + 1)} onClick={() => move(index, -1)}><ArrowUp size={16}/></button><button type="button" className="icon-button" disabled={neighbour(index, 1) < 0} aria-label={isCf ? t("下移 Cloudflare 隧道 {0}", kindIndex + 1) : t("下移中转 {0}", kindIndex + 1)} onClick={() => move(index, 1)}><ArrowDown size={16}/></button></>}<button type="button" className="icon-button" aria-label={isCf ? t("移除 Cloudflare 隧道 {0}", kindIndex + 1) : t("移除中转 {0}", kindIndex + 1)} onClick={() => change(routes.filter((_, i) => i !== index))}><Trash2 size={16}/></button></div></header>
       <label>{t("名称（可选）")}<input aria-label={isCf ? t("Cloudflare 隧道 {0} 名称", kindIndex + 1) : t("中转线路 {0} 名称", kindIndex + 1)} value={route.label ?? ""} maxLength={40} placeholder={title} onChange={(e) => update(index, { label: e.target.value || undefined })}/></label>
       <label>{isCf ? t("Cloudflare Tunnel 地址") : kindIndex === 0 ? t("中转地址") : t("备用中转 {0} 地址", kindIndex)}<input type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={route.url} maxLength={2048} placeholder={isCf ? "https://hub.example.com" : kindIndex === 0 ? "https://primary.example.com" : "https://backup.example.com"} onChange={(e) => update(index, { url: e.target.value })}/></label>
     </div>; })}
     {hasCloudflare && <p className="route-entry-help">{t("Cloudflare 免费隧道经过境外 Anycast 节点（中国大陆通常增加约 150–350 ms 延迟），且需先在主机启用并授权该域名；国内网络建议在主机启动 cloudflared 时加上 --protocol http2。远程高帧率屏幕控制建议优先使用局域网、Tailscale 或就近自建 VPS。")}</p>}
     <div className="route-add-actions">
-      <button type="button" className="secondary" disabled={routes.length >= MAX_VPS_ROUTES} onClick={() => change([...routes, { name: "VPS", url: "" }])}><Plus size={16}/>{routes.some(r => r.name === "VPS") ? t("添加备用 VPS 地址") : t("添加 VPS 中转地址")}</button>
-      {allowCloudflare && <button type="button" className="secondary" disabled={routes.length >= MAX_VPS_ROUTES} onClick={() => change([...routes, { name: "Cloudflare", url: "" }])}><Cloud size={16}/>{t("添加 Cloudflare Tunnel 地址")}</button>}
+      {only !== "Cloudflare" && <button type="button" className="secondary" disabled={routes.length >= MAX_VPS_ROUTES} onClick={() => change([...routes, { name: "VPS", url: "" }])}><Plus size={16}/>{routes.some(r => r.name === "VPS") ? t("添加备用 VPS 地址") : t("添加 VPS 中转地址")}</button>}
+      {allowCloudflare && only !== "VPS" && <button type="button" className="secondary" disabled={routes.length >= MAX_VPS_ROUTES} onClick={() => change([...routes, { name: "Cloudflare", url: "" }])}><Cloud size={16}/>{t("添加 Cloudflare Tunnel 地址")}</button>}
     </div>
   </fieldset>;
 }

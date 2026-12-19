@@ -24,6 +24,12 @@ export function topicDirectoryButton(page: Page) {
   return page.getByRole('button', { name: /全部话题$/ }).filter({ visible: true });
 }
 
+/** One computer's page inside 「设备与网络」 settings; the first one unless named. */
+export async function openComputer(page: Page, name?: string) {
+  const rows = page.locator('.network-page .network-member[data-host-key]').filter({ visible: true });
+  await (name ? rows.filter({ has: page.locator('strong').getByText(name, { exact: true }) }) : rows).first().click();
+}
+
 export async function clickAppAction(page: Page, name: string, target?: Locator) {
   if ((page.viewportSize()?.width ?? 1360) <= 760 && ['引导当前任务', '停止当前轮次', '停止此话题的所有成员'].includes(name) && !await page.getByRole('button', { name, exact: true }).filter({ visible: true }).count()) {
     await page.getByRole('button', { name: '更多聊天操作', exact: true }).click();
@@ -41,14 +47,14 @@ export async function clickAppAction(page: Page, name: string, target?: Locator)
   }
   if ((page.viewportSize()?.width ?? 1360) > 760) {
     const plugins = name === '插件市场' || name === 'Plugins';
-    if (plugins || ['连接状态与线路', 'Connection status & routes', '设备与网络', '连接另一台主机', '屏幕控制设置'].includes(name)) {
+    if (plugins || ['设备与网络', '连接另一台主机', '屏幕控制设置'].includes(name)) {
       const settings = page.locator('.settings-navigation').filter({ visible: true });
       if (!await settings.count()) await page.locator('.sidebar-footer [data-settings-entry="settings"]').filter({ visible: true }).click();
       await settings.locator(plugins ? '[data-section="plugins"]' : '[data-section="network"]').click();
-      if (plugins) return;
-      const label = name === '连接另一台主机' ? '此设备的连接' : name;
-      await page.locator('.network-settings-option').filter({ has: page.getByText(label, { exact: true }) }).click();
-      if (name === '连接另一台主机') await page.getByRole('dialog', { name: '此设备的连接', exact: true }).getByRole('button', { name, exact: true }).click();
+      if (plugins || name === '设备与网络') return;
+      if (name === '连接另一台主机') { await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click(); return; }
+      await openComputer(page);
+      await page.locator('.network-detail .network-option').filter({ has: page.getByText(name, { exact: true }) }).click();
       return;
     }
     if (name === '运行状态' || name === 'Operations') {

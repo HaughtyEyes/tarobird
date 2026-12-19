@@ -8,7 +8,7 @@ import UIKit
 public final class HubTransportPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "HubTransportPlugin"
     public let jsName = "TaroCubHubTransport"
-    public let pluginMethods: [CAPPluginMethod] = ["document", "allocate", "cancel", "httpOpen", "httpRead", "socketOpen", "socketSend", "socketAck", "socketClose", "screenOpen", "screenSend", "screenRead", "screenAck", "screenClose", "screenWindow", "screenRtc"].map {
+    public let pluginMethods: [CAPPluginMethod] = ["document", "allocate", "cancel", "authority", "httpOpen", "httpRead", "socketOpen", "socketSend", "socketAck", "socketClose", "screenOpen", "screenSend", "screenRead", "screenAck", "screenClose", "screenWindow", "screenRtc"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
     private var transport: HubTransport?
@@ -190,6 +190,7 @@ public final class HubTransportPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func document(_ call: CAPPluginCall) { perform("document", call) }
     @objc func allocate(_ call: CAPPluginCall) { perform("allocate", call) }
     @objc func cancel(_ call: CAPPluginCall) { perform("cancel", call) }
+    @objc func authority(_ call: CAPPluginCall) { perform("authority", call) }
     @objc func httpOpen(_ call: CAPPluginCall) { perform("httpOpen", call) }
     @objc func httpRead(_ call: CAPPluginCall) { perform("httpRead", call) }
     @objc func socketOpen(_ call: CAPPluginCall) { perform("socketOpen", call) }

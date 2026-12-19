@@ -1,4 +1,3 @@
-import { hasScreenViewer } from './mobile-screen-viewer-transport.js';
 import { pairingState, pairingStateLabel } from './pairing-state.js';
 import { AgentAvatar } from "./AgentAvatar.js";
 import { isDispatcher, useTicketConversationsVisible } from "./dispatcher.js";
@@ -36,7 +35,7 @@ import {
   type RefObject,
   useId,
 } from 'react';
-import { Bot as BotViewIcon, MessageCircle, BarChart3, CalendarClock, Archive as ArchiveIcon, ArrowLeft, ChevronDown, Cpu, Globe, History, LayoutGrid, Settings, Bell, ShieldCheck, Wifi, WifiOff, RefreshCw, MonitorCog, Puzzle, Workflow, Check } from 'lucide-react';
+import { Bot as BotViewIcon, MessageCircle, BarChart3, CalendarClock, Archive as ArchiveIcon, ArrowLeft, ChevronDown, Cpu, Globe, History, LayoutGrid, Settings, Bell, ShieldCheck, WifiOff, RefreshCw, Puzzle, Workflow, Check } from 'lucide-react';
 import type { Conversation } from '../../src/client-protocol/index.js';
 import { Avatar, AvatarProvider, ConversationAvatar } from './Avatar.js';
 import { BotReferences, ReferencePreview } from './BotReferences.js';
@@ -69,7 +68,7 @@ type InboxView = 'chats' | 'byBot' | 'recent' | 'overview';
 type MobileScrollKey = MobileTab | Exclude<InboxView, 'chats'>;
 export type MobileScrollPositions = Record<MobileScrollKey, number> & { messageListConditions?: string };
 export type MobileCreateKind = 'bot' | 'group' | 'direct' | 'schedule';
-export type MobileOpenTarget = 'settings' | 'connection' | 'screen' | 'devices' | 'notifications' | 'files' | 'capabilities' | 'operations' | 'usage' | 'resources' | 'schedules' | 'hosts' | 'archives' | 'plugins';
+export type MobileOpenTarget = 'settings' | 'devices' | 'notifications' | 'files' | 'capabilities' | 'operations' | 'usage' | 'resources' | 'schedules' | 'hosts' | 'archives' | 'plugins';
 type Locale = ReturnType<typeof useLocale>;
 
 export type MobileHomeProps = {
@@ -97,7 +96,7 @@ export type MobileHomeProps = {
   select: (hostId: string, conversationId: string, messageId?: string) => void;
   newChat: (hostId: string, botId: string) => void;
   settingsBot: (hostId: string, botId: string) => void;
-  create: (kind: MobileCreateKind, options?: { ignoreFilter?: boolean }) => void;
+  create: (kind: MobileCreateKind, options?: { ignoreFilter?: boolean; hostId?: string }) => void;
   selectHost: (hostId: string) => void;
   open: (kind: MobileOpenTarget) => void;
   usageOverviewAvailable?: boolean;
@@ -509,11 +508,16 @@ function HomeConnectionNotice({ host, manage, dismiss }: { host?: MobileHost; ma
     <button type="button" className="mh-connection-summary" aria-expanded={open} aria-controls={detailId} title={open ? t('收起连接详情') : t('查看连接详情')} onClick={() => setOpen(value => !value)}>
       <WifiOff size={17} aria-hidden="true"/><strong>{blocked ? t('未连接到「{0}」', host.name) : t('正在连接「{0}」…', host.name)}</strong>
     </button>
-    {blocked ? <button type="button" className="mh-connection-action" onClick={manage}>{t('主机管理')}</button> : <button type="button" className="mh-connection-action" aria-label={t('重试连接')} disabled={connection.state.status === 'connecting'} onClick={() => connection.resume(true)}><RefreshCw size={15} aria-hidden="true"/>{t('重试')}</button>}
+    {blocked ? <button type="button" className="mh-connection-action" onClick={manage}>{t('设备与网络')}</button> : <button type="button" className="mh-connection-action" aria-label={t('重试连接')} disabled={connection.state.status === 'connecting'} onClick={() => connection.resume(true)}><RefreshCw size={15} aria-hidden="true"/>{t('重试')}</button>}
     <button type="button" className="mh-connection-close" aria-label={t('关闭连接提示')} title={t('关闭连接提示')} onClick={dismiss}><CloseIcon size={16}/></button>
     <div id={detailId} className="mh-connection-detail" hidden={!open}><p>{blocked ? t('连接暂不可用，已缓存的记录仍保留。') : retainsOfflineNavigation(connection) ? t('正在自动重连，断线 5 分钟内保留对话列表。') : t('正在自动重连，对话记录仍保留。')}</p>{reason && <p className="mh-connection-reason">{reason}</p>}</div>
   </section>;
 }
+
+/** A host that can take its first Bot from this device. `bots` is the whole
+ * directory, so Bots that are only hidden as disconnected do not count as none. */
+const canCreateFirstBot = (host: MobileHost) => !host.bots.length && !host.viewingHistory
+  && host.connection.state.status === 'online' && host.connection.state.user?.role === 'owner';
 
 type PaneProps = MobileHomeProps & {
   byBot: boolean;
@@ -546,7 +550,7 @@ function MessagesPane({
     if (hostFilterName && clearHostFilter) {
       return <EmptyState text={t('正在连接「{0}」…', hostFilterName)} action={{ label: t('全部主机'), onClick: clearHostFilter }} preview={preview} />;
     }
-    return <EmptyState text={t('还没有可用的主机')} action={{ label: t('主机管理'), onClick: () => open('hosts') }} preview={preview} />;
+    return <EmptyState text={t('还没有可用的主机')} action={{ label: t('设备与网络'), onClick: () => open('hosts') }} preview={preview} />;
   }
   const multiHost = Math.max(hosts.length, registeredHostCount ?? 0) > 1;
   const grouped = multiHost && groupByHost && !botScope;
@@ -628,7 +632,9 @@ function MessagesPane({
       })}
     </>;
   };
-  const emptyText = rows.length === 0
+  // Without any Bot a conversation cannot start; the first Bot comes before it.
+  const firstBotHost = !botScope && rows.length === 0 && hosts.every(host => !host.bots.length) ? hosts.find(canCreateFirstBot) : undefined;
+  const emptyText = firstBotHost ? t('还没有 Bot。先创建一个，就能开始对话。') : rows.length === 0
     ? hiddenConversations ? t('未连接的 Bot 已隐藏，勾选「显示未连接 Bot」即可查看。') : !scopeAvailable ? t('此 Bot 已不可用，请选择其他 Bot') : botScope ? t('还没有与此 Bot 的会话') : t('还没有会话')
     : needle
       ? t('没有匹配的会话')
@@ -734,7 +740,7 @@ function MessagesPane({
         <EmptyState
           text={emptyText}
           preview={preview}
-          action={rows.length === 0 && scopeAvailable && (!hiddenConversations || connectedBotAvailable) ? { label: t('新建对话'), onClick: () => botScope ? newChat(botScope.hostId, botScope.botId) : create('direct') } : undefined}
+          action={firstBotHost ? { label: t('创建第一个 Bot'), onClick: () => create('bot', { hostId: firstBotHost.id }) } : rows.length === 0 && scopeAvailable && (!hiddenConversations || connectedBotAvailable) ? { label: t('新建对话'), onClick: () => botScope ? newChat(botScope.hostId, botScope.botId) : create('direct') } : undefined}
         />
       )}
     </>
@@ -912,9 +918,9 @@ function BotRow({ host, bot, count, showHost, directory = false, preview = false
   );
 }
 
-function BotsPane({ hosts, needle, browseBot, botCounts, newChat, settingsBot, open, showDisconnectedBots = false }: PaneProps) {
+function BotsPane({ hosts, needle, browseBot, botCounts, newChat, settingsBot, create, open, showDisconnectedBots = false }: PaneProps) {
   if (hosts.length === 0) {
-    return <EmptyState text={t('还没有可用的主机')} action={{ label: t('主机管理'), onClick: () => open('hosts') }} />;
+    return <EmptyState text={t('还没有可用的主机')} action={{ label: t('设备与网络'), onClick: () => open('hosts') }} />;
   }
   const sections = hosts
     .map((host) => ({
@@ -922,6 +928,7 @@ function BotsPane({ hosts, needle, browseBot, botCounts, newChat, settingsBot, o
       bots: navigationItems(host, showDisconnectedBots).bots.filter((bot) => !needle || bot.name.toLocaleLowerCase().includes(needle)),
     }))
     .filter(({ host, bots }) => bots.length > 0 || !needle && !host.bots.length);
+  const noBots = hosts.every(host => !host.bots.length);
   const hiddenBots = hosts.some(host => navigationItems(host, showDisconnectedBots).bots.length < host.bots.length);
 
   return (
@@ -944,6 +951,8 @@ function BotsPane({ hosts, needle, browseBot, botCounts, newChat, settingsBot, o
                   </li>
                 ))}
               </ul>
+            ) : noBots && canCreateFirstBot(host) ? (
+              <EmptyState text={t('还没有 Bot。先创建一个，就能开始对话。')} action={{ label: t('创建第一个 Bot'), onClick: () => create('bot', { ignoreFilter: true, hostId: host.id }) }} />
             ) : (
               <p className="mh-section-empty">{t('此主机暂无 Bot')}</p>
             )}
@@ -1049,8 +1058,6 @@ function MePane({ hosts, activeHost, selectHost, open, usageOverviewAvailable = 
       <section><ul className="mh-group">
           {usageOverviewAvailable && <Cell icon={<BarChart3 size={20}/>} labelOnly label={t('用量汇总')} description={t('按已选 Bot 汇总各主机 token 用量')} disabled={hosts.length === 0} onClick={() => open('usage')} />}
           <Cell icon={<MonitorIcon />} labelOnly label={t('设备与网络')} description={t('添加手机或电脑 · 显示二维码')} onClick={() => open('hosts')} />
-          <Cell settingsEntry="connection" icon={<Wifi size={20}/>} label={t('连接状态与线路')} description={computerLabels[hosts.findIndex(host => host.id === activeHost?.id)]} disabled={!activeHost} onClick={() => open('connection')} />
-          {hasScreenViewer() && <Cell settingsEntry="screen" icon={<MonitorCog size={20}/>} label={t('屏幕控制设置')} description={computerLabels[hosts.findIndex(host => host.id === activeHost?.id)]} disabled={!activeHost} onClick={() => open('screen')} />}
       </ul></section>
 
       <section>
@@ -1063,7 +1070,7 @@ function MePane({ hosts, activeHost, selectHost, open, usageOverviewAvailable = 
           <Cell icon={<CalendarClock />} label={t('定时任务')} disabled={!activeHost} onClick={() => open('schedules')} />
           <Cell settingsEntry="operations" icon={<ActivityIcon />} label={t('Bot 运行状态')} disabled={!activeHost} onClick={() => open('operations')} />
           {resourcesAvailable && <Cell labelOnly icon={<Cpu size={20}/>} label={t('资源管理')} description={t('CPU 与内存（只读）')} disabled={!activeHost} onClick={() => open('resources')} />}
-          <Cell icon={<ShieldCheck size={20}/>} label={t('设备与安全')} description={t('设备名称与访问授权')} disabled={!activeHost} onClick={() => open('devices')} />
+          <Cell icon={<ShieldCheck size={20}/>} label={t('安全')} description={t('远程终端与应用锁')} disabled={!activeHost} onClick={() => open('devices')} />
           <Cell icon={<ArchiveIcon />} label={t('已归档对话')} disabled={!activeHost} onClick={() => open('archives')} />
         </ul>
       </section>
@@ -1095,7 +1102,7 @@ function MePane({ hosts, activeHost, selectHost, open, usageOverviewAvailable = 
 function Cell({ icon, label, description, disabled, onClick, settingsEntry, labelOnly }: {
   description?: string;
   labelOnly?: boolean;
-  settingsEntry?: "settings" | "connection" | "screen" | "capabilities" | "operations";
+  settingsEntry?: "settings" | "capabilities" | "operations";
   icon: ReactNode;
   label: string;
   disabled?: boolean;
@@ -1103,7 +1110,7 @@ function Cell({ icon, label, description, disabled, onClick, settingsEntry, labe
 }) {
   return (
     <li>
-      <button type="button" className="mh-cell" aria-label={settingsEntry === "connection" || settingsEntry === "screen" || labelOnly ? label : undefined} data-settings-entry={settingsEntry} disabled={disabled} onClick={(event) => { event.currentTarget.focus(); onClick(); }}>
+      <button type="button" className="mh-cell" aria-label={labelOnly ? label : undefined} data-settings-entry={settingsEntry} disabled={disabled} onClick={(event) => { event.currentTarget.focus(); onClick(); }}>
         <span className="mh-cell-icon" aria-hidden="true">{icon}</span>
         <span className="mh-cell-label">{label}{description && <small className="mh-cell-description">{description}</small>}</span>
         <span className="mh-cell-chevron" aria-hidden="true"><ChevronIcon size={18} /></span>

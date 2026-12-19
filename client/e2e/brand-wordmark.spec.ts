@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
+import { closeSettings, openSettings } from "./fixtures/settings.js";
 import { createServer } from "./fixtures/vite.js";
 
 test.use({ serviceWorkers: "block" });
@@ -16,17 +17,29 @@ async function pair(page: Page, hub: HubServer) {
   await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeAttached();
 }
 
-/** The sidebar name stays text-only: no colour mascot and no flat theme mask. */
-async function expectTextOnly(page: Page, brand: string, fontSize: string) {
+async function expectName(page: Page, brand: string, fontSize: string) {
   const name = page.locator(`${brand} .wordmark`);
   await expect(name).toHaveAttribute("data-brand-context", "sidebar");
   await expect(name).toHaveText("TaroBird");
   await expect(name.locator(".wordmark-text")).toBeVisible();
   await expect(name.locator(".wordmark-text")).toHaveCSS("font-size", fontSize);
+}
+
+/** Text-only name: no colour mascot and no flat theme mask. */
+async function expectTextOnly(page: Page, brand: string, fontSize: string) {
+  await expectName(page, brand, fontSize);
   await expect(page.locator(`${brand} :is(img,.wordmark-icon)`)).toHaveCount(0);
 }
 
-test("sidebars show only the TaroBird name in every brand style; standalone scenes keep the mascot", async ({ page }, info) => {
+/** The modern desktop sidebar puts one small colour mascot beside the name. */
+async function expectMascot(page: Page, brand: string, fontSize: string) {
+  await expectName(page, brand, fontSize);
+  const mascot = page.locator(`${brand} :is(img,.wordmark-icon)`);
+  await expect(mascot).toHaveCount(1); await expect(mascot).toBeVisible();
+  expect(await mascot.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+}
+
+test("the modern sidebar shows one mascot beside the name, the classic one only the name; standalone scenes keep the mascot", async ({ page }, info) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "brand-wordmark-"));
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
   try {
@@ -40,18 +53,25 @@ test("sidebars show only the TaroBird name in every brand style; standalone scen
     expect(await scene.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await pair(page, hub);
     const sidebar = ".host-workspace:not([hidden]) .sidebar .brand";
-    // Theme-specific type sizes and decorations stay as they were; only the mascot is gone.
-    for (const [palette, fontSize] of [["white-violet", "15.5px"], ["cli", "15px"]] as const) {
-      await page.evaluate(palette => { document.documentElement.dataset.palette = palette; }, palette);
-      await expectTextOnly(page, sidebar, fontSize);
-    }
+    const usePalette = (palette: string) => page.evaluate(palette => { document.documentElement.dataset.palette = palette; }, palette);
+    await usePalette("white-violet"); await expectMascot(page, sidebar, "15.8px");
+    // The CLI theme is text only: its block cursor takes the mascot's place.
+    await usePalette("cli"); await expectName(page, sidebar, "15.8px");
+    await expect(page.locator(`${sidebar} .wordmark-icon`)).toBeHidden();
     await page.evaluate(() => { document.documentElement.dataset.palette = "white-violet"; });
     await page.screenshot({ path: info.outputPath("sidebar.png"), clip: { x: 0, y: 0, width: 300, height: 120 } });
     await page.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
     await expect(page.locator(".adhd-shell")).toBeVisible();
-    await expectTextOnly(page, ".adhd-shell > .sidebar .brand", "15.5px");
+    await expectMascot(page, ".adhd-shell > .sidebar .brand", "15.8px");
     await expect(page.locator(".adhd-shell > .sidebar .brand .adhd-selection-count")).toBeVisible();
     await page.screenshot({ path: info.outputPath("adhd-sidebar.png"), clip: { x: 0, y: 0, width: 300, height: 120 } });
+    await page.locator(".adhd-exit").click();
+    await openSettings(page);
+    await page.getByLabel("桌面界面风格", { exact: true }).selectOption("classic");
+    await closeSettings(page);
+    for (const [palette, fontSize] of [["white-violet", "15.5px"], ["cli", "15px"]] as const) {
+      await usePalette(palette); await expectTextOnly(page, sidebar, fontSize);
+    }
   } finally { await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 

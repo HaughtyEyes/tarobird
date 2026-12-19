@@ -166,7 +166,7 @@ test('phone attention keeps hosts separate, includes live topics and opens the e
     await home(page).getByRole('button', { name: '待处理', exact: true }).click(); await expect(groupRow).toHaveAttribute('data-attention', '1');
     await a.store.publishBotMessage('alpha', { id: nextQuestion.id, conversationId: next.id, blocks: question('话题中的提问', true), status: 'complete' }); await expect(groupRow).toHaveCount(0);
     await home(page).getByRole('button', { name: '我的', exact: true }).click(); await home(page).getByRole('button', { name: '设备与网络', exact: true }).click();
-    await page.getByRole('dialog', { name: '设备与网络', exact: true }).getByRole('button', { name: /^此设备连接另一台主机/ }).click(); await pair(b, '主机 B');
+    await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click(); await pair(b, '主机 B');
     await home(page).getByRole('button', { name: '待处理', exact: true }).click(); await expect(home(page).locator('.mh-row')).toHaveCount(2);
     await page.screenshot({ path: info.outputPath('attention-two-hosts-phone.png') });
     await page.evaluate(async () => { const source = '/src/i18n.ts'; const i18n = await import(source); i18n.setLocale('en'); });

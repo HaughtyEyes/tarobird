@@ -1,12 +1,17 @@
-import { QrCode, ScanLine } from "lucide-react";
+import { ChevronRight, QrCode, ScanLine } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { deploymentMatchesRoutes, isDirectRoute, isRelayRoute, localRoutesSchema, MAX_DIRECT_ROUTES, type Deployment } from "../../src/client-protocol/routes.js";
 import { CreationDialog } from "./CreationDialog.js";
+import { requestPhoneCamera, type CameraRequest } from "./camera-stream.js";
 import { PairingScanner, type PairingPayload } from "./PairingCode.js";
 import { routeTitle } from "./RouteFields.js";
+import { diagnoseRouteFailures } from "./route-diagnostics.js";
+import { readAuthorities, scannedFingerprints, withKnownAuthorities } from "./scanned-authorities.js";
 import { t, useLocale } from "./i18n.js";
 import type { HubConnection } from "./connection.js";
 import type { Identity, Route } from "./storage.js";
+// Also shown on the pairing page, where no settings page has loaded these.
+import "./device-settings.css";
 
 const loopback = (url: string) => { const host = new URL(url).hostname; return host === "localhost" || host === "[::1]" || host.startsWith("127."); };
 const ipv4Octets = (host: string) => /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) && host.split(".").every(value => Number(value) <= 255) ? host.split(".").map(Number) : undefined;
@@ -17,11 +22,11 @@ export type RouteRepair = { routes: Route[]; deployment?: Deployment; direct: Ro
 /** Refresh one access type from a QR of the same Hub key. The other access
  * types and paired device identity stay; undefined means nothing changes. */
 export function repairRoutes(identity: Pick<Identity, "hubPublicKey" | "routes" | "deployment">, payload: PairingPayload): RouteRepair | undefined {
-  if (payload.kind !== "connect") throw new Error(t("请扫描已信任设备显示的 Hub 二维码"));
+  if (payload.kind !== "connect") throw new Error(t("这是确认新设备用的配对码，不是连接二维码。要批准另一台设备，请在已配对的手机或电脑上打开「设备与网络 → 输入配对码确认」再扫描。"));
   if (!identity.hubPublicKey || payload.hubPublicKey !== identity.hubPublicKey) throw new Error(t("这不是当前主机的二维码。请扫描此主机显示的连接二维码。"));
   const scannedAll = payload.routes.filter(isDirectRoute);
   const scanned = scannedAll[0];
-  if (!scanned) throw new Error(t("此二维码不含直连地址。如需修改中转，请使用「编辑线路」。"));
+  if (!scanned) throw new Error(t("此二维码不含直连地址。如需修改中转，请使用「连接线路」。"));
   if (scannedAll.some(route => loopback(route.url))) throw new Error(t("二维码中的地址只能在主机本机使用。请在主机上开启局域网配对后重新扫描。"));
   const managedMatches = identity.routes.filter(route => route.name === scanned.name
     && !!scanned.certificateAuthority && route.certificateAuthority === scanned.certificateAuthority
@@ -58,9 +63,9 @@ export function repairRoutes(identity: Pick<Identity, "hubPublicKey" | "routes" 
   const mergedDirects = [...appliedDirects, ...keptDirects];
   const candidateRoutes = [...mergedDirects, ...relays];
   const parsed = localRoutesSchema.safeParse(candidateRoutes);
-  if (!parsed.success) throw new Error(t("无法添加此地址：地址重复或线路数量已达上限。请使用「编辑线路」调整。"));
+  if (!parsed.success) throw new Error(t("无法添加此地址：地址重复或线路数量已达上限。请使用「连接线路」调整。"));
   const routes = parsed.data, deployment = payload.deployment ?? (deploymentMatchesRoutes(identity.deployment, routes) ? identity.deployment : undefined);
-  if (!deploymentMatchesRoutes(deployment, routes)) throw new Error(t("二维码中的连接方式与已保存的线路不一致，请使用「编辑线路」调整。"));
+  if (!deploymentMatchesRoutes(deployment, routes)) throw new Error(t("二维码中的连接方式与已保存的线路不一致，请使用「连接线路」调整。"));
   const parsedAppliedDirects = routes.slice(0, appliedDirects.length);
   const certificateChangedDirects = parsedAppliedDirects.filter(item => {
     const existing = identity.routes.find(route => isDirectRoute(route) && route.url === item.url);
@@ -85,6 +90,7 @@ export function renewedPairingRoutes(identity: Pick<Identity, "hubPublicKey" | "
   if (payload.kind !== "connect") return repair;
   const scannedDirects = payload.routes.filter(isDirectRoute);
   const requiresConfirmation = !!repair?.certificateChanged || scannedDirects.some(route => {
+    if (scannedFingerprints(payload)?.[route.url]) return true;
     const existing = identity.routes.find(saved => isDirectRoute(saved) && saved.url === route.url);
     if (existing && existing.certificateAuthority === route.certificateAuthority) return false;
     const trustedNetwork = privateLan(route.url) || tailnetUrl(route.url);
@@ -97,10 +103,11 @@ export function renewedPairingRoutes(identity: Pick<Identity, "hubPublicKey" | "
   return repair;
 }
 
-export function RepairHostRoute({ connection, online, busyChange }: { connection: HubConnection; online: boolean; busyChange?: (busy: boolean) => void }) {
+export function RepairHostRoute({ connection, online, busyChange, row = false }: { /** One row of a list instead of a card with its own button. */ row?: boolean; connection: HubConnection; online: boolean; busyChange?: (busy: boolean) => void }) {
   useLocale();
   const [scan, setScan] = useState(false), [proposal, setProposal] = useState<{ payload: PairingPayload; repair: RouteRepair }>();
   const [status, setStatus] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const camera = useRef<CameraRequest>(undefined);
   const busyRef = useRef(false), button = useRef<HTMLButtonElement>(null), titleId = useId();
   useLayoutEffect(() => { busyChange?.(busy); }, [busy, busyChange]);
   useLayoutEffect(() => () => { busyChange?.(false); }, [busyChange]);
@@ -109,10 +116,25 @@ export function RepairHostRoute({ connection, online, busyChange }: { connection
   if (!identity.hubPublicKey || (current && loopback(current.url))) return null;
   const unchanged = () => online ? t("已保存的地址与二维码一致，无需更新。") : t("已保存的地址与二维码一致，无需更新。如仍无法连接，请确认此设备与主机在同一网络，且主机正在运行。");
   // Throwing keeps the scanner open with the reason, so the right code can be scanned next.
-  const receive = (payload: PairingPayload) => {
-    const repair = repairRoutes(connection.identity, payload);
+  const receive = (scanned: PairingPayload) => {
+    const payload = withKnownAuthorities(scanned, connection.identity.routes), repair = repairRoutes(connection.identity, payload);
     setError("");
+    if (payload.kind === "connect" && payload.routes.some(route => isDirectRoute(route) && scannedFingerprints(payload)?.[route.url])) { void readCertificates(payload); return; }
     if (repair) { setStatus(""); setProposal({ payload, repair }); } else setStatus(unchanged());
+  };
+  /** The code names a certificate this device has never seen. Without it an
+   * address cannot be checked, so an address that does not answer is left out. */
+  const readCertificates = async (scanned: Extract<PairingPayload, { kind: "connect" }>) => {
+    busyRef.current = true; setBusy(true); setStatus(t("正在核对主机证书…"));
+    try {
+      const { payload, failed } = await readAuthorities(scanned, scanned.routes.filter(isDirectRoute));
+      const reachable = { ...payload, routes: (payload as typeof scanned).routes.filter(route => !failed.some(item => item.route.url === route.url)) } as typeof scanned;
+      if (!reachable.routes.some(isDirectRoute)) throw new Error(diagnoseRouteFailures(failed, { context: "paired", configuredRoutes: scanned.routes, online: navigator.onLine }).message);
+      const repair = repairRoutes(connection.identity, reachable);
+      setStatus(repair ? "" : unchanged());
+      if (repair) setProposal({ payload: reachable, repair });
+    } catch (cause) { setStatus(""); setError(cause instanceof Error ? cause.message : t("更新失败")); }
+    finally { busyRef.current = false; setBusy(false); }
   };
   const cancel = () => { if (busyRef.current) return; setProposal(undefined); setError(""); };
   const apply = () => {
@@ -129,14 +151,16 @@ export function RepairHostRoute({ connection, online, busyChange }: { connection
       .finally(() => { busyRef.current = false; setBusy(false); });
   };
   const shown = proposal?.repair, moved = !!shown?.replaced && shown.replaced.url !== shown.direct.url;
+  const open = (event: React.MouseEvent<HTMLButtonElement>) => { event.currentTarget.focus(); setStatus(""); setError(""); camera.current = requestPhoneCamera(); setScan(true); };
   return <>
-    <div className="device-add">
+    {row ? <button ref={button} type="button" className="network-option" aria-haspopup="dialog" disabled={busy} onClick={open}><ScanLine size={18} aria-hidden="true"/><span><strong>{t("扫码更新地址")}</strong><small>{t("电脑换了网络或地址时使用，无需重新配对")}</small></span><ChevronRight size={15} aria-hidden="true"/></button> : <div className="device-add">
       <span className="device-add-icon" aria-hidden="true"><QrCode size={20}/></span>
       <div className="device-add-text"><strong id={titleId}>{t("主机换了网络或地址？")}</strong><small>{t("在电脑或其他已连接的设备上打开「设备与网络 → 添加设备」，扫描连接二维码即可更新。无需重新配对，聊天记录保持不变。")}</small></div>
-      <button ref={button} type="button" className={online ? "secondary" : "primary"} aria-haspopup="dialog" aria-describedby={titleId} disabled={busy} onClick={(event) => { event.currentTarget.focus(); setStatus(""); setError(""); setScan(true); }}><ScanLine size={16}/>{t("扫描二维码更新连接")}</button>
-    </div>
+      <button ref={button} type="button" className={online ? "secondary" : "primary"} aria-haspopup="dialog" aria-describedby={titleId} disabled={busy} onClick={open}><ScanLine size={16}/>{t("扫码更新地址")}</button>
+    </div>}
+    {!shown && error && <p role="alert" className="error-text">{error}</p>}
     {status && <p role="status" className="settings-feedback">{status}</p>}
-    {scan && <PairingScanner close={() => setScan(false)} receive={receive}/>}
+    {scan && <PairingScanner camera={camera.current} close={() => setScan(false)} receive={receive}/>}
     {shown && <CreationDialog title={t("更新此主机的连接？")} close={cancel} busy={busy} closeLabel={t("关闭确认")} returnFocus={button}>
       <p className="muted">{t("二维码来自同一台主机。只更新此设备的直连地址，无需重新配对，聊天记录保持不变。")}</p>
       <dl className="device-facts">

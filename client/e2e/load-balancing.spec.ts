@@ -53,8 +53,7 @@ async function pairHost(page: Page, hub: HubServer, name: string, add = false, p
   if (add) {
     if (phone) {
       await openSettingsSection(page, "network", "zh");
-      await page.locator(".network-settings-option").filter({ hasText: "设备与网络" }).click();
-      await page.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: /^此设备连接另一台主机/ }).click();
+      await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
     } else {
       await clickAppAction(page, "连接另一台主机");
     }
@@ -199,7 +198,7 @@ test("3-Host load balancing settings, AutoHostDialog selection reason & stabilit
     await pairHost(page, hubC, "Studio Idle", true);
 
     // 1. Settings -> Network -> Load Balancing (zh): enable default auto-select & set Workstation LessOften to "少用".
-    await openSettingsSection(page, "network", "zh");
+    await openSettingsSection(page, "network", "zh"); await page.locator('[data-view="balancing"]').click();
     const lbSection = page.locator("section.lb-settings");
     await expect(lbSection).toBeVisible();
     await lbSection.getByRole("switch").click();
@@ -239,7 +238,7 @@ test("3-Host load balancing settings, AutoHostDialog selection reason & stabilit
 
     // 4. Switch to English and verify Settings + AutoHostDialog + Task Card!
     await switchLocale(page, "en", false);
-    await openSettingsSection(page, "network", "en");
+    await openSettingsSection(page, "network", "en"); await page.locator('[data-view="balancing"]').click();
     await expect(page.locator("section.lb-settings")).toBeVisible();
     await maybeShot(page, "desktop-en-settings.png");
     await page.getByRole("button", { name: "Close settings", exact: true }).click();
@@ -281,12 +280,11 @@ test("390x844 phone load balancing settings and AutoHostDialog in Chinese and En
     await pairHost(page, hubB, "Studio Idle", true, true);
 
     // Phone Chinese: Settings -> Network -> Load Balancing
-    await openSettingsSection(page, "network", "zh");
+    await openSettingsSection(page, "network", "zh"); await page.locator('[data-view="balancing"]').click();
     const lbSection = page.locator("section.lb-settings");
     await expect(lbSection).toBeVisible();
     await lbSection.getByRole("switch").click();
     await maybeShot(page, "phone-zh-settings.png");
-    await page.getByRole("button", { name: "返回设置分类", exact: true }).click();
     await closeSettings(page);
 
     // Phone Chinese: switch to Chats tab, then open New -> New conversation -> AutoHostDialog
@@ -304,9 +302,10 @@ test("390x844 phone load balancing settings and AutoHostDialog in Chinese and En
 
     // Switch to English on Phone
     await switchLocale(page, "en", true);
-    await openSettingsSection(page, "network", "en", true);
+    await openSettingsSection(page, "network", "en", true); await page.locator('[data-view="balancing"]').click();
     await expect(page.locator("section.lb-settings")).toBeVisible();
     await maybeShot(page, "phone-en-settings.png");
+    await page.getByRole("button", { name: "Back to devices & network", exact: true }).click();
     await page.getByRole("button", { name: "Back to settings categories", exact: true }).click();
     await page.getByRole("button", { name: "Close settings", exact: true }).click();
 

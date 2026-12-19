@@ -1,16 +1,18 @@
 import { createRoot } from "react-dom/client";
-import { RoutesEditor } from "../../src/RoutesEditor.js";
 import type { ConnectionState, HubConnection, RouteSyncSource } from "../../src/connection.js";
 import { NetworkSync } from "../../src/network-sync.js";
 import type { HostConnections } from "../../src/host-connections.js";
 import type { HostRegistry, RuntimeHost } from "../../src/host-registry.js";
 import { localRoutesSchema, type Route } from "../../../src/client-protocol/routes.js";
+import { ComputerPage } from "./computer-page.js";
 import { setLocale } from "../../src/i18n.js";
 import "../../src/styles.css";
 import "../../src/brand-theme.css";
 import "../../src/palette-tokens.css";
-import "../../src/device-settings.css";
-import "../../src/connection-panel.css";
+import "../../src/mobile-im.css";
+import "../../src/mobile-shell.css";
+import "../../src/safe-area.css";
+import "../../src/viewport.css";
 
 const initial: Route[] = [{ name: "Direct", url: "https://192.168.1.20:8788", certificateAuthority: "A".repeat(120) }, { name: "VPS", url: "https://relay.example.test", label: "云端中转", certificateAuthority: "B".repeat(120) }];
 const listeners = new Set<() => void>();
@@ -25,12 +27,14 @@ const connection = {
     connection.identity.routes = saved; connection.identity.deployment = options?.deployment ?? "computer";
     connection.state = { ...connection.state, routeSync: undefined }; data.saves++; listeners.forEach(listener => listener());
   },
+  resume() {},
+  async refreshNetwork() { return undefined; },
   recordRouteSyncResult(source: RouteSyncSource, _expected: unknown, limited: boolean) {
     connection.state = { ...connection.state, routeSync: { ...connection.state.routeSync, [source]: { limited } } };
     listeners.forEach(listener => listener());
   },
 };
-createRoot(document.getElementById("root")!).render(<main style={{ maxWidth: 800, margin: "24px auto", padding: 16 }}><h1>连接</h1><RoutesEditor connection={connection as unknown as HubConnection}/></main>);
+createRoot(document.getElementById("root")!).render(<ComputerPage connection={connection as unknown as HubConnection} name="Mac mini"/>);
 Object.assign(window, { multipathFixture: { data, connection, setLocale, externalUpdate() { connection.identity.routes = [...connection.identity.routes, { name: "Tailscale", url: "https://100.80.1.21:8788" }]; connection.state = { ...connection.state }; listeners.forEach(listener => listener()); } } });
 
 // Real IndexedDB regression: auto route sync must patch only routes, with a

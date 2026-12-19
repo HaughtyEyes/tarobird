@@ -1,5 +1,5 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { clickAppAction, openComputer } from "./fixtures/desktop-actions.js";
 import { waitForClientOnline } from "./fixtures/mobile.js";
 import { test, expect } from "@playwright/test";
 import { createServer } from "./fixtures/vite.js";
@@ -61,7 +61,7 @@ test("native key confirmation stays recoverable through cancellation and never o
     await expect(page.getByRole("status")).toContainText("正在清理设备密钥");
     await expect.poll(() => page.evaluate(() => (window as unknown as { nativeResetCalls: unknown[] }).nativeResetCalls)).toEqual([{ keyRef: "device_native_reset" }, { keyRef: "device_native_reset" }]);
     await page.evaluate(() => (window as unknown as { settleNativeReset(allow: boolean): void }).settleNativeReset(true));
-    await expect(page.getByRole("heading", { name: "从这台电脑开始" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "把你的 AI 助手，安顿在这台电脑里" })).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { nativeHostChecks: unknown[] }).nativeHostChecks)).toContainEqual({ action: "resume" });
     expect(await resetRecord()).toBeUndefined(); expect(sockets).toBe(0);
     await page.setViewportSize({ width: 1200, height: 820 });
@@ -130,11 +130,11 @@ test("failed local purge survives restart, stays disconnected and can retry with
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("清理前的私人草稿");
     await openSettings(page); await page.getByLabel("主题", { exact: true }).selectOption("dark");
     const paletteChoice = page.locator('input[name="color-palette"]').nth(1); await paletteChoice.check(); const selectedPalette = await paletteChoice.inputValue();
-    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^网络与连接/ }).click();
+    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^设备与网络/ }).click();
     await page.evaluate(() => localStorage.setItem("fail-test-reset", "true"));
-    await page.getByRole("dialog", { name: "设置", exact: true }).getByRole("button", { name: /^此设备的连接(?: |$)/ }).click(); await page.getByRole("button", { name: "从此设备移除", exact: true }).click(); await expect(page.getByRole("dialog", { name: `从此设备移除「${(await hub.profile.read()).name}」？`, exact: true })).toContainText("1 份草稿"); await page.getByRole("button", { name: "确认移除", exact: true }).click();
+    await openComputer(page); await page.getByRole("button", { name: "从此设备移除", exact: true }).click(); await expect(page.getByRole("dialog", { name: `从此设备移除「${(await hub.profile.read()).name}」？`, exact: true })).toContainText("1 份草稿"); await page.getByRole("button", { name: "确认移除", exact: true }).click();
     // The failed step is named in the UI language; the raw cause is not shown.
-    const failure = page.getByRole("dialog", { name: "此设备的连接", exact: true }).getByRole("alert");
+    const failure = page.getByRole("dialog", { name: /^从此设备移除/ }).getByRole("alert");
     await expect(failure).toHaveText("未能清理本地缓存。旧连接已停止，请重试清理。"); await expect(failure).not.toContainText("injected_purge_failure");
     await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveCount(0);
     const initialSockets = sockets;
@@ -147,7 +147,7 @@ test("failed local purge survives restart, stays disconnected and can retry with
     // Recovery renders a direct control after registry hydration, without the
     // ordinary workspace menu. Wait for that surface before choosing a route.
     await expect(page.getByRole("button", { name: "设备与网络", exact: true })).toBeVisible();
-    await clickAppAction(page, "设备与网络", page.getByRole("button", { name: "设备与网络", exact: true })); await page.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: "此设备的连接", exact: true }).click(); await expect(page.getByRole("button", { name: "重试清理", exact: true })).toBeVisible(); expect(sockets).toBe(initialSockets);
+    await page.getByRole("button", { name: "设备与网络", exact: true }).click(); await openComputer(page); await expect(page.getByRole("button", { name: "重试清理", exact: true })).toBeVisible(); expect(sockets).toBe(initialSockets);
     await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: info.outputPath("reset-recovery-phone.png") });
     await page.evaluate(() => localStorage.removeItem("fail-test-reset")); await page.getByRole("button", { name: "重试清理", exact: true }).click();
     await expect(page.getByRole("heading", { name: "连接你的 TaroBird" })).toBeVisible();

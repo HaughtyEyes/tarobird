@@ -1,7 +1,8 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { enterMobileChat } from "./fixtures/mobile.js";
+import { openComputer } from "./fixtures/desktop-actions.js";
 import { waitForClientOnline } from "./fixtures/mobile.js";
-import { openSettings, closeSettings } from "./fixtures/settings.js";
+import { openSettings, closeSettings, backToComputer, routeRow } from "./fixtures/settings.js";
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { X509Certificate, randomBytes } from "node:crypto";
@@ -72,7 +73,11 @@ test("direct and relay-only addresses share one host without deployment choices,
     await phone.getByLabel("主机的直连地址（可选）", { exact: true }).fill("");
     await expect(phone.getByLabel("主机的直连地址（可选）", { exact: true })).toHaveValue(""); await phone.getByRole("button", { name: "保存线路", exact: true }).click();
     await expect(phone.getByText("至少填写一条线路。", { exact: true })).toBeVisible();
-    await phone.getByRole("button", { name: "添加 VPS 中转地址", exact: true }).click(); await phone.getByLabel("中转地址", { exact: true }).fill(relayUrl); await phone.getByLabel("中转线路 1 名称", { exact: true }).fill("独立中转");
+    // Each kind of route has its own page: save the relay first, then drop the direct address.
+    await phone.getByRole("button", { name: "取消", exact: true }).click(); await backToComputer(phone).click(); await routeRow(phone, "server").click();
+    await phone.getByLabel("中转地址", { exact: true }).fill(relayUrl); await phone.getByLabel("中转线路 1 名称", { exact: true }).fill("独立中转");
+    await phone.getByRole("button", { name: "保存线路", exact: true }).click(); await expect(phone.getByRole("status").filter({ hasText: "线路已保存" })).toBeVisible();
+    await backToComputer(phone).click(); await routeRow(phone, "lan").click(); await phone.getByLabel("主机的直连地址（可选）", { exact: true }).fill("");
     await phone.getByRole("button", { name: "保存线路", exact: true }).click(); await expect(phone.locator(".connection-pill")).toContainText("独立中转");
     await phone.reload(); await expect(phone.locator(".connection-pill.online")).toContainText("独立中转"); await enterMobileChat(phone, "云端工作区");
     await phone.getByRole("textbox", { name: "消息", exact: true }).fill("手机经过中转，桌面直接访问云端主机"); await phone.getByRole("button", { name: "发送消息", exact: true }).click();
@@ -80,19 +85,21 @@ test("direct and relay-only addresses share one host without deployment choices,
     expect(calls).toBe(1); expect((await hub.store.devices("owner")).filter(device => device.id !== "pairing_fixture_owner")).toHaveLength(2);
     await openSettings(phone, "connection");
     await expect(phone.getByLabel("主机的直连地址（可选）", { exact: true })).toHaveValue("");
+    await backToComputer(phone).click(); await routeRow(phone, "server").click();
     await phone.locator(".deployment-guide").scrollIntoViewIfNeeded(); await phone.screenshot({ path: info.outputPath("vps-relay-phone-settings.png") });
     expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await backToComputer(phone).click(); await routeRow(phone, "lan").click();
     await phone.getByLabel("主机的直连地址（可选）", { exact: true }).fill(directUrl); await phone.getByRole("button", { name: "保存线路", exact: true }).click();
     // Adding a route does not force a name-based switch away from a healthy
     // relay. The shared performance policy chooses and preserves the route.
     await expect(phone.getByRole("status").filter({ hasText: "线路已保存" })).toBeVisible();
-    await expect(phone.getByRole("status").filter({ hasText: "已通过主机与设备身份验证。" })).toBeVisible();
+    await backToComputer(phone).click(); await expect(routeRow(phone, "server")).toContainText("正在使用");
     await phone.reload(); await waitForClientOnline(phone); await openSettings(phone, "connection");
     await expect(phone.getByLabel("主机的直连地址（可选）", { exact: true })).toHaveValue(directUrl);
-    await expect(phone.getByLabel("中转地址", { exact: true })).toHaveValue(relayUrl);
+    await backToComputer(phone).click(); await routeRow(phone, "server").click(); await expect(phone.getByLabel("中转地址", { exact: true })).toHaveValue(relayUrl);
     await closeSettings(phone); await openSettings(phone, "general"); await phone.getByLabel("语言", { exact: true }).selectOption("en"); await closeSettings(phone, true);
-    await phone.getByRole("button", { name: "Connection status & routes", exact: true }).filter({ visible: true }).click();
-    await expect(phone.getByRole("dialog", { name: "Connection status & routes", exact: true })).toBeVisible();
+    await phone.getByRole("button", { name: "Devices & network", exact: true }).filter({ visible: true }).click();
+    await openComputer(phone); await expect(phone.getByRole("region", { name: "Connection routes", exact: true })).toBeVisible();
     await expect(phone.getByLabel("Where your host is deployed", { exact: true })).toHaveCount(0);
   } finally { await desktopContext.close(); await phoneContext.close(); await gateway.disconnect(); tunnel.stop(); await relay.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });

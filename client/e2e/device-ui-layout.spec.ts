@@ -33,8 +33,10 @@ test("the desktop welcome pairing button clears the action card and keeps its le
   const fixture = await noviceNetworkFixture();
   try {
     await page.goto(fixture.origin + "__novice");
-    await page.getByRole("button", { name: "将这台电脑设为主机", exact: true }).click();
+    await page.getByRole("button", { name: "开始使用", exact: true }).click();
     await waitForClientOnline(page);
+    // The first-run card lies over the start page on a fresh host.
+    await page.getByRole("button", { name: "先跳过", exact: true }).click();
     const button = page.getByRole("button", { name: "添加设备 · 显示二维码", exact: true });
     await expect(button).toBeVisible();
     const card = (await page.locator(".welcome-actions").boundingBox())!;
@@ -82,25 +84,24 @@ test("the add-device page leads with one QR, its actions and validity at 320, 39
 });
 
 const html = '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/e2e/fixtures/network-manager.tsx"></script></body></html>';
-test("network overview titles match host names and status dots share one column", async ({ page }, info) => {
+test("the computers read as one list and their statuses end in one column", async ({ page }, info) => {
   const vite = await createServer({ optimizeDeps: { entries: ["e2e/fixtures/network-manager.tsx"] }, plugins: [{ name: "network-layout-fixture", configureServer(server) { server.middlewares.use(async (request, response, next) => { if (request.url !== "/__network-layout") return next(); response.setHeader("Content-Type", "text/html"); response.end(await server.transformIndexHtml("/__network-layout", html)); }); } }], server: { host: "127.0.0.1", port: 0, hmr: false } });
   try {
     await vite.listen(); await page.goto(vite.resolvedUrls!.local[0]! + "__network-layout");
     const overview = page.getByRole("dialog", { name: "设备与网络", exact: true });
     await expect(overview).toBeVisible();
     await page.evaluate(() => { const fixture = (window as unknown as { networkFixture: { overview(names: string[]): void; authorityStatus(status: string): void } }).networkFixture; fixture.overview(["macmini", "ASUS"]); fixture.authorityStatus("connecting"); });
-    const statuses = overview.locator(".network-member-status");
+    const computers = overview.locator(".network-member[data-host-key]"), statuses = computers.locator(".network-member-status");
     await expect(statuses).toHaveCount(2);
     await expect(statuses.nth(0)).toContainText("连接中…"); await expect(statuses.nth(1)).toContainText("已连接");
     for (const viewport of widths) {
       await page.setViewportSize(viewport);
       await phonePage(overview, viewport);
-      const dots = await statuses.locator("i").evaluateAll(items => items.map(item => Math.round(item.getBoundingClientRect().left)));
-      expect(Math.max(...dots) - Math.min(...dots)).toBeLessThanOrEqual(1);
-      const weights = await overview.evaluate(element => [element.querySelector(".network-invite-button strong"), element.querySelector(".network-summary-main h3")].map(node => node ? Number(getComputedStyle(node).fontWeight) : 0));
-      expect(weights).toEqual([600, 400]);
-      const sizes = await overview.locator(".network-invite-button strong,.network-summary-name,.network-sync-shortcut strong,.network-member-title strong").evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fontSize));
-      expect(new Set(sizes).size).toBe(1);
+      const ends = await statuses.evaluateAll(items => items.map(item => Math.round(item.getBoundingClientRect().right)));
+      expect(Math.max(...ends) - Math.min(...ends)).toBeLessThanOrEqual(1);
+      const titles = await overview.locator(".network-member-title strong").evaluateAll(nodes => nodes.map(node => { const style = getComputedStyle(node); return `${style.fontSize} ${style.fontWeight}`; }));
+      expect(titles).toHaveLength(3); expect(new Set(titles).size).toBe(1);
+      await contained(overview);
       await page.screenshot({ animations: "disabled", path: info.outputPath(`network-overview-${viewport.width}.png`) });
     }
   } finally { await page.close(); await vite.close(); }

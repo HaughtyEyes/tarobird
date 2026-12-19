@@ -49,7 +49,7 @@ for (const width of [1360, 320]) test(`settings language changes preserve drafts
     await category(/^General/, true);
     await page.locator("#language").selectOption("zh");
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
-    await category(/^设备与安全/); await openDevicePairing(page);
+    await category(/^设备与网络/); await openDevicePairing(page);
     await expect(page.getByRole("textbox", { name: "新设备配对码", exact: true })).toHaveValue("1234"); await closeDevicePairing(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page.getByRole("button", { name: width < 760 ? "返回设置分类" : "关闭设置", exact: true })).toBeInViewport();

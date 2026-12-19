@@ -263,6 +263,14 @@ private final class SocketProbe: HubTaskHandler, @unchecked Sendable {
             try await rejects("staleSocketPinRejected") { _ = try await socket(rotatingSession, probe: SocketProbe()) }
             let fresh = try await prepare(rotating, key, ca); sessions.append(fresh)
             _ = try await http(fresh, "/health"); try check(true, "freshSignedCertificateRecovers")
+            // The watched proxy presents another leaf and no CA: refused before any request.
+            let before = try peer.command("stats"), wanted = Data(SHA256.hash(data: SecCertificateCopyData(ca) as Data)).base64EncodedString()
+            let code: String = await withCheckedContinuation { continuation in
+                queue.async { do { _ = try HubAuthorityProbe.start(origin: proxy, sha256: wanted, queue: queue) { result in
+                    if case .failure(let error) = result { continuation.resume(returning: HubNetworkError.classify(error)) } else { continuation.resume(returning: "ok") }
+                } } catch { continuation.resume(returning: "threw") } }
+            }
+            try check(try code == "tls_identity_mismatch" && peer.command("stats") == before, "certificateLookupSendsNoRequest")
             try await managerChecks(peer, ca, token: ready["sessionToken"] as! String)
             let stats = try JSONSerialization.jsonObject(with: Data(peer.command("stats").utf8)) as! [String: Any]
             try check(stats["sensitive"] as? Int == 0, "zeroProxySensitiveRequests")

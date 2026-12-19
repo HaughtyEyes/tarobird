@@ -19,6 +19,8 @@ import { pairRequestSchema, pairingInviteCreateSchema, pairingInviteRevokeSchema
 import { PairingInviteRegistry, pairingFingerprint, type InviteRecord } from "./pairing-invites.js";
 
 const PAIRING_MS = 5 * 60_000;
+/** Unknown 8-digit codes one owner device may look up per limiter window. */
+const PAIRING_CODE_MISSES = 10;
 const INVITE_ERA_KEY = "pairing-invites:v1";
 const TOKEN_MS = 15 * 60_000;
 const CHALLENGE_MS = 30_000;
@@ -67,6 +69,7 @@ export class HubAuth {
   private trustedLimits = new Map<string, { count: number; until: number }>();
   private nextLimitExpiry = Infinity;
   private revocationListeners = new Set<(deviceId: string) => void>();
+  private approvalListeners = new Set<(deviceId: string) => void>();
   private readonly invites: PairingInviteRegistry;
   private heartbeatReader?: Promise<HubDatabase>;
   private constructor(readonly store: HubStore, identity: z.infer<typeof identitySchema>, private readonly now: () => number, monotonic: () => number) {
@@ -290,6 +293,7 @@ export class HubAuth {
         return row.device_id;
       });
       this.invites.approved(id);
+      for (const listener of this.approvalListeners) { try { listener(id); } catch { /* A listener cannot undo a committed approval. */ } }
       await this.store.audit("pairing.approved", session?.deviceId ?? approver, { deviceId: id }); return id;
     } catch (error) { await this.store.audit("pairing.rejected", session?.deviceId ?? approver); throw error; }
   }
@@ -361,6 +365,19 @@ export class HubAuth {
     if (!row) throw new HubError("device_not_found", 404);
     return hashSecret(JSON.stringify([row.id, row.user_id, row.public_key, row.created_at, row.revoked]));
   }
+  /** Preparing an approval tells whether an 8-digit code exists, before any
+   * signature or the five attempts of `approve:`. Only codes that match nothing
+   * count here, so correct entries are never charged; after ten of them every
+   * lookup of this device is refused, also one that would match. */
+  private async pairingCodeDigest(action: DeviceAction, deviceId: string): Promise<string> {
+    const key = `pairing-code:${deviceId}`;
+    if ((this.trustedLimits.get(key)?.count ?? 0) >= PAIRING_CODE_MISSES) throw new HubError("rate_limited", 429);
+    try { return await this.actionTargetDigest(action); }
+    catch (error) {
+      if (error instanceof HubError && error.message === "pairing_expired_or_invalid") this.rate(key, PAIRING_CODE_MISSES, "trusted");
+      throw error;
+    }
+  }
   async prepareDeviceAction(raw: unknown, token: string, session: AuthSession): Promise<DeviceActionStatement> {
     const action = deviceActionSchema.parse(raw), sessionHash = hashSecret(token);
     return this.store.db.serial(async () => {
@@ -368,7 +385,7 @@ export class HubAuth {
       if (this.tokens.get(sessionHash) !== session) throw new HubError("session_expired", 401);
       await this.validateSessionInTransaction(session); await this.store.requireOwner(session.userId);
       if (this.actions.size >= 256 || [...this.actions.values()].filter((a) => a.session.deviceId === session.deviceId).length >= 8) throw new HubError("rate_limited", 429);
-      const targetDigest = await this.actionTargetDigest(action);
+      const targetDigest = action.operation === "approve" ? await this.pairingCodeDigest(action, session.deviceId) : await this.actionTargetDigest(action);
       const statement = deviceActionStatementSchema.parse({ hubPublicKey: this.publicKey, deviceId: session.deviceId,
         sessionHash, action, targetDigest, nonce: randomBytes(32).toString("base64url"), expiresAt: Math.min(session.expiresAt, this.now() + CHALLENGE_MS) });
       this.actions.set(statement.nonce, { session, statement });
@@ -567,6 +584,8 @@ export class HubAuth {
     if (session.expiresAt <= this.now()) throw new HubError("session_expired", 401);
     return device;
   }
+  /** Called after the approval is stored; the device can already sign in. */
+  onApprove(listener: (deviceId: string) => void): () => void { this.approvalListeners.add(listener); return () => this.approvalListeners.delete(listener); }
   onRevoke(listener: (deviceId: string) => void): () => void { this.revocationListeners.add(listener); return () => this.revocationListeners.delete(listener); }
   signNetworkManifest(value: NetworkManifest): string {
     if (value.authorityKey !== this.publicKey) throw new HubError("network_not_authority", 403);

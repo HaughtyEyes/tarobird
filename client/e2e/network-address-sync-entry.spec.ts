@@ -7,7 +7,10 @@ async function fixture(page: Page) {
   await vite.listen(); await page.goto(vite.resolvedUrls!.local[0]! + "__sync-entry"); return vite;
 }
 const overview = (page: Page) => page.getByRole("dialog", { name: "设备与网络", exact: true });
-const shortcut = (page: Page) => overview(page).locator(".network-sync-shortcut > button").first();
+// The action belongs to one network, so it sits on that network's own page.
+const network = (page: Page) => page.getByRole("dialog", { name: "网络", exact: true });
+const openNetwork = (page: Page) => overview(page).locator('.network-member[data-view="network"]').click();
+const shortcut = (page: Page) => network(page).locator(".network-sync-shortcut > button").first();
 const review = (page: Page) => page.getByRole("dialog", { name: "同步主机地址", exact: true });
 const calls = (page: Page) => page.evaluate(() => (window as any).networkFixture.calls);
 
@@ -16,9 +19,10 @@ for (const width of [1360, 320]) test(`overview sync is discoverable, read-only 
   const vite = await fixture(page);
   try {
     await page.evaluate(() => { const f = (window as any).networkFixture; f.overview(["Mac mini", "工作站"]); f.deviceApproval(true); f.multipleRoutes(1); });
+    await openNetwork(page);
     await expect(shortcut(page)).toBeInViewport();
-    await overview(page).screenshot({ path: info.outputPath(`sync-home-${width}.png`) });
-    const help = overview(page).getByRole("button", { name: "了解同步主机地址", exact: true });
+    await network(page).screenshot({ path: info.outputPath(`sync-home-${width}.png`) });
+    const help = network(page).getByRole("button", { name: "了解同步主机地址", exact: true });
     await help.click();
     await page.getByRole("dialog", { name: "同步主机地址有什么用？", exact: true }).getByRole("button", { name: "知道了" }).click();
     await expect(help).toBeFocused();
@@ -42,7 +46,7 @@ for (const width of [1360, 320]) test(`overview sync is discoverable, read-only 
     await expect(review(page)).toHaveCount(0);
     expect(await calls(page)).toEqual([{ host: 1, command: { operation: "routes", networkId: "network-fixture", routes: [{ name: "Tailscale", url: "https://100.80.1.20:8788" }, { name: "VPS", url: "https://relay.example" }] } }]);
     await expect(shortcut(page)).toBeFocused();
-    await expect(overview(page).getByRole("status")).toContainText("工作站");
+    await expect(network(page).getByRole("status")).toContainText("工作站");
   } finally { await page.close(); await vite.close(); }
 });
 
@@ -50,6 +54,7 @@ test("a single host opens its address review directly, without publishing", asyn
   const vite = await fixture(page);
   try {
     await page.evaluate(() => (window as any).networkFixture.singleton());
+    await openNetwork(page);
     await shortcut(page).click();
     await expect(review(page).getByRole("combobox")).not.toHaveValue("");
     await expect(review(page).locator(".network-route-list")).toHaveText(["https://host-a.test"]);
@@ -63,6 +68,7 @@ test("a pending member prevents implicit host selection and points to the join f
   const vite = await fixture(page);
   try {
     await page.evaluate(() => (window as any).networkFixture.singleton("active"));
+    await openNetwork(page);
     await shortcut(page).click();
     await expect(review(page).getByRole("combobox")).toHaveValue("");
     await expect(review(page)).toContainText("待加入主机的地址请在「继续加入」中设置。");
@@ -74,13 +80,15 @@ test("waiting receipt is shown honestly and read-only refresh clears it without 
   const vite = await fixture(page);
   try {
     await page.evaluate(() => { const f = (window as any).networkFixture; f.overview(); f.routesWaiting(1); });
+    await openNetwork(page);
     await shortcut(page).click();
     await review(page).getByRole("combobox").selectOption({ index: 2 });
     await review(page).getByRole("button", { name: "确认同步", exact: true }).click();
     await expect(review(page)).toHaveCount(0);
-    await expect(overview(page).getByRole("status")).toContainText("正在等待协调主机同步");
+    await expect(network(page).getByRole("status")).toContainText("正在等待协调主机同步");
     await expect(shortcut(page)).toBeFocused();
-    await overview(page).getByRole("button", { name: "刷新网络", exact: true }).click();
+    await network(page).getByRole("button", { name: "返回设备与网络", exact: true }).click();
+    await overview(page).getByRole("button", { name: "刷新设备列表", exact: true }).click();
     await expect(overview(page).getByText(/正在等待协调主机同步/)).toHaveCount(0);
     expect(await calls(page)).toHaveLength(1);
   } finally { await page.close(); await vite.close(); }
@@ -90,6 +98,7 @@ for (const state of ["offline", "member", "old"] as const) test(`selected host $
   const vite = await fixture(page);
   try {
     await page.evaluate(() => (window as any).networkFixture.overview());
+    await openNetwork(page);
     await shortcut(page).click();
     await review(page).getByRole("combobox").selectOption({ index: 1 });
     await page.evaluate(state => {
@@ -106,6 +115,7 @@ test("membership changes cannot silently retarget the overview publication", asy
   const vite = await fixture(page);
   try {
     await page.evaluate(() => (window as any).networkFixture.overview());
+    await openNetwork(page);
     await shortcut(page).click();
     await review(page).getByRole("combobox").selectOption({ index: 2 });
     await page.evaluate(() => (window as any).networkFixture.ownMultiHostNetwork());
@@ -118,6 +128,7 @@ test("membership changes cannot silently retarget the overview publication", asy
 test("unknown members stay selectable with a connection explanation instead of choosing a different host", async ({ page }) => {
   const vite = await fixture(page);
   try {
+    await openNetwork(page);
     await shortcut(page).click();
     await review(page).getByRole("combobox").selectOption({ index: 2 });
     await expect(review(page).getByRole("status")).toHaveText("此设备尚未连接这台主机。");
@@ -130,6 +141,7 @@ test("publication errors preserve the target and pending publication cannot be s
   const vite = await fixture(page);
   try {
     await page.evaluate(() => { const f = (window as any).networkFixture; f.overview(); f.failRoutes(1, "network_identity_mismatch"); });
+    await openNetwork(page);
     await shortcut(page).click();
     const select = review(page).getByRole("combobox");
     await select.selectOption({ index: 2 });
@@ -149,19 +161,19 @@ test("publication errors preserve the target and pending publication cannot be s
   } finally { await page.close(); await vite.close(); }
 });
 
-test("missing routes lead to the chosen host connection settings and return to the same selection", async ({ page }) => {
+test("missing routes lead to the chosen computer and back to the network", async ({ page }) => {
   const vite = await fixture(page);
   try {
     await page.evaluate(() => { const f = (window as any).networkFixture; f.overview(); f.noShareableRoutes(1); });
+    await openNetwork(page);
     await shortcut(page).click();
     const select = review(page).getByRole("combobox");
     await select.selectOption({ index: 2 });
-    const selected = await select.inputValue();
-    await review(page).getByRole("button", { name: /^连接状态与线路/ }).click();
-    const settings = page.getByRole("dialog", { name: "连接状态与线路", exact: true });
-    await expect(settings).toContainText("当前主机：示例电脑");
-    await settings.getByRole("button", { name: "返回地址同步", exact: true }).click();
-    await expect(select).toHaveValue(selected);
+    await review(page).getByRole("button", { name: /^连接线路/ }).click();
+    await expect(review(page)).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "示例电脑", exact: true }).locator('[data-route-kind="lan"]')).toBeVisible();
+    await page.getByRole("button", { name: "返回设备与网络", exact: true }).click();
+    await expect(network(page)).toBeVisible();
     expect(await calls(page)).toEqual([]);
   } finally { await page.close(); await vite.close(); }
 });
@@ -172,16 +184,16 @@ for (const joining of [false, true]) test(`existing ${joining ? "join" : "detail
     if (joining) {
       await page.evaluate(() => (window as any).networkFixture.requireRouteReview(1));
       await overview(page).getByRole("button", { name: "加入网络", exact: true }).click();
-      await page.getByRole("dialog", { name: "加入网络", exact: true }).getByRole("button", { name: "准备「同名主机」的连接线路", exact: true }).click();
+      await page.getByRole("dialog", { name: /加入同一网络$/ }).getByRole("button", { name: "准备「同名主机」的连接线路", exact: true }).click();
     } else {
       await page.evaluate(() => (window as any).networkFixture.overview());
-      await overview(page).locator(".network-member").nth(1).click();
-      await page.getByRole("dialog", { name: "示例电脑", exact: true }).getByRole("button", { name: "同步主机地址", exact: true }).click();
+      await overview(page).locator(".network-member[data-host-key]").nth(1).click();
+      await page.getByRole("region", { name: "示例电脑", exact: true }).getByRole("button", { name: /^同步主机地址 (已|尚未)共享/ }).click();
     }
     await review(page).getByRole("button", { name: "确认同步", exact: true }).click();
     await expect(review(page)).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: joining ? "加入网络" : "示例电脑", exact: true })).toBeVisible();
-    await expect(overview(page).locator(".settings-feedback")).toHaveCount(0);
+    await expect(joining ? page.getByRole("dialog", { name: /加入同一网络$/ }) : page.getByRole("region", { name: "示例电脑", exact: true })).toBeVisible();
+    await expect(page.locator(".settings-feedback")).toHaveCount(0);
     expect(await calls(page)).toHaveLength(1);
   } finally { await page.close(); await vite.close(); }
 });
@@ -190,7 +202,8 @@ test("sync shortcut only appears for a network and stays within the selected net
   const vite = await fixture(page);
   try {
     await page.evaluate(() => (window as any).networkFixture.ownMultiHostNetwork());
-    await overview(page).getByRole("combobox", { name: "网络", exact: true }).selectOption({ index: 1 });
+    await openNetwork(page);
+    await network(page).getByRole("combobox", { name: "网络", exact: true }).selectOption({ index: 1 });
     await shortcut(page).click();
     await expect(review(page).getByRole("combobox").locator("option")).toHaveCount(3);
     await review(page).getByRole("combobox").selectOption({ index: 1 });
@@ -198,6 +211,7 @@ test("sync shortcut only appears for a network and stays within the selected net
     await review(page).getByRole("button", { name: "取消", exact: true }).click();
     await page.evaluate(() => (window as any).networkFixture.standaloneAll());
     await expect(shortcut(page)).toHaveCount(0);
+    await expect(overview(page)).toBeVisible();
     expect(await calls(page)).toEqual([]);
   } finally { await page.close(); await vite.close(); }
 });
@@ -213,7 +227,8 @@ test("narrow English dark view wraps the shortcut and address review without ove
       (window as any).networkFixture.overview(["Studio desktop with a long host name", "Remote workstation"]);
       (window as any).networkFixture.multipleRoutes(0);
     });
-    const sheet = page.getByRole("dialog", { name: "Devices & network", exact: true });
+    await page.locator('.network-member[data-view="network"]').click();
+    const sheet = page.getByRole("dialog", { name: "Network", exact: true });
     const button = sheet.locator(".network-sync-shortcut > button").first();
     await expect(button).toBeInViewport();
     expect(await sheet.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
@@ -231,6 +246,7 @@ test("Issue #369: owner can explicitly choose LAN or Tailscale in sync review wh
   const vite = await fixture(page);
   try {
     await page.evaluate(() => { const f = (window as any).networkFixture; f.overview(["Mac mini", "工作站"]); f.deviceApproval(true); f.multipleRoutes(1); });
+    await openNetwork(page);
     await shortcut(page).click();
     await review(page).getByRole("combobox", { name: "要同步的主机" }).selectOption({ index: 2 });
     const chooser = review(page).getByRole("radiogroup", { name: "选择向网络共享的直连线路" });

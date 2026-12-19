@@ -1,19 +1,20 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { createRoot } from "react-dom/client";
 import { cloudflareCommands, HOST_CLOUDFLARE_PATH, type CloudflareQuickAction, type CloudflareUpdate, type CloudflareView } from "../../../src/client-protocol/cloudflare.js";
-import { ConnectionPanel } from "../../src/ConnectionPanel.js";
 import { HubHttpError } from "../../src/http-error.js";
 import { RuntimeHostContext } from "../../src/RuntimeHost.js";
 import { setLocale } from "../../src/i18n.js";
 import { installFocusIntent } from "../../src/focus-intent.js";
 import type { HubConnection } from "../../src/connection.js";
 import type { Route } from "../../src/storage.js";
+import { ComputerPage } from "./computer-page.js";
 import { inviteApiFixture } from "./invite-api.js";
 import "../../src/styles.css";
 import "../../src/brand-theme.css";
 import "../../src/palette-tokens.css";
 import "../../src/mobile-im.css";
 import "../../src/mobile-shell.css";
+import "../../src/safe-area.css";
 import "../../src/viewport.css";
 
 installFocusIntent();
@@ -96,6 +97,6 @@ window.fetch = async (input, init) => {
   return fetchOriginal(input, init);
 };
 const root = createRoot(document.getElementById("root")!);
-const render = () => root.render(<RuntimeHostContext.Provider value="ASUS"><ConnectionPanel connection={connection} close={() => root.render(null)}/></RuntimeHostContext.Provider>);
+const render = () => root.render(<RuntimeHostContext.Provider value="ASUS"><ComputerPage connection={connection} name="ASUS" localHostKey={key} close={() => root.render(null)}/></RuntimeHostContext.Provider>);
 Object.assign(window, { localRelayFixture: { state, connection, invites, render, setLocale, key, notify: () => listeners.forEach(listener => listener()) } });
 render();

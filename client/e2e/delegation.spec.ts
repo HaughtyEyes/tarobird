@@ -1,5 +1,6 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { waitForClientOnline, selectConversation, openWorkspacePage, enterMobileChat, mobileHome, openMobileHome, isPhone } from "./fixtures/mobile.js";
+import { waitForClientOnline, selectConversation, enterMobileChat, mobileHome, openMobileHome, isPhone } from "./fixtures/mobile.js";
+import { openComputerPage } from "./fixtures/settings.js";
 import { singleHostCacheName } from "./fixtures/cache.js";
 import { messageAction } from './fixtures/message-actions.js';
 import { test, expect, type Page } from "@playwright/test";
@@ -162,13 +163,12 @@ test("ordinary group messages preserve historical Bot references, forwarding, gr
     await expect(phone.locator(".bot-reference").filter({ hasText: "研究助手 · bbbbbb" }).first()).toBeVisible();
     await phone.screenshot({ path: info.outputPath("assign-phone-offline.png") });
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await openWorkspacePage(phone, "设备与网络"); await phone.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: "此设备的连接", exact: true }).click();
-    const hostManager = phone.getByRole("dialog", { name: "此设备的连接", exact: true });
-    const savedHostName = await hostManager.locator(".host-manager-row").getAttribute("aria-label");
-    await hostManager.getByRole("button", { name: "从此设备移除", exact: true }).click();
+    await openComputerPage(phone);
+    const savedHostName = await phone.locator(".network-detail").getAttribute("aria-label");
+    await phone.getByRole("button", { name: "从此设备移除", exact: true }).click();
     const removal = phone.getByRole("dialog", { name: `从此设备移除「${savedHostName}」？`, exact: true });
     await removal.getByRole("checkbox").check(); await removal.getByRole("button", { name: "确认移除", exact: true }).click();
-    await expect(hostManager.locator(".host-manager-row")).toHaveCount(0); await phone.keyboard.press("Escape");
+    await expect(phone.locator(".network-member[data-host-key]")).toHaveCount(0); await phone.keyboard.press("Escape");
     await expect(phone.getByRole("button", { name: "配对此设备", exact: true })).toBeVisible();
     expect(await phone.evaluate(async (databaseName) => {
       if (!(await indexedDB.databases()).some((db) => db.name === databaseName)) return null;

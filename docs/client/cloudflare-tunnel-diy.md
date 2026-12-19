@@ -26,7 +26,7 @@ TaroBird's `Direct`, `Tailscale`, and `VPS` (TLS-passthrough) routes continue to
 
 ## Phase 1: DIY `cloudflared` Setup
 
-Configure via **Settings → Connection status & routes → DIY Cloudflare Tunnel** on the Host computer, or from the Host CLI (`tarobot cloudflare ...`):
+Configure via **Settings → Devices & network → this computer → Cloudflare Tunnel** on the Host computer, or from the Host CLI (`tarobot cloudflare ...`):
 
 ### Option A: Named Tunnel (Recommended for daily use)
 

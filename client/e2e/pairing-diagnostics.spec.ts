@@ -87,7 +87,7 @@ for (const locale of ["zh", "en"] as const) {
         fixture.renderPairing({ localHostReady: true });
       }, { locale, errorCode: scenario.errorCode });
 
-      await page.getByRole("button", { name: locale === "zh" ? "连接已有主机" : "Connect to an existing host", exact: true }).click();
+      await page.getByRole("button", { name: locale === "zh" ? "连接另一台电脑" : "Connect to another computer", exact: true }).click();
       await importInvitation(page, scenario.route, locale);
       await page.getByRole("button", { name: locale === "zh" ? "配对此设备" : "Pair this device", exact: true }).click();
       const alert = page.getByRole("alert");
@@ -133,12 +133,12 @@ test("saved routes settings show per-route failure reason and summary in zh and 
 
   await expect(page.getByText("缺少本地网络权限", { exact: true })).toBeVisible();
   await expect(page.getByText("连接超时", { exact: true })).toBeVisible();
-  await expect(page.locator(".connection-summary")).toContainText("本地网络");
+  await expect(page.locator(".connection-checks > p")).toContainText("本地网络");
 
   await page.evaluate(() => window.nativeTransportFixture.setLocale("en"));
   await expect(page.getByText("Local network permission denied", { exact: true })).toBeVisible();
   await expect(page.getByText("Connection timed out", { exact: true })).toBeVisible();
-  await expect(page.locator(".connection-summary")).toContainText("Local Network permission");
+  await expect(page.locator(".connection-checks > p")).toContainText("Local Network permission");
 });
 
 test("pending /api/pair failure omits client device name, avoids paired retry wording, and re-translates on locale switch", async ({ page }) => {
@@ -176,7 +176,7 @@ test("pending /api/pair failure omits client device name, avoids paired retry wo
     fixture.renderPairing({ localHostReady: true });
   }, HUB_KEY);
 
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   await importInvitation(page, { name: "Tailscale", url: "https://100.64.0.1:8788" }, "zh");
   await page.getByLabel("设备名称", { exact: true }).fill("FixturePhone");
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
@@ -186,7 +186,7 @@ test("pending /api/pair failure omits client device name, avoids paired retry wo
   await expect(alert).toContainText("无法通过 Tailscale 连接到主机");
   await expect(alert).not.toContainText("FixturePhone");
   await expect(alert).not.toContainText("正在自动重试");
-  await expect(alert).not.toContainText("编辑线路");
+  await expect(alert).not.toContainText("连接线路");
 
   await page.evaluate(() => window.nativeTransportFixture.setLocale("en"));
   await expect(alert).toContainText("Pairing result unconfirmed");
@@ -212,7 +212,7 @@ test("pairing handles native lifecycle errors and clears stale Tailscale hint af
     fixture.renderPairing({ localHostReady: true });
   });
 
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   await importInvitation(page, { name: "Tailscale", url: "https://100.64.0.1:8788" }, "zh");
   await expect(page.locator(".pairing-route-hint")).toContainText("此连接使用 Tailscale");
 
@@ -263,7 +263,10 @@ test("ADHD board panes do not duplicate actionable route diagnoses across offlin
     await expect(card.locator(".offline-banner")).not.toContainText("主机身份校验未通过");
 
     // Routine non-actionable diagnosis renders in offline-banner ONLY, not in error-banner.
+    // After an identity mismatch the client waits 15–60 s before it asks again;
+    // returning to the window asks at once.
     await page.unroute("**/health");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(card.locator(".offline-banner")).toContainText("无法连接到本机 TaroBird 主机", { timeout: 15_000 });
     await expect(card.locator(".error-banner")).toHaveCount(0);
   } finally {
@@ -289,7 +292,7 @@ test("real Hub pairing surfaces expired invite explanation and saved phone conne
       route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "pairing_invite_expired" }) }),
     );
     await page.getByRole("button", { name: "配对此设备", exact: true }).click();
-    await expect(page.getByRole("alert")).toContainText("此连接码已过期或失效");
+    await expect(page.getByRole("alert")).toContainText("这个连接码已超过 5 分钟，过期了。");
     await expect(page.getByRole("button", { name: "扫描新的连接码", exact: true })).toBeVisible();
 
     await page.unroute("**/api/pair");

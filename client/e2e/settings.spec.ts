@@ -1,5 +1,6 @@
+import { openComputer } from "./fixtures/desktop-actions.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { openSettings, closeSettings, openDevicePairing, closeDevicePairing } from "./fixtures/settings.js";
+import { openSettings, closeSettings, openDevicePairing, closeDevicePairing, backToComputer, backToDevices, routeRow } from "./fixtures/settings.js";
 import { enterMobileChat, mobileChatAction, mobileHome, openWorkspacePage, showDisconnectedBots } from "./fixtures/mobile.js";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -130,7 +131,7 @@ for (const phone of [false, true]) test(`connection shortcuts and settings categ
     await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
     await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
     await openWorkspacePage(page, "设置");
-    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^网络与连接/ }).click();
+    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^设备与网络/ }).click();
     const settings = page.getByRole("dialog", { name: "设置", exact: true });
     // The main Settings page fills the desktop window. Only its nested
     // desktop dialogs still move inside the window.
@@ -139,106 +140,59 @@ for (const phone of [false, true]) test(`connection shortcuts and settings categ
       expect(await settings.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() });
     }
     await dragSettings(page, settings, true);
-    const networkPage = settings.getByRole("region", { name: "网络与连接", exact: true });
-    await expect(networkPage.getByRole("button", { name: /^设备与网络/ })).toBeVisible();
+    const networkPage = settings.getByRole("region", { name: "设备与网络", exact: true }).first();
+    const computer = page.locator(".network-page .network-member[data-host-key]"), detail = page.locator(".network-detail");
+    await expect(computer).toHaveCount(1); await expect(computer).toContainText("已连接");
+    await openComputer(page, "工作电脑");
     // A web renderer cannot view screens, so it lists no Screen control page.
-    await expect(networkPage.getByRole("button", { name: /^屏幕控制设置/ })).toHaveCount(0);
-    await expect(networkPage.locator(".network-settings-current")).toContainText("已连接");
-    await networkPage.getByRole("button", { name: /^连接状态与线路/ }).click();
-    const child = page.getByRole("dialog", { name: "连接状态与线路", exact: true });
-    await expect(child).toBeVisible();
-    await dragSettings(page, child, phone);
-    await child.getByRole("button", { name: "编辑线路", exact: true }).click();
-    await child.getByLabel("主机的直连地址（可选）", { exact: true }).fill("https://unsaved.example.test");
-    await dragSettings(page, child, phone, -80, -24);
+    await expect(detail.getByRole("button", { name: /^屏幕控制设置/ })).toHaveCount(0);
+    const routes = routeRow(page, "lan"); await routes.click();
+    const child = page.locator(".computer-route"), direct = child.getByLabel("主机的直连地址（可选）", { exact: true });
+    await expect(child).toBeVisible(); await expect(detail).toBeHidden();
+    await expect(direct).toHaveValue(hub.url); await direct.fill("invalid-address");
+    await child.getByRole("button", { name: "保存线路", exact: true }).click(); await expect(child.getByText("请输入有效 Hub HTTPS 地址", { exact: true })).toBeVisible();
+    await child.getByRole("button", { name: "取消", exact: true }).click(); await expect(direct).toHaveValue(hub.url);
+    await direct.fill("https://unsaved.example.test");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`route-page-${phone ? "phone" : "desktop"}.png`), animations: "disabled" });
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "放弃未保存的修改？", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "继续编辑", exact: true }).click();
-    await expect(child.getByLabel("主机的直连地址（可选）", { exact: true })).toHaveValue("https://unsaved.example.test");
-    await child.getByRole("button", { name: "返回网络与连接", exact: true }).click();
+    await page.getByRole("button", { name: "继续编辑", exact: true }).last().click();
+    await expect(direct).toHaveValue("https://unsaved.example.test");
+    await backToComputer(page).click();
     await page.getByRole("button", { name: "放弃修改", exact: true }).click();
-    await expect(child).toHaveCount(0);
-    await expect(networkPage.getByRole("button", { name: /^连接状态与线路/ })).toBeFocused();
-    await networkPage.getByRole("button", { name: /^设备与网络/ }).click();
-    const network = page.getByRole("dialog", { name: "设备与网络", exact: true });
-    await expect(network).toBeVisible();
-    await dragSettings(page, network, phone);
-    // A normal network action must keep the settings page and its context.
-    await network.getByRole("button", { name: "此设备的连接", exact: true }).click();
-    await page.getByRole("dialog", { name: "此设备的连接", exact: true }).getByRole("button", { name: "关闭连接管理", exact: true }).click();
-    await expect(network.getByRole("button", { name: "此设备的连接", exact: true })).toBeFocused();
-    await network.getByRole("button", { name: "添加设备", exact: true }).click();
+    await expect(child).toHaveCount(0); await expect(routes).toBeFocused();
+    await page.getByRole("button", { name: "返回设备与网络", exact: true }).filter({ visible: true }).click();
+    await expect(computer).toBeFocused();
+    // Adding a device runs above this page and returns to the button used.
+    const add = networkPage.getByRole("button", { name: "添加设备", exact: true }), approve = networkPage.getByRole("button", { name: "输入配对码确认", exact: true });
     const invite = page.getByRole("dialog", { name: "添加设备", exact: true });
-    await expect(invite.getByRole("heading", { name: "让新手机或电脑扫描二维码", exact: true })).toBeVisible();
-    // Direct invitation must not open the intermediate permissions page.
-    await expect(page.getByRole("dialog", { name: "设备与安全", exact: true })).toHaveCount(0);
-    await invite.getByRole("button", { name: "关闭添加设备", exact: true }).click();
-    await expect(network.getByRole("button", { name: "添加设备", exact: true })).toBeFocused();
-    await network.getByRole("button", { name: "管理访问设备", exact: true }).click();
-    const deviceSettings = page.getByRole("dialog", { name: "设备与安全", exact: true });
-    await expect(deviceSettings.getByRole("navigation", { name: "设置分类" })).toHaveCount(0);
-    await expect(deviceSettings.getByRole("region", { name: "设备与安全", exact: true }).locator(".device-host-scope")).toHaveText("管理主机：工作电脑");
-    const approve = deviceSettings.getByRole("button", { name: "输入配对码确认", exact: true });
-    await expect(approve).toBeInViewport();
-    await approve.click();
+    await add.click(); await expect(invite.getByRole("heading", { name: "让新手机或电脑扫描二维码", exact: true })).toBeVisible();
+    await invite.getByRole("button", { name: "关闭添加设备", exact: true }).click(); await expect(add).toBeFocused();
+    await expect(approve).toBeInViewport(); await approve.click();
     await expect(invite.getByRole("heading", { name: "输入新设备上的 8 位配对码", exact: true })).toBeVisible();
-    await invite.getByRole("button", { name: "关闭添加设备", exact: true }).click();
-    await deviceSettings.screenshot({ path: info.outputPath(`network-device-approval-${phone ? "phone" : "desktop"}.png`) });
-    await deviceSettings.getByRole("button", { name: "返回设备与网络", exact: true }).click();
-    await expect(network).toBeVisible();
-    await page.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
-    await expect(networkPage.getByRole("button", { name: /^设备与网络/ })).toBeFocused();
+    await invite.getByRole("button", { name: "关闭添加设备", exact: true }).click(); await expect(invite).toHaveCount(0);
     await page.screenshot({ path: info.outputPath(`network-settings-${phone ? "phone" : "desktop"}.png`), animations: "disabled" });
-    await networkPage.getByRole("button", { name: /^此设备的连接/ }).click();
-    const savedConnections = page.getByRole("dialog", { name: "此设备的连接", exact: true });
-    await savedConnections.getByRole("button", { name: "设置连接", exact: true }).click();
-    await page.getByRole("button", { name: "返回此设备的连接", exact: true }).click();
-    await expect(savedConnections.getByRole("button", { name: "设置连接", exact: true })).toBeFocused();
-    await savedConnections.getByRole("button", { name: "关闭连接管理", exact: true }).click();
-    await expect(networkPage.getByRole("button", { name: /^此设备的连接/ })).toBeFocused();
     if (phone) await page.getByRole("button", { name: "返回设置分类", exact: true }).click();
-    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^设备与安全/ }).click();
+    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^安全/ }).click();
     await expect(settings.locator(".settings-danger")).toHaveCount(0);
-    await expect(settings.getByRole("button", { name: "添加设备", exact: true })).toBeVisible();
+    await expect(settings.getByRole("button", { name: "添加设备", exact: true })).toHaveCount(0);
     await closeSettings(page);
-    if (!phone) {
-      await openSettings(page);
-      await page.locator('.settings-navigation [data-section="network"]').click();
-    }
-    const container = phone ? mobileHome(page) : page.locator(".network-settings");
-    const connectionEntry = container.getByRole("button", { name: /^连接状态与线路/ });
-    const networkEntry = container.getByRole("button", { name: /^设备与网络/ });
-    await expect(container.getByRole("button", { name: /^屏幕控制设置/ })).toHaveCount(0);
-    await networkEntry.scrollIntoViewIfNeeded();
-    if (phone) expect((await networkEntry.boundingBox())!.y).toBeLessThan((await connectionEntry.boundingBox())!.y);
-    else expect((await connectionEntry.boundingBox())!.y).toBeLessThan((await networkEntry.boundingBox())!.y);
-    await page.screenshot({ path: info.outputPath(`connection-entry-${phone ? "phone" : "desktop"}.png`), animations: "disabled" });
-    await connectionEntry.click();
-    const panel = page.getByRole("dialog", { name: "连接状态与线路", exact: true });
-    await expect(panel).toBeVisible(); await expect(panel.getByRole("navigation")).toHaveCount(0);
-    await page.getByRole("button", { name: "编辑线路", exact: true }).click();
-    await expect(panel.getByRole("combobox")).toHaveCount(0);
-    const address = page.getByLabel("主机的直连地址（可选）", { exact: true }); await address.fill("invalid-address");
-    await page.getByRole("button", { name: "保存线路", exact: true }).click(); await expect(page.getByText("请输入有效 Hub HTTPS 地址", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: phone ? "关闭连接状态与线路" : "返回网络与连接", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "放弃未保存的修改？" })).toBeVisible();
-    await page.getByRole("button", { name: "继续编辑", exact: true }).click(); await expect(address).toHaveValue("invalid-address");
-    await page.keyboard.press("Escape"); await expect(page.getByRole("heading", { name: "放弃未保存的修改？" })).toBeVisible();
-    await page.keyboard.press("Escape"); await expect(address).toHaveValue("invalid-address");
-    await page.getByRole("button", { name: "取消", exact: true }).click(); await page.getByRole("button", { name: "编辑线路", exact: true }).click(); await expect(address).toHaveValue(hub.url);
-    await page.screenshot({ path: info.outputPath(`connection-editor-${phone ? "phone" : "desktop"}.png`) });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // Phones open all of it from one entry on 「我的」; back returns there, one level at a time.
     if (phone) {
+      const container = mobileHome(page), entry = container.getByRole("button", { name: "设备与网络", exact: true });
+      await expect(container.getByRole("button", { name: /^(连接线路|连接状态与线路|屏幕控制设置)/ })).toHaveCount(0);
+      await entry.scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath("connection-entry-phone.png"), animations: "disabled" });
+      await openSettings(page, "connection");
       await page.setViewportSize({ width: 320, height: 780 });
-      await expect(page.getByRole("button", { name: "关闭连接状态与线路", exact: true })).toBeInViewport();
-      await expect(page.getByRole("button", { name: "保存线路", exact: true })).toBeInViewport();
-      expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await expect(backToComputer(page)).toBeInViewport(); await expect(page.getByRole("button", { name: "保存线路", exact: true })).toBeInViewport();
+      expect(await page.locator(".preferences-dialog").evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       await page.screenshot({ path: info.outputPath("connection-editor-320px.png"), animations: "disabled" });
       await page.setViewportSize({ width: 390, height: 844 });
+      await backToComputer(page).click(); await backToDevices(page);
+      await page.getByRole("button", { name: "关闭设置", exact: true }).click(); await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(entry).toBeFocused();
     }
-    await page.getByRole("button", { name: phone ? "关闭连接状态与线路" : "返回网络与连接", exact: true }).click(); await expect(panel).toHaveCount(0);
-    if (phone) await expect(mobileHome(page).getByRole("button", { name: "连接状态与线路", exact: true })).toBeFocused();
-    else await closeSettings(page);
     await openSettings(page, "devices"); await openDevicePairing(page);
     await expect(page.getByRole("button", { name: "确认配对", exact: true })).toBeDisabled();
     await page.getByRole("button", { name: "扫描新设备配对码", exact: true }).click(); await page.keyboard.press("Escape");
@@ -261,9 +215,11 @@ test("phone settings titles and Escape follow page depth without discarding a ro
     await showDisconnectedBots(page); await enterMobileChat(page, "页面层级");
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("聊天草稿仍在");
     await mobileChatAction(page, "打开连接设置");
-    const settings = page.getByRole("dialog", { name: "连接状态与线路", exact: true });
-    await expect(settings.getByRole("heading", { name: "连接状态与线路", level: 2, exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "编辑线路", exact: true }).click();
+    // It opens this chat's computer, in the same pages as 「我的」.
+    const settings = page.locator(".network-detail"), direct = routeRow(page, "lan");
+    await expect(page.getByRole("heading", { name: "电脑", level: 2, exact: true })).toBeVisible();
+    await direct.click();
+    await expect(page.getByRole("heading", { name: "主机直连", level: 2, exact: true })).toBeVisible();
     const address = page.getByLabel("主机的直连地址（可选）", { exact: true });
     await address.fill("draft-address");
     await page.keyboard.press("Escape");
@@ -271,8 +227,10 @@ test("phone settings titles and Escape follow page depth without discarding a ro
     await page.keyboard.press("Escape");
     await expect(address).toHaveValue("draft-address");
     await page.getByRole("button", { name: "取消", exact: true }).click();
+    await page.keyboard.press("Escape"); await expect(direct).toBeFocused();
+    // The list was never shown, so the next step back is the chat.
     await page.keyboard.press("Escape");
-    await expect(settings).toHaveCount(0);
+    await expect(settings).toHaveCount(0); await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "更多聊天操作", exact: true })).toBeFocused();
     await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("聊天草稿仍在");
     await openSettings(page, "connection");
@@ -280,8 +238,9 @@ test("phone settings titles and Escape follow page depth without discarding a ro
     await page.keyboard.press("Escape");
     await expect(page.getByRole("heading", { name: "放弃未保存的修改？", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "放弃修改", exact: true }).click();
-    await expect(settings).toHaveCount(0);
-    await expect(mobileHome(page).getByRole("button", { name: "连接状态与线路", exact: true })).toBeFocused();
+    await expect(direct).toBeFocused();
+    await closeSettings(page);
+    await expect(mobileHome(page).getByRole("button", { name: "设备与网络", exact: true })).toBeFocused();
     await mobileHome(page).getByRole("button", { name: "设置", exact: true }).click();
     const generalSettings = page.getByRole("dialog", { name: "设置", exact: true });
     await expect(generalSettings.getByRole("heading", { name: "设置", level: 2, exact: true })).toBeVisible();
@@ -295,6 +254,28 @@ test("phone settings titles and Escape follow page depth without discarding a ro
     await page.keyboard.press("Escape"); await expect(generalSettings).toHaveCount(0);
     await expect(mobileHome(page).getByRole("button", { name: "设置", exact: true })).toBeFocused();
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+// A browser loads its pages from the computer it is connected to.
+test("the page of a computer opens for the first time after that computer went offline", async ({ browser }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "network-page-offline-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1360, height: 900 } });
+  const page = await context.newPage(), loaded = page.waitForResponse(/\/assets\/NetworkManager-.*\.js$/);
+  try {
+    await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('alpha','助手','fixture')");
+    await hub.store.createConversation("owner", ["alpha"], "离线检查", "network-offline");
+    await page.goto(hub.url); await preparePairing(page, hub); await page.getByRole("button", { name: "配对此设备", exact: true }).click();
+    await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
+    await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
+    await showDisconnectedBots(page); await page.locator(".conversation-row").filter({ hasText: "离线检查" }).first().click();
+    await (await loaded).finished(); await page.waitForLoadState("networkidle");
+    await hub.close();
+    await page.getByRole("button", { name: "打开连接设置", exact: true }).filter({ visible: true }).first().click();
+    const checks = page.getByRole("region", { name: "连不上时先检查", exact: true });
+    await expect(checks.getByRole("button", { name: "重新连接", exact: true })).toBeVisible();
+    await expect(page.locator('[data-route-kind="lan"]')).toBeVisible();
+  } finally { await context.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("a failed network page chunk preserves the workspace and offers a deliberate reload", async ({ browser }) => {
@@ -313,20 +294,18 @@ test("a failed network page chunk preserves the workspace and offers a deliberat
     const composer = page.getByRole("textbox", { name: "消息", exact: true });
     await composer.fill("页面加载失败也应保留的草稿");
     await openWorkspacePage(page, "设置");
-    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^网络与连接/ }).click();
-    await page.getByRole("region", { name: "网络与连接", exact: true }).getByRole("button", { name: /^设备与网络/ }).click();
-    const failure = page.getByRole("dialog", { name: "页面暂时无法打开", exact: true });
+    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^设备与网络/ }).click();
+    const failure = page.getByRole("region", { name: "页面暂时无法打开", exact: true });
     await expect(failure).toBeVisible();
     await expect(failure.getByRole("button", { name: "重新加载应用", exact: true })).toBeVisible();
-    await failure.getByRole("button", { name: "关闭此页", exact: true }).click();
-    await expect(failure).toHaveCount(0);
+    // The devices of this computer come with settings itself, so they still work.
+    await expect(failure.locator(".device-row").first()).toBeVisible();
     await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(composer).toHaveValue("页面加载失败也应保留的草稿");
     await page.unroute(chunk); await page.reload();
     await openWorkspacePage(page, "设置");
-    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^网络与连接/ }).click();
-    await page.getByRole("region", { name: "网络与连接", exact: true }).getByRole("button", { name: /^设备与网络/ }).click();
-    await expect(page.getByRole("dialog", { name: "设备与网络", exact: true })).toBeVisible();
+    await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: /^设备与网络/ }).click();
+    await expect(page.locator(".network-page .network-member[data-host-key]")).toBeVisible();
     await expect(composer).toHaveValue("页面加载失败也应保留的草稿");
   } finally { await context.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });

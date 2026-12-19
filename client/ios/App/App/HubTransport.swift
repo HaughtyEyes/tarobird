@@ -15,6 +15,7 @@ final class HubTransport: @unchecked Sendable {
     private var slots: [String: HubSlot] = [:]
     private var routes: [String: HubTLSSession] = [:]
     private var flights: [String: HubRouteFlight] = [:]
+    private var probes: [UUID: HubAuthorityProbe] = [:]
     private var outgoingBytes = 0, bodyBytes = 0
     private(set) var maximumBufferedBytes = 0
 #if HUB_TRANSPORT_AUDIT
@@ -109,6 +110,7 @@ final class HubTransport: @unchecked Sendable {
     private func resetNow() {
         document = nil
         for slot in Array(slots.values) { finish(slot, HubNetworkError("native_document_retired")) }
+        for probe in Array(probes.values) { probe.cancel("native_document_retired") }
         let pending = Array(flights.values); flights.removeAll()
         for flight in pending { flight.session?.cancelAll(); flight.complete(.failure(HubNetworkError("native_document_retired"))) }
     }
@@ -132,6 +134,15 @@ final class HubTransport: @unchecked Sendable {
         case "cancel":
             if let slot = slots[try Self.text(args, "id")] { finish(slot, HubNetworkError("native_request_cancelled")) }
             reply(.success([:]))
+        case "authority":
+            // At most one per route a pairing code can carry.
+            guard document != nil else { throw HubNetworkError("native_document_retired") }
+            guard probes.count < 12 else { throw HubNetworkError("native_transport_busy") }
+            let id = UUID()
+            probes[id] = try HubAuthorityProbe.start(origin: Self.text(args, "origin"), sha256: Self.text(args, "sha256"), queue: queue) { [weak self] result in
+                self?.probes.removeValue(forKey: id)
+                reply(result.map { ["value": $0.base64EncodedString()] })
+            }
         case "screenOpen":
             let slot = try get(args, kind: "screen")
             guard !slot.started else { throw HubNetworkError("native_request_already_started") }

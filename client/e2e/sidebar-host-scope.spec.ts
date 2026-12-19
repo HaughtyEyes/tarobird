@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
 import { HubServer } from "../../src/hub/server.js";
-import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { clickAppAction, openComputer } from "./fixtures/desktop-actions.js";
 import { setListOption } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 
@@ -150,15 +150,12 @@ test("desktop navigation keeps the selected host for an in-scope link and widens
 
     await hostSelect(page).selectOption({ label: "Fixture Alpha" });
     await clickAppAction(page, "设备与网络");
-    const network = page.getByRole("dialog", { name: "设备与网络", exact: true });
-    await network.getByRole("button", { name: "此设备的连接", exact: true }).click();
-    const manager = page.getByRole("dialog", { name: "此设备的连接", exact: true });
-    await manager.locator(".host-manager-row").filter({ hasText: "Fixture Alpha" }).getByRole("button", { name: "从此设备移除", exact: true }).click();
+    await openComputer(page, "Fixture Alpha");
+    await page.locator(".network-detail").getByRole("button", { name: "从此设备移除", exact: true }).click();
     await page.getByRole("dialog", { name: "从此设备移除「Fixture Alpha」？", exact: true })
       .getByRole("button", { name: "确认移除", exact: true }).click();
-    await expect(manager.locator(".host-manager-row")).toHaveCount(2);
-    await page.keyboard.press("Escape");
-    await network.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
+    // Settings belonged to the removed computer, so they close with it.
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(hostSelect(page).getByRole("option", { name: "Fixture Alpha" })).toHaveCount(0);
     await expectScope(page, "全部主机", bravo.id, charlie.id);
   } finally {

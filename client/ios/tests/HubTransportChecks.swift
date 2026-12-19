@@ -468,6 +468,29 @@ extension HubTLSChecks {
             _ = try await events.wait(id, kind: "close")
         }
 
+        // A compact code names the certificate only by its SHA-256.
+        func digest(_ authority: String) throws -> String { Data(SHA256.hash(data: try HubTLS.decode(authority))).base64EncodedString() }
+        for (name, origin) in [("Lan", lanUrl), ("TailscaleV4", tsV4Url), ("TailscaleV6", tsV6Url)] {
+            let found = try await call(manager, "authority", ["origin": origin, "sha256": digest(caB64)])["value"] as? String
+            try check(found == caB64, "compactCodeCertificateRead" + name)
+        }
+        let foreign = await outcome { _ = try await call(manager, "authority", ["origin": lanUrl, "sha256": digest(otherCaB64)]) }
+        try check(foreign == "tls_identity_mismatch", "compactCodeOtherCertificateRejected")
+        let malformed = await outcome { _ = try await call(manager, "authority", ["origin": lanUrl, "sha256": "AAAA"]) }
+        try check(malformed == "invalid_host_authority", "compactCodeMalformedFingerprintRejected")
+        let cleartext = await outcome { _ = try await call(manager, "authority", ["origin": "http://127.0.0.1:1", "sha256": digest(caB64)]) }
+        try check(cleartext == "https_hub_origin_required", "compactCodeCleartextRejected")
+        let refusedLookup = await outcome { _ = try await call(manager, "authority", ["origin": "https://127.0.0.1:1", "sha256": digest(caB64)]) }
+        try check(refusedLookup != "ok", "compactCodeUnreachableFails")
+        let (silentFd, silentPort) = try openSilentLoopbackListener()
+        async let retired = outcome { _ = try await call(manager, "authority", ["origin": "https://127.0.0.1:\(silentPort)", "sha256": digest(caB64)]) }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        document = try await call(manager, "document")["value"] as! String
+        let retiredCode = await retired; Darwin.close(silentFd)
+        try check(retiredCode == "native_document_retired", "compactCodeLookupEndsWithItsPage")
+        let trustUnchanged = await outcome { _ = try await openHttp(lanUrl, path: "/health", key: hubKey, authority: nil) }
+        try check(trustUnchanged == "native_tls_untrusted", "compactCodeNeverChangesTrust")
+
         // Flow A: direct Tailscale first-time pairing (no LAN route configured), IPv4 + IPv6 + reopen reconnect.
         let tsHealth = try JSONSerialization.jsonObject(with: await openHttp(tsV4Url, path: "/health", key: hubKey, authority: caB64)) as! [String: Any]
         try check(tsHealth["publicKey"] as? String == hubKey, "desktopTlsDirectTailscaleV4Health")

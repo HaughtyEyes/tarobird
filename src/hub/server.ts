@@ -102,7 +102,7 @@ import { readHostBalanceResources } from "./host-balance-resources.js";
 import { hostNameSchema } from "../client-protocol/host-profile.js";
 import { PrivateNetwork } from "./private-network.js";
 import { certificateAuthorityFromChain, lanInterfaceKey, HostRoutes, type HostRoutesOptions, type ManagedListener } from "./host-routes.js";
-import { HOST_ROUTES_PATH, HOST_LAN_SELECTION_PATH, HOST_ROUTE_SELF_CHECK_PATH, managedLanSelectionSchema } from "../client-protocol/host-routes.js";
+import { HOST_ROUTES_PATH, HOST_LAN_SELECTION_PATH, HOST_ROUTE_FIREWALL_PATH, HOST_ROUTE_SELF_CHECK_PATH, managedLanSelectionSchema } from "../client-protocol/host-routes.js";
 import { HOST_CLOUDFLARE_PATH, HOST_CLOUDFLARE_QUICK_PATH, cloudflareQuickActionProofText, cloudflareQuickActionSchema, cloudflareUpdateProofText, cloudflareUpdateSchema } from "../client-protocol/cloudflare.js";
 import { HubCloudflareTunnel } from "./cloudflare-tunnel.js";
 import { markDeviceNameAlias } from "./network-device-name.js";
@@ -1126,14 +1126,19 @@ export class HubServer {
   get shutdownComplete(): boolean { return this.closed; }
   close(): Promise<void> { this.beginShutdown(); return this.closing ??= this.finishClose(); }
   private startNetworkSync(): void {
+    let again = false;
     const tick = () => {
       if (this.stopping || this.networkTick) return;
       this.networkTick = this.network.tick().catch(() => { if (!this.stopping) this.options.onWarning?.("network_sync_failed"); })
-        .finally(() => { this.networkTick = undefined; });
+        .finally(() => { this.networkTick = undefined; if (again) { again = false; tick(); } });
     };
     tick();
     const timer = setInterval(tick, 5_000); timer.unref();
-    this.disposers.push(() => clearInterval(timer));
+    // A new device belongs in the signed member list at once. Left to the timer,
+    // the list changed up to five seconds after pairing, under the eyes of
+    // whoever had just reviewed it to join, and their confirmation was refused.
+    const approved = this.auth.onApprove(() => { if (this.networkTick) again = true; else tick(); });
+    this.disposers.push(() => { clearInterval(timer); approved(); });
   }
   private async finishClose(): Promise<void> {
     const errors = new ShutdownErrors();
@@ -3866,6 +3871,9 @@ export class HubServer {
         await requireOwner();
         const targetUrl = url.searchParams.get("url") ?? undefined;
         await reply(200, await this.hostRoutes.selfCheck(validateInQueue, { ...(targetUrl ? { url: targetUrl } : {}) })); return;
+      }
+      if (route === HOST_ROUTE_FIREWALL_PATH && req.method === "GET") {
+        await requireOwner(); await reply(200, await this.hostRoutes.firewall()); return;
       }
       if (route === RELAY_CERT_ALERTS_PATH && req.method === "GET") {
         await requireOwner();

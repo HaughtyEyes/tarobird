@@ -4,6 +4,7 @@ import path from "node:path";
 import { blocksText } from "../../src/client-protocol/index.js";
 import { noviceNetworkFixture } from "./fixtures/novice-network.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { passCliCheck } from "./fixtures/first-run.js";
 import { openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
@@ -15,24 +16,26 @@ for (const choice of ["skip", "configure", "configure-delayed"] as const) test(`
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   try {
     await page.goto(fixture.origin + "__novice");
-    await page.getByRole("button", { name: "将这台电脑设为主机", exact: true }).click();
+    await page.getByRole("button", { name: "开始使用", exact: true }).click();
     await waitForClientOnline(page);
-    await clickAppAction(page, "新建 Bot");
+    await passCliCheck(page);
     await page.getByLabel("Bot 名称", { exact: true }).fill("本机助手");
     await newBotEngine(page).selectOption("codex");
-    await page.getByRole("button", { name: "创建 Bot", exact: true }).click();
+    // The first Bot opens its chat directly. The created page, with its
+    // recommendations, is what remains when that chat could not be opened.
+    if (choice !== "skip") await page.evaluate(async () => {
+      const modulePath = "/src/connection.ts", { HubConnection } = await import(modulePath);
+      const create = HubConnection.prototype.createConversation;
+      HubConnection.prototype.createConversation = async function() {
+        HubConnection.prototype.createConversation = create;
+        throw new Error("fixture_chat_failed");
+      };
+    });
+    await page.getByRole("button", { name: "创建并开始对话", exact: true }).click();
     const card = page.locator(".bot-created .integration-recommendations");
-    await expect(card).toBeVisible();
-    await expect(card.getByRole("checkbox")).toHaveCount(3);
-    await expect(card.getByRole("checkbox").nth(0)).toBeChecked();
-    await expect(card.getByRole("checkbox").nth(1)).toBeChecked();
-    await expect(card.getByRole("checkbox").nth(2)).not.toBeChecked();
-    await expect(page.getByText("Bot 已上线，可以开始对话。", { exact: true })).toBeVisible();
-    expect(await local.store.conversations("owner")).toHaveLength(0);
-    await page.screenshot({ path: info.outputPath("first-local-bot-recommendations.png"), fullPage: true });
     if (choice === "skip") {
-      await page.getByRole("button", { name: "跳过，开始对话", exact: true }).click();
       await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       const conversations = await local.store.conversations("owner"); expect(conversations).toHaveLength(1);
       expect((await local.store.snapshot("owner", conversations[0]!.id)).messages).toHaveLength(0);
       // It is a first-host suggestion, not a repeated step for every Bot.
@@ -43,6 +46,16 @@ for (const choice of ["skip", "configure", "configure-delayed"] as const) test(`
       await expect(card).toHaveCount(0);
       await page.getByRole("button", { name: "开始对话", exact: true }).click();
     } else {
+      await expect(card).toBeVisible();
+      await expect(page.locator(".bot-created [role=alert]")).toContainText("重试会继续同一次创建");
+      await expect(page.getByRole("button", { name: "重试打开对话", exact: true })).toBeEnabled();
+      await expect(card.getByRole("checkbox")).toHaveCount(3);
+      await expect(card.getByRole("checkbox").nth(0)).toBeChecked();
+      await expect(card.getByRole("checkbox").nth(1)).toBeChecked();
+      await expect(card.getByRole("checkbox").nth(2)).not.toBeChecked();
+      await expect(page.getByText("Bot 已上线，可以开始对话。", { exact: true })).toBeVisible();
+      expect(await local.store.conversations("owner")).toHaveLength(0);
+      await page.screenshot({ path: info.outputPath("first-local-bot-recommendations.png"), fullPage: true });
       // Deselection must control both the button and the actual prepared task.
       await card.getByRole("checkbox").nth(0).uncheck();
       await card.getByRole("checkbox").nth(1).uncheck();
@@ -62,19 +75,20 @@ for (const choice of ["skip", "configure", "configure-delayed"] as const) test(`
       const draft = await preview.inputValue();
       if (choice === "configure-delayed") await page.evaluate(async () => {
         const modulePath = "/src/storage.ts", { ClientCache } = await import(modulePath);
-        const save = ClientCache.prototype.saveDraft, read = ClientCache.prototype.draft;
+        const save = ClientCache.prototype.saveDraft, read = ClientCache.prototype.groupComposerDraft;
         const gate = (window as any).setupDraftGate = { id: "", emptyRead: false, release: undefined as undefined | (() => void), releaseRead: undefined as undefined | (() => void) };
         ClientCache.prototype.saveDraft = async function(id: string, text: string) {
           if (!gate.id) { gate.id = id; await new Promise<void>(resolve => { gate.release = resolve; }); }
           return save.call(this, id, text);
         };
-        ClientCache.prototype.draft = async function(id: string) {
-          const text = await read.call(this, id);
-          if (id === gate.id && text === "" && !gate.emptyRead) {
+        // The composer of every conversation reads its saved text through this call.
+        ClientCache.prototype.groupComposerDraft = async function(id: string) {
+          const saved = await read.call(this, id);
+          if (id === gate.id && saved.text === "" && !gate.emptyRead) {
             gate.emptyRead = true;
             await new Promise<void>(resolve => { gate.releaseRead = resolve; });
           }
-          return text;
+          return saved;
         };
       });
       await page.getByRole("button", { name: "打开配置对话", exact: true }).click();

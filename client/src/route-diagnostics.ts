@@ -235,7 +235,7 @@ function lanUnreachableMessage(
   }
   return context === "pairing"
     ? t("无法连接到该局域网地址。这台设备似乎不在同一 Wi-Fi / 局域网内（例如正在使用手机流量或连接了其他网络），或者主机处于休眠、未运行 TaroBird。如果在外面使用，请在主机改用「Tailscale 异地连接」生成连接码，或添加 VPS 中转。")
-    : t("无法通过局域网连接「{0}」，正在自动重试。你似乎已离开该 Wi-Fi / 局域网，或主机处于休眠、未运行 TaroBird。外出使用可在主机开启 Tailscale 后扫码添加，或在「编辑线路」中配置 VPS 中转。", hostName);
+    : t("无法通过局域网连接「{0}」，正在自动重试。你似乎已离开该 Wi-Fi / 局域网，或主机处于休眠、未运行 TaroBird。外出使用可在主机开启 Tailscale 后扫码添加，或在「连接线路」中配置 VPS 中转。", hostName);
 }
 
 function tlsUntrustedMessage(
@@ -253,10 +253,10 @@ function tlsUntrustedMessage(
           ? t("主机证书不受信任：这条 Tailscale 线路（端口 {0}）与主机当前提供的 TLS 证书不匹配。常见原因是主机上 Tailscale Serve 或其他服务占用了端口 {0} 并返回了不同证书，或主机证书已更新。请先停用或调整冲突服务的端口，确认主机已开启 Tailscale 访问后，在主机重新生成新的 Tailscale 二维码再试。", port)
           : t("主机证书不受信任：这条 Tailscale 线路与主机当前提供的 TLS 证书不匹配。常见原因是主机上 Tailscale Serve 或其他服务占用了同一端口并返回了不同证书，或主机证书已更新。请先停用或调整冲突服务的端口，确认主机已开启 Tailscale 访问后，在主机重新生成新的 Tailscale 二维码再试。"))
       : (missingCa
-        ? t("主机证书不受信任：手动填写或修改的 Tailscale IP 不包含主机私有 TLS 证书。请在主机开启 Tailscale，并在「添加设备」中切换到「Tailscale」生成二维码后，用「扫描二维码更新连接」导入；仅当主机支持自动线路同步且此设备具有所有者权限时，才可通过局域网重连自动同步（普通成员设备请直接扫码更新）。")
+        ? t("主机证书不受信任：手动填写或修改的 Tailscale IP 不包含主机私有 TLS 证书。请在主机开启 Tailscale，并在「添加设备」中切换到「Tailscale」生成二维码后，用「扫码更新地址」导入；仅当主机支持自动线路同步且此设备具有所有者权限时，才可通过局域网重连自动同步（普通成员设备请直接扫码更新）。")
         : port !== undefined
-          ? t("主机证书不受信任：已保存的 Tailscale 线路（端口 {0}）证书与主机当前证书不匹配。可能是主机上 Tailscale Serve 或其他服务占用了端口 {0}，或主机证书已更新。请检查端口冲突并确认主机已开启 Tailscale 访问，然后在主机「添加设备」中切换到「Tailscale」重新生成二维码，并用「扫描二维码更新连接」更新线路。", port)
-          : t("主机证书不受信任：已保存的 Tailscale 线路证书与主机当前证书不匹配。可能是主机上 Tailscale Serve 或其他服务占用了同一端口，或主机证书已更新。请检查端口冲突并确认主机已开启 Tailscale 访问，然后在主机「添加设备」中切换到「Tailscale」重新生成二维码，并用「扫描二维码更新连接」更新线路。"));
+          ? t("主机证书不受信任：已保存的 Tailscale 线路（端口 {0}）证书与主机当前证书不匹配。可能是主机上 Tailscale Serve 或其他服务占用了端口 {0}，或主机证书已更新。请检查端口冲突并确认主机已开启 Tailscale 访问，然后在主机「添加设备」中切换到「Tailscale」重新生成二维码，并用「扫码更新地址」更新线路。", port)
+          : t("主机证书不受信任：已保存的 Tailscale 线路证书与主机当前证书不匹配。可能是主机上 Tailscale Serve 或其他服务占用了同一端口，或主机证书已更新。请检查端口冲突并确认主机已开启 Tailscale 访问，然后在主机「添加设备」中切换到「Tailscale」重新生成二维码，并用「扫码更新地址」更新线路。"));
     const otherUntrusted = untrusted.filter((entry) => entry.kind !== "tailscale");
     if (!otherUntrusted.length) return tailscaleGuidance;
     const hasOtherLan = otherUntrusted.some((entry) => entry.kind === "lan" || entry.kind === "loopback");

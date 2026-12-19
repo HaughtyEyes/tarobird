@@ -1,6 +1,6 @@
 import { setListOption } from "./fixtures/mobile.js";
 import { expectListOption } from './fixtures/mobile.js';
-import { preparePairing } from "./fixtures/pairing-invite.js";
+import { preparePairing, retireInvitationIssuer } from "./fixtures/pairing-invite.js";
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, sign, X509Certificate, type KeyObject } from 'node:crypto';
@@ -12,7 +12,7 @@ import { deviceProof, hashSecret, type AuthSession } from '../../src/hub/auth.js
 import { deviceActionProofText } from '../../src/client-protocol/device-actions.js';
 import { networkCanonical, networkCommandSchema, type NetworkCommandInput, type SignedNetworkPeerRequest } from '../../src/client-protocol/private-network.js';
 import { createServer } from './fixtures/vite.js';
-import { clickAppAction } from './fixtures/desktop-actions.js';
+import { clickAppAction, openComputer } from './fixtures/desktop-actions.js';
 import { openMobileHome, showDisconnectedBots } from './fixtures/mobile.js';
 
 test.use({serviceWorkers:'block', ignoreHTTPSErrors:true});
@@ -83,7 +83,7 @@ test('one approved device discovers three real TLS Hubs, keeps keys and messages
     await setListOption(page, '按主机分组', true);
     for(const name of ['主机一','主机二','主机三']) await expect(visible(page).getByRole('region',{name:`主机：${name}`,exact:true}).locator('.host-heading')).toHaveAttribute('aria-label',`${name}，已连接`,{timeout:30000});
     const manifest=(await a.network.view()).membership!.manifest;
-    const automatic=manifest.devices.filter(d=>d.id!=='fixture_owner' && !d.revoked);
+    const automatic=manifest.devices.filter(d=>!['fixture_owner','pairing_fixture_owner'].includes(d.id) && !d.revoked);
     expect(automatic).toHaveLength(3);
     expect(new Set(automatic.map(d=>d.publicKey)).size).toBe(3);
     expect(new Set(automatic.map(d=>d.memberId)).size).toBe(1);
@@ -216,7 +216,7 @@ test('a network change made on another device requires review, then enrolls the 
     expect(await browserHosts(page)).toHaveLength(1);
 
     await page.locator('.network-change-notice').getByRole('button', { name: '查看变更', exact: true }).click();
-    const manager = page.getByRole('dialog', { name: '设备与网络', exact: true });
+    const manager = page.getByRole('dialog', { name: '设置', exact: true });
     await expect(manager.getByText('主机 B · 主机的网络已变更', { exact: true })).toBeVisible();
     await manager.getByRole('button', { name: '查看变更', exact: true }).click();
     const review = page.getByRole('dialog', { name: '查看网络变更', exact: true });
@@ -226,7 +226,7 @@ test('a network change made on another device requires review, then enrolls the 
     await review.getByRole('checkbox', { name: '确认使用这个网络及其已授权设备', exact: true }).check();
     await review.getByRole('button', { name: '确认变更', exact: true }).click();
     await expect(review).not.toBeVisible();
-    await manager.getByRole('button', { name: '关闭设备与网络', exact: true }).click();
+    await manager.getByRole('button', { name: '关闭设置', exact: true }).click();
     await expect(page.locator('.network-change-notice')).not.toBeVisible();
     await setListOption(page, '按主机分组', true);
     for (const name of ['主机 A', '主机 B']) await expect(visible(page).getByRole('region', { name: `主机：${name}`, exact: true }).locator('.host-heading')).toHaveAttribute('aria-label', `${name}，已连接`, { timeout: 30000 });
@@ -392,17 +392,20 @@ test('a phone first paired to C keeps A/B and its drafts after C leaves, then ex
     const residentBots = await c.store.bots('owner'), residentHistory = (await c.store.snapshot('owner', 'same_chat')).messages;
 
     await clickAppAction(page, '设备与网络');
-    const overview = page.getByRole('dialog', { name: '设备与网络', exact: true });
     await page.screenshot({ path: info.outputPath('desktop-network-overview.png'), animations: 'disabled' });
-    await overview.locator('.network-member').filter({ hasText: '主机 C' }).click();
-    await page.getByRole('dialog', { name: '主机 C', exact: true }).getByRole('button', { name: '退出网络', exact: true }).click();
+    await openComputer(page, '主机 C');
+    await page.locator('.network-detail').getByRole('button', { name: '退出网络', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '让「主机 C」退出网络？', exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath('desktop-network-leave-confirmation.png'), animations: 'disabled' });
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
-    await overview.getByRole('button', { name: '关闭设备与网络', exact: true }).click();
+    await expect(page.locator('.network-page .network-member[data-host-key]').filter({ hasText: '主机 C' })).toBeFocused();
 
     // This actor is the trusted local desktop controller, not the phone whose
     // original pairing happened to be made on C.
+    // The invitation came from a fixture device that never reached A or B, so
+    // the host rightly waits for it; an owner revokes such a device first.
+    await expect(mutate(c, fixture.actors[2]!, { operation: 'leave', expectedState: 'active' })).rejects.toThrow('network_peer_rejected');
+    await retireInvitationIssuer(c);
     await mutate(c, fixture.actors[2]!, { operation: 'leave', expectedState: 'active' });
     await expect.poll(async () => (await browserHosts(page)).find(host => host.publicKey === c.auth.publicKey)?.networkBlocked, { timeout: 30000 }).toBe(true);
     for (const name of ['主机 A', '主机 B']) await connected(name);
@@ -458,9 +461,7 @@ test('a phone first paired to C keeps A/B and its drafts after C leaves, then ex
     await page.setViewportSize({ width: 1360, height: 900 });
     await setListOption(page, '显示未连接 Bot', false);
     await clickAppAction(page, '设备与网络');
-    await page.getByRole('dialog', { name: '设备与网络', exact: true }).getByRole('button', { name: '此设备的连接', exact: true }).click();
-    const manager = page.getByRole('dialog', { name: '此设备的连接', exact: true });
-    await manager.locator('.host-manager-row').filter({ has: page.getByText('主机 C', {exact:true}) }).getByRole('button', { name: '查看历史记录', exact: true }).click();
+    await openComputer(page, '主机 C'); await page.locator('.network-detail').getByRole('button', { name: '查看历史记录', exact: true }).click();
     await expect(visible(page).getByText('这是已停用连接的本机历史。历史和草稿保留。', { exact: true })).toBeVisible();
     await expect(visible(page).locator('.message-blocks')).toContainText('来自主机 C');
     await expect(visible(page).getByRole('textbox', { name: '消息', exact: true })).toHaveValue('主机 C 退出前的未发送草稿');
@@ -489,14 +490,13 @@ test('a phone first paired to C keeps A/B and its drafts after C leaves, then ex
     await choose('主机 B');
     await expect(visible(page).getByRole('region', { name: '主机：主机 C', exact: true })).toHaveCount(0);
     await clickAppAction(page, '设备与网络');
-    await page.getByRole('dialog', { name: '设备与网络', exact: true }).getByRole('button', { name: '此设备的连接', exact: true }).click();
-    await manager.locator('.host-manager-row').filter({ has: page.getByText('主机 C', {exact:true}) }).getByRole('button', { name: '从此设备移除', exact: true }).click();
+    await openComputer(page, '主机 C'); await page.locator('.network-detail').getByRole('button', { name: '从此设备移除', exact: true }).click();
     const removal = page.getByRole('dialog', { name: '从此设备移除「主机 C」？', exact: true });
     await expect(removal).toContainText('1 份草稿');
     await removal.getByRole('checkbox').check();
     await removal.getByRole('button', { name: '确认移除', exact: true }).click();
     await expect.poll(async () => (await browserHosts(page)).length).toBe(2);
-    await manager.getByRole('button', { name: '连接另一台主机', exact: true }).click();
+    await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
     await page.getByLabel('Hub 地址', { exact: true }).fill(c.url);
     await preparePairing(page, c); await page.getByRole('button', { name: '配对此设备', exact: true }).click();
     await c.auth.approve(await page.getByLabel('配对码', { exact: true }).innerText(), 'local-owner');

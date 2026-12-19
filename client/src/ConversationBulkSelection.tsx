@@ -95,7 +95,7 @@ export function ConversationBulkProvider({ hosts, visible = true, scopeKey, chil
   const chats = ids.map(id => host?.conversations.find(chat => chat.id === id));
   const unavailable = chats.filter(chat => !chat || !availableConversation(chat, host!.conversations)).length;
   const live = chats.length > 0 && chats.every(chat => chat && availableConversation(chat, host!.conversations));
-  const operationProblem = conflicting ? t('另一窗口已有批量操作，请先核对上次结果。') : broken ? t('上次操作记录无法读取，请先丢弃本地记录后再整理。') : !ids.length ? t('请先选择对话') : connection?.isReadOnly || connection?.isClosed ? t('此主机连接已不可用，请到主机管理检查。') : !host || state?.status !== 'online' ? t('连接恢复后即可操作')
+  const operationProblem = conflicting ? t('另一窗口已有批量操作，请先核对上次结果。') : broken ? t('上次操作记录无法读取，请先丢弃本地记录后再整理。') : !ids.length ? t('请先选择对话') : connection?.isReadOnly || connection?.isClosed ? t('此主机连接已不可用，请到「设备与网络」检查。') : !host || state?.status !== 'online' ? t('连接恢复后即可操作')
     : !state.conversationBatchAvailable ? t('升级此主机后可批量整理对话。') : !live && !pending ? t('部分对话已不可用，请在已选列表中取消选择。') : '';
   const owned = chats.every(chat => chat?.ownerId === state?.user?.id);
   const hasTopics = chats.some(chat => chat?.parentId);

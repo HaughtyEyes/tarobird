@@ -377,7 +377,7 @@ export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obs
         reason: conversationId => { const key = adhdPaneKey({ hostId, registrationId, conversationId }); return busy[key] ? blockedTip : !selected.has(key) && count >= panelLimit ? t("最多同时打开 {0} 个对话。请先移除一个面板。", panelLimit) : undefined; },
         toggle: conversationId => { const pane = { hostId, registrationId, conversationId }, key = adhdPaneKey(pane); if (selected.has(key)) remove(key); else add(pane); },
       }) })}</div>
-      {!toolHost && <div className="sidebar-footer"><button onClick={() => guard(tools.manageHosts)}>{t("设备与网络")}</button><button onClick={() => guard(tools.addHost)}>{t("连接另一台主机")}</button></div>}
+      {!toolHost && <div className="sidebar-footer"><button onClick={() => guard(() => tools.manageHosts())}>{t("设备与网络")}</button><button onClick={() => guard(tools.addHost)}>{t("连接另一台主机")}</button></div>}
   </>;
   return <><div ref={shellRoot} className={`adhd-shell${modern ? " is-modern-adhd" : ""}${browserOpen ? " has-browser-dock" : ""}`} data-side-window={browserLayout} data-adhd-mode="true" data-adhd-device={phoneBoard ? "phone" : undefined} hidden={compact} inert={compact}>
 
@@ -408,7 +408,7 @@ export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obs
         <div className="brand"><BrandName/><span className="adhd-selection-count">{t("已选 {0}", count)}</span></div>
         {picker}
       </>}
-      {toolHost && <AdhdWorkspaceTools footerTarget={modern ? railCollapsed ? listNode : railNode : undefined} rail={modern && !railCollapsed} key={toolHost.host.registrationId} host={toolHost} hosts={toolHosts} connection={toolHost.connection!} preferences={preferences} updatePreferences={updatePreferences} actions={{ manageHosts: (beforeLeave, hostKey, options) => guard(() => tools.manageHosts(beforeLeave, hostKey, options)), manageConnections: beforeLeave => guard(() => tools.manageConnections(beforeLeave)), addHost: () => guard(tools.addHost), createBot: hostId => guard(() => tools.createBot(hostId)) }} navigate={(conversationId, title) => add({ hostId: toolHost.host.id, registrationId: toolHost.host.registrationId, conversationId }, undefined, true, title)}/>}
+      {toolHost && <AdhdWorkspaceTools footerTarget={modern ? railCollapsed ? listNode : railNode : undefined} rail={modern && !railCollapsed} key={toolHost.host.registrationId} host={toolHost} hosts={toolHosts} connection={toolHost.connection!} preferences={preferences} updatePreferences={updatePreferences} actions={{ manageHosts: computer => guard(() => tools.manageHosts(computer)), addHost: () => guard(tools.addHost), createBot: hostId => guard(() => tools.createBot(hostId)) }} navigate={(conversationId, title) => add({ hostId: toolHost.host.id, registrationId: toolHost.host.registrationId, conversationId }, undefined, true, title)}/>}
     </Sidebar>
     </SidebarOverviewContext.Provider>
     <main className="adhd-workbench" aria-label={t("ADHD 多对话面板")}>

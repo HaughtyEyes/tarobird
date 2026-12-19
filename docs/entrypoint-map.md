@@ -249,8 +249,8 @@ directory as the native core before using the owner-only control socket;
 `screenServiceTicket` accepts a resolved Host directory. Do not pass the App
 parent directly to the socket reader. Screen status/retry and user-click
 permission requests are separate IPC operations; none implicitly grants a
-viewer. `ConnectionPanel` provides a selected-Host viewer fallback for network,
-preferences and ADHD entry points. `RemoteScreenSettings` reads the GUI device's
+viewer. `ScreenControlPanel` provides a selected-Host viewer fallback for the
+computer page and ADHD entry points. `RemoteScreenSettings` reads the GUI device's
 Hub status, and reads native status only after `useDesktopLocalHost` confirms
 the selected Host is this computer. A native `supported: false` with reason
 `screen_platform_unsupported` shows "Not supported" without the switch, device
@@ -692,7 +692,9 @@ one-shot marker that makes the next launch run the explicit `start`. Restart,
 update handoff, OS shutdown/logoff (`powerMonitor` `shutdown`; Windows
 `query-session-end`/`session-end`) and closing the window never ask. The
 working-Bot count is the Hub's `/api/ops` `activeTurns`, read by the App
-document within a bound; unknown means no count claim. Regressions:
+document within a bound; unknown means no count claim. A Host without a Bot and
+without a network (`localHostUnused`) is stopped without the question, unless
+"Quit App Only" is remembered; if that stop fails, the next Quit asks. Regressions:
 `electron/tests/quit-host`, `lifecycle`, `native-owner`, `local-host-run`,
 browser `local-host-stop`.
 
@@ -2019,7 +2021,7 @@ and the existing network/run/delete suites listed in that audit.
   device gates](client/reinstall-pairing-2026-10-28.md).
   `client/src/connection-verification.ts` maps native verification failures into
   localized pairing/reconnect guidance. `Pairing.tsx` normalizes pasted public
-  keys and rejects malformed SPKI before networking; `RoutesEditor.tsx` and
+  keys and rejects malformed SPKI before networking; `ComputerRoutes.tsx` and
   `RouteFields.tsx` preserve each route's failure label. `native-transport`
   browser cases cover both languages, safe failover and failed-pair key cleanup.
   Strict first-device enrollment uses `src/client-protocol/pairing-invites.ts`,
@@ -3310,7 +3312,7 @@ and the existing network/run/delete suites listed in that audit.
   Physical Android Back/keyboard/gesture acceptance remains separate; see
   [native Back navigation](client/native-back-navigation.md).
 - `client/src/PreferencesPanel.tsx`, `client/src/SettingsParts.tsx`,
-  `client/src/NotificationSettings.tsx`, `client/src/RoutesEditor.tsx`
+  `client/src/NotificationSettings.tsx`, `client/src/ComputerRoutes.tsx`
   Settings categories, local language/appearance, host-scoped profile and device
   controls, notification prerequisites and saved-route status. Host management
   preserves the unsaved-route discard guard. UnifiedPush success text requires a
@@ -3321,7 +3323,7 @@ and the existing network/run/delete suites listed in that audit.
 - Phone settings pages: `CreationDialog.mobilePage` / `settings-dialog.css`
   cover device/network, Bot, conversation/group and their configuration subpages.
   A stable body preserves forms through rotation; the phone Back bar stays above
-  the scrolling body. `PreferencesPanel` / `ConnectionPanel` share the same
+  the scrolling body. `PreferencesPanel` and `NetworkPageDialog` share the same
   portrait-or-touch layout rule. Safe-area and keyboard sheet clamps exclude
   these pages; confirmations and action menus stay compact. Tests:
   `settings-fullscreen`, `device-ui-layout`, `mobile-settings`,
@@ -4296,12 +4298,10 @@ connection setup screen. The chat Workspace is dynamically loaded from App.tsx
 with explicit failure/retry feedback. Vite module preloading is disabled because
 its failed WebKit preload blocked retry; offline shell files remain complete.
 PreferencesPanel owns phone page depth for general, notification and device settings.
-`ConnectionPanel.tsx` owns the independent Connection page above My network in
-MobileHome and the desktop Workspace menu, with unsaved-edit, native Back and
-focus-return guards. `connectionConfiguration` edits direct/relay addresses while
-retaining compatible legacy QR metadata and certificate authorities; no deployment
-choice or host migration is performed. RoutesEditor publishes dirty/busy guards
-during layout commit. [Change and verification](client/connection-navigation-2026-10-17.md).
+The independent Connection page was replaced by the computer pages of 「设备与网络」
+(see "Routes as pages of a computer"). `connectionConfiguration` edits direct/relay
+addresses while retaining compatible legacy QR metadata and certificate authorities;
+no deployment choice or host migration is performed.
 For a proven local desktop host, `LocalRelaySettings.tsx` edits the host's
 advertised VPS routes through the existing signed network command, while
 `local-relay-routes.ts` preserves shared direct routes and detects stale drafts.
@@ -4309,11 +4309,10 @@ Native health probes verify the pinned target without tokens; desktop loopback
 routes remain protected. CLI parity is the existing `network routes` command.
 [Local VPS entry and boundaries](client/local-vps-settings-2026-10-19.md).
 
-Settings also expose a **Network & connections** category via `PreferencesPanel.tsx` /
-`network-settings.css`. `network-navigation.ts` keeps settings drafts when entering
-network management and guards actions that leave the page. Saved-host route settings
-open at HostApp scope without switching the current workspace.
-[Navigation redesign and acceptance](client/network-settings-2026-10-19.md).
+Settings expose all of it as the **Devices & network** category via
+`PreferencesPanel.tsx` / `network-page.tsx`. `network-navigation.ts` guards actions
+that leave the page. Another computer's routes open without switching the current
+workspace.
 Regressions: `local-relay-routes`, browser `local-relay`, `native-transport`,
 `tailscale-pairing`, plus existing Hub/CLI network and remote-route suites.
 Regressions: `client-route-form`, browser `settings`, `settings-language`,
@@ -4525,8 +4524,8 @@ Rust `device_actions` tests verify the shared signing vector.
 
 `PreferencesPanel.tsx` separates device-list reads from acknowledged mutations,
 rejects stale reads, reconciles uncertain write receipts without resubmitting,
-and keeps rename drafts/busy state in the settings exit guards. `DeviceName` in
-`RoutesEditor.tsx` owns inline rename errors and keyboard focus recovery;
+and keeps rename drafts/busy state in the settings exit guards. `DeviceName.tsx`
+owns inline rename errors and keyboard focus recovery;
 `device-errors.ts` translates device operation failures at render time.
 Device HTTP calls are bounded to 20 seconds. The authorized-device list precedes
 pairing instructions and offers a keyboard-safe refresh action. Tests:
@@ -4608,8 +4607,9 @@ See [implementation, review and native limits](client/notification-readiness-202
 
 ### 2026-10-11 desktop first installation
 
-`DesktopWelcome.tsx` explains that running Bots requires a separately installed
-AI CLI and provider sign-in/API configuration on that host. Phones and computers
+`CliSetupPage.tsx` explains that running Bots requires a separately installed
+AI CLI and provider sign-in/API configuration on that host; `DesktopWelcome.tsx`
+only names the CLIs the host has found. Phones and computers
 used only as controllers do not need CLIs. `NewBot.tsx` repeats this at engine
 selection and distinguishes executable detection from authentication readiness;
 both READMEs put the prerequisite before product screenshots and in setup steps.
@@ -4625,6 +4625,21 @@ Tests: `desktop-host`, `hub-tls-identity`, `hub-foundation`, Rust
 `pinned_transport`; browser `native-transport`, `mobile-network`,
 `android-transport`, `pairing`, `device-settings-ux`; JVM/Foundation audits.
 See [first-install evidence and limits](client/desktop-host-onboarding-2026-10-11.md).
+
+A fresh installation prepares that Hub by itself behind the welcome page
+(`HostApp.tsx` → `local-host-setup.ts`: start, pair, save; one shared request
+with the buttons, one attempt per launch). It needs a finished migration, no
+host record, join or pairing link, a bundled host (`available`), and `resume`
+reporting a `missing` or `empty` directory (`prepareLocalController` `fresh`);
+everything else keeps the explicit buttons. `onboarding.ts` keeps the unfinished
+step on this device, so a restart shows the welcome page again or finishes the
+network. `own-network.ts` `ensureOwnNetwork` creates the host's own network only
+after "Get started" or from "Add device" during an unfinished first use, once,
+and never while this host is joining another network (`claimNetworkJoin`): the
+Hub drops an open proposal when a network is created on it. Joining another
+network from a singleton one keeps the phones paired with that Host; dissolving
+it revokes them. Tests: `own-network`, `local-host-setup`,
+`local-controller-recovery`, `hub-private-network`; browser `local-host-auto-start`.
 
 ### 2026-10-11 LAN pairing recovery
 
@@ -4707,12 +4722,12 @@ bounded health racing, EWMA, hysteresis, mutation/transfer guards and single
 business-socket handoff. `storage.ts` `saveIdentityRoutes` owns transactional
 identity-route CAS. `HostRoutesStatus.tsx` reports owner-only listener state and
 capacity; `pairing-link.ts` `connectionPairingPayload` projects client-local
-multipath lists into legacy QR v1. The local `RoutesEditor` address list treats
-listener state as mode-wide: retained addresses with a selection/listener warning
+multipath lists into legacy QR v1. `addressUnconfirmed` there and the rows of
+`ComputerRoutes` treat listener state as mode-wide: retained addresses with a selection/listener warning
 say "Address needs confirmation" instead of "Ready". A pending replacement has
 no mode field, so it leaves both modes unconfirmed until the notice clears;
-mode-specific warnings affect only that mode. Browser `host-entries` covers these
-states in both languages. This is App presentation only; Host/CLI protocols and
+mode-specific warnings affect only that mode. Browser `computer-routes` covers these
+states. This is App presentation only; Host/CLI protocols and
 route selection are unchanged. Further regressions:
 `tailscale-review-regressions`, `client-multipath-routes`,
 `connection-route-updates`, `route-performance`, `connection-switchback`;
@@ -4725,7 +4740,7 @@ Chromium `multipath-routes`, `host-route-sync`, `network-manager`, `routes`,
 `LocalConnectionSettings.tsx` separates host listener setup/status from new-device
 QR invitation. `useDesktopHostAccess.ts` is the shared explicit native preparation
 and signed route publication path used by it and `DesktopHostInvite.tsx`.
-`ConnectionPanel.tsx` propagates setup busy state through both dialog levels.
+It reports running setup work to the computer page, which then stays open.
 The [address clarity update](client/tailscale-connection-clarity-2026-10-23.md)
 keeps complete host URLs and copy controls visible, distinguishes first pairing
 from route changes, and gives read-only refresh explicit completion feedback.
@@ -4736,10 +4751,30 @@ No membership, transport, storage or adapter semantics change. Regressions:
 `host-route-sync`, `desktop-tailscale`, `host-cli-tailscale-status` and existing
 host/CLI network suites. [Behavior and acceptance boundaries](client/local-connection-settings-2026-10-23.md).
 
+### Routes as pages of a computer (2026-12-19)
+
+- Inside the settings page 「设备与网络」, `NetworkManager.tsx` shows one
+  computer; `ComputerRoutes.tsx` lists its ways to connect (LAN, Tailscale, own
+  server, Cloudflare Tunnel, wake on send) and draws the page behind each row.
+  For this computer the pages are the Host's own entries
+  (`LocalConnectionSettings`, `LocalRelaySettings`, `LocalCloudflareSettings`);
+  for another one they edit the addresses saved on this device.
+- `routes-draft.ts` holds the draft, checks and save. A page edits one kind and
+  keeps every other address, its order and its certificate. Host APIs and the
+  CLI are unchanged.
+- Every entry leads to this page. `openNetwork(computer?)` in `HostApp.tsx` opens
+  settings on the list or on one computer; the connection pill, the chat menu,
+  ADHD and the pairing page open a computer. A phone that opened a computer
+  directly goes back to where it came from. `NetworkPageDialog` frames the same
+  page when no saved computer can be opened, so settings have no host to belong to.
+- `SavedHostRemoval.tsx` removes a saved computer from this device.
+- Regressions: `client/e2e/computer-routes.spec.ts`, `network-manager`,
+  `settings`, `settings-fullscreen`, `local-relay`, `multipath-routes`.
+
 ## Device invitation and connection navigation (2026-10-23)
 
 - `DeviceInviteCode.tsx` reads the selected host’s existing routes and shows a connection QR directly; loopback/unspecified/insecure routes are excluded, host identity must match, failed reads are retryable, and obsolete responses cannot replace another host’s QR. First-time listener setup remains explicit in `DesktopHostInvite.tsx`.
-- `NetworkManager.tsx`, `HostApp.tsx`, `PreferencesPanel.tsx` open the invitation or 8-digit approval flow directly. `MobileHome.tsx` places Devices & network and Connection status & routes beneath the selected host. Independent phones and signed host membership keep their existing semantics.
+- `NetworkManager.tsx`, `HostApp.tsx`, `PreferencesPanel.tsx` open the invitation or 8-digit approval flow directly. `MobileHome.tsx` has the one entry Devices & network. Independent phones and signed host membership keep their existing semantics.
 - `network-manager.css` gives the invitation, management shortcuts, network overview and host group distinct palette-based surfaces without changing navigation or platform size baselines. [Visual refinement and evidence](client/network-visual-polish-2026-10-23.md).
 - Address publication is labeled “同步主机地址” in host details and review. `HostAddressSyncHelp.tsx` provides a clickable question-mark explanation of the recipient network, the difference from saving routes on one device, and the later-added Tailscale/VPS case. Help is read-only and restores focus; publication still requires the existing owner confirmation. This is App presentation only; the shared Host API and headless CLI are unchanged.
 - The network overview exposes that same address-sync review with an explicit host selector, bound to the opening network. Replaced addresses are visible before confirmation; offline/permission reasons and waiting-for-coordinator receipts remain distinct. Existing detail/join entries retain their routes. See [overview entry and review boundaries](client/host-address-sync-entry-2026-10-23.md); regressions: `network-address-sync-entry`, `network-manager`, `network-manager-target` in Chromium/WebKit. CLI/API behavior is unchanged.
@@ -4749,10 +4784,10 @@ host/CLI network suites. [Behavior and acceptance boundaries](client/local-conne
 ## Pairing and scanner presentation (2026-10-11)
 
 - Monochrome setup/settings primary buttons use a fixed light warm grey fill and dark warm text, with or without an accent, in light/dark/system modes (`porcelain-details.css`). This covers pairing, Bot setup (the `bot-setup` surface in `NewBot.tsx`), device/network setup and settings saves. Existing neutral/secondary and destructive buttons, chat sends, other palettes, focus, disabled guards and layout stay unchanged. This is App presentation only; no Host/CLI or configuration protocol change.
-- `client/src/DesktopWelcome.tsx`, `Pairing.tsx`: desktop host choice and remote pairing; device/security semantics unchanged.
+- `client/src/DesktopWelcome.tsx`, `Pairing.tsx`: desktop host choice and remote pairing; device/security semantics unchanged. The welcome page is a full-window painting set as the CSS background of `main` in `desktop-welcome.css`, so empty areas still move the window. It asks for no host name: an existing Host keeps its own, a new one is named after the computer and is renamed in device settings. `desktop-welcome` and `desktop-host-name` cover it.
 - Unfinished desktop enrollment can return to the start page without deleting its identity. Late approval cannot steal navigation; Windows explains its companion-only boundary. Regressions: `native-transport`, `pairing-design`, `pairing-recovery`, `host-workspace`. [Return-flow repair](client/onboarding-return-2026-10-13.md).
 - `client/src/pairing.css`, `pairing-scanner.css`: consolidated first-run layout and scanner states; do not add pairing overrides back to global theme sheets.
-- Native phone first-run branding uses a 128 px mascot over its named heading; desktop setup and pending confirmation retain a 64 px mark with the name bottom-aligned. Connection actions wrap at narrow widths and large text sizes. `pairing-layout` covers portrait, landscape, safe-area tokens, text scaling and preserved input across resizing on Chromium/WebKit. This is presentation only; no Host/CLI change. [Evidence and physical-device boundary](client/onboarding-brand-layout-2026-11-05.md).
+- Native phone first-run branding uses a 128 px mascot over its named heading; pending confirmation retains a 64 px mark with the name bottom-aligned; the desktop welcome page uses 42 px. Connection actions wrap at narrow widths and large text sizes. `pairing-layout` covers portrait, landscape, safe-area tokens, text scaling and preserved input across resizing on Chromium/WebKit. This is presentation only; no Host/CLI change. [Evidence and physical-device boundary](client/onboarding-brand-layout-2026-11-05.md).
 - Existing users' “返回会话” action in `DesktopWelcome.tsx` and `Pairing.tsx` uses an arrow and a palette-aware filled, bordered button, with a larger touch target on touch screens. The action, busy guard and first-run visibility are unchanged; this presentation-only refinement has no headless CLI or Host impact.
 - `client/src/PairingCode.tsx`: image decoder and owned camera-stream lifecycle; `pairing-link.ts` owns the validated QR protocol. Hide the video until actual playback; clean up late camera results after closing. `qr-image.ts` loads and resamples screenshot pixels with bounded work; scanner text entry and QR copy use the same strict pairing parser. [Image recognition and recovery evidence](client/qr-pairing-2026-10-13.md).
 - Focused regressions: `qr-scanner`, `pairing-design`, `pairing` and `native-transport` browser journeys, then client and root builds. Native versus browser/physical-camera evidence is recorded in `docs/client/pairing-design-2026-10-11.md`.
@@ -4765,7 +4800,7 @@ host/CLI network suites. [Behavior and acceptance boundaries](client/local-conne
   Tests: `network-manager`, `novice-onboarding`, `qr-scanner`, and client network
   protocol/storage/route suites. Sharing and membership still require confirmation.
 
-- New-computer network onboarding: `desktop-join-intent.ts` records public navigation intent only; `HostApp.tsx` resumes pairing/admission and clears intent from actual matching membership. `NetworkManager.tsx` hosts inline LAN/Tailscale setup and route correction through `DesktopHostInvite.tsx`. `useDesktopLocalHost.ts` and `RoutesEditor.tsx` fail closed while native host identity is unresolved, preventing accidental loopback edits. No host/CLI protocol change. Regressions: `novice-onboarding` (real disposable two-Hub membership, foreground/background phone approval), `network-manager`, `native-transport`, `tailscale-pairing`, `desktop-host-name`, and `client-network-routes`. [Opus novice audit and verification boundaries](client/novice-network-audit-2026-10-14.md).
+- New-computer network onboarding: `desktop-join-intent.ts` records public navigation intent only; `HostApp.tsx` resumes pairing/admission and clears intent from actual matching membership. `NetworkManager.tsx` hosts inline LAN/Tailscale setup and route correction through `DesktopHostInvite.tsx`. `useDesktopLocalHost.ts` and `ComputerRoutes.tsx` fail closed while native host identity is unresolved, preventing accidental loopback edits. No host/CLI protocol change. Regressions: `novice-onboarding` (real disposable two-Hub membership, foreground/background phone approval), `network-manager`, `native-transport`, `tailscale-pairing`, `desktop-host-name`, and `client-network-routes`. [Opus novice audit and verification boundaries](client/novice-network-audit-2026-10-14.md).
 
 ## App scheduled task management
 

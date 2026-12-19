@@ -65,6 +65,35 @@ public final class NativeTlsAudit {
         public void checkServerTrusted(X509Certificate[] chain,String auth,Socket socket) throws CertificateException { hostCalls++; base.checkServerTrusted(chain,auth,socket); }
         public void checkServerTrusted(X509Certificate[] chain,String auth,SSLEngine engine) throws CertificateException { hostCalls++; base.checkServerTrusted(chain,auth,engine); }
     }
+    interface Text { String read() throws Exception; }
+    static String code(Text work) { try { work.read(); return "ok"; } catch(Exception error) { return HubTls.classifyError(error); } }
+    /** A compact pairing code names the certificate only by its SHA-256. */
+    static void compactCode(Path repo,Path scratch,BufferedWriter stdin,BufferedReader output,String hub,String proxy) throws Exception {
+        String absent=Base64.toBase64String(HubTls.digest(Files.readAllBytes(scratch.resolve("ca.der")))),before=command(stdin,output,"stats");
+        Path state=Files.createDirectory(scratch.resolve("desktop-host"));
+        Process host=new ProcessBuilder("node","--import","tsx","tests/helpers/ios-tailscale-tls-fixture.ts",state.toString()).directory(repo.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try(HubTransport lookup=new HubTransport(new HubTls(),e->{})) {
+            JSONObject peers=new JSONObject(new BufferedReader(new InputStreamReader(host.getInputStream(),StandardCharsets.UTF_8)).readLine());
+            String ca=peers.getString("caB64"),lan=peers.getString("lanUrl"),sha=Base64.toBase64String(HubTls.digest(HubTls.decode(ca)));
+            check(code(()->lookup.authority(lan,sha)).equals("native_document_retired"),"compactCodeNeedsADocument");
+            lookup.document();
+            for(String name:Arrays.asList("lanUrl","tsV4Url","tsV6Url")) check(lookup.authority(peers.getString(name),sha).equals(ca),"compactCodeCertificateRead"+name);
+            check(code(()->lookup.authority(lan,Base64.toBase64String(HubTls.digest(HubTls.decode(peers.getString("otherCaB64")))))).equals("tls_identity_mismatch"),"compactCodeOtherCertificateRejected");
+            check(code(()->lookup.authority(hub,absent)).equals("tls_identity_mismatch"),"compactCodeAbsentCertificateRejected");
+            check(code(()->lookup.authority(proxy,absent)).equals("tls_identity_mismatch") && command(stdin,output,"stats").equals(before),"certificateLookupSendsNoRequest");
+            check(code(()->lookup.authority("https://127.0.0.1:1",sha)).equals("native_connection_refused"),"compactCodeUnreachableNamed");
+            check(code(()->lookup.authority("http://127.0.0.1:1",sha)).equals("https_required"),"compactCodeCleartextRejected");
+            check(code(()->lookup.authority(lan,"AAAA")).equals("invalid_host_authority"),"compactCodeMalformedFingerprintRejected");
+            try(HubTls system=new HubTls()) {
+                check(system.prepare(lan,peers.getString("hubKey"),ca,c->{}).client!=null,"compactCodeCertificateWorks");
+                rejects(()->system.prepare(lan,peers.getString("hubKey"),c->{}),"compactCodeNeverChangesTrust");
+            }
+            try(java.net.ServerSocket silent=new java.net.ServerSocket(0,1,java.net.InetAddress.getLoopbackAddress())) {
+                FutureTask<String> pending=new FutureTask<>(()->code(()->lookup.authority("https://127.0.0.1:"+silent.getLocalPort(),sha))); new Thread(pending).start();
+                silent.accept(); lookup.document(); check(!pending.get(3,TimeUnit.SECONDS).equals("ok"),"compactCodeLookupEndsWithItsPage");
+            }
+        } finally { host.destroy(); }
+    }
     static String command(BufferedWriter input,BufferedReader output,String text) throws Exception { input.write(text+"\n"); input.flush(); return output.readLine(); }
     public static void main(String[] args) throws Exception {
         okhttp3.HttpUrl catalog = okhttp3.HttpUrl.get("https://example.invalid/api/bots/catalog?includeCatalogFailureReason=1");
@@ -95,6 +124,7 @@ public final class NativeTlsAudit {
                 rejects(()->system.prepare(hub.replace("127.0.0.1","localhost"),key,qrCa,c->{}),"qrAuthorityStillChecksHostname");
                 rejects(()->system.prepare(hub,key,c->{}),"qrAuthorityNeverChangesSystemTrust");
             }
+            compactCode(repo,scratch,stdin,output,hub,proxy);
             HostAwareTrust domainPolicy=new HostAwareTrust(trust(scratch.resolve("ca.der")));
             HubTls core=new HubTls(domainPolicy);
             rejects(()->core.prepare("http://localhost:1",null,c->{}),"localhostCleartextRejected");

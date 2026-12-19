@@ -112,7 +112,7 @@ export function beforePairRefusalMessage(existing: RuntimeHost, entry: Connected
     return t("这台主机已有未完成的配对申请。请返回该申请，扫描或粘贴新的连接码。");
   }
   if (existing.state === "removing") {
-    return t("这台主机的旧连接尚未清理完成。请先在「此设备的连接」中完成清理，再重新配对。");
+    return t("这台主机的旧连接尚未清理完成。请先在「设备与网络」中完成清理，再重新配对。");
   }
   const issue = entry ? savedHostIssue(entry, localHostKey) : undefined;
   const requiresRemoval = Boolean(
@@ -121,7 +121,7 @@ export function beforePairRefusalMessage(existing: RuntimeHost, entry: Connected
     || (issue && (issue.kind !== "identity-mismatch" || entry?.connection?.isAuthRejected)),
   );
   if (requiresRemoval) {
-    return t("请先在「此设备的连接」移除此旧连接，再重新配对。历史和草稿会在移除前提示。");
+    return t("请先在「设备与网络」移除此旧连接，再重新配对。历史和草稿会在移除前提示。");
   }
-  return t("此主机已经添加。请在「设置 → 网络与连接 → 此设备的连接」中选择对应主机，打开连接设置并更新线路。");
+  return t("此主机已经添加。请在「设置 → 设备与网络」中点开对应主机，在「连接线路」中更新线路。");
 }

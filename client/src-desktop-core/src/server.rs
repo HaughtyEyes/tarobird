@@ -18,9 +18,9 @@ use tokio::{
 
 pub const PROTOCOL: u32 = 1;
 /// Commands the renderer may reach through the preload bridge.
-pub const VIEW_COMMANDS: [&str; 15] = [
+pub const VIEW_COMMANDS: [&str; 16] = [
     "device_create", "device_sign", "device_sign_action", "device_forget", "canvas_credentials",
-    "net_document", "net_allocate", "net_cancel", "net_http_open", "net_http_read",
+    "net_document", "net_allocate", "net_cancel", "net_authority", "net_http_open", "net_http_read",
     "net_socket_open", "net_socket_send", "net_socket_ack", "net_socket_close", "desktop_host",
 ];
 /// Main-process only; never exposed through preload.
@@ -51,6 +51,8 @@ struct Forget { key_ref: String }
 struct Allocate { kind: Kind, document: String }
 #[derive(serde::Deserialize)] #[serde(deny_unknown_fields)]
 struct Id { id: String }
+#[derive(serde::Deserialize)] #[serde(deny_unknown_fields)]
+struct Authority { origin: String, sha256: String }
 #[derive(serde::Deserialize)] #[serde(deny_unknown_fields)]
 struct HttpOpen { id: String, input: HttpInput }
 #[derive(serde::Deserialize)] #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -97,6 +99,10 @@ async fn dispatch(services: &Services, output: &Output, command: &str, value: Va
         "net_document" => plain(args::<Empty>(value).and_then(|_| services.transport.document(VIEW).map(Value::String))),
         "net_allocate" => plain(args::<Allocate>(value).and_then(|a| services.transport.allocate(a.kind, &a.document, VIEW).map(Value::String))),
         "net_cancel" => plain(args::<Id>(value).map(|a| { services.transport.cancel(&a.id, VIEW); Value::Null })),
+        "net_authority" => plain(match args::<Authority>(value) {
+            Ok(a) => services.transport.authority(&a.origin, &a.sha256).await.map(Value::String),
+            Err(e) => Err(e),
+        }),
         "net_http_open" => plain(match args::<HttpOpen>(value) {
             Ok(a) => services.transport.http_open(&a.id, a.input, VIEW).await
                 .and_then(|head| serde_json::to_value(head).map_err(|_| "native_response_failed".into())),

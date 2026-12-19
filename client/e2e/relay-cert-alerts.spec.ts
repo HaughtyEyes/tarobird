@@ -120,7 +120,7 @@ test("shows localized relay certificate expiry alert in desktop and mobile UI an
     await checkLayout();
     await zhBanner.locator("summary").click();
     await expect(zhBanner.locator(".relay-cert-banner-text")).toContainText("检查续期与中转实际下发的证书");
-    await expect(zhBanner.getByRole("button", { name: "检查连接状态与线路" })).toBeVisible();
+    await expect(zhBanner.getByRole("button", { name: "检查连接线路" })).toBeVisible();
     await checkLayout();
     await zhBanner.locator("summary").click();
     if (shotDir) await zhPage.screenshot({ path: path.join(shotDir, "desktop-zh.png"), animations: "disabled" });
@@ -136,7 +136,10 @@ test("shows localized relay certificate expiry alert in desktop and mobile UI an
     }, { hostId: runtimeHostId, alertId: alerts[0]!.id });
     const connectionDialog = zhPage.getByRole("dialog");
     await expect(connectionDialog).toBeVisible();
-    await expect(connectionDialog).toContainText(/连接|公共中转|VPS|路线/);
+    // The page of the computer whose certificate expires, one level below the list.
+    await expect(connectionDialog.locator(".computer-routes")).toBeVisible();
+    await zhPage.keyboard.press("Escape");
+    await expect(connectionDialog.locator(".network-member[data-host-key]")).toBeVisible();
     await zhPage.keyboard.press("Escape");
     await expect(connectionDialog).toBeHidden();
 
@@ -204,7 +207,7 @@ test("shows localized relay certificate expiry alert in desktop and mobile UI an
       await expect(zhBanner.locator(".relay-cert-banner-text")).toBeVisible();
       await checkLayout();
       if (status === "imminent") {
-        await zhBanner.getByRole("button", { name: "检查连接状态与线路" }).click();
+        await zhBanner.getByRole("button", { name: "检查连接线路" }).click();
         await expect(connectionDialog).toBeVisible();
         await zhPage.keyboard.press("Escape");
         await expect(connectionDialog).toBeHidden();

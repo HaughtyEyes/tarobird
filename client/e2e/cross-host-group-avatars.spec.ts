@@ -130,7 +130,7 @@ test("members see the mixed-host portrait on desktop and phone without a directo
     await peerB.store.db.run("INSERT INTO bot_grants VALUES('member','assistant')");
     await desktop.reload();
     await openWorkspacePage(phone, "设备与网络");
-    await phone.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: /^此设备连接另一台主机/ }).click();
+    await phone.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
     await pairMember(phone, peerB, "示例远端");
     await mobileHome(phone).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
     for (const page of [desktop, phone]) {

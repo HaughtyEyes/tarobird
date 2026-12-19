@@ -97,14 +97,12 @@ computer to a relay that already exists, follow step 8 instead of reinstalling.
 
 ## Configure an already-paired phone
 
-These steps describe current `main`, awaiting packaging. Published App 1.0.83
-still uses **Me → Settings → Connection** and the local-computer deployment choice.
+Earlier versions use **Me → Connection status & routes → Edit routes**.
 
-1. Open **Me → Connection → Edit routes** on the existing host. Connection is
-   immediately above **My network**.
-2. Keep the existing direct route, or leave it blank to use relays only. There is
-   no deployment-mode selector.
-3. Choose **Add VPS relay address**, enter the deployed HTTPS address such as
+1. Open **Me → Devices & network** and tap the computer.
+2. Under **Connection routes**, tap **Your own server**. The other routes stay as
+   they are; none has to be removed first.
+3. Enter the deployed HTTPS address such as
    `https://192.0.2.10:8443`, and choose **Save routes**. The address here is only
    an example; use the one returned by your deployment.
 4. Wait for **Connected** and the VPS route name. Turn off Wi-Fi to check cellular
@@ -112,7 +110,7 @@ still uses **Me → Settings → Connection** and the local-computer deployment 
 
 Do not remove/re-pair an already trusted host just to add a route. Phones need
 neither the SSH private key nor engine API credentials. A new device still needs
-the trusted Hub identity from the original host's **Settings → Devices & security
+the trusted Hub identity from the original host's **Settings → Devices & network
 → Add device**, then owner approval of its pairing code. Update a LAN-only QR
 address to the deployed public endpoint in the pairing form before connecting;
 never trust a new Hub key merely because an unverified `/health` returned it.

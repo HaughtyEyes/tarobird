@@ -499,6 +499,7 @@ test('Linux desktop integration: tarobird:// protocol, graceful tray degradation
   assert.equal(validProductionLaunch(['/opt/TaroBird/tarocub-client'], true, 'linux'), true);
   assert.equal(validProductionLaunch(['/opt/TaroBird/tarocub-client', 'tarobird://conversation/c1'], true, 'linux'), true);
   assert.equal(validProductionLaunch(['/opt/TaroBird/tarocub-client', 'tarobird://pair?data=%7B%7D'], true, 'linux'), true);
+  assert.equal(validProductionLaunch(['/opt/TaroBird/tarocub-client', 'TAROCUB://PAIR/3/000'], true, 'linux'), true);
   assert.equal(validProductionLaunch(['/opt/TaroBird/tarocub-client', '--remote-debugging-port=9222'], true, 'linux'), false);
   // Other platforms keep accepting only tarocub:// conversation/notification links.
   for (const platform of ['darwin', 'win32']) {
@@ -540,11 +541,11 @@ test('Linux desktop integration: tarobird:// protocol, graceful tray degradation
     probeLinuxTrayHost: async () => true,
     createWindow: async opts => { window.options = opts; return window; },
   });
-  app.emit('second-instance', {}, ['/opt/TaroBird/tarocub-client', 'tarobird://pair?data=abc']);
+  app.emit('second-instance', {}, ['/opt/TaroBird/tarocub-client', 'tarobird://pair?data=abc', 'TAROCUB://PAIR/3/000']);
   const started = await lifecycle.start();
   assert.equal(started.trayAvailable, false);
   assert.deepEqual(schemes, ['tarocub', 'tarobird']);
-  assert.deepEqual(window.options.launchLinks(), ['tarobird://pair?data=abc']);
+  assert.deepEqual(window.options.launchLinks(), ['tarobird://pair?data=abc', 'TAROCUB://PAIR/3/000']);
 
   // Closing the window without a tray must quit cleanly instead of hiding the only window.
   let prevented = false;

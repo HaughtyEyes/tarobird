@@ -2,6 +2,7 @@ import { writeClipboardText } from "./clipboard-write.js";
 import { useState } from "react";
 import { Copy, RotateCw } from "lucide-react";
 import { BrandMark } from "./BrandScenes.js";
+import { localControllerMessage } from "./local-controller-message.js";
 import { nativePlatform } from "./native.js";
 import { t } from "./i18n.js";
 import type { StartupAttempt } from "./startup-diagnostics.js";
@@ -11,12 +12,15 @@ import "./startup-failure.css";
 /** Available before the workspace loads, including failed native startup. */
 export function StartupFailure({ message, attempts }: { message: string; attempts?: StartupAttempt[] }) {
   const [copyStatus, setCopyStatus] = useState("");
+  // The general sentence is written for the banner inside the App and says that
+  // other hosts still work. Nothing is open while this page shows.
+  const reason = message === localControllerMessage("background") ? t("本机运行组件未能正常响应，暂时无法进入 TaroBird。") : message;
   const diagnostics = JSON.stringify({ app: "TaroBird", version, platform: nativePlatform(),
     stage: attempts ? "local_controller" : "local_data", ...(attempts ? { attempts } : {}) }, null, 2);
   return <main className="startup-failure"><section className="startup-failure-card" aria-labelledby="startup-failure-title">
     <BrandMark/>
     <h1 id="startup-failure-title">{t("TaroBird 暂时无法启动")}</h1>
-    <p role="alert">{message}</p>
+    <p role="alert">{reason}</p>
     <p className="startup-failure-hint">{t("未清除原有授权或聊天记录。请重试，或复制诊断信息以便排查。")}</p>
     <div className="startup-failure-actions">
       <button type="button" className="primary" onClick={() => location.reload()}><RotateCw size={16}/>{t("重新尝试")}</button>

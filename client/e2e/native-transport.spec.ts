@@ -141,7 +141,7 @@ for (const locale of ["zh", "en"] as const) test(`concurrent host signatures rec
 });
 test("desktop remote pairing requires a complete time-limited invitation before network access", async ({ page }) => {
   await page.evaluate(() => { const fixture = window.nativeTransportFixture; fixture.mockIPC(() => { throw new Error("unexpected_network"); }); fixture.renderPairing({ localHostReady: true }); });
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   await page.getByRole("button", { name: "手动连接与高级选项", exact: true }).click();
   await page.getByLabel("Hub 地址", { exact: true }).fill("https://hub.invalid");
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
@@ -167,7 +167,7 @@ for (const locale of ["zh", "en"] as const) {
           if (cmd === "net_http_open") return Promise.reject(locale === "zh" ? code : new Error(code));
         }); fixture.renderPairing({ localHostReady: true });
       }, { locale, code: failure.code });
-      await page.getByRole("button", { name: locale === "zh" ? "连接已有主机" : "Connect to an existing host", exact: true }).click();
+      await page.getByRole("button", { name: locale === "zh" ? "连接另一台电脑" : "Connect to another computer", exact: true }).click();
       await importNativeInvitation(page, "MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", locale);
       await page.getByRole("button", { name: locale === "zh" ? "配对此设备" : "Pair this device", exact: true }).click();
       await expect(page.getByRole("alert")).toHaveText(failure[locale]);
@@ -191,14 +191,15 @@ test("reconnect and route settings retain each verification cause, including aft
     { url: "https://primary.invalid", status: "unreachable", failure: "verification-unavailable" },
     { url: "https://backup.invalid", status: "wrong-hub", failure: "identity-mismatch" },
   ] });
-  await expect(page.getByText("主机安全验证不可用", { exact: true })).toBeVisible();
-  await expect(page.getByText("主机身份不匹配", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "编辑线路", exact: true }).click();
-  await expect(page.getByText("主机安全验证不可用", { exact: true })).toBeVisible();
-  await expect(page.getByText("主机身份不匹配", { exact: true })).toBeVisible();
+  // The row names one reason; its page lists the state of every address.
+  const row = page.locator('[data-route-kind="server"]');
+  await expect(row).toContainText("2 个地址"); await expect(row).toContainText("主机安全验证不可用");
+  await row.click(); const states = page.locator(".computer-route");
+  await expect(states.getByText("主机安全验证不可用", { exact: true })).toBeVisible();
+  await expect(states.getByText("主机身份不匹配", { exact: true })).toBeVisible();
   await page.evaluate(() => window.nativeTransportFixture.setLocale("en"));
-  await expect(page.getByText("Host verification unavailable", { exact: true })).toBeVisible();
-  await expect(page.getByText("Host identity mismatch", { exact: true })).toBeVisible();
+  await expect(states.getByText("Host verification unavailable", { exact: true })).toBeVisible();
+  await expect(states.getByText("Host identity mismatch", { exact: true })).toBeVisible();
 });
 
 test("a rejected primary identity does not block a verified backup", async ({ page }) => {
@@ -224,7 +225,7 @@ test("malformed invitation public keys are explained before any network or devic
     const fixture = window.nativeTransportFixture; const calls: string[] = []; Object.assign(window, { verificationCalls: calls });
     fixture.mockIPC((cmd) => { if (cmd === "desktop_host") return { available: true, running: true, hostName: "Fixture host" }; calls.push(cmd); throw new Error("unexpected_native_call"); }); fixture.renderPairing({ localHostReady: true });
   });
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   for (const key of ["not-a-key".repeat(6), "MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9=", "MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"]) {
     await importNativeInvitation(page, key);
     await page.getByRole("button", { name: "配对此设备", exact: true }).click();
@@ -253,7 +254,7 @@ for (const mismatched of [false, true]) test(`invitation preserves the full pinn
       if (cmd === "device_forget") state.forgotten.push(args!.keyRef);
     }); fixture.renderPairing({ localHostReady: true });
   }, { key, mismatched });
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   await importNativeInvitation(page, key);
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   if (mismatched) await expect(page.getByRole("alert")).toHaveText("主机身份校验未通过，请核对连接地址和主机身份公钥。");
@@ -496,9 +497,9 @@ test("Windows offers local hosting and can return from failed remote pairing", a
     });
     window.nativeTransportFixture.renderPairing({ save: async () => { calls.saves++; } });
   });
-  await expect(page.getByRole("heading", { name: "从这台电脑开始" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "将这台电脑设为主机", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "把你的 AI 助手，安顿在这台电脑里" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "开始使用", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   await expect(page.getByRole("heading", { name: "连接你的 TaroBird" })).toBeVisible();
   await expect(page.getByRole("button", { name: "粘贴连接信息", exact: true })).toBeVisible();
   await expect(page.getByLabel("主机身份公钥", { exact: true })).toHaveCount(0);
@@ -510,19 +511,19 @@ test("Windows offers local hosting and can return from failed remote pairing", a
   await expect(page.getByRole("alert")).toContainText("首次配对需要有效的限时连接码");
   await expect(page.getByRole("alert")).not.toContainText("unexpected_native_request");
   await page.getByRole("button", { name: "返回开始", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "从这台电脑开始" })).toBeVisible();
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "把你的 AI 助手，安顿在这台电脑里" })).toBeVisible();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   await expect(page.getByLabel("Hub 地址", { exact: true })).toHaveValue("https://host.example:8788");
   expect(await page.evaluate(() => (window as unknown as { windowsLocalBeforeRemote: { starts: number; pairs: number; saves: number } }).windowsLocalBeforeRemote)).toEqual({ starts: 1, pairs: 1, saves: 1 });
 });
 
 test("first desktop launch separates hosting from remote pairing and reports missing runtime", async ({ page }) => {
   await page.evaluate(() => { const f = window.nativeTransportFixture; f.mockIPC(() => Promise.reject("desktop_host_runtime_missing")); f.renderPairing(); });
-  await expect(page.getByRole("heading", { name: "从这台电脑开始" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "把你的 AI 助手，安顿在这台电脑里" })).toBeVisible();
   await expect(page.getByLabel("Hub 地址", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: /将这台电脑设为主机/ }).click();
+  await page.getByRole("button", { name: /开始使用/ }).click();
   await expect(page.getByRole("alert")).toHaveText("此安装包缺少主机组件，请下载包含主机的桌面版本。");
-  await expect(page.getByRole("button", { name: /将这台电脑设为主机/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /开始使用/ })).toBeEnabled();
 });
 
 for (const platform of ["macos", "windows"] as const) {
@@ -541,18 +542,18 @@ for (const platform of ["macos", "windows"] as const) {
     }, platform);
     await expect(page.getByLabel("配对码", { exact: true })).toHaveText("12345678");
     await page.getByRole("button", { name: "返回开始", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "从这台电脑开始" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "把你的 AI 助手，安顿在这台电脑里" })).toBeVisible();
     if (platform === "macos") {
-      await page.getByRole("button", { name: "将这台电脑设为主机", exact: true }).click();
+      await page.getByRole("button", { name: "开始使用", exact: true }).click();
       await expect(page.getByRole("alert")).toHaveText("此安装包缺少主机组件，请下载包含主机的桌面版本。");
     }
     await page.evaluate(() => {
       const { connection } = (window as unknown as { pendingReturnFixture: { connection: HubConnection } }).pendingReturnFixture;
       (connection as unknown as { update(value: { status: string }): void }).update({ status: "online" });
     });
-    await expect(page.getByRole("heading", { name: "从这台电脑开始" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "把你的 AI 助手，安顿在这台电脑里" })).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { pendingReturnFixture: { result: { connected: number; starts: number; discarded: number } } }).pendingReturnFixture.result)).toEqual({ connected: 0, starts: platform === "macos" ? 1 : 0, discarded: 0 });
-    await page.getByRole("button", { name: "继续连接已有主机", exact: true }).click();
+    await page.getByRole("button", { name: "继续连接另一台电脑", exact: true }).click();
     await expect(page.getByLabel("配对码", { exact: true })).toHaveText("12345678");
     await expect.poll(() => page.evaluate(() => (window as unknown as { pendingReturnFixture: { result: { connected: number } } }).pendingReturnFixture.result.connected)).toBe(1);
   });
@@ -574,7 +575,7 @@ for (const platform of ["macos", "windows"]) test(`${platform}: returning from r
     fixture.renderPairing({ pendingConnection: remote, save: async identity => { result.saved = identity.deviceId; }, connected: identity => { result.connected = identity.deviceId; } });
   }, platform);
   await page.getByRole("button", { name: "返回开始", exact: true }).click();
-  await page.getByRole("button", { name: "将这台电脑设为主机", exact: true }).click();
+  await page.getByRole("button", { name: "开始使用", exact: true }).click();
   await expect.poll(() => page.evaluate(() => {
     const { saved, connected, paired, remote } = (window as unknown as { localAfterRemote: { saved: string; connected: string; paired: string; remote: HubConnection } }).localAfterRemote;
     return { saved, connected, paired, pending: remote.identity.pendingPairing?.code };
@@ -585,18 +586,19 @@ for (const platform of ["macos", "windows"]) test(`${platform}: returning from r
 test("local route protection stays closed during identity lookup and failure, then resolves the native host", async ({ page }) => {
   await page.evaluate(() => {
     const f = window.nativeTransportFixture as any;
-    f.mockIPC((cmd: string) => { if (cmd === "desktop_host") return new Promise((_resolve, reject) => { (window as any).failLocalLookup = () => reject(new Error("host restarting")); }); });
-    f.renderProtectedRoutes(new f.HubConnection({ deviceId: "fixture", name: "Fixture", publicKey: "device", hubPublicKey: "local-key", routes: [{ name: "Direct", url: "http://127.0.0.1:8788" }] }));
+    f.mockIPC((cmd: string) => { if (cmd === "desktop_host") return new Promise((_resolve, reject) => { ((window as any).localLookups ??= []).push(() => reject(new Error("host restarting"))); }); });
+    f.renderRoutes(new f.HubConnection({ deviceId: "fixture", name: "Fixture", publicKey: "device", hubPublicKey: "local-key", routes: [{ name: "Direct", url: "http://127.0.0.1:8788" }] }));
   });
-  await expect(page.getByRole("button", { name: "编辑线路", exact: true })).toHaveCount(0);
-  await expect(page.getByText("正在确认本机身份，暂不修改连接线路。", { exact: true })).toBeVisible();
-  await page.evaluate(() => (window as any).failLocalLookup());
+  const rows = page.locator(".computer-routes [data-route-kind]");
+  await expect(page.getByText("正在确认本机身份，暂不修改连接线路。", { exact: true })).toBeVisible(); await expect(rows).toHaveCount(0);
+  await page.evaluate(() => { for (const fail of (window as any).localLookups) fail(); });
   await expect(page.getByRole("button", { name: "重试", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "编辑线路", exact: true })).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
   await page.evaluate(() => window.nativeTransportFixture.mockIPC(cmd => { if (cmd === "desktop_host") return { publicKey: "local-key" }; }));
   await page.getByRole("button", { name: "重试", exact: true }).click();
-  await expect(page.getByRole("button", { name: "局域网与 Tailscale", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "编辑线路", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "其他设备怎么连到这台电脑", exact: true })).toBeVisible(); await expect(rows).toHaveCount(4);
+  // Its own address is not a route to edit or to update by scanning.
+  await expect(page.getByRole("button", { name: /^扫码更新地址/ })).toHaveCount(0); await expect(rows.first()).not.toContainText("127.0.0.1");
 });
 
 for (const phase of ["open", "read"] as const) test(`native ${phase} EOF resumes only the incomplete range without a socket reconnect`, async ({ page }) => {
@@ -683,8 +685,9 @@ test("local VPS validation uses native pinned transport and rejects the wrong ho
       if (cmd === "net_allocate") return "relay-probe";
       if (cmd === "net_http_open") { result.requests.push(args.input); throw "tls_identity_mismatch"; }
     });
-    f.renderConnectionPanel(connection);
+    f.renderRoutes(connection);
   });
+  await page.locator('[data-route-kind="server"]').click();
   await page.getByRole("button", { name: "添加 VPS 中转", exact: true }).click();
   await page.getByLabel("中转地址", { exact: true }).fill("https://relay.example.com:8445");
   await page.getByRole("button", { name: "验证并保存中转", exact: true }).click();
@@ -711,7 +714,7 @@ test("an old Host is explained before creating a device, even with a valid-forma
     });
     fixture.renderPairing({ localHostReady: true });
   }, key);
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   await importNativeInvitation(page, key);
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("请先更新此主机，才能使用限时连接码配对新设备。");
@@ -804,7 +807,7 @@ test("multi-route pairing aligns technical diagnostic code with the preferred fa
     });
     fixture.renderPairing({ localHostReady: true });
   });
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   const link = `tarocub://pair?data=${encodeURIComponent(JSON.stringify({ v: 1, kind: "connect", hubPublicKey: key, routes: [{ name: "Direct", url: "https://192.168.1.50:8788" }, { name: "VPS", url: "https://relay.invalid" }] }))}&invite=${"i".repeat(43)}`;
   await page.getByRole("button", { name: "粘贴连接信息", exact: true }).click();
   await page.getByLabel("配对信息", { exact: true }).fill(link);
@@ -853,17 +856,17 @@ test("pairing clears stale diagnostics across navigation and surfaces /api/pair 
     fixture.renderPairing({ localHostReady: true });
   }, key);
 
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   await importNativeInvitation(page, key);
   // First attempt fails with native_tls_untrusted and surfaces its diagnostic code
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("主机证书不受信任");
+  await expect(page.getByRole("alert")).toContainText("转发或公网线路证书不受信任");
   await page.getByText("技术诊断", { exact: true }).click();
   await expect(page.locator(".pairing-diagnostic")).toContainText("诊断码：native_tls_untrusted");
 
   // Navigating back to start clears error and stale diagnostic
   await page.getByRole("button", { name: "返回开始", exact: true }).click();
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   await expect(page.locator(".pairing-diagnostic")).toHaveCount(0);
 
   // Second attempt succeeds on /health, enters pending, then /api/pair fails with hostname mismatch

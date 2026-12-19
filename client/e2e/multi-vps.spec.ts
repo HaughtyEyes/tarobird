@@ -75,7 +75,7 @@ test("three VPS routes fail over twice on desktop and phone, retain one turn, wi
     for (const page of [desktop, phone]) { await expect(page.getByRole("region", { name: "运行回复", exact: true }).getByText("连续切换两台 VPS 后，回复仍然完整。", { exact: true })).toHaveCount(1); await expect(page.locator(".connection-pill")).toContainText(names[2]!, { timeout: 12000 }); }
     expect(calls).toBe(1); expect((await hub.store.snapshot("owner", conversation.id)).messages.filter((m) => m.authorType === "user")).toHaveLength(1);
     await info.attach("failover-ms", { body: JSON.stringify(measurements), contentType: "application/json" });
-    await openSettings(desktop, "connection"); await desktop.locator(".routes-editor").scrollIntoViewIfNeeded(); await desktop.screenshot({ path: info.outputPath("multi-vps-desktop-settings.png") });
+    await openSettings(desktop, "connection", "server"); await desktop.locator(".routes-editor").scrollIntoViewIfNeeded(); await desktop.screenshot({ path: info.outputPath("multi-vps-desktop-settings.png") });
   } finally { release?.(); await dc.close(); await pc.close(); await gateway.disconnect(); await Promise.all(relays.map((r) => r.close())); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -85,7 +85,7 @@ test("pairs using a backup, persists route edits and refuses a different Hub on 
   try {
     primary.mode("blackhole"); await pair(page, hub, [{ url: primary.url, label: "主 VPS" }, { url: backup.url, label: "备用 VPS" }]);
     await expect(page.locator(".connection-pill")).toContainText("备用 VPS");
-    await openSettings(page, "connection");
+    await openSettings(page, "connection", "server");
     await page.getByRole("button", { name: "添加备用 VPS 地址", exact: true }).click(); await page.getByLabel("备用中转 2 地址", { exact: true }).fill(other.url); await page.getByLabel("中转线路 3 名称", { exact: true }).fill("错误 Hub");
     await page.getByRole("button", { name: "上移中转 3", exact: true }).click(); await page.getByRole("button", { name: "上移中转 2", exact: true }).click();
     await page.bringToFront();
@@ -103,7 +103,7 @@ test("pairs using a backup, persists route edits and refuses a different Hub on 
     await expect(second).toHaveValue(primary.url);
     await second.fill(backup.url); await page.getByRole("button", { name: "保存线路", exact: true }).click(); await expect(page.getByText("线路地址不能重复；局域网与 Tailscale 合计最多 4 条，中转最多 8 条。", { exact: true })).toBeVisible();
     await second.fill(primary.url); await page.getByRole("button", { name: "保存线路", exact: true }).click(); await expect(page.getByText("线路已保存。将自动检测可用性，并在合适时机选择更稳定的线路。", { exact: true })).toBeVisible();
-    await page.reload(); await expect(page.locator(".connection-pill.online")).toContainText("备用 VPS"); await openSettings(page, "connection");
+    await page.reload(); await expect(page.locator(".connection-pill.online")).toContainText("备用 VPS"); await openSettings(page, "connection", "server");
     await expect(page.getByLabel("中转地址", { exact: true })).toHaveValue(backup.url); await expect(page.getByLabel("备用中转 1 地址", { exact: true })).toHaveValue(primary.url);
     await page.setViewportSize({ width: 390, height: 844 }); await page.locator(".routes-editor").scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath("multi-vps-phone-settings.png") });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

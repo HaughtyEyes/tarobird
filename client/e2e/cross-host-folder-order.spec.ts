@@ -6,7 +6,7 @@ import path from 'node:path';
 import { HOST_PROFILE_KEY } from '../../src/hub/host-profile.js';
 import { HubServer } from '../../src/hub/server.js';
 import { ConversationFolders } from '../../src/hub/conversation-folders.js';
-import { clickAppAction } from './fixtures/desktop-actions.js';
+import { clickAppAction, openComputer } from './fixtures/desktop-actions.js';
 import {
   mobileHome,
   openFolderManager,
@@ -642,15 +642,12 @@ test('offline/reconnect, folder creation/deletion, and host removal merge stably
 
     // Permanently remove Host C -> Host C entries are pruned while Host B stays above Host A!
     await clickAppAction(page, '设备与网络');
-    const network = page.getByRole('dialog', { name: '设备与网络', exact: true });
-    await network.getByRole('button', { name: '此设备的连接', exact: true }).click();
-    const connMgr = page.getByRole('dialog', { name: '此设备的连接', exact: true });
-    const rowC = connMgr.getByRole('region', { name: '主机 C', exact: true });
-    await rowC.getByRole('button', { name: '从此设备移除', exact: true }).click();
+    await openComputer(page, '主机 C');
+    await page.locator('.network-detail').getByRole('button', { name: '从此设备移除', exact: true }).click();
     const confirm = page.getByRole('dialog', { name: '从此设备移除「主机 C」？', exact: true });
     await confirm.getByRole('button', { name: '确认移除', exact: true }).click();
-    await expect(connMgr.getByRole('region', { name: '主机 C', exact: true })).toHaveCount(0);
-    await connMgr.getByRole('button', { name: '关闭连接管理', exact: true }).click();
+    // Settings were opened from the removed host, so they close with it.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await expect.poll(() => folderSequence(sidebar(page))).toEqual([
       '主机 B/乙分组',

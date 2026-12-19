@@ -31,15 +31,14 @@
 .host-error .local-host-start-error { flex-basis: 100%; margin: 0; }
 .host-choices { display: grid; gap: 8px; }
 .host-choices button { display: flex; align-items: center; gap: 12px; padding: 14px; text-align: left; }
-.host-choices span, .host-manager-row label { display: grid; gap: 4px; }
-.host-choices small, .host-manager-row small { color: var(--muted); }
+.host-choices span { display: grid; gap: 4px; }
+.host-choices small { color: var(--muted); }
 /* Runtime hosts are list rows: keep their icon and copy columns aligned even
    when the names have different lengths. First-run role cards keep their layout. */
 .creation-dialog .host-choices { grid-template-columns: minmax(0, 1fr); }
 .creation-dialog .host-choices > button { width: 100%; min-width: 0; justify-content: flex-start; white-space: normal; }
 .creation-dialog .host-choices > button > svg { flex: none; }
 .creation-dialog .host-choices > button > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.host-manager-row { padding: 14px 0; border-bottom: 1px solid var(--border); display: grid; gap: 8px; }
 
 .host-tools-label { padding: 12px 8px 4px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .06em; }
 .host-heading { position: sticky; top: 0; z-index: 1; background: var(--canvas); min-height: 34px; }
@@ -74,25 +73,6 @@ header>.runtime-host-label { flex-basis: 100%; margin: 0; }
 .adhd-entry-notice{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:80;display:flex;align-items:center;gap:16px;padding:12px 16px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);box-shadow:0 8px 32px #0002;font-size:12px}
 .adhd-entry-notice button{border:0;background:var(--hover);color:var(--text);border-radius:6px;padding:5px 9px}
 .adhd-leave-dialog{max-width:420px}.adhd-leave-dialog>p{font-size:13px;line-height:1.8;color:var(--muted)}.adhd-leave-dialog>footer{display:flex;justify-content:flex-end;gap:12px;margin-top:24px}
-
-.saved-host-manager{width:min(560px,calc(100vw - 32px))}
-.saved-host-heading{display:flex;align-items:center;gap:12px;min-width:0}
-.saved-host-heading>svg{flex:none;color:var(--muted)}
-.saved-host-heading>div{min-width:0;flex:1;display:grid;gap:4px}
-.saved-host-heading strong{font-size:14px;overflow-wrap:anywhere}
-.saved-host-heading small,.saved-host-state{font-size:11px;color:var(--muted)}
-.saved-host-manager .host-manager-row>.quick-actions{justify-content:flex-end;flex-wrap:wrap;gap:8px;margin:2px 0 0}
-.saved-host-manager>.muted,.saved-host-manager>.settings-dialog-body>.muted{font-size:12px;line-height:1.6}
-.saved-host-manager .host-manager-row{padding:16px 0;gap:12px}
-@media(max-width:760px){.saved-host-manager .quick-actions button{min-height:44px}.saved-host-manager .host-manager-row>.quick-actions{justify-content:flex-start}}
-
-.saved-host-manager .network-form{display:grid;gap:14px}
-.saved-host-manager .network-field{display:grid;gap:8px;font-size:13px;color:var(--muted)}
-.saved-host-manager .network-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:18px}
-.saved-host-manager .network-actions>button{min-height:40px}
-.saved-host-manager .network-actions>.text-danger{padding:0 14px;border:1px solid var(--red);border-radius:var(--radius-sm);background:var(--raised);color:var(--red)}
-.saved-host-manager .network-actions>.text-danger:hover:not(:disabled){background:var(--red-soft)}
-@media(max-width:760px){.saved-host-manager .network-actions>button{min-height:44px}}
 .network-page-error>footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:12px}
 
 .desktop-update-sidebar-status{display:flex;align-items:center;gap:6px;margin:6px 0 0;padding:7px 8px;border:1px solid var(--border);border-radius:9px;background:var(--raised,var(--bg));color:var(--text);font-size:12px}

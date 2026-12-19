@@ -179,11 +179,7 @@ export function HostWakeSettings({
   };
 
   return (
-    <details className="host-wake-settings" data-host-wake-settings={saved.configured ? "configured" : "empty"}>
-      <summary>
-        <span>{t("发送时唤醒主机")}</span>
-        {saved.configured && <small className="host-wake-badge">{t("已配置")}</small>}
-      </summary>
+    <section className="host-wake-page" aria-label={t("发送时唤醒主机")} data-host-wake-settings={saved.configured ? "configured" : "empty"}>
       <div className="host-wake-body">
         <p className="settings-note muted">
           {t("主机离线时点发送，消息会先存在本机，并请求一次唤醒地址；主机上线后自动发出。后台重连和打开 App 不会触发唤醒。")}
@@ -268,6 +264,6 @@ export function HostWakeSettings({
           </div>
         </form>
       </div>
-    </details>
+    </section>
   );
 }

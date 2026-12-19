@@ -1,11 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { HOST_ROUTES_PATH, hostRoutesViewSchema, type HostRoutesView } from "../../src/client-protocol/host-routes.js";
-import type { Route } from "../../src/client-protocol/routes.js";
 import type { HubConnection } from "./connection.js";
 import { t } from "./i18n.js";
 
 /** Owner-only read of the host's own LAN/Tailscale listener view. */
-export function useHostRoutesView(connection: HubConnection): HostRoutesView | undefined {
+export function useHostRoutesView(connection: HubConnection, /** Read again after a change made on another page. */ refresh = 0): HostRoutesView | undefined {
   const [view, setView] = useState<HostRoutesView>();
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state), key = connection.identity.hubPublicKey;
   const available = state.hostRoutesAvailable && state.user?.role === "owner" && state.status === "online";
@@ -18,27 +17,16 @@ export function useHostRoutesView(connection: HubConnection): HostRoutesView | u
       if (!controller.signal.aborted && result.hostPublicKey === key) setView(result);
     }).catch(() => undefined);
     return () => controller.abort();
-  }, [connection, available, key]);
+  }, [connection, available, key, refresh]);
   return available ? view : undefined;
 }
 
-/** The host's entry addresses for other devices, one row per enabled mode.
- * Loopback is never published, so these never duplicate 主机直连. */
-export function hostEntries(view: HostRoutesView): { mode: "lan" | "tailscale"; route: Route; listening: boolean; confirmationRequired: boolean }[] {
-  const seen = new Set<string>(), entries: { mode: "lan" | "tailscale"; route: Route; listening: boolean; confirmationRequired: boolean }[] = [];
-  for (const [mode, name] of [["lan", "Direct"], ["tailscale", "Tailscale"]] as const) {
-    if (!view.local[mode].enabled) continue;
-    // A listening mode may still retain an old address while the host waits
-    // for replacement/selection. The replacement notice has no mode field;
-    // until it clears, neither address has individual readiness evidence.
-    const listening = view.local[mode].listening;
-    const confirmationRequired = listening && (view.notices.includes("replacement_pending") || (mode === "lan"
-      ? view.notices.includes("lan_selection_required") || view.notices.includes("lan_not_listening")
-      : view.notices.includes("tailscale_not_listening")));
-    for (const { route } of view.routes) if (route.name === name && !seen.has(route.url)) { seen.add(route.url); entries.push({ mode, route, listening, confirmationRequired }); }
-  }
-  return entries;
-}
+/** A listening mode may still retain an old address while the host waits for
+ * replacement or selection. The replacement notice has no mode field; until it
+ * clears, neither address has individual readiness evidence. */
+export const addressUnconfirmed = (view: HostRoutesView, mode: "lan" | "tailscale"): boolean => view.notices.includes("replacement_pending") || (mode === "lan"
+  ? view.notices.includes("lan_selection_required") || view.notices.includes("lan_not_listening")
+  : view.notices.includes("tailscale_not_listening"));
 
 /** Read-only host-side listener status. This is not a claim that the phone's
  * VPN, tailnet policy, or the end-to-end path is working. */
@@ -49,7 +37,7 @@ export function HostRoutesStatus({ connection, view }: { connection: HubConnecti
   // Only the synchronizer knows the saved base and manual route provenance.
   // Keep this explicitly historical; listener reads do not run a fresh merge.
   const limited = Object.values(state.routeSync ?? {}).some(result => result.limited);
-  return <>{limited && <p className="settings-note" role="status">{t("上次同步时线路数量已达上限，部分主机线路未添加。请在编辑线路中腾出空间，随后会自动重试。")}</p>}<details className="settings-help host-route-status"><summary>{t("主机入口状态")}</summary>
+  return <>{limited && <p className="settings-note" role="status">{t("上次同步时线路数量已达上限，部分主机线路未添加。请在「连接线路」中腾出空间，随后会自动重试。")}</p>}<details className="settings-help host-route-status"><summary>{t("主机入口状态")}</summary>
     <dl><div><dt>{t("局域网入口")}</dt><dd>{status(view.local.lan)}</dd></div><div><dt>{t("Tailscale 入口")}</dt><dd>{status(view.local.tailscale)}</dd></div></dl>
     {view.notices.includes("lan_selection_required") && <p>{t("无法确认新的局域网地址是否来自原网卡，未自动替换。请在主机准备连接时选择正确网络，再扫码添加。")}</p>}
     {view.notices.includes("tailscale_not_listening") && <p>{t("Tailscale 入口当前未监听。请确认主机上的 Tailscale 已连接，主机仍在运行。")}</p>}

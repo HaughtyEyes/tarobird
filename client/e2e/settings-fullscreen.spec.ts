@@ -5,6 +5,7 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { mobileHome, openFolderManager, openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
+import { openComputer } from "./fixtures/desktop-actions.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
 import { expectSettingsPage } from "./fixtures/settings-page.js";
 
@@ -27,37 +28,38 @@ for (const platform of ["android", "ios"] as const) test(`${platform} settings r
     await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" }); await waitForClientOnline(page);
     await insets();
     await openWorkspacePage(page, "设备与网络");
-    const network = dialog("设备与网络");
+    // A phone opens this page of settings itself, with its own header.
+    const network = dialog("设置"); await expect(network.getByRole("heading", { name: "设备与网络", exact: true, level: 2 })).toBeVisible();
     await expectSettingsPage(network, 390, 844);
     await page.screenshot({ path: info.outputPath(`${platform}-network-fullscreen.png`), animations: "disabled" });
-    await network.getByRole("button", { name: "此设备的连接", exact: true }).click();
-    const connections = dialog("此设备的连接"); await expectSettingsPage(connections, 390, 844);
-    await connections.getByRole("button", { name: "修改名称", exact: true }).click();
-    const rename = dialog("修改主机名称"), name = rename.getByLabel("主机名称", { exact: true });
-    await name.fill("旋转后仍保留的名称"); await expectSettingsPage(rename, 390, 844);
+    // The rename is part of the computer's page, so it keeps that page's size and draft.
+    await openComputer(page);
+    const computer = network; await expectSettingsPage(computer, 390, 844);
+    await computer.getByRole("button", { name: "修改主机名称", exact: true }).click();
+    const name = computer.getByLabel("主机名称", { exact: true }), back = computer.getByRole("button", { name: "返回设备与网络", exact: true });
+    await name.fill("旋转后仍保留的名称"); await expectSettingsPage(computer, 390, 844);
     if (platform === "ios") {
       await page.evaluate(() => document.documentElement.style.setProperty("--safe-area-inset-left", "24px"));
-      await expectSettingsPage(rename, 390, 844);
+      await expectSettingsPage(computer, 390, 844);
     }
     await page.setViewportSize({ width: 844, height: 390 }); await insets(true);
-    await expectSettingsPage(rename, 844, 390); await expect(name).toHaveValue("旋转后仍保留的名称");
+    await expectSettingsPage(computer, 844, 390); await expect(name).toHaveValue("旋转后仍保留的名称");
     await name.focus();
     await page.evaluate(() => { const root = document.documentElement; root.dataset.keyboardOpen = "true"; root.style.setProperty("--shell-height", "240px"); });
-    await expectSettingsPage(rename, 844, 240);
+    await expectSettingsPage(computer, 844, 240);
     await expect.poll(() => name.evaluate(node => { const r = node.getBoundingClientRect(); return r.top >= 60 && r.bottom <= 240; })).toBe(true);
-    await expect(rename.getByRole("button", { name: "返回此设备的连接", exact: true })).toBeInViewport();
+    await expect(back).toBeInViewport();
     await page.screenshot({ path: info.outputPath(`${platform}-rename-landscape-keyboard.png`), animations: "disabled" });
     await page.evaluate(() => { delete document.documentElement.dataset.keyboardOpen; document.documentElement.style.removeProperty("--shell-height"); });
     await page.setViewportSize({ width: 390, height: 844 }); await insets();
-    await rename.getByRole("button", { name: "返回此设备的连接", exact: true }).click();
-    const confirmation = dialog("放弃主机名称修改？");
+    await back.click();
+    const confirmation = dialog("放弃未保存的修改？");
     await expect(confirmation).toBeVisible(); expect((await confirmation.boundingBox())!.height).toBeLessThan(422);
     expect(await page.evaluate(() => !window.dispatchEvent(new Event("tarocub-native-back", { cancelable: true })))).toBe(true);
     await expect(confirmation).toHaveCount(0); await expect(name).toHaveValue("旋转后仍保留的名称");
-    await rename.getByRole("button", { name: "返回此设备的连接", exact: true }).click();
+    await back.click();
     await confirmation.getByRole("button", { name: "放弃修改", exact: true }).click();
-    await connections.getByRole("button", { name: "关闭连接管理", exact: true }).click();
-    await expect(network.getByRole("button", { name: "此设备的连接", exact: true })).toBeFocused();
+    await expect(network.locator(".network-member[data-host-key]")).toBeFocused();
     await network.getByRole("button", { name: "添加设备", exact: true }).click();
     const invite = dialog("添加设备"); await expectSettingsPage(invite, 390, 844);
     await invite.getByRole("button", { name: "已扫码，输入配对码", exact: true }).click();
@@ -65,7 +67,7 @@ for (const platform of ["android", "ios"] as const) test(`${platform} settings r
     await invite.getByRole("button", { name: "返回", exact: true }).click();
     await expect(invite.getByRole("heading", { name: "让新手机或电脑扫描二维码", exact: true })).toBeVisible();
     await invite.getByRole("button", { name: "关闭添加设备", exact: true }).click();
-    await network.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
+    await network.getByRole("button", { name: "关闭设置", exact: true }).click();
     for (const section of ["general", "notifications", "devices", "connection"] as const) {
       await openSettings(page, section);
       const settings = page.locator("dialog.preferences-dialog:modal").last();

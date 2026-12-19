@@ -1,7 +1,10 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { NetworkManager } from "../../src/NetworkManager.js";
+import { NetworkPageDialog } from "../../src/network-page.js";
+import { useLocale } from "../../src/i18n.js";
 import { runtimeHostId } from "../../src/host-registry.js";
+import { HubHttpError } from "../../src/http-error.js";
 import { reviewedNetworkHash } from "../../src/network-join.js";
 import { PRIVATE_NETWORK_RECOVERY_CAPABILITY, networkCommandSchema, unreadyRecoveryHosts } from "../../../src/client-protocol/private-network.js";
 import type { ConnectedHost } from "../../src/host-connections.js";
@@ -10,6 +13,7 @@ import "../../src/styles.css";
 import "../../src/brand-theme.css";
 import "../../src/palette-tokens.css";
 import "../../src/mobile-shell.css";
+import "../../src/viewport.css";
 import "../../src/safe-area.css";
 import "../../src/porcelain-details.css";
 
@@ -39,6 +43,7 @@ class FixtureConnection {
   failLeave = "";
   failRoutes = "";
   routesWaiting = false;
+  openProposal = false;
   confirmedChanges: NetworkView[] = [];
   constructor(readonly index: number) {
     this.identity = { routes: [{ name: "Direct" as const, url: `https://host-${index ? "b" : "a"}.test` }], hubPublicKey: keys[index], publicKey: key(index + 5), deviceId: `device-${index}`, name: "Fixture" };
@@ -57,6 +62,7 @@ class FixtureConnection {
     if (heldCommand?.operation === command.operation) await heldCommand.promise;
     if (command.operation === "create") {
       networkCommandSchema.parse(command);
+      if (this.openProposal) throw new HubHttpError(409, "network_join_in_progress");
       const membership = structuredClone(initial);
       membership.manifest = { ...membership.manifest, v: 2, id: "created-network", name: command.name, authorityKey: this.state.network.host.publicKey, hosts: [{ ...this.state.network.host, protocol: 2 as const }] };
       this.state.network = { ...this.state.network, membership, sync: "current", ...(this.state.networkRecoveryAvailable ? { hostCapabilities: recoveryCaps(this.state.network.host.publicKey) } : {}) };
@@ -67,6 +73,7 @@ class FixtureConnection {
       if (this.routesWaiting) this.state.network.sync = "waiting";
     }
     if (command.operation === "propose") {
+      this.openProposal = true;
       const gen = command.generation;
       const nonce = String(++proposalSeq).padStart(43, "n");
       const proposal: SignedNetworkProposal = { signature: "A".repeat(86) + "==", proposal: { v: 1, host: { publicKey: this.state.network.host.publicKey, name: this.state.network.host.name, routes: this.state.network.host.routes, ...(gen ? { generation: gen, protocol: 2 as const } : {}) }, devices: [], authorityKey: command.authorityKey, networkId: command.networkId, seenManifestHash: command.seenManifestHash, nonce, expiresAt: Date.now() + 60_000 } };
@@ -103,7 +110,7 @@ class FixtureConnection {
     }
     if (command.operation === "join") {
       if (this.failJoin) { this.failJoin = false; throw new Error("模拟连接中断"); }
-      const membership = structuredClone(command.membership); membership.manifest.revision++;
+      const membership = structuredClone(command.membership); membership.manifest.revision++; this.openProposal = false;
       const protocolField = membership.manifest.v === 2 ? { protocol: 2 as const } : {};
       membership.manifest.hosts = membership.manifest.hosts.map(host => host.publicKey === this.state.network.host.publicKey ? { publicKey: host.publicKey, name: host.name, routes: host.routes, ...(host.generation ? { generation: host.generation } : {}), ...protocolField, state: "active", revoked: false } : host);
       this.state.network = { ...this.state.network, membership, sync: "current" };
@@ -127,7 +134,9 @@ class FixtureConnection {
       if (this.failLeave) throw new Error(this.failLeave);
       const own = this.state.network.membership?.manifest.hosts.find(host => host.publicKey === this.state.network.host.publicKey);
       if (command.expectedState !== (own?.state ?? "standalone")) throw new Error("network_host_state_changed");
-      if (this.index === 1 && connections[0]!.state.network.membership) {
+      this.openProposal = false;
+      // Withdrawing an unanswered request is local to the host that made it.
+      if (this.index === 1 && command.expectedState !== "standalone" && connections[0]!.state.network.membership) {
         const membership = structuredClone(connections[0]!.state.network.membership);
         membership.manifest.revision++;
         membership.manifest.hosts = membership.manifest.hosts.map(host => {
@@ -146,7 +155,13 @@ class FixtureConnection {
     this.emit(); return { view: this.state.network };
   }
   resume() {}
-  async http(_url: string, init?: RequestInit) {
+  failRevoke = false;
+  async http(url: string, init?: RequestInit) {
+    if (url === "/api/devices/revoke") {
+      revocations.push({ host: this.index, deviceId: JSON.parse(init!.body as string).deviceId as string, after: calls.map(call => call.command.operation) });
+      if (this.failRevoke) throw new Error("network_unreachable");
+      return undefined;
+    }
     if (init?.method === "PATCH") {
       profileWrites.push(init.body as string);
       if (heldProfile) await heldProfile.promise;
@@ -163,6 +178,7 @@ let heldCommand: { operation: string; promise: Promise<void>; release: () => voi
 let heldRefresh: { promise: Promise<void>; release: () => void } | undefined;
 let heldProfile: { promise: Promise<void>; release: () => void } | undefined;
 const profileWrites: string[] = [];
+const revocations: Array<{ host: number; deviceId: string; after: string[] }> = [];
 const entries = connections.map((connection, index) => ({ host: { id: runtimeHostId(keys[index]!), publicKey: keys[index], name: "同名主机", registrationId: `fixture-${index}`, state: "ready", deviceId: `device-${index}`, databaseName: `fixture-${index}`, createdAt: index }, connection })) as unknown as ConnectedHost[];
 (window as unknown as { networkFixture: unknown }).networkFixture = {
   calls,
@@ -178,6 +194,8 @@ const entries = connections.map((connection, index) => ({ host: { id: runtimeHos
   },
   releaseCommand() { const current = heldCommand; heldCommand = undefined; current?.release(); },
   refreshFailure(index: number, error: string) { connections[index]!.refreshError = error; },
+  /** As if another device had asked this host to join elsewhere. */
+  openProposal(index: number) { connections[index]!.openProposal = true; },
   standaloneTarget(name: string) {
     const connection = connections[0]!;
     connection.state.hostProfile = { name, revision: connection.state.hostProfile.revision + 1 };
@@ -247,6 +265,22 @@ const entries = connections.map((connection, index) => ({ host: { id: runtimeHos
   failLeave(index: number, error: string) { connections[index]!.failLeave = error; },
   failRoutes(index: number, error: string) { connections[index]!.failRoutes = error; },
   routesWaiting(index: number) { connections[index]!.routesWaiting = true; },
+  /** The route this device currently uses to reach that host. */
+  reach(index: number, route: { name: string; url: string; label?: string }) { const state = connections[index]!.state as { route?: unknown }; state.route = route; connections[index]!.emit(); },
+  revocations,
+  failRevoke() { connections[0]!.failRevoke = true; },
+  /** Phones first paired through host `via` that already reach the other host,
+   * one phone that reached only `via`, and this device itself on demand. */
+  pairedThrough(via: number, withThisDevice = false) {
+    const other = 1 - via, membership = structuredClone(connections[0]!.state.network.membership!); membership.manifest.revision++;
+    const device = (member: string, host: number, id: string, name: string, platform: "ios" | "android" | "web") => ({ id, publicKey: key(20 + membership.manifest.devices.length), host: keys[host]!, name, platform, memberId: member, originHost: keys[via]!, attestedBy: keys[via]!, scope: "network" as const, revoked: false });
+    const add = (...args: Parameters<typeof device>) => membership.manifest.devices.push(device(...args));
+    add("member-phone", via, "phone-first", "旧手机", "android"); add("member-phone", other, "phone-other", "旧手机", "android");
+    add("member-tablet", via, "tablet-first", "客厅平板", "ios"); add("member-tablet", other, "tablet-other", "客厅平板", "ios");
+    add("member-lost", via, "lost-first", "没开过的手机", "ios");
+    if (withThisDevice) { add("member-self", via, `device-${via}`, "浏览器", "web"); add("member-self", other, `device-${other}`, "浏览器", "web"); }
+    connections.forEach(connection => { connection.state.network = { ...connection.state.network, membership }; connection.emit(); });
+  },
   sourceAccess(role: string) { connections[1]!.state.user.role = role; connections[1]!.emit(); },
   noShareableRoutes(index: number) {
     const connection = connections[index]!;
@@ -262,6 +296,16 @@ const entries = connections.map((connection, index) => ({ host: { id: runtimeHos
     membership.manifest.hosts.push({ publicKey: addedKey, name: "刚加入的另一台主机", routes: [], ...(membership.manifest.v === 2 ? { protocol: 2 as const } : {}), state: "active", revoked: false });
     const nextCaps = connections[0]!.state.network.hostCapabilities ? { ...connections[0]!.state.network.hostCapabilities, [addedKey]: [PRIVATE_NETWORK_RECOVERY_CAPABILITY] } : undefined;
     connections[0]!.state.network = { ...connections[0]!.state.network, membership, ...(nextCaps ? { hostCapabilities: nextCaps } : {}) }; connections[0]!.emit(); connections[1]!.failJoin = false;
+  },
+  /** Any other change of the reviewed list, as the coordinator would publish it. */
+  editDirectory(patch: { rename?: Record<string, string>; add?: string[]; remove?: string[]; phone?: string; ownDevice?: string }) {
+    const membership = structuredClone(connections[0]!.state.network.membership!), manifest = membership.manifest; manifest.revision++;
+    manifest.hosts = manifest.hosts.filter(host => !patch.remove?.includes(host.name)).map(host => ({ ...host, name: patch.rename?.[host.name] ?? host.name }));
+    patch.add?.forEach((name, index) => manifest.hosts.push({ publicKey: key(20 + index), name, routes: [], ...(manifest.v === 2 ? { protocol: 2 as const } : {}), state: "active", revoked: false }));
+    const device = (id: string, name: string, platform: "ios" | "macos") => manifest.devices.push({ id, publicKey: key(40 + manifest.devices.length), host: keys[0]!, name, platform, memberId: `member-${id}`, originHost: keys[0]!, attestedBy: keys[0]!, revoked: false });
+    if (patch.phone) device("phone-new", patch.phone, "ios");
+    if (patch.ownDevice) device(connections[0]!.identity.deviceId, patch.ownDevice, "macos");
+    connections[0]!.state.network = { ...connections[0]!.state.network, membership }; connections[0]!.emit(); connections[1]!.failJoin = false;
   },
   addLegacyPeer(name = "legacy-1.6.0-peer") {
     const membership = structuredClone(connections[0]!.state.network.membership!); membership.manifest.v = 2; membership.manifest.revision++;
@@ -305,16 +349,17 @@ const entries = connections.map((connection, index) => ({ host: { id: runtimeHos
   },
 };
 function Fixture() {
-  const [open, setOpen] = useState(true), [connectionsOpen, setConnectionsOpen] = useState(false);
+  useLocale();
+  const [open, setOpen] = useState(true);
   const [localHostKey, setLocalHostKey] = useState("");
   const [hosts, setHosts] = useState(entries), [destination, setDestination] = useState("");
   const [deviceApproval, setDeviceApproval] = useState(false);
-  const [target, setTarget] = useState<{ key?: string; details?: boolean; mount: number }>({ mount: 0 });
+  const [target, setTarget] = useState<{ key?: string; details?: boolean; mount: number }>({ mount: 0 }), [removed, setRemoved] = useState("");
   Object.assign((window as any).networkFixture, {
     localController: (enabled: boolean) => setLocalHostKey(enabled ? keys[0]! : ""), noHosts: () => setHosts([]), deviceApproval: setDeviceApproval,
     openFor: (index: number, details = false) => { setTarget(old => ({ key: keys[index], details, mount: old.mount + 1 })); setOpen(true); },
   });
   const [initialJoin, setInitialJoin] = useState<{hostId:string;networkHostId:string}>();
-  return <><button onClick={() => setOpen(true)}>打开网络</button><button onClick={() => { setInitialJoin({hostId:entries[1]!.host.id,networkHostId:entries[0]!.host.id}); setOpen(true); }}>继续配对后加入</button>{connectionsOpen && <p>连接设置入口</p>}{destination && <p>{destination}</p>}{open && <NetworkManager key={target.mount} initialHostKey={target.key} initialHostDetails={target.details} joined={async () => { if (failParentRefresh) throw new Error("模拟父级目录刷新失败"); }} initialJoin={initialJoin} entries={hosts} localHostKey={localHostKey} close={() => setOpen(false)} addHost={() => { setOpen(false); setDestination("配对入口"); }} confirmDevice={deviceApproval ? (hostKey, mode) => setDestination(`确认新设备入口：${keys.indexOf(hostKey)}:${mode}`) : undefined} manageConnections={() => { setOpen(false); setConnectionsOpen(true); }}/>}</>;
+  return <><button onClick={() => setOpen(true)}>打开网络</button><button onClick={() => { setInitialJoin({hostId:entries[1]!.host.id,networkHostId:entries[0]!.host.id}); setOpen(true); }}>继续配对后加入</button>{removed && <p>{removed}</p>}{destination && <p>{destination}</p>}{open && <NetworkPageDialog key={target.mount} computer={target.details ? target.key : undefined} close={() => setOpen(false)} page={page => <NetworkManager page={{ ...page, hostKey: target.key }} savedHosts={{ busy: false, error: "", remove: entry => setRemoved(`移除连接：${entry.host.name}`), history: () => undefined }} joined={async () => { if (failParentRefresh) throw new Error("模拟父级目录刷新失败"); }} initialJoin={initialJoin} entries={hosts} localHostKey={localHostKey} addHost={() => { setOpen(false); setDestination("配对入口"); }} confirmDevice={deviceApproval ? (hostKey, mode) => setDestination(`确认新设备入口：${keys.indexOf(hostKey)}:${mode}`) : undefined}/>}/>}</>;
 }
 createRoot(document.getElementById("root")!).render(<Fixture/>);

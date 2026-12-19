@@ -27,11 +27,11 @@ async function approve(page: Page, hub: HubServer, value: string) {
   await hub.auth.approve(value, "local-owner"); await expect(code(page)).toHaveCount(0, { timeout: 15_000 }); await waitForClientOnline(page);
 }
 async function hostStates(page: Page) {
-  await clickAppAction(page, "设备与网络"); await page.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: "此设备的连接", exact: true }).click();
-  const rows = page.locator(".saved-host-manager .host-manager-row");
+  await clickAppAction(page, "设备与网络");
+  const rows = page.locator(".network-page .network-member[data-host-key]");
   await expect(rows.first()).toBeVisible();
-  const states = await rows.evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.getAttribute("aria-label"), node.querySelector(".saved-host-state")?.textContent])));
-  await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
+  const states = await rows.evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.querySelector("strong")?.textContent, node.querySelector(".network-member-status")?.textContent])));
+  await page.getByRole("button", { name: "关闭设置", exact: true }).click();
   return states;
 }
 

@@ -11,6 +11,7 @@ import {
   MAX_VPS_ROUTES,
   type Deployment,
 } from "../../src/client-protocol/routes.js";
+import { decodeCompactPairing } from "../../src/client-protocol/compact-pairing.js";
 import { z } from "zod";
 import { t } from "./i18n.js";
 import type { Route } from "./storage.js";
@@ -58,6 +59,9 @@ export type ConnectV2Payload = {
   routes: Route[];
   deployment?: Deployment;
   invite?: string;
+  /** SHA-256 (base64) by route address, from a compact code: those routes have
+   * a private certificate that still has to be found. See ScannedAuthorities. */
+  fingerprints?: Readonly<Record<string, string>>;
 };
 export type PairingPayload = Extract<LegacyPairingPayload, { kind: "approve" }>
   | (Extract<LegacyPairingPayload, { kind: "connect" }> & { invite?: string })
@@ -143,6 +147,20 @@ export function connectionPairingPayload(
   };
 }
 
+function parseCompactPairing(value: string): ConnectV2Payload | undefined {
+  try {
+    const code = decodeCompactPairing(value);
+    if (!code) return undefined;
+    const { routes, ...connect } = code, fingerprints: Record<string, string> = {};
+    const plain = routes.map(({ certificateSha256, ...route }): Route => { if (certificateSha256) fingerprints[route.url] = certificateSha256; return route; });
+    return { v: 2, kind: "connect", ...connect, routes: plain, ...(Object.keys(fingerprints).length ? { fingerprints } : {}) };
+  } catch (error) {
+    throw new Error(error instanceof Error && error.message === "compact_pairing_newer"
+      ? t("这个连接码需要更新版本的 TaroBird 才能读取。请先更新这台设备上的 TaroBird。")
+      : t("配对信息不完整或已损坏，请重新复制或扫描二维码。"));
+  }
+}
+
 export function pairingLink(payload: PairingPayload): string {
   // Keep v1 data intact: previously paired older clients can still read routes.
   // Their first-time registration cannot bypass the Host's invitation gate.
@@ -152,12 +170,34 @@ export function pairingLink(payload: PairingPayload): string {
   return `tarocub://pair?data=${encodeURIComponent(JSON.stringify(data))}${invite === undefined ? "" : `&invite=${inviteSchema.parse(invite)}`}`;
 }
 
+/** Other codes people meet next to the right one: say what it is and where the
+ * right one is shown. Only this project's own download pages are recognised. */
+function foreignCodeMessage(value: string): string {
+  let url: URL | undefined; try { url = new URL(value.trim()); } catch { /* not a link */ }
+  if (url?.protocol === "https:" || url?.protocol === "http:") {
+    const page = url.hostname.toLowerCase() + url.pathname;
+    if (/^(?:apps\.apple\.com\/.*\/id6828071641|testflight\.apple\.com\/join\/ByFWEfFW|github\.com\/cloveric\/taro(?:bird|bot)|cloveric\.github\.io\/tarobird-site)(?:\/|$)/i.test(page)
+      || page === "play.google.com/store/apps/details" && url.searchParams.get("id") === "com.tarobot.client")
+      return t("这是下载 App 的二维码，不是连接码。请在电脑上打开「设置 → 设备与网络 → 添加设备」，扫描里面的连接二维码。");
+    if (/^#(?:pair|invite)=/.test(url.hash)) return t("这是给浏览器打开的配对链接，App 用不了。请在显示它的页面改选手机或 App，再扫新的二维码。");
+  }
+  return t("这不是 TaroBird 配对码");
+}
+/** A format this version does not know, as opposed to a damaged one. */
+function fromNewerVersion(query: string | undefined): boolean {
+  try { const data = JSON.parse(new URLSearchParams(query).get("data") ?? "{}") as { v?: unknown } | null; return typeof data?.v === "number" && Number.isInteger(data.v) && data.v > 2; }
+  catch { return false; }
+}
+
 export function parsePairingLink(value: string): PairingPayload {
   if (value.length > MAX_PAIRING_LINK_LENGTH) throw new Error(t("配对二维码无效"));
+  const compact = parseCompactPairing(value);
+  if (compact) return compact;
   // Some WebViews expose //pair as a path with an empty hostname for custom
   // schemes. Match the literal endpoint before decoding any query parameters.
   const parts = /^([A-Za-z]+):\/\/pair(\?[^#\r\n\t]*)?$/.exec(value.trim());
-  if (!parts || parts[1]!.toLowerCase() !== "tarocub") throw new Error(t("这不是 TaroBird 配对码"));
+  if (!parts || parts[1]!.toLowerCase() !== "tarocub") throw new Error(foreignCodeMessage(value));
+  if (fromNewerVersion(parts[2])) throw new Error(t("这个连接码来自更新版本的 TaroBird。请先更新这台设备上的 TaroBird，再重试。"));
   try {
     // Include the first '?' so URLSearchParams strips exactly one delimiter.
     const params = new URLSearchParams(parts[2]);

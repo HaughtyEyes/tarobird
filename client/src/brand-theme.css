@@ -1118,14 +1118,6 @@ dialog:focus{outline:none}
 .notification-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .settings-content .settings-state-line{font-weight:550;color:var(--text)}
 /* Connection: state first, then the saved routes in the order they are tried. */
-.connection-summary{justify-content:flex-start;align-items:flex-start;gap:12px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised);font-size:13px}
-.connection-summary>div{display:flex;flex-direction:column;gap:2px;min-width:0}
-.connection-summary strong{font-size:14px;font-weight:600}
-.connection-summary .connection-retry{margin-inline-start:auto;flex-shrink:0;align-self:center}
-.connection-summary>div>span{font-size:12.5px;color:var(--grey);overflow-wrap:anywhere}
-.connection-dot{width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--muted)}
-.connection-summary[data-status=online] .connection-dot{background:var(--green)}
-.connection-summary[data-status=connecting] .connection-dot{background:var(--orange)}
 .saved-routes{margin:8px 0 16px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
 .saved-routes li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:start;gap:4px 12px;padding:12px 14px}
 .saved-routes li:last-child{border-bottom:0}
@@ -1334,7 +1326,7 @@ dialog:focus{outline:none}
   .preferences-dialog{width:100%;height:100dvh;margin:0;border:0;border-radius:0;background:var(--canvas)}
   /* Phone settings detail pages share the Me tab's grouped cells: raised panels,
      16px corners, on the stone. */
-  .settings-content :is(.settings-group,.avatar-setting,.settings-danger-row,.connection-summary,.saved-routes,.settings-steps){border-color:transparent;border-radius:var(--radius-2xl);box-shadow:var(--elev-1)}
+  .settings-content :is(.settings-group,.avatar-setting,.settings-danger-row,.saved-routes,.settings-steps){border-color:transparent;border-radius:var(--radius-2xl);box-shadow:var(--elev-1)}
   /* Phone settings are pushed pages, like a chat: Back leads and the header
      names the current page, at the chat header's size. */
   .preferences-header{min-height:56px;gap:4px;padding:calc(6px + var(--app-safe-top)) max(12px,var(--app-safe-right)) 6px max(6px,var(--app-safe-left));background:var(--canvas);border-bottom-color:var(--rule-soft,var(--border))}

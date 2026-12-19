@@ -210,6 +210,42 @@
       ]
     },
     {
+      "path": "client/e2e/fixtures/network-manager.tsx",
+      "sha256": "04cbaff7208fa486c6a09af45dbdda65013afd6b8057283f90f8d60edc2ee307",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/network-manager.tsx",
+      "sha256": "edbc07bd293817d4ae870290261e27432a5804342320a6cd5f626834ec65cb85",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/network-manager.tsx",
+      "sha256": "205e03d0c9766fb69e4e6508d081cd1d109f9c102e330fa398fe6ae7cb58a45f",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
       "path": "client/e2e/fixtures/tailscale-pairing.tsx",
       "sha256": "0a36551ead552a51e284a85d32b1224a61e869c785358342a77cb21931198595",
       "reviewer": "codex",
@@ -309,6 +345,18 @@
       "path": "client/e2e/fixtures/tailscale-pairing.tsx",
       "sha256": "f1bb3e148700e2c934fc4b260cf1728b3fb9b973a85ccca60726b5e659bde601",
       "reviewer": "neo",
+      "note": "Reviewed synthetic CGNAT addresses in isolated Tailscale route fixtures and negative cases; no owner deployment addresses or credentials.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/tailscale-pairing.tsx",
+      "sha256": "5722d94b1438875dbb290506795d18afa5cb03c7d4d1c784a50445a6968e3753",
+      "reviewer": "claude",
       "note": "Reviewed synthetic CGNAT addresses in isolated Tailscale route fixtures and negative cases; no owner deployment addresses or credentials.",
       "findings": [
         {
@@ -430,6 +478,18 @@
       ]
     },
     {
+      "path": "client/e2e/network-address-sync-entry.spec.ts",
+      "sha256": "699ef453a15ce87b970da267285ce314bff2a7800c8a2658773c4d6f247f1b69",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
       "path": "client/e2e/network-manager.spec.ts",
       "sha256": "bada024dc287536a7f0160b966685662117dfa98b679b89d0dad155458d6a1a7",
       "reviewer": "codex",
@@ -466,6 +526,54 @@
       ]
     },
     {
+      "path": "client/e2e/network-manager.spec.ts",
+      "sha256": "29e5b326d386718aba82210183189f8e24993fcdb5b24427fd848af0306cac29",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/network-manager.spec.ts",
+      "sha256": "b740406c02dc95da10a3909c95ce41904f9f2097888fffda96da90d9ef050097",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/network-manager.spec.ts",
+      "sha256": "e7d636548f740421d11c557376d0db457946855b423b60777528e08b92206edb",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/network-manager.spec.ts",
+      "sha256": "a67bf0ae76b2c64dd1baecfcf1656c4c913ead4008f0655edb680c017dee0714",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
       "path": "client/e2e/pairing-route-repair.spec.ts",
       "sha256": "b225369c501dc97e20fbb13d6c00a7eb985e0cb2be6774f2f69714a985c252f2",
       "reviewer": "codex",
@@ -481,6 +589,18 @@
       "path": "client/e2e/pairing-route-repair.spec.ts",
       "sha256": "c9c739679db371630292aa49e179607b14083d08fc97ebdb1032330cc92f598f",
       "reviewer": "antigravity",
+      "note": "Re-reviewed unchanged synthetic CGNAT Tailscale test address after adding PR #166 v2 repair confirmation test; no real deployment or owner identity.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/pairing-route-repair.spec.ts",
+      "sha256": "aad1a43a00ddca3e15023e2775289fc5cf904da38f20e6823b57295049c72477",
+      "reviewer": "claude",
       "note": "Re-reviewed unchanged synthetic CGNAT Tailscale test address after adding PR #166 v2 repair confirmation test; no real deployment or owner identity.",
       "findings": [
         {
@@ -601,6 +721,18 @@
       "path": "client/e2e/tailscale-pairing.spec.ts",
       "sha256": "c5249f9a628d7f0d8b79270834c2bb6e8d71b2778cc43f1626ff5da886bcf003",
       "reviewer": "neo",
+      "note": "Reviewed synthetic CGNAT addresses in isolated Tailscale route fixtures and negative cases; no owner deployment addresses or credentials.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/tailscale-pairing.spec.ts",
+      "sha256": "49211f6257750d1754f2ef689ca9f3a53bb85f617dfe9707552278191b7f4631",
+      "reviewer": "claude",
       "note": "Reviewed synthetic CGNAT addresses in isolated Tailscale route fixtures and negative cases; no owner deployment addresses or credentials.",
       "findings": [
         {
@@ -1990,6 +2122,26 @@
       ]
     },
     {
+      "path": "tests/hub-host-routes.test.ts",
+      "sha256": "1e259f926d23c736c09f61f1a4b4837efe9c8c020d4cde71d1f08d045c6985b0",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic CGNAT addresses in isolated Tailscale route fixtures and negative cases; no owner deployment addresses or credentials.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "dacf3f4d33be55bca20361714d8f6e4a056ad3d217dc7ed70fb3d373c3dfc32f"
+        },
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "2241f04e44531710591553b9c15519acc0d50866bf75daed3d2c041375e33a5d"
+        },
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "99e68e6fb6f98ae9bbcea0fb5d7c831c326653011c5092cfe5daf4357f555984"
+        }
+      ]
+    },
+    {
       "path": "tests/hub-link-preview.test.ts",
       "sha256": "705d3f5c606321a04fd362df3579ce33a7f284166c7ad1bc2b6cf5bee09c39d3",
       "reviewer": "codex",
@@ -2302,6 +2454,302 @@
         {
           "kind": "personal-email",
           "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.ja.md",
+      "sha256": "56ad30cf0fd7e98eb7c9e445a08cf832d05d2b97269b882919cc25ca33cec41b",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the desktop welcome button names changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.md",
+      "sha256": "3b4d3199fee2c4ca61d5d67c691b724b1f93de862370e77b3995b4c6ceff3e9f",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the desktop welcome button names changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.zh-CN.md",
+      "sha256": "6f75954ea8a576d99e16e05c1fbf5b4a5985e0ef7768d43b26a6cb9cade15c7f",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the desktop welcome button names changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/tailscale-pairing.tsx",
+      "sha256": "43fc255ff75f6be5ce10a9ea9fb98bead425eebdf72f081b009ff2913de669a1",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic CGNAT addresses in isolated Tailscale route fixtures and negative cases; no owner deployment addresses or credentials.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/network-manager.tsx",
+      "sha256": "2f5570d5bb337d52c860f3b8563f0198483c354d40b845b4b8a2f127178ac67c",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/network-manager.spec.ts",
+      "sha256": "88a14818d62590906af717508c990e008473c03aae89f69dd966bd866939381c",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/tailscale-pairing.tsx",
+      "sha256": "a9e65fe082c3e80e8f72c03e59a6ba299af81c4f42aeeb265111026f87da328b",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic CGNAT addresses in isolated Tailscale route fixtures and negative cases; no owner deployment addresses or credentials.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/network-manager.tsx",
+      "sha256": "dc411fcd8e98c4bfb3c990dd67e00c88da7deaa1d325b888efc1888479bdd3c1",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/network-manager.spec.ts",
+      "sha256": "1e6483a6d9d8f6963a6ef82d7b409c8b70ea9aec84098fb5d5a21a4a78502035",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/network-manager.tsx",
+      "sha256": "83cfb092252edfdfd62956d55a1fa0fddcebe4db507c3affe0c124a04dcf4880",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/network-manager.spec.ts",
+      "sha256": "8ebf3af9a671908293601333acff95950edeb742a44267e7bf11e680e998ef65",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/network-manager.tsx",
+      "sha256": "ba849991764d6863ea06846139a8e3c96e3aa3a49d6f3d3cf4f0447d1dcc81f0",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/network-manager.spec.ts",
+      "sha256": "c088ccba1a1bbf3306e36b207a82da8106af2c3b647b26121164861e03f3fdcc",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/host-name-sync.spec.ts",
+      "sha256": "7f3e06cd549111331bf246a37c2d66b3b3a3ed64f5157c6e719b0a9ec4579862",
+      "reviewer": "claude",
+      "note": "Same synthetic host name as in the reviewed version before; only the way to the settings page changed.",
+      "findings": [
+        {
+          "kind": "device-or-tailnet-name",
+          "fingerprint": "2079695da6202179f4c90ced8312f47074a69c2b318f9a97f6f7039f6478d8bf"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/pairing-route-repair.spec.ts",
+      "sha256": "435e7def6db23511af5ef24eda6433c82bdbd4bfffae06eef5ed6967a9bb2959",
+      "reviewer": "claude",
+      "note": "Same synthetic CGNAT test address as in the reviewed versions before; only the way to the route pages changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/local-relay.tsx",
+      "sha256": "39e53be0a9aeb67d58c67d8a6d3dec2f6bd58568118799b7061b585f0538c2d5",
+      "reviewer": "claude",
+      "note": "Same synthetic test addresses as in the reviewed versions before; only the names of the pages and the way to them changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/multipath-routes.tsx",
+      "sha256": "9f0302509fd6f00f5b2286dd0f7d16b1246334e896fb8fde4839736b6cc6da05",
+      "reviewer": "claude",
+      "note": "Same synthetic test addresses as in the reviewed versions before; only the names of the pages and the way to them changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "258cca7a8e42d54d201f4528b4c562bef41b6ce9022a600d1d7639364a92abeb"
+        },
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/network-manager.tsx",
+      "sha256": "38dd55b6b78ee51966687a5501cad6d56fb50a2b9b033c0f4466ed59a5080c69",
+      "reviewer": "claude",
+      "note": "Same synthetic test addresses as in the reviewed versions before; only the names of the pages and the way to them changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/fixtures/tailscale-pairing.tsx",
+      "sha256": "2b9463fd891f17da1cd27a8d5ae43fd015026eb3ebb5c2a250251ee8eb913c25",
+      "reviewer": "claude",
+      "note": "Same synthetic test addresses as in the reviewed versions before; only the names of the pages and the way to them changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/local-relay.spec.ts",
+      "sha256": "2f6138ed87d2fe0eca5e7782d5f65aaa2a825667d714f611d434d4fc15a911c0",
+      "reviewer": "claude",
+      "note": "Same synthetic test addresses as in the reviewed versions before; only the names of the pages and the way to them changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/multipath-routes.spec.ts",
+      "sha256": "3acfc5d7f6f9843decba5db38345b27fbabd792aa459a90291a1226bb9c59a26",
+      "reviewer": "claude",
+      "note": "Same synthetic test addresses as in the reviewed versions before; only the names of the pages and the way to them changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        },
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "258cca7a8e42d54d201f4528b4c562bef41b6ce9022a600d1d7639364a92abeb"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/network-address-sync-entry.spec.ts",
+      "sha256": "d06b40d3a7d2168a4ba022a90e2c091eb4e047b3ca819290cfd53bf2a0d9219b",
+      "reviewer": "claude",
+      "note": "Same synthetic test addresses as in the reviewed versions before; only the names of the pages and the way to them changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/network-manager.spec.ts",
+      "sha256": "e599a9297e7f6f652827fd927a80d04b0412cf4cf623d670cb42e8a2abf7b442",
+      "reviewer": "claude",
+      "note": "Same synthetic test addresses as in the reviewed versions before; only the names of the pages and the way to them changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/tailscale-pairing.spec.ts",
+      "sha256": "977bb9503b76a6475a820c97f5e652f100c09aaaa19ff4a93e3b368c88c12bfb",
+      "reviewer": "claude",
+      "note": "Same synthetic test addresses as in the reviewed versions before; only the names of the pages and the way to them changed.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
         }
       ]
     }

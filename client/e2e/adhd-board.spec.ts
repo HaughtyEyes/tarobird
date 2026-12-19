@@ -1,4 +1,4 @@
-import { openSettings, closeSettings } from "./fixtures/settings.js";
+import { openSettings, closeSettings, routeRow } from "./fixtures/settings.js";
 import { setListOption } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect, type Locator, type Page } from "@playwright/test";
@@ -16,7 +16,7 @@ import { hashSecret } from "../../src/hub/auth.js";
 import { attachGateway } from "../../src/gateway/service.js";
 import { createCoreServiceRuntime } from "../../src/core/runtime.js";
 import type { CoreBridgeLike } from "../../src/core/types.js";
-import { clickAppAction } from "./fixtures/desktop-actions.js";
+import { clickAppAction, openComputer } from "./fixtures/desktop-actions.js";
 import { settleReadingLayout } from "./fixtures/reading-position.js";
 import { selectConversation } from "./fixtures/mobile.js";
 // Keep route-controlled upload tests independent of service-worker fetch ownership.
@@ -555,7 +555,11 @@ test("ADHD reordering preserves every pane's independent history position", asyn
     await page.getByLabel("ADHD 每行窗口数").selectOption("3");
     for (const [i, chat] of chats.entries()) {
       const scroll = pane(page, chat.id).locator(".message-scroll"); await settleReadingLayout(scroll);
-      await scroll.evaluate((node, top) => { node.scrollTop = top; }, 150 + i * 120); await settleReadingLayout(scroll);
+      // Scroll like a reader: a pane whose position was only set by script still follows its newest message.
+      await scroll.hover(); await page.mouse.wheel(0, -20_000);
+      await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeLessThanOrEqual(1); await settleReadingLayout(scroll);
+      await page.mouse.wheel(0, 150 + i * 120);
+      await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(100); await settleReadingLayout(scroll);
     }
     const tops = async () => Promise.all(chats.map(chat => pane(page, chat.id).locator(".message-scroll").evaluate(node => node.scrollTop)));
     const before = await tops(); expect(before.every(top => top > 100)).toBe(true);
@@ -797,8 +801,8 @@ test("ADHD composer actions keep equal sizes and a right anchor across draft and
     await expect(drafted.locator(".draft-save-status")).toHaveText("草稿已保存");
     // Codex now exposes steering in the shared send-choice control; the
     // toolbar-only steer button is intentionally absent on this path.
-    await expect(busy.getByRole("radio", { name: "补充", exact: true })).toBeEnabled();
-    await expect(busy.getByRole("radio", { name: "排队", exact: true })).toBeChecked();
+    await expect(busy.getByRole("radio", { name: "补充", exact: true })).toBeChecked();
+    await expect(busy.getByRole("radio", { name: "排队", exact: true })).toBeEnabled();
     const check = async (card: ReturnType<typeof pane>, state: string) => {
       const metrics = await card.locator(".composer-toolbar").evaluate(toolbar => {
         const bounds = toolbar.getBoundingClientRect(), send = toolbar.querySelector(".send-button")!.getBoundingClientRect();
@@ -856,16 +860,13 @@ test("ADHD keeps workspace tools and the last composer reachable without outer s
     await expect(footer.getByRole("button", { name: "设置", exact: true })).toBeInViewport();
     await footer.getByRole("button", { name: "设置", exact: true }).click();
     await expect(page.getByRole("navigation", { name: "设置分类", exact: true })).toBeVisible();
-    await page.getByRole("navigation", { name: "设置分类", exact: true }).getByRole("button", { name: /^网络与连接/ }).click();
-    const networkSettings = page.getByRole("region", { name: "网络与连接", exact: true });
-    await networkSettings.getByRole("button", { name: /^连接状态与线路/ }).click();
-    await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toContainText("Mac mini");
-    await page.keyboard.press("Escape");
-    await expect(networkSettings.getByRole("button", { name: /^连接状态与线路/ })).toBeFocused();
-    await networkSettings.getByRole("button", { name: /^设备与网络/ }).click();
-    await expect(page.getByRole("dialog", { name: "设备与网络", exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(networkSettings.getByRole("button", { name: /^设备与网络/ })).toBeFocused();
+    await page.getByRole("navigation", { name: "设置分类", exact: true }).getByRole("button", { name: /^设备与网络/ }).click();
+    await openComputer(page);
+    const routes = routeRow(page, "lan"), routePage = page.locator(".computer-route"); await routes.click();
+    await expect(routePage).toContainText("Mac mini");
+    // Each level goes back to the row that opened it.
+    await page.keyboard.press("Escape"); await expect(routes).toBeFocused();
+    await page.keyboard.press("Escape"); await expect(page.locator(".network-page .network-member[data-host-key]")).toBeFocused();
     await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(footer.getByRole("button", { name: "设置", exact: true })).toBeFocused();
     // Every host tool remains available even before selecting a conversation.
@@ -890,15 +891,9 @@ test("ADHD keeps workspace tools and the last composer reachable without outer s
       await expect(page.locator(".adhd-shell")).toBeVisible();
     }
     await clickAppAction(page, "设备与网络");
-    await page.getByRole("button", { name: "此设备的连接", exact: true }).click();
-    await page.getByRole("button", { name: "设置连接", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: "此设备的连接", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "设置连接", exact: true })).toBeFocused();
-    await page.getByRole("button", { name: "关闭连接管理", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "设备与网络", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
+    await openComputer(page); await routes.click();
+    await expect(routePage).toBeVisible();
+    await page.keyboard.press("Escape"); await expect(routes).toBeFocused();
     await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(page.locator(".adhd-shell")).toBeVisible();
     for (const chat of chats) await page.getByRole("checkbox", { name: `加入面板：Mac mini · ${chat.title}`, exact: true }).check();
@@ -908,7 +903,7 @@ test("ADHD keeps workspace tools and the last composer reachable without outer s
     await page.setViewportSize({ width: 1120, height: 560 });
     // Board scroll is still available in the gaps; only its visible bar is gone.
     const box = (await grid.boundingBox())!;
-    await page.mouse.move(box.x + 3, box.y + 70); await page.mouse.wheel(0, 10000);
+    await page.mouse.move(box.x + box.width - 4, box.y + 70); await page.mouse.wheel(0, 10000);
     await expect.poll(() => grid.evaluate(node => node.scrollTop > 0)).toBe(true);
     await expect(pane(page, chats[4]!.id).locator(".send-button")).toBeInViewport();
     const dimensions = await page.evaluate(() => {
@@ -1694,7 +1689,7 @@ test("compact pane menus stay fully accessible outside their card clipping", asy
     await first.getByRole("button", { name: "更多聊天操作", exact: true }).click();
     const menu = page.getByRole("group", { name: "聊天操作", exact: true });
     await expect(menu).toBeVisible();
-    const last = menu.getByRole("button", { name: "停止当前轮次", exact: true });
+    const last = menu.getByRole("button", { name: "停止此话题的所有成员" });
     await page.screenshot({ path: info.outputPath("compact-menu.png") });
     await expect.poll(() => last.evaluate(node => { const box = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); })).toBe(true);
     await page.keyboard.press("Escape"); await expect(menu).toHaveCount(0);
@@ -2062,8 +2057,17 @@ test("narrow group and topic panes keep their own titles and compact topic navig
         await expect(card.locator(".adhd-card-host")).toHaveCSS("font-size", `${Math.max(11, fontSize - 2)}px`);
         const bounds = await card.locator(".conversation-header").evaluate(n => { const header = n.getBoundingClientRect(); return [...n.querySelectorAll("button")].filter(b => b.getClientRects().length).every(b => { const r = b.getBoundingClientRect(); return r.right <= header.right + 1 && r.left >= header.left - 1; }); });
         expect(bounds).toBe(true);
+        // The recipient button gives way; the send button stays inside the input box.
+        expect(await card.locator(".composer").evaluate(n => n.querySelector(".send-button")!.getBoundingClientRect().right <= n.getBoundingClientRect().right)).toBe(true);
       }
     }
+    // The narrowest pane keeps one group button; it opens the members and the work items.
+    const activity = pane(page, group.id).getByRole("button", { name: /^群组活动/ });
+    await expect(pane(page, group.id).getByRole("button", { name: "打开全群事项", exact: true })).toBeHidden();
+    await activity.click();
+    await page.getByRole("dialog", { name: "群组活动" }).getByRole("button", { name: "全群事项", exact: true }).click();
+    await expect(page.locator(".group-work-items")).toBeVisible();
+    await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toHaveCount(0);
     const shortTitle = await pane(page, a.id).locator(".chat-identity>span[title]").evaluate(n => ({ width: n.getBoundingClientRect().width, font: parseFloat(getComputedStyle(n).fontSize) }));
     expect(shortTitle.width).toBeLessThanOrEqual(shortTitle.font * 3 + 1);
     const groupCard = pane(page, group.id);

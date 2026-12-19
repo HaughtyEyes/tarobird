@@ -223,6 +223,7 @@ test("DeepSeek creation retains selection on failed and empty refresh without al
     await newBot(page, f); await page.getByLabel("Bot 名称", { exact: true }).fill("Synthetic draft");
     const model = page.getByLabel("模型", { exact: true }), effort = page.getByLabel("推理强度（effort）", { exact: true }), create = page.getByRole("button", { name: "仅创建", exact: true });
     await model.selectOption(choices[3]!.id); await effort.selectOption("off"); await expect(create).toBeEnabled();
+    await page.locator(".creation-workspace-toggle").click();
     await page.getByText("高级设置", { exact: true }).click();
     await page.getByLabel("工作区（可选）", { exact: true }).fill("/fixture/workspace");
     await page.getByLabel("工作区（可选）", { exact: true }).blur();

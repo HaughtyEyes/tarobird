@@ -14,6 +14,7 @@ import { deviceActionProofText } from "../src/client-protocol/device-actions.js"
 import { PRIVATE_NETWORK_RECOVERY_CAPABILITY, networkCanonical, networkCommandSchema, networkDeviceSchema, sharedRoutesSchema, type NetworkManifest, type SignedNetworkPeerRequest, type NetworkCommandInput, type NetworkCommandResult, type SignedNetworkManifest } from "../src/client-protocol/private-network.js";
 import { z } from "zod";
 import { hostNameSchema } from "../src/client-protocol/host-profile.js";
+import { devicesHoldingDeparture, devicesStayingWithout } from "../client/src/departing-devices.js";
 import { deviceActionProofSchema, deviceActionStatementSchema } from "../src/client-protocol/device-actions.js";
 
 type TestDevice = { id: string; publicKey: string; privateKey: KeyObject; token: string; session: AuthSession };
@@ -856,6 +857,32 @@ it("blocks voluntary departure until phones are enrolled elsewhere, but permits 
   expect((await c.store.device(c.owner.id))?.revoked).toBe(0);
 });
 
+it("lets the owner find and end the access of phones that a removed host had admitted, on every host", async () => {
+  const a = await host("a"), b = await host("b"), c = await host("c"), d = await host("d"), phone = await device(c, "phone_c");
+  await create(a); await join(a, b); await join(a, c);
+  expect(devicesHoldingDeparture((await c.network.view()).membership!.manifest, c.auth.publicKey).map(item => item.name)).toEqual(["phone_c"]);
+  await expect(mutation(c, { operation: "leave" })).rejects.toThrow("network_devices_not_ready");
+  const phoneA = freshEnrollment(a, "phone_a"), phoneB = freshEnrollment(b, "phone_b"), phoneD = freshEnrollment(d, "phone_d");
+  await a.network.enroll((await mutation(c, { operation: "attest", device: phoneA.device }, phone)).membership);
+  await b.network.enroll((await mutation(c, { operation: "attest", device: phoneB.device }, phone)).membership);
+  expect(devicesHoldingDeparture((await c.network.view()).membership!.manifest, c.auth.publicKey)).toEqual([]);
+
+  // Removing C leaves them in the network, also for hosts that join later.
+  await mutation(a, { operation: "remove", publicKey: c.auth.publicKey }); await join(a, d);
+  const onA = { ...phoneA.device, privateKey: phoneA.keys.privateKey, ...await login(a, "phone_a", phoneA.keys.privateKey) };
+  await d.network.enroll((await mutation(a, { operation: "attest", device: phoneD.device }, onA)).membership);
+  const staying = devicesStayingWithout((await a.network.view()).membership!.manifest, c.auth.publicKey);
+  expect(staying).toHaveLength(1);
+  expect(new Set(staying[0]!.bindings.map(binding => binding.id))).toEqual(new Set(["phone_a", "phone_b", "phone_d"]));
+
+  // Revoking one of its grants ends them all, and C cannot bring it back.
+  await a.auth.revoke("phone_a", "local-owner"); await a.network.tick(); await b.network.tick(); await d.network.tick();
+  for (const [target, id] of [[a, "phone_a"], [b, "phone_b"], [d, "phone_d"]] as const) expect((await target.store.device(id))?.revoked).toBe(1);
+  expect(devicesStayingWithout((await a.network.view()).membership!.manifest, c.auth.publicKey)).toEqual([]);
+  await expect(mutation(a, { operation: "attest", device: freshEnrollment(b, "again_b").device }, onA)).rejects.toThrow();
+  await expect(mutation(c, { operation: "attest", device: freshEnrollment(a, "again_a").device }, phone)).rejects.toThrow();
+});
+
 it("does not lose a phone's explicit revocation when its host leaves immediately afterwards", async () => {
   const a = await host("a"), c = await host("c"), phone = await device(c, "phone_c"); await create(a); await join(a, c);
   const remote = freshEnrollment(a, "phone_a"); await a.network.enroll((await mutation(c, { operation: "attest", device: remote.device }, phone)).membership);
@@ -976,6 +1003,34 @@ it("requires the trusted local controller to dissolve a singleton network", asyn
   expect((await a.network.view()).sync).toBe("current");
   expect((await mutation(a, { operation: "leave" })).view.sync).toBe("standalone");
   await expect(a.auth.authorize(phone.token)).rejects.toThrow();
+});
+
+it("moves from a singleton network of its own into another one without revoking its phones", async () => {
+  // The other half of the test above: dissolving revokes them, joining does not.
+  const a = await host("a"), b = await host("b"), phone = await device(b, "phone"); await create(a); await create(b);
+  await join(a, b);
+  expect((await b.network.view()).membership!.manifest.authorityKey).toBe(a.auth.publicKey);
+  expect(await b.auth.authorize(phone.token)).toEqual(phone.session);
+  expect((await b.store.device("phone"))?.revoked).toBe(0);
+});
+
+it("refuses to create a network while a join proposal is unanswered, and still finishes that join", async () => {
+  const a = await host("a"), b = await host("b"); await create(a);
+  const { proposal, membership } = await prepareJoin(a, b);
+  await expect(create(b)).rejects.toThrow("network_join_in_progress");
+  await mutation(b, { operation: "join", membership, nonce: proposal.proposal.nonce });
+  expect((await b.network.view()).membership!.manifest.authorityKey).toBe(a.auth.publicKey);
+});
+
+it("creates a network once the proposal was cancelled or has expired, and the old approval no longer works", async () => {
+  const a = await host("a"), b = await host("b"), c = await host("c"); await create(a);
+  const { proposal, membership } = await prepareJoin(a, b);
+  expect((await mutation(b, { operation: "leave" })).view.sync).toBe("standalone");
+  expect((await create(b)).manifest.authorityKey).toBe(b.auth.publicKey);
+  await expect(mutation(b, { operation: "join", membership, nonce: proposal.proposal.nonce })).rejects.toThrow("network_proposal_missing");
+  const late = await prepareJoin(a, c);
+  now = late.proposal.proposal.expiresAt + 1;
+  expect((await create(c)).manifest.authorityKey).toBe(c.auth.publicKey);
 });
 
 it("creates a native controller and its trusted marker in the same pairing approval", async () => {

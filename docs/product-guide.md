@@ -55,9 +55,9 @@ A configured VPS route does not need Tailscale or a separate VPN on the phone. Y
 
 ### Routes and failover
 
-In current `main`, **Connection** is a separate entry immediately above **My network** under **Me** on phones and **Workspace** on desktop. The published App 1.0.83 still has the earlier **Settings → Connection** entry; this navigation change awaits packaging. See [the change and verification record](client/connection-navigation-2026-10-17.md).
+Everything about connections is on one page, **Devices & network**: in Settings on desktop, and directly under **Me** on phones. Open a computer there to see its routes. Tapping the connection state in a chat opens that chat's computer directly.
 
-Under **Connection → Edit routes**, enter an optional direct address and up to eight relay addresses in priority order. No deployment-mode selection is needed. Leaving the direct address blank uses relays alone; adding it back preserves the relay list. The app uses a working direct address first, then relays from top to bottom. When the active route fails, it switches routes and resumes from the same message IDs and sync position. When a higher-priority route has been stable again for a while, it switches back, after current replies, pending sends and uploads have finished.
+Each kind of route (local network, Tailscale, your own server, Cloudflare Tunnel) has its own page with its own addresses; up to eight relay addresses are kept in priority order. Saving one kind keeps the others. A computer reached through relays alone needs no direct address. The app uses a working direct address first, then relays from top to bottom. When the active route fails, it switches routes and resumes from the same message IDs and sync position. When a higher-priority route has been stable again for a while, it switches back, after current replies, pending sends and uploads have finished.
 
 All routes must reach the same Hub identity. A route that answers with a different identity is refused. Backup routes protect against a relay or network path failing. They are **not** a standby Hub: if the host or its network is down, every route is down.
 

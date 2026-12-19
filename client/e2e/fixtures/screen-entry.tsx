@@ -6,6 +6,8 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Workspace } from "../../src/App.js";
 import { HubConnection } from "../../src/connection.js";
+import { NetworkManager } from "../../src/NetworkManager.js";
+import { NetworkPageContext } from "../../src/network-page.js";
 import { ClientCache } from "../../src/storage.js";
 import { applyAppearance } from "../../src/appearance.js";
 import type { ScreenStatus } from "../../../src/client-protocol/remote-screen.js";
@@ -77,7 +79,8 @@ async function main() {
   const chrome = params.has("chrome") || windows;
   if (chrome) { await import("../../src/desktop-window-chrome.css"); installDesktopWindowChrome(); }
   if (chrome) await import("../../src/desktop-shell-modern.css");
-  function Fixture() { const [index,setIndex] = useState(0); const workspace = <Workspace key={index} connection={connections[index]} forget={async()=>{}}/>; return <><button style={{position:"fixed",bottom:0,left:0,zIndex:999}} onClick={()=>setIndex(i=>1-i)}>Switch fixture host</button>{chrome ? <div className="host-workspace">{workspace}</div> : workspace}</>; }
+  function Fixture() { const [index,setIndex] = useState(0); const connection = connections[index]!, host = {id:`gui-${index}`,registrationId:`gui-${index}`,publicKey:connection.identity.hubPublicKey!,name:connection.identity.name,deviceId:connection.identity.deviceId,state:"ready" as const,createdAt:1};
+    const workspace = <NetworkPageContext.Provider value={page => <NetworkManager page={page} entries={[{host,connection} as never]} addHost={()=>{}} onChanged={()=>{}}/>}><Workspace key={index} connection={connection} forget={async()=>{}}/></NetworkPageContext.Provider>; return <><button style={{position:"fixed",bottom:0,left:0,zIndex:999}} onClick={()=>setIndex(i=>1-i)}>Switch fixture host</button>{chrome ? <div className="host-workspace">{workspace}</div> : workspace}</>; }
   Object.assign(window,{screenEntryFixture:{calls,statuses,connections}});
   createRoot(document.getElementById("root")!).render(<Fixture/>);
 }

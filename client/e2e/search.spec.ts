@@ -1,5 +1,5 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { showDisconnectedBots, openMobileSearch, openWorkspacePage } from "./fixtures/mobile.js";
+import { showDisconnectedBots, openMobileSearch } from "./fixtures/mobile.js";
 import { test, expect, type Page } from "@playwright/test";
 import { mobileHome } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
@@ -364,10 +364,10 @@ test("desktop conversation search scopes every page, supports keyboard navigatio
     await openSearch(); await input.fill("其他会话独有内容"); await input.press("Enter");
     await expect(items).toHaveCount(1); await expect(page.locator(".conversation-header")).toContainText("搜索范围：搜索测试主机 · 另一个项目");
     await results.getByRole("button", { name: "关闭搜索", exact: true }).click(); await expect(composer).toBeFocused();
-    await openWorkspacePage(page, "连接状态与线路");
-    await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toBeVisible();
+    await openSettings(page, "connection");
+    const route = page.locator(".computer-route"); await expect(route).toBeVisible();
     await page.keyboard.press("Meta+f");
-    await expect(page.getByRole("dialog", { name: "连接状态与线路", exact: true })).toBeVisible(); await expect(results).toHaveCount(0);
+    await expect(route).toBeVisible(); await expect(results).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally { await context.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
