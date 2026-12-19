@@ -26,7 +26,11 @@ type Calls = { authority: { origin: string; sha256: string }[]; http: { origin: 
 async function open(page: Page, presents: Record<string, string>) {
   await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/native-transport.html");
   await page.waitForFunction(() => !!window.nativeTransportFixture);
-  if (process.env.SHOTS) await page.evaluate(files => Promise.all(files.map(file => import(file))), styles);
+  if (process.env.SHOTS) await page.evaluate(async files => {
+    await Promise.all(files.map(file => import(file)));
+    // As in the App, a component's styles come after the shared ones.
+    for (const style of document.head.querySelectorAll<HTMLElement>("style[data-vite-dev-id]")) if (!files.some(file => style.dataset.viteDevId!.endsWith(file))) document.head.append(style);
+  }, styles);
   await page.evaluate(({ key, presents }) => {
     const fixture = window.nativeTransportFixture, calls: Calls = { authority: [], http: [] }, paths = new Map<string, string>(); let allocated = 0;
     Object.assign(window, { compactCalls: calls });
@@ -50,7 +54,7 @@ async function open(page: Page, presents: Record<string, string>) {
     });
     fixture.renderPairing({ localHostReady: true, save: async identity => { calls.saved = structuredClone(identity.routes); } });
   }, { key, presents });
-  await page.getByRole("button", { name: "连接已有主机", exact: true }).click();
+  await page.getByRole("button", { name: /^连接(已有主机|另一台电脑)$/ }).click();
 }
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { compactCalls: Calls }).compactCalls);
 const routes: Route[] = [{ name: "Direct", url: lan, certificateAuthority: ca }, { name: "Tailscale", url: tailscale, certificateAuthority: ca }];
