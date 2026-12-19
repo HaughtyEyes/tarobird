@@ -80,6 +80,10 @@
 @media (min-width:761px){
   dialog.creation-dialog.new-chat-panel.single-host-creation.first-bot-card[open]{width:min(640px,calc(100vw - 32px))}
   .creation-dialog.single-host-creation.first-bot-card>form{padding-top:4px;padding-bottom:0}
+  /* One row in every language: the longer link wraps instead of the button. */
+  .bot-setup .first-bot-actions{flex-wrap:nowrap}
+  .bot-setup .first-bot-actions>.first-bot-full{flex:0 1 auto;min-width:0;white-space:normal}
+  .bot-setup .first-bot-actions>.new-bot-submit{flex:none}
   /* The only button stays in view when the window is lower than the card. */
   .first-bot-card>form>.new-bot-footer{position:sticky;bottom:0;z-index:1;padding:16px 0 20px;border-top:1px solid var(--border);background:var(--bg)}
 }

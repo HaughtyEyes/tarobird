@@ -37,7 +37,7 @@ for (const width of [1240, 700]) test(`the first local Bot opens its chat from a
     await expect(cardName).toBeFocused();
     await expect(cardName).toHaveValue("");
     // Permissions are never folded away; only these four wait in the full form.
-    await expect(card.getByRole("combobox", { name: "权限与批准", exact: true })).toHaveValue("bypass");
+    await expect(card.getByRole("combobox", { name: "权限与批准", exact: true })).toHaveValue("bypass", { timeout: 20_000 }); // after the model catalog
     await expect(card.getByRole("combobox", { name: "推理强度（effort）", exact: true })).toBeVisible();
     await expect(card.locator(".new-bot-directory, .new-bot-role, .new-bot-engine-settings, .bot-fields > details")).toHaveCount(0);
     await cardName.fill("研究助手");
@@ -61,6 +61,16 @@ for (const width of [1240, 700]) test(`the first local Bot opens its chat from a
         await card.locator("form").evaluate(node => { node.scrollTop = node.scrollHeight; });
         const [permissions, footer] = await Promise.all([card.getByRole("combobox", { name: "权限与批准", exact: true }).boundingBox(), card.locator(".new-bot-footer").boundingBox()]);
         expect(permissions!.y + permissions!.height, `permissions stay reachable at ${height}px`).toBeLessThanOrEqual(footer!.y);
+      }
+      // Longer labels keep the link and the button on one row.
+      for (const locale of ["en", "ja", "zh"]) {
+        await page.setViewportSize({ width: 1120, height: 624 });
+        await page.evaluate(async value => { const module = "/src/i18n.ts"; (await import(module)).setLocale(value); }, locale);
+        const submit = page.locator(".first-bot-card .new-bot-footer .primary");
+        const [link, button] = await Promise.all([page.locator(".first-bot-card .first-bot-full").boundingBox(), submit.boundingBox()]);
+        expect(link!.x + link!.width, `${locale} actions`).toBeLessThanOrEqual(button!.x);
+        await expect(submit).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: info.outputPath(`first-bot-${locale}.png`), animations: "disabled" });
       }
       await page.setViewportSize({ width, height: 816 });
     }
