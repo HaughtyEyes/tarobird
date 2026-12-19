@@ -95,6 +95,6 @@ export function LocalRelaySettings({ connection, dirtyChange, busyChange }: { co
     </>}
     {error && <p role="alert" className="error-text">{error}{!editing && <button type="button" onClick={() => setAttempt(value => value + 1)}>{t("重试")}</button>}</p>}
     {notice && <p role="status" className="settings-feedback">{notice}</p>}
-    <p className="route-entry-help">{t("这里保存已部署的 HTTPS 入口，不安装云端隧道。单独配对或手动改过线路的设备，仍需在各自的「连接」中添加此地址。")}</p>
+    <p className="route-entry-help">{t("这里保存已部署的 HTTPS 入口，不安装云端隧道。单独配对或手动改过线路的设备，仍需在各自的「连接线路」中添加此地址。")}</p>
   </section>;
 }

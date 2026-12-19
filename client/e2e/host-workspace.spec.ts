@@ -1,4 +1,4 @@
-import { backToComputer, routeRow } from "./fixtures/settings.js";
+import { backToComputer, closeSettings, routeRow } from "./fixtures/settings.js";
 import { selectConversation, setListOption } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { showDisconnectedBots } from "./fixtures/mobile.js";
@@ -142,12 +142,9 @@ test("normal App pairs two hosts, isolates same IDs and drafts, retains uploads 
     await page.screenshot({ path: info.outputPath("hosts-phone-navigation.png"), fullPage: true, animations: "disabled" });
     if ((page.viewportSize()?.width ?? 1360) <= 760) await visible(page).locator('.mobile-home').getByRole('button', {name:'我的',exact:true}).click();
     await clickAppAction(page, "设备与网络", visible(page).getByRole("button", { name: "设备与网络", exact: true }).filter({visible:true}));
-    await page.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: "此设备的连接", exact: true }).click();
-    const manager = page.getByRole("dialog", { name: "此设备的连接", exact: true });
-    await manager.locator(".host-manager-row").first().getByRole("button", { name: "从此设备移除", exact: true }).click();
+    await openComputer(page, "Mac mini"); await page.getByRole("button", { name: "从此设备移除", exact: true }).click();
     await page.getByRole("dialog", { name: "从此设备移除「Mac mini」？", exact: true }).getByRole("button", { name: "确认移除", exact: true }).click();
-    await expect(manager.locator(".host-manager-row")).toHaveCount(1); await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
+    await expect(page.locator(".network-page .network-member[data-host-key]")).toHaveCount(1); await closeSettings(page);
     await expect(visible(page)).toHaveAttribute("data-active-host", hostB);
     await selectConversation(page, "同名对话");
     await expect(visible(page).locator(".conversation-header .header-host-source")).toHaveCount(0);

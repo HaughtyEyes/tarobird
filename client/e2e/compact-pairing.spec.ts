@@ -119,9 +119,9 @@ test.describe("updating the address of a host already connected", () => {
         if (cmd === "net_authority") { calls.authority.push({ ...args }); await new Promise(resolve => setTimeout(resolve, shots ? 1500 : 400)); if (/^[a-z_]+$/.test(answer)) throw new Error(answer); return answer; }
         if (cmd === "net_http_open") throw new Error("native_host_unreachable");
       });
-      fixture.renderConnectionPanel(connection);
+      fixture.renderRoutes(connection);
     }, { key, saved, answer, lan, shots: !!process.env.SHOTS });
-    await page.getByRole("button", { name: "扫描二维码更新连接", exact: true }).click();
+    await page.getByRole("button", { name: /^扫码更新地址/ }).click();
     await page.getByLabel("二维码图片", { exact: true }).setInputFiles(await image45());
   }
   const confirm = (page: Page) => page.getByRole("dialog", { name: "更新此主机的连接？", exact: true });

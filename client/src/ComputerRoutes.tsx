@@ -4,15 +4,15 @@ import { cloudflareViewSchema, HOST_CLOUDFLARE_PATH } from "../../src/client-pro
 import type { HubConnection } from "./connection.js";
 import { DeploymentGuide } from "./DeploymentGuide.js";
 import { ExplanationList } from "./ExplanationList.js";
-import { HostRoutesStatus, useHostRoutesView } from "./HostRoutesStatus.js";
+import { addressUnconfirmed, HostRoutesStatus, useHostRoutesView } from "./HostRoutesStatus.js";
 import { HostWakeSettings } from "./HostWakeSettings.js";
 import { hostWakeSupported, loadHostWakeMetadata } from "./host-wake.js";
 import { LocalCloudflareSettings } from "./LocalCloudflareSettings.js";
 import { LocalConnectionSettings } from "./LocalConnectionSettings.js";
 import { LocalRelaySettings } from "./LocalRelaySettings.js";
 import { RepairHostRoute } from "./RepairHostRoute.js";
-import { DirectRouteFields, RelaySetupNote, VpsRouteFields } from "./RouteFields.js";
-import { isPrivateLanHost, routeDiagnosisMessage } from "./route-diagnostics.js";
+import { DirectRouteFields, privateLanRoute, RelaySetupNote, VpsRouteFields } from "./RouteFields.js";
+import { routeDiagnosisMessage } from "./route-diagnostics.js";
 import { savedRouteState, unanchoredPrivateDirect, useRoutesDraft } from "./routes-draft.js";
 import { runtimeHostId } from "./runtime-host-id.js";
 import type { Route } from "./storage.js";
@@ -31,12 +31,11 @@ const ICON = { lan: Wifi, tailscale: Network, server: Server, cloudflare: Cloud,
 
 const useConnectionState = (connection: HubConnection) => useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
 const address = (url: string) => { try { return new URL(url).host; } catch { return url; } };
-const privateLan = (route: Route) => { try { return isPrivateLanHost(new URL(route.url).hostname); } catch { return false; } };
 
 export function computerRouteTitle(kind: ComputerRouteKind, routes: readonly Route[] = []): string {
   switch (kind) {
     // A direct address can also be a public or loopback one.
-    case "lan": { const direct = routes.filter(route => route.name === "Direct"); return direct.length && !direct.some(privateLan) ? t("主机直连") : t("局域网"); }
+    case "lan": { const direct = routes.filter(route => route.name === "Direct"); return direct.length && !direct.some(privateLanRoute) ? t("主机直连") : t("局域网"); }
     case "tailscale": return "Tailscale";
     case "server": return t("自己的服务器");
     case "cloudflare": return t("Cloudflare 隧道");
@@ -71,8 +70,8 @@ function LocalRows({ connection, refresh, disabled, open }: { connection: HubCon
   const listener = (mode: "lan" | "tailscale"): Value | undefined => {
     if (!view) return undefined;
     if (!view.local[mode].enabled) return { text: t("去设置") };
-    if (view.notices.includes("replacement_pending") || mode === "lan" && view.notices.includes("lan_selection_required")) return { text: t("地址需确认"), tone: "warn" };
-    return view.local[mode].listening ? { text: t("已就绪"), tone: "ok" } : { text: t("等待网络连接"), tone: "warn" };
+    if (!view.local[mode].listening) return { text: t("等待网络连接"), tone: "warn" };
+    return addressUnconfirmed(view, mode) ? { text: t("地址需确认"), tone: "warn" } : { text: t("已就绪"), tone: "ok" };
   };
   const servers = state.network?.host.publicKey === connection.identity.hubPublicKey ? state.network!.host.routes.filter(route => route.name === "VPS").length : undefined;
   const value = { lan: listener("lan"), tailscale: listener("tailscale"), server: servers === undefined ? undefined : { text: servers ? t("已设置") : t("去设置") }, cloudflare };
@@ -93,8 +92,9 @@ function SavedRows({ connection, disabled, busyChange, open }: { connection: Hub
 }
 
 /** The connection part of a computer's details. `refresh` changes when a page
- * opened from here closes, so the rows show what was just saved there. */
-export function ComputerRoutes({ connection, refresh, disabled, open, busyChange }: { connection: HubConnection; refresh: number; disabled: boolean; open: (target: ComputerRouteTarget) => void; busyChange: (busy: boolean) => void }) {
+ * opened from here closes, so the rows show what was just saved there. `known`
+ * is the reason the page already gives, which is not repeated here. */
+export function ComputerRoutes({ connection, known, refresh, disabled, open, busyChange }: { connection: HubConnection; known?: string; refresh: number; disabled: boolean; open: (target: ComputerRouteTarget) => void; busyChange: (busy: boolean) => void }) {
   useLocale();
   const state = useConnectionState(connection), online = state.status === "online";
   const local = useDesktopLocalHost(connection.identity.hubPublicKey), hostView = useHostRoutesView(connection, refresh);
@@ -105,7 +105,7 @@ export function ComputerRoutes({ connection, refresh, disabled, open, busyChange
   return <section className="network-detail-section computer-routes" aria-label={local.localHost ? t("其他设备怎么连到这台电脑") : t("连接线路")}>
     {!online && !connection.isReadOnly && <div className="connection-checks" role="region" aria-label={t("连不上时先检查")}>
       <strong>{state.status === "connecting" ? t("正在连接…") : t("连不上时先检查这几项（无需退出网络）：")}</strong>
-      {problem && <p role="status">{problem}</p>}
+      {problem && problem !== known && <p role="status">{problem}</p>}
       {!local.localHost && <ul>
         <li>{t("确认目标电脑已开机，且 TaroBird 主机正在运行。")}</li>
         <li>{t("确认两台设备在同一局域网，或 Tailscale 均已登录并连通；外出使用需有可达的 VPS 中转。")}</li>
@@ -164,7 +164,7 @@ function SavedRoutePage({ connection, kind, dirtyChange, busyChange }: { connect
     {!relay && <div className="network-detail-card computer-route-repair"><RepairHostRoute connection={connection} online={state.status === "online"} busyChange={setRepairBusy} row/></div>}
     <form noValidate className="routes-editor" onSubmit={event => { event.preventDefault(); draft.save(); }}>
       {name === "Direct" || name === "Tailscale"
-        ? <DirectRouteFields routes={draft.direct} change={draft.changeDirect} disabled={draft.busy} only={name}/>
+        ? <DirectRouteFields routes={draft.direct} change={draft.changeDirect} disabled={draft.busy} name={name}/>
         : <VpsRouteFields routes={relays} change={draft.changeRelays} current={state.status === "online" ? state.route?.url : undefined} health={state.routeHealth} disabled={draft.busy} only={name}/>}
       {!relay && states.length > 0 && <ul className="computer-route-states">{states.map(({ route, state: value }) => <li key={route.url}><code>{address(route.url)}</code><small className="route-state" data-tone={value!.tone}>{value!.label}</small></li>)}</ul>}
       {!relay && draft.dirty && unanchoredPrivateDirect(draft.direct.filter(route => route.name === name), connection.identity.routes) && <p className="settings-warning">{t("手动填写的局域网或 Tailscale IP 不会携带主机的私有 TLS 证书，保存后原生 App 会提示「主机证书不受信任」。建议点「取消」，改用上方的「扫码更新地址」，扫描主机「添加设备」中对应网络的二维码。")}</p>}
@@ -182,7 +182,7 @@ export function ComputerRoutePage({ connection, target, dirtyChange, busyChange 
   useLocale();
   useLayoutEffect(() => () => { dirtyChange(false); busyChange(false); }, [dirtyChange, busyChange]);
   const { kind, localHost } = target;
-  if (kind === "wake") return connection.identity.hubPublicKey ? <HostWakeSettings hubPublicKey={connection.identity.hubPublicKey} dirtyChange={dirtyChange} busyChange={busyChange} open/> : null;
+  if (kind === "wake") return connection.identity.hubPublicKey ? <HostWakeSettings hubPublicKey={connection.identity.hubPublicKey} dirtyChange={dirtyChange} busyChange={busyChange}/> : null;
   if (!localHost) return <SavedRoutePage connection={connection} kind={kind} dirtyChange={dirtyChange} busyChange={busyChange}/>;
   if (kind === "server") return <LocalRelaySettings connection={connection} dirtyChange={dirtyChange} busyChange={busyChange}/>;
   if (kind === "cloudflare") return <LocalCloudflareSettings connection={connection} dirtyChange={dirtyChange} busyChange={busyChange}/>;

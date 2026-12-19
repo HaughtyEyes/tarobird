@@ -18,10 +18,7 @@ export function HostWakeSettings({
   hubPublicKey,
   dirtyChange,
   busyChange,
-  open = false,
 }: {
-  /** Shown as a page of its own instead of one closed section. */
-  open?: boolean;
   hubPublicKey: string;
   dirtyChange?: (dirty: boolean) => void;
   busyChange?: (busy: boolean) => void;
@@ -181,100 +178,92 @@ export function HostWakeSettings({
       .finally(() => setTesting(false));
   };
 
-  const body = (
-    <div className="host-wake-body">
-      <p className="settings-note muted">
-        {t("主机离线时点发送，消息会先存在本机，并请求一次唤醒地址；主机上线后自动发出。后台重连和打开 App 不会触发唤醒。")}
-      </p>
-      <p className="settings-note muted">
-        {t("唤醒请求固定使用空正文 POST（仅此设备保存，不经主机同步）；请确保唤醒端点是幂等的。")}
-      </p>
-      <form noValidate className="host-wake-form" onSubmit={handleSave}>
-        <div className="host-wake-field">
-          <label htmlFor={urlId}>{t("唤醒地址（https://…）")}</label>
-          <input
-            id={urlId}
-            type="url"
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder="https://wake.example.com/start"
-            value={url}
-            disabled={!loaded || busy || testing}
-            onChange={(event) => { setUrl(event.target.value); setError(""); setFeedback(undefined); }}
-          />
-        </div>
-        <div className="host-wake-field">
-          <label htmlFor={tokenId}>{t("访问令牌（可选，以 Authorization: Bearer 发送）")}</label>
-          <input
-            id={tokenId}
-            type="password"
-            autoComplete="new-password"
-            placeholder={saved.hasToken && !clearToken ? t("已保存令牌，留空则保持不变") : t("可选")}
-            value={token}
-            disabled={!loaded || busy || testing}
-            onChange={(event) => {
-              setToken(event.target.value);
-              if (event.target.value.trim()) setClearToken(false);
-              setError("");
-              setFeedback(undefined);
-            }}
-          />
-          {saved.hasToken && !token.trim() && (
-            <div className="host-wake-token-note">
-              <span>{clearToken ? t("保存后将移除已存令牌。") : t("已在本机安全存储中保存访问令牌。")}</span>
-              <button
-                type="button"
-                className="text-button"
-                disabled={busy || testing}
-                onClick={() => { setClearToken((value) => !value); setError(""); setFeedback(undefined); }}
-              >
-                {clearToken ? t("保留原令牌") : t("清除令牌")}
-              </button>
-            </div>
-          )}
-        </div>
-        {error && <p role="alert" className="error-text">{error}</p>}
-        {feedback && (
-          <p
-            role={feedback.tone === "error" ? "alert" : "status"}
-            className={feedback.tone === "error" ? "error-text" : "settings-feedback"}
-            data-host-wake-feedback={feedback.tone}
-          >
-            {feedback.text}
-          </p>
-        )}
-        <div className="host-wake-actions">
-          <button type="submit" className="primary" disabled={!loaded || busy || testing || (!dirty && saved.configured)}>
-            {busy ? t("正在保存…") : t("保存")}
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={!canTest}
-            title={dirty ? t("请先保存唤醒设置后再测试。") : undefined}
-            onClick={handleTest}
-          >
-            {testing ? t("正在测试…") : t("测试唤醒")}
-          </button>
-          {(saved.configured || unreadable) && (
-            <button type="button" className="text-danger" disabled={busy || testing} onClick={handleClear}>
-              {t("移除")}
-            </button>
-          )}
-        </div>
-      </form>
-    </div>
-  );
-  if (open) return <section className="host-wake-page" aria-label={t("发送时唤醒主机")} data-host-wake-settings={saved.configured ? "configured" : "empty"}>{body}</section>;
   return (
-    <details className="host-wake-settings" data-host-wake-settings={saved.configured ? "configured" : "empty"}>
-      <summary>
-        <span>{t("发送时唤醒主机")}</span>
-        {saved.configured && <small className="host-wake-badge">{t("已配置")}</small>}
-      </summary>
-      {body}
-    </details>
+    <section className="host-wake-page" aria-label={t("发送时唤醒主机")} data-host-wake-settings={saved.configured ? "configured" : "empty"}>
+      <div className="host-wake-body">
+        <p className="settings-note muted">
+          {t("主机离线时点发送，消息会先存在本机，并请求一次唤醒地址；主机上线后自动发出。后台重连和打开 App 不会触发唤醒。")}
+        </p>
+        <p className="settings-note muted">
+          {t("唤醒请求固定使用空正文 POST（仅此设备保存，不经主机同步）；请确保唤醒端点是幂等的。")}
+        </p>
+        <form noValidate className="host-wake-form" onSubmit={handleSave}>
+          <div className="host-wake-field">
+            <label htmlFor={urlId}>{t("唤醒地址（https://…）")}</label>
+            <input
+              id={urlId}
+              type="url"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="https://wake.example.com/start"
+              value={url}
+              disabled={!loaded || busy || testing}
+              onChange={(event) => { setUrl(event.target.value); setError(""); setFeedback(undefined); }}
+            />
+          </div>
+          <div className="host-wake-field">
+            <label htmlFor={tokenId}>{t("访问令牌（可选，以 Authorization: Bearer 发送）")}</label>
+            <input
+              id={tokenId}
+              type="password"
+              autoComplete="new-password"
+              placeholder={saved.hasToken && !clearToken ? t("已保存令牌，留空则保持不变") : t("可选")}
+              value={token}
+              disabled={!loaded || busy || testing}
+              onChange={(event) => {
+                setToken(event.target.value);
+                if (event.target.value.trim()) setClearToken(false);
+                setError("");
+                setFeedback(undefined);
+              }}
+            />
+            {saved.hasToken && !token.trim() && (
+              <div className="host-wake-token-note">
+                <span>{clearToken ? t("保存后将移除已存令牌。") : t("已在本机安全存储中保存访问令牌。")}</span>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy || testing}
+                  onClick={() => { setClearToken((value) => !value); setError(""); setFeedback(undefined); }}
+                >
+                  {clearToken ? t("保留原令牌") : t("清除令牌")}
+                </button>
+              </div>
+            )}
+          </div>
+          {error && <p role="alert" className="error-text">{error}</p>}
+          {feedback && (
+            <p
+              role={feedback.tone === "error" ? "alert" : "status"}
+              className={feedback.tone === "error" ? "error-text" : "settings-feedback"}
+              data-host-wake-feedback={feedback.tone}
+            >
+              {feedback.text}
+            </p>
+          )}
+          <div className="host-wake-actions">
+            <button type="submit" className="primary" disabled={!loaded || busy || testing || (!dirty && saved.configured)}>
+              {busy ? t("正在保存…") : t("保存")}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={!canTest}
+              title={dirty ? t("请先保存唤醒设置后再测试。") : undefined}
+              onClick={handleTest}
+            >
+              {testing ? t("正在测试…") : t("测试唤醒")}
+            </button>
+            {(saved.configured || unreadable) && (
+              <button type="button" className="text-danger" disabled={busy || testing} onClick={handleClear}>
+                {t("移除")}
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </section>
   );
 }

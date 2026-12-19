@@ -21,7 +21,7 @@ import { ScheduledTasks } from "./ScheduledTasks.js";
 import { ArchivedConversations } from "./ArchivedConversations.js";
 import { useLocale } from "./i18n.js";
 
-export type AdhdToolActions = { manageHosts: OpenNetwork; manageConnections: OpenNetwork; addHost: () => void; createBot: (hostId: string) => void };
+export type AdhdToolActions = { manageHosts: OpenNetwork; addHost: () => void; createBot: (hostId: string) => void };
 type Props = {
   host: AdhdHost; hosts?: readonly AdhdHost[]; connection: HubConnection; preferences: Preferences; updatePreferences: (value: Preferences) => void;
   footerTarget?: HTMLElement | null; rail?: boolean;

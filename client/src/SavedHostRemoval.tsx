@@ -14,7 +14,7 @@ import { clearHostShares } from "./share-inbox.js";
 import { unregisterHostNotifications } from "./unifiedpush.js";
 
 /** Removes one saved host from this device, after saying what is lost. The
- * settings page and 「此设备的连接」 share it; an interrupted removal continues. */
+ * computer's page in settings asks for it; an interrupted removal continues. */
 export function useSavedHostRemoval(registry: HostRegistry, pool: HostConnections) {
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [removal, setRemoval] = useState<{ entry: ConnectedHost; drafts?: number; queued?: number; /** The connection is stopped; only local cleanup is left. */ cleaning?: boolean }>();

@@ -162,11 +162,11 @@ test('safe areas protect pairing, inbox, chat, sheets and previews and update af
     await preview.getByRole('button', {name:'关闭', exact:true}).click();
     await page.getByRole('button', {name:'更多聊天操作', exact:true}).click();
     await page.getByRole('dialog', {name:'聊天操作', exact:true}).getByRole('button', {name:'打开连接设置', exact:true}).click();
-    await within(page.getByRole('button', {name:'关闭连接状态与线路', exact:true}), portrait);
+    await within(page.getByRole('button', {name:'返回', exact:true}), portrait);
     await page.setViewportSize({width:844, height:390}); await insets(page, 32, 44, 21, 44);
-    await within(page.getByRole('button', {name:'关闭连接状态与线路', exact:true}), {top:32, left:44, right:800, bottom:369});
+    await within(page.getByRole('button', {name:'返回', exact:true}), {top:32, left:44, right:800, bottom:369});
     await page.setViewportSize({width:390, height:844}); await insets(page, 59, 0, 34);
-    await page.getByRole('button', {name:'关闭连接状态与线路', exact:true}).click();
+    await page.getByRole('button', {name:'返回', exact:true}).click();
     await page.getByRole('button', {name:'打开会话列表', exact:true}).click();
     await mobileHome(page).getByRole('button', {name:'新建', exact:true}).click();
     await mobileHome(page).getByRole('menuitem', {name:'新建群组', exact:true}).click();

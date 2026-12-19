@@ -13,14 +13,6 @@
 .desktop-host-notes > ul { margin: 0; padding-left: 18px; }
 .desktop-host-notes li + li { margin-top: 4px; }
 .local-connection-settings { min-width: 0; text-align: left; line-height: 1.6; }
-.local-access-lede { margin: 4px 0 20px; color: var(--muted); font-size: 13px; }
-.local-access-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.local-access-choices button { display: flex; align-items: center; gap: 10px; padding: 14px; min-width: 0; min-height: 76px; text-align: left; border: 1px solid var(--border); border-radius: 12px; background: transparent; }
-.local-access-choices button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
-.local-access-choices svg { flex: 0 0 auto; }
-.local-access-choices span { display: grid; gap: 2px; min-width: 0; }
-.local-access-choices strong { font-size: 14px; font-weight: 600; }
-.local-access-choices small { font-size: 12px; color: var(--muted); }
 .local-access-body { margin: 18px 0; }
 .local-access-body > p { margin: 0 0 12px; font-size: 14px; }
 .local-access-body .local-access-restart { font-size: 12px; }
@@ -60,7 +52,6 @@ label.pairing-qr-compat input[type="checkbox"] { width: 16px; height: 16px; min-
 .windows-firewall-command { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .windows-firewall-command code { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; background: var(--surface, transparent); border: 1px solid var(--border); font-size: 11px; overflow-wrap: anywhere; user-select: all; }
 .windows-firewall-command button { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; min-height: 34px; font-size: 12px; }
-@media (max-width: 380px) { .local-access-choices button { padding: 10px; gap: 6px; } }
 .creation-dialog.host-busy-dialog { width: min(420px, calc(100vw - 32px)); }
 .host-busy-dialog > p { margin: 0 0 10px; color: var(--text); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; text-wrap: pretty; }
 .host-busy-dialog > p[role="status"] { display: flex; align-items: flex-start; gap: 9px; }

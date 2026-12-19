@@ -119,7 +119,7 @@ test('phone Bot list settings work before any chat, isolate matching IDs across 
     await page.goto(a.url); await pair(page, a, '主机甲');
     await mobileHome(page).getByRole('button', { name: '我的', exact: true }).click();
     await mobileHome(page).getByRole('button', { name: '设备与网络', exact: true }).click();
-    await page.getByRole('dialog', { name: '设备与网络', exact: true }).getByRole('button', { name: /^此设备连接另一台主机/ }).click();
+    await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
     await pair(page, b, '主机乙');
     await mobileHome(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: 'Bot', exact: true }).click();
     await page.setViewportSize({ width: 320, height: 568 });

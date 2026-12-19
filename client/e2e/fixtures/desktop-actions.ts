@@ -47,15 +47,13 @@ export async function clickAppAction(page: Page, name: string, target?: Locator)
   }
   if ((page.viewportSize()?.width ?? 1360) > 760) {
     const plugins = name === '插件市场' || name === 'Plugins';
-    if (plugins || ['连接状态与线路', 'Connection status & routes', '设备与网络', '连接另一台主机', '屏幕控制设置'].includes(name)) {
+    if (plugins || ['设备与网络', '连接另一台主机', '屏幕控制设置'].includes(name)) {
       const settings = page.locator('.settings-navigation').filter({ visible: true });
       if (!await settings.count()) await page.locator('.sidebar-footer [data-settings-entry="settings"]').filter({ visible: true }).click();
       await settings.locator(plugins ? '[data-section="plugins"]' : '[data-section="network"]').click();
       if (plugins || name === '设备与网络') return;
       if (name === '连接另一台主机') { await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click(); return; }
       await openComputer(page);
-      // The computer's own page lists its routes.
-      if (name === '连接状态与线路' || name === 'Connection status & routes') return;
       await page.locator('.network-detail .network-option').filter({ has: page.getByText(name, { exact: true }) }).click();
       return;
     }

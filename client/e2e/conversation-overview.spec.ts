@@ -252,12 +252,12 @@ test("phone portrait Overview groups multi-host chats with same-ID isolation, li
     await a.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
     await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
 
-    // Pair Host B via Me -> 设备与网络 -> 此设备连接另一台主机.
+    // Pair Host B via Me -> 设备与网络 -> 连接另一台电脑.
     const home = () => page.locator(".host-workspace:not([hidden]) .mobile-home");
     await expect(home()).toBeVisible();
     await home().getByRole("button", { name: "我的", exact: true }).click();
     await home().getByRole("button", { name: "设备与网络", exact: true }).click();
-    await page.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: /^此设备连接另一台主机/ }).click();
+    await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
     await page.getByLabel("主机名称", { exact: true }).fill("示例主机乙");
     await page.getByLabel("Hub 地址", { exact: true }).fill(b.url);
     await preparePairing(page, b);

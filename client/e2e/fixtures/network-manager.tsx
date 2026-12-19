@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { NetworkManager } from "../../src/NetworkManager.js";
+import { NetworkPageDialog } from "../../src/network-page.js";
+import { useLocale } from "../../src/i18n.js";
 import { runtimeHostId } from "../../src/host-registry.js";
 import { HubHttpError } from "../../src/http-error.js";
 import { reviewedNetworkHash } from "../../src/network-join.js";
@@ -347,16 +349,17 @@ const entries = connections.map((connection, index) => ({ host: { id: runtimeHos
   },
 };
 function Fixture() {
-  const [open, setOpen] = useState(true), [connectionsOpen, setConnectionsOpen] = useState(false);
+  useLocale();
+  const [open, setOpen] = useState(true);
   const [localHostKey, setLocalHostKey] = useState("");
   const [hosts, setHosts] = useState(entries), [destination, setDestination] = useState("");
   const [deviceApproval, setDeviceApproval] = useState(false);
-  const [target, setTarget] = useState<{ key?: string; details?: boolean; mount: number }>({ mount: 0 });
+  const [target, setTarget] = useState<{ key?: string; details?: boolean; mount: number }>({ mount: 0 }), [removed, setRemoved] = useState("");
   Object.assign((window as any).networkFixture, {
     localController: (enabled: boolean) => setLocalHostKey(enabled ? keys[0]! : ""), noHosts: () => setHosts([]), deviceApproval: setDeviceApproval,
     openFor: (index: number, details = false) => { setTarget(old => ({ key: keys[index], details, mount: old.mount + 1 })); setOpen(true); },
   });
   const [initialJoin, setInitialJoin] = useState<{hostId:string;networkHostId:string}>();
-  return <><button onClick={() => setOpen(true)}>打开网络</button><button onClick={() => { setInitialJoin({hostId:entries[1]!.host.id,networkHostId:entries[0]!.host.id}); setOpen(true); }}>继续配对后加入</button>{connectionsOpen && <p>连接设置入口</p>}{destination && <p>{destination}</p>}{open && <NetworkManager key={target.mount} initialHostKey={target.key} initialHostDetails={target.details} joined={async () => { if (failParentRefresh) throw new Error("模拟父级目录刷新失败"); }} initialJoin={initialJoin} entries={hosts} localHostKey={localHostKey} close={() => setOpen(false)} addHost={() => { setOpen(false); setDestination("配对入口"); }} confirmDevice={deviceApproval ? (hostKey, mode) => setDestination(`确认新设备入口：${keys.indexOf(hostKey)}:${mode}`) : undefined} manageConnections={() => { setOpen(false); setConnectionsOpen(true); }}/>}</>;
+  return <><button onClick={() => setOpen(true)}>打开网络</button><button onClick={() => { setInitialJoin({hostId:entries[1]!.host.id,networkHostId:entries[0]!.host.id}); setOpen(true); }}>继续配对后加入</button>{removed && <p>{removed}</p>}{destination && <p>{destination}</p>}{open && <NetworkPageDialog key={target.mount} computer={target.details ? target.key : undefined} close={() => setOpen(false)} page={page => <NetworkManager page={{ ...page, hostKey: target.key }} savedHosts={{ busy: false, error: "", remove: entry => setRemoved(`移除连接：${entry.host.name}`), history: () => undefined }} joined={async () => { if (failParentRefresh) throw new Error("模拟父级目录刷新失败"); }} initialJoin={initialJoin} entries={hosts} localHostKey={localHostKey} addHost={() => { setOpen(false); setDestination("配对入口"); }} confirmDevice={deviceApproval ? (hostKey, mode) => setDestination(`确认新设备入口：${keys.indexOf(hostKey)}:${mode}`) : undefined}/>}/>}</>;
 }
 createRoot(document.getElementById("root")!).render(<Fixture/>);

@@ -6,8 +6,10 @@ import type { Block } from '../../src/client-protocol/index.js';
 import { ConversationFolders } from '../../src/hub/conversation-folders.js';
 import { HOST_PROFILE_KEY } from '../../src/hub/host-profile.js';
 import { HubServer } from '../../src/hub/server.js';
+import { openComputer } from './fixtures/desktop-actions.js';
 import { mobileViewTrigger, openMobileSearch, selectMobileView } from './fixtures/mobile.js';
 import { preparePairing } from './fixtures/pairing-invite.js';
+import { closeSettings } from './fixtures/settings.js';
 
 test.use({ serviceWorkers: 'block', hasTouch: true });
 
@@ -47,7 +49,7 @@ async function pairHost(page: Page, hub: HubServer, name: string, add = false, r
   if (add) {
     await home(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '我的', exact: true }).click();
     await home(page).getByRole('button', { name: '设备与网络', exact: true }).click();
-    await page.getByRole('dialog', { name: '设备与网络', exact: true }).getByRole('button', { name: /^此设备连接另一台主机/ }).click();
+    await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
   } else {
     await page.goto(hub.url);
   }
@@ -318,14 +320,9 @@ test('phone header Host filter scopes Messages list, filters, swipe, search, ove
     await selectHostFilter(page, 'Fixture Alpha');
     await home(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '我的', exact: true }).click();
     await home(page).getByRole('button', { name: '设备与网络', exact: true }).click();
-    const network = page.getByRole('dialog', { name: '设备与网络', exact: true });
-    await network.getByRole('button', { name: '此设备的连接', exact: true }).click();
-    const manager = page.getByRole('dialog', { name: '此设备的连接', exact: true });
-    await manager.locator('.host-manager-row').filter({ hasText: 'Fixture Alpha' }).getByRole('button', { name: '从此设备移除', exact: true }).click();
+    await openComputer(page, 'Fixture Alpha'); await page.getByRole('button', { name: '从此设备移除', exact: true }).click();
     await page.getByRole('dialog', { name: '从此设备移除「Fixture Alpha」？', exact: true }).getByRole('button', { name: '确认移除', exact: true }).click();
-    await expect(manager.locator('.host-manager-row')).toHaveCount(1);
-    await manager.getByRole('button', { name: '关闭连接管理', exact: true }).click();
-    await network.getByRole('button', { name: '关闭设备与网络', exact: true }).click();
+    await expect(page.locator('.network-page .network-member[data-host-key]')).toHaveCount(1); await closeSettings(page);
     await home(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: /^消息/ }).click();
     await expect(mobileViewTrigger(page)).toHaveAccessibleName('会话');
     await expect(hostTrigger(page)).toHaveCount(0);

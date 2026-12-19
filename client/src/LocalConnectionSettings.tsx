@@ -1,6 +1,6 @@
 import { writeClipboardText } from "./clipboard-write.js";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Check, CheckCircle2, Copy, Globe, LoaderCircle, Wifi } from "lucide-react";
+import { Check, CheckCircle2, Copy, LoaderCircle } from "lucide-react";
 import { HOST_ROUTES_PATH, hostRoutesViewSchema, type HostRoutesView } from "../../src/client-protocol/host-routes.js";
 import { isDirectRoute, type Route } from "../../src/client-protocol/routes.js";
 import type { HubConnection } from "./connection.js";
@@ -13,8 +13,9 @@ import { describeNetworkCandidate } from "./network-address-label.js";
 import { t, useLocale } from "./i18n.js";
 import "./desktop-host.css";
 
-/** Configure this host's listeners, independently of enrolling a new device. */
-export function LocalConnectionSettings({ connection, busyChange, method }: { connection: HubConnection; busyChange: (busy: boolean) => void; /** One way only, when the page around it is about that one. */ method?: "network" | "tailscale" }) {
+/** One way to reach this host (its local network, or Tailscale), independently
+ * of enrolling a new device. */
+export function LocalConnectionSettings({ connection, busyChange, method }: { connection: HubConnection; busyChange: (busy: boolean) => void; method: "network" | "tailscale" }) {
   useLocale();
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
   const hubKey = connection.identity.hubPublicKey!;
@@ -65,11 +66,6 @@ export function LocalConnectionSettings({ connection, busyChange, method }: { co
     try { await writeClipboardText(url); setCopy({ key: hubKey, url }); }
     catch { setCopy({ key: hubKey, url, failed: true }); }
   };
-  const status = (value: "lan" | "tailscale") => !allowed ? t("暂时无法读取")
-    : busy ? t("正在更新…") : failed ? t("状态读取失败")
-    : !view ? canRead ? t("正在读取…") : t("状态不可用")
-    : value === "lan" && view.notices.includes("lan_selection_required") ? t("待选择连接地址")
-    : !view.local[value].enabled ? t("未开启") : view.local[value].listening ? t("本机已就绪") : t("等待网络连接");
   const refresh = () => { setSwitchNotice(""); setSwitchError(""); setAttempt(value => value + 1); };
   const switchSharedDirect = async (target: Route) => {
     if (busy || !allowed || !state.networkAvailable || !state.hostSharedDirectAvailable) return;
@@ -173,12 +169,6 @@ export function LocalConnectionSettings({ connection, busyChange, method }: { co
     }
   };
   return <section className="local-connection-settings">
-    {!method && <p className="local-access-lede">{t("已配对设备会通过已保存的可用线路自动重连，无需再次配对。")}</p>}
-    {!method && <div className="local-access-choices" role="group" aria-label={t("本机连接方式")}>
-      {(["network", "tailscale"] as const).map(method => <button type="button" key={method} aria-pressed={access.method === method} disabled={busy || !allowed} onClick={() => { setSwitchNotice(""); setSwitchError(""); access.chooseMethod(method); }}>
-        {method === "network" ? <Wifi size={20}/> : <Globe size={20}/>}<span><strong>{method === "network" ? t("局域网") : "Tailscale"}</strong><small>{status(method === "network" ? "lan" : "tailscale")}</small></span>
-      </button>)}
-    </div>}
     <div className="local-access-body">
       <p>{access.method === "tailscale" ? t("外出也能连接。各设备需连接同一个 Tailscale 网络，并允许相互访问。") : t("适合同一 Wi-Fi 或有线局域网内的设备。")}</p>
       {listening && !needsSelection && <p className="local-access-ready"><CheckCircle2 size={16}/>{t("本机入口已就绪")}</p>}
@@ -195,7 +185,7 @@ export function LocalConnectionSettings({ connection, busyChange, method }: { co
           </button>
         </div>)}
         {!addresses.length && <p className="muted">{t("当前没有此方式的连接地址。")}</p>}
-        {addresses.length > 0 && <p className="muted">{mode === "tailscale" ? t("手机或平板请勿仅复制此地址手动填入「编辑线路」：私有 IP 地址不携带主机 TLS 证书。支持线路同步的主机上仅所有者设备可通过局域网自动同步；普通成员设备或旧主机请在「添加设备」切换到「Tailscale」生成二维码供手机扫描更新。") : t("手机或平板请勿仅复制此地址手动填入「编辑线路」：私有 IP 地址不携带主机 TLS 证书。请在「添加设备」生成二维码供手机扫描更新。")}</p>}
+        {addresses.length > 0 && <p className="muted">{mode === "tailscale" ? t("手机或平板请勿仅复制此地址手动填入「连接线路」：私有 IP 地址不携带主机 TLS 证书。支持线路同步的主机上仅所有者设备可通过局域网自动同步；普通成员设备或旧主机请在「添加设备」切换到「Tailscale」生成二维码供手机扫描更新。") : t("手机或平板请勿仅复制此地址手动填入「连接线路」：私有 IP 地址不携带主机 TLS 证书。请在「添加设备」生成二维码供手机扫描更新。")}</p>}
         {copy?.key === hubKey && copy.failed && addresses.some(({ route }) => route.url === copy.url) && <p role="alert">{t("复制失败，请选择地址手动复制。")}</p>}
       </div>}
       {otherSharedDirect && listening && !needsSelection && !replacementPending && managedTarget && <div className="local-access-shared">
@@ -235,7 +225,7 @@ export function LocalConnectionSettings({ connection, busyChange, method }: { co
     <HostBusyDialog access={access}/>
     <details className="settings-help local-access-help"><summary>{t("连接说明与排查")}</summary>
       <p>{t("开启后，保持在线的已配对管理设备会自动同步新地址。首次加入 TaroBird 的设备仍需在「添加设备」中扫码并确认。")}</p>
-      <p>{t("若旧线路已全部失效，或此设备没有管理权限，可在「连接状态与线路」中扫描二维码更新地址，保留原来的配对关系。")}</p>
+      <p>{t("若旧线路已全部失效，或此设备没有管理权限，可在「连接线路」中扫描二维码更新地址，保留原来的配对关系。")}</p>
       <p>{t("「本机已就绪」只表示这台主机的入口正常；其他设备仍需联网，Tailscale 也需保持连接。")}</p>
       <p>{t("首次开启或更新地址可能短暂重启主机；若有 Bot 正在工作，会先让你选择。")}</p>
       {allowed && view && !selectionNeedsUpdate && !busy && <button type="button" onClick={() => void access.prepare()}>{t("重新准备线路")}</button>}

@@ -87,7 +87,7 @@ export function ConversationDetails({ connection, conversation, group, groupMemb
         <button className="details-link" data-details-destination="files" onClick={() => navigate("files")}><FolderOpen size={20}/><span><strong>{t("完整工作区")}</strong><small>{t("查看主机上的工作区文件")}</small></span><ChevronRight size={16}/></button>
         <button className="details-link" data-details-destination="capabilities" onClick={() => navigate("capabilities")}><Plug size={20}/><span><strong>Skills &amp; MCP</strong><small>{t("查看主机上的能力配置")}</small></span><ChevronRight size={16}/></button>
         <button className="details-link" data-details-destination="operations" onClick={() => navigate("operations")}><Activity size={20}/><span><strong>{phone ? t("Bot 运行状态") : t("运行状态")}</strong><small>{t("任务、用量与运行记录")}</small></span><ChevronRight size={16}/></button>
-        <button className="details-link" data-details-destination="connection" onClick={() => navigate("connection")}><Wifi size={20}/><span><strong>{t("连接设置")}</strong><small>{hostName}</small></span><ChevronRight size={16}/></button>
+        <button className="details-link" data-details-destination="connection" onClick={() => navigate("connection")}><Wifi size={20}/><span><strong>{t("连接线路")}</strong><small>{hostName}</small></span><ChevronRight size={16}/></button>
       </div>
     </section>
     {groupSettings && group && <GroupSettings connection={connection} group={group} room={conversation} bots={bots} membersFirst={groupSettings === "members"} returnFocus={groupSettings === "members" ? membersTrigger : groupTrigger} close={() => setGroupSettings(undefined)}/>}

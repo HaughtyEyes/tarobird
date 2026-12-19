@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { NetworkManager } from "../../src/NetworkManager.js";
+import { NetworkPageDialog } from "../../src/network-page.js";
 import { runtimeHostId } from "../../src/host-registry.js";
 import type { ConnectedHost } from "../../src/host-connections.js";
 import type { NetworkView, SignedNetworkManifest } from "../../../src/client-protocol/private-network.js";
@@ -35,6 +36,6 @@ function Fixture() {
     starts.push(Date.now()); setControl({ busy: true, error: "" });
     void new Promise<void>(resolve => { release = resolve; }).then(() => setControl({ busy: false, error: "未启动：主机数据来自更新版本的 TaroBird。请先更新 App，再启动本机主机。数据未改动。" }));
   };
-  return <NetworkManager entries={entries} localHostKey={localKey} localHostStart={{ ...control, start }} close={() => {}} addHost={() => {}} manageConnections={() => {}}/>;
+  return <NetworkPageDialog close={() => {}} page={page => <NetworkManager page={page} entries={entries} localHostKey={localKey} localHostStart={{ ...control, start }} addHost={() => {}}/>}/>;
 }
 createRoot(document.getElementById("root")!).render(<Fixture/>);

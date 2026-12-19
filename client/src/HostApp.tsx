@@ -13,7 +13,7 @@ import { LocalHostStartButton, LocalHostStartError, type LocalHostStartControl }
 import { QUIT_HOST_STATUS_EVENT, inspectLocalHost, localHostStopFailureMessage, stopLocalHost, localHostUnused, takeLaunchHostStart, workingBotCount, type LocalHostStopControl } from "./local-host-run.js";
 import { coalescedReader } from "./coalesced-reader.js";
 import { shareDirectory } from "./share-directory.js";
-import type { OpenNetwork, NetworkNavigationGuard } from "./network-navigation.js";
+import type { OpenNetwork } from "./network-navigation.js";
 import { FolderListOptions } from "./ConversationFolders.js";
 import type { AgentBusNavigation } from "./AgentBusList.js";
 import { TeamworkList, useTeamworkSidebarLists, type TeamworkListSource } from "./teamwork/TeamworkList.js";
@@ -26,7 +26,6 @@ const WideMobileTeamworkList = lazy(() => import("./teamwork/MobileTeamworkList.
 const TeamworkWorkspace = lazy(() => import("./teamwork/TeamworkWorkspace.js").then(m => ({ default: m.TeamworkWorkspace })));
 import type { AdhdSidebarOptions } from "./AdhdBoard.js";
 import { adhdBoardSupported, adhdSupported, type AdhdPaneRef } from "./adhd-board-state.js";
-import { timeoutSignal } from "./abort-signals.js";
 import { DisconnectedBotsSwitch, HostGroupingSwitch, SidebarLayoutSwitch, SidebarOverviewContext, emptyInboxFilterMessage } from "./SidebarLayoutSwitch.js";
 import { OverviewBoard, OverviewSidebar, OverviewSummary, type OverviewHost } from "./ConversationOverview.js";
 import { Sidebar } from "./Sidebar.js";
@@ -43,11 +42,11 @@ import { maintainSystemPush } from "./system-push.js";
 import { maintainUnifiedPush, migrateLegacyUnifiedPush } from "./unifiedpush.js";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type ReactNode, type RefObject } from "react";
 import { addGlobalListener } from "./global-event-hub.js";
-import { LoaderCircle, Monitor, Plus } from "lucide-react";
+import { LoaderCircle, Monitor } from "lucide-react";
 import { HostRegistry, type RuntimeHost } from "./host-registry.js";
 import { browserPeerRouteUnavailable, HostConnections, networkHostBlocked, type ConnectedHost } from "./host-connections.js";
 import { connectionErrorMessage } from "./connection-verification.js";
-import { beforePairRefusalMessage, existingHostPairingStatus, savedHostIssue, type ExistingHostStatus } from "./saved-host-status.js";
+import { beforePairRefusalMessage, existingHostPairingStatus, type ExistingHostStatus } from "./saved-host-status.js";
 import { browserPeerRouteLabel } from "./browser-peer-routes.js";
 import { useCrossHostFolderOrderSync } from "./use-cross-host-folder-order.js";
 import { prepareLocalController, recoverLocalController, startLocalHost, watchLocalHostRecovery, type LocalControllerIssue } from "./local-controller.js";
@@ -70,7 +69,7 @@ import { BrandMark } from "./BrandScenes.js";
 import { AddDeviceContext, addDeviceTarget, type AddDevice } from "./add-device-context.js";
 import { DeviceApprovedNotice, type ApprovedDevice } from "./DeviceApprovedNotice.js";
 import { useSavedHostRemoval } from "./SavedHostRemoval.js";
-import { NetworkPageContext, type NetworkPage } from "./network-page.js";
+import { NetworkPageContext, NetworkPageDialog, type NetworkPage } from "./network-page.js";
 import { CreationDialog } from "./CreationDialog.js";
 import { PageLoadBoundary } from "./PageLoadBoundary.js";
 import { RuntimeHostContext } from "./RuntimeHost.js";
@@ -82,14 +81,11 @@ import { pairingInviteError } from "./pairing-invite-errors.js";
 import { useBackAction } from "./back-navigation.js";
 import { installPushActions } from "./notifications.js";
 import { ListenerScope } from "./listener-scope.js";
-import { pairingState, pairingStateLabel } from "./pairing-state.js";
 import { setLocale, t, useLocale } from "./i18n.js";
 import "./hosts.css";
 import type { MobileHost, MobileScrollPositions, MobileTab } from "./MobileHome.js";
 import { createMobileInboxStore, type MobileInboxStore } from "./mobile-inbox-store.js";
 import { HostPlatformIcon } from "./HostSourceBadge.js";
-import { hostNameSchema, hostProfileSchema } from "../../src/client-protocol/host-profile.js";
-import { HubHttpError } from "./http-error.js";
 import { inspectBrowserPairingHash, stripBrowserPairingHash, type ConnectPayload } from "./web-browser.js";
 
 // Mount as soon as the code is available. Suspending the entire board on
@@ -113,8 +109,8 @@ function AdhdBoard(props: ComponentProps<BoardComponent>) {
   return Board ? <Board {...props}/> : <div className="loading-screen">{t("正在读取面板…")}</div>;
 }
 
-const ConnectionPanel = lazy(() => import("./ConnectionPanel.js").then(module => ({ default: module.ConnectionPanel })));
-const NetworkManager = lazy(() => import("./NetworkManager.js").then(module => ({ default: module.NetworkManager })));
+const loadNetworkManager = () => import("./NetworkManager.js");
+const NetworkManager = lazy(() => loadNetworkManager().then(module => ({ default: module.NetworkManager })));
 const PreferencesPanel = lazy(() => import("./PreferencesPanel.js").then(module => ({ default: module.PreferencesPanel })));
 const CombinedSidebar = lazy(() => import("./CombinedSidebar.js").then(module => ({ default: module.CombinedSidebar })));
 const RecentSidebar = lazy(() => import("./RecentSidebar.js").then(module => ({ default: module.RecentSidebar })));
@@ -169,7 +165,7 @@ export type ManagedWorkspace = {
   mobileSelect: (id: string, value: Omit<HostCommand, "serial">) => void;
   activeConversation?: { hostId: string; conversationId: string };
   conversationsArchived: (hostId: string, ids: string[]) => void;
-  manageHosts: OpenNetwork; manageConnections: OpenNetwork; addHost: () => void;
+  manageHosts: OpenNetwork; addHost: () => void;
   /** More than one paired host: host scope is shown in the sidebar and header. */
   multiHost: boolean;
   /** Owner-picked mockup 29 A: the footer menu lists the paired hosts so one click switches to another. */
@@ -223,7 +219,8 @@ export type PairingProps = {
   firstUse?: boolean;
   changeLocale?: (locale: Preferences["locale"]) => void;
   manage?: () => void;
-  manageConnections?: () => void;
+  /** Opens the saved connection of a host this App already knows. */
+  manageHost?: (publicKey: string) => void;
   existingHostStatus?: (publicKey: string) => ExistingHostStatus | undefined;
   /** A host this App already uses, so its code needs no second pairing. */
   existingHost?: (publicKey: string) => { name: string; open: () => void } | undefined;
@@ -423,15 +420,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const mobileScrollPositions = useRef<MobileScrollPositions>({ messages: 0, bots: 0, teamwork: 0, me: 0, overview: 0, recent: 0, byBot: 0 });
   const [localHostKey, setLocalHostKey] = useState("");
   pool.localHostKey = localHostKey;
-  const [connections, setConnections] = useState(false);
   const [workbenchFileRequest, setWorkbenchFileRequest] = useState<WorkbenchFileRequest>();
-  const [boardConnectionSettings, setBoardConnectionSettings] = useState("");
-  const connectionNavigationGuard = useRef<NetworkNavigationGuard | undefined>(undefined);
-  const openConnections: OpenNetwork = beforeLeave => { connectionNavigationGuard.current = beforeLeave; setConnections(true); };
-  const leaveConnectionPage = (navigate: () => void) => {
-    const guard = connectionNavigationGuard.current; connectionNavigationGuard.current = undefined; setConnections(false);
-    if (guard) guard(navigate); else navigate();
-  };
   const [joinIntent, setJoinIntent] = useState<DesktopJoinIntent | undefined>(readDesktopJoinIntent);
   const rememberJoin = (intent?: DesktopJoinIntent) => { writeDesktopJoinIntent(intent); setJoinIntent(intent); };
   const [initialJoin, setInitialJoin] = useState<{hostId:string;networkHostId:string}>();
@@ -443,20 +432,16 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const consumeBrowserImport = useCallback((serial: number) => {
     setDeliveredBrowserImport((old) => old?.serial === serial ? undefined : old);
   }, []);
-  const networkNavigationGuard = useRef<NetworkNavigationGuard | undefined>(undefined);
-  const [networkInitialHostKey, setNetworkInitialHostKey] = useState<string>();
-  const [networkInitialHostDetails, setNetworkInitialHostDetails] = useState(false);
+  // 「设备与网络」 opened from outside a host's own settings. Settings always belong
+  // to one host: it stays the same one until the page closes or that host is gone.
+  const [networkComputer, setNetworkComputer] = useState<string>(), networkSettings = useRef<string>(undefined);
   const [networkDeviceHostKey, setNetworkDeviceHostKey] = useState<string>();
   const [networkDeviceMode, setNetworkDeviceMode] = useState<"invite" | "approve" | "manage">("invite");
   const [networkDeviceRevoke, setNetworkDeviceRevoke] = useState<string>();
   const [approvedDevice, setApprovedDevice] = useState<ApprovedDevice>(), dismissApproved = useCallback(() => setApprovedDevice(undefined), []);
-  const openNetwork: OpenNetwork = (beforeLeave, hostKey, options) => { setNetworkInitialHostDetails(!!options?.details); networkNavigationGuard.current = beforeLeave; setNetworkInitialHostKey(hostKey ?? state.hosts.find(entry => entry.host.id === activeId)?.host.publicKey); setManaging(true); };
+  const openNetwork: OpenNetwork = computer => { setNetworkComputer(computer); setManaging(true); };
+  const closeNetwork = () => { setManaging(false); setNetworkComputer(undefined); setInitialJoin(undefined); networkSettings.current = undefined; };
   const savedRemoval = useSavedHostRemoval(registry, pool);
-  const leaveNetworkPage = (navigate: () => void) => {
-    const guard = networkNavigationGuard.current; networkNavigationGuard.current = undefined;
-    setManaging(false); setInitialJoin(undefined); setNetworkInitialHostKey(undefined); setNetworkInitialHostDetails(false);
-    if (guard) guard(navigate); else navigate();
-  };
   // The pairing page follows the request it last created; another host's
   // unanswered request stays saved and is offered again afterwards.
   const [pairingFocus, setPairingFocus] = useState<string>();
@@ -673,7 +658,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       const saved = await registry.selectedHost(); if (alive && (pending || saved)) selectHost(pending?.id ?? saved!);
       if (!alive) return;
       const migrationRepair = await registry.migrationRepairHosts();
-      if (migrationRepair.length && alive) setError(t("部分桌面配对凭据无法迁移，请在连接设置中重新配对。历史和草稿已保留。"));
+      if (migrationRepair.length && alive) setError(t("部分桌面配对凭据无法迁移，请在「设备与网络」中重新配对。历史和草稿已保留。"));
       // Repair is host-scoped. Native bootstrap must still identify and prove
       // a healthy local controller before any connection starts. Registry.open
       // fences a damaged local record without blocking independently paired hosts.
@@ -821,7 +806,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     if (!payload) return;
     leaveTeamworkForNavigation(() => {
       const matchingPending = entriesRef.current.find(entry => entry.host.publicKey === payload.hubPublicKey && entry.connection?.identity.pendingPairing);
-      setAdhd(false); setManaging(false); setConnections(false);
+      setAdhd(false); closeNetwork();
       if (matchingPending?.connection) {
         setPairingFocus(matchingPending.connection.identity.deviceId);
         selectHost(matchingPending.host.id);
@@ -837,6 +822,10 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     const unblocked = state.hosts.filter((entry) => !networkHostBlocked(entry, localHostKey));
     if (filter && (unblocked.length <= 1 || !unblocked.some((entry) => entry.host.id === filter))) setFilter("");
   }, [state.hosts, activeId, filter, loading, selectHost, historyHostId, localHostKey]);
+  // A browser gets its pages from the computer it is connected to. This one is
+  // needed most when that computer stops answering, so it is fetched before.
+  const anyOnline = state.hosts.some(entry => entry.connection?.state.status === "online");
+  useEffect(() => { if (anyOnline) void loadNetworkManager().catch(() => undefined); }, [anyOnline]);
   const hiddenPairCompletions = useRef(new Set<string>());
   useEffect(() => {
     // Approval can arrive while the user is in a different workspace. Finish
@@ -930,7 +919,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       }
       const entry = candidates[0]!;
       if (!entry.connection) {
-        if (entry.error) { setError(t("目标主机尚未连接，请在主机管理中重试。")); rejectNativeLink(); }
+        if (entry.error) { setError(t("目标主机尚未连接，请在「设备与网络」中重试。")); rejectNativeLink(); }
         return;
       }
       const { conversationId, messageId } = target;
@@ -938,7 +927,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         if (!trayTargetCurrent()) return;
         if (!entriesRef.current.some(current => current.host.registrationId === entry.host.registrationId
           && current.connection === entry.connection && !networkHostBlocked(current, pool.localHostKey))) {
-          setError(t("目标主机尚未连接，请在主机管理中重试。"));
+          setError(t("目标主机尚未连接，请在「设备与网络」中重试。"));
           return;
         }
         if (conversationId === RELAY_CERT_ALERT_CONVERSATION_ID) {
@@ -1002,7 +991,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   }, [loading, pool, selectHost, leaveTeamworkForNavigation, widenFilterForConversation, mobileInboxStore, windowsTray, nativeTeamworkDevice]);
   useEffect(() => {
     const previous = previousPairingRegistration.current;
-    if (previous && !state.hosts.some((entry) => entry.host.registrationId === previous)) { setPairing(false); setManaging(false); setConnections(false); setInitialJoin(undefined); setPairingEpoch((value) => value + 1); }
+    if (previous && !state.hosts.some((entry) => entry.host.registrationId === previous)) { setPairing(false); closeNetwork(); setPairingEpoch((value) => value + 1); }
     previousPairingRegistration.current = pairingRegistration ?? (state.hosts.some((entry) => entry.host.registrationId === previous && entry.host.state === "removing") ? previous : undefined);
   }, [pairingRegistration, state.hosts]);
   const navigationAvailability = state.hosts.map(({ host, connection }) =>
@@ -1118,7 +1107,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     if (!valid()) throw new Error("workbench_scope_unavailable");
     if (!conversation || conversation.archived) throw new Error("workbench_library_conversation_unavailable");
     leaveTeamworkForNavigation(() => {
-      if (!valid()) { setError(t("目标主机尚未连接，请在主机管理中重试。")); return; }
+      if (!valid()) { setError(t("目标主机尚未连接，请在「设备与网络」中重试。")); return; }
       const serial = ++sequence.current;
       setWorkbenchFileRequest({ serial, host: target, file });
       if (adhdRef.current) setBoardNavigation({ hostId: target.id, conversationId: file.conversationId, serial });
@@ -1217,7 +1206,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     const combinedFolders = !preferences.sidebarGroupByHost && entries.length > 1;
     const bulkScope = (children: ReactNode) => <ConversationBulkProvider hosts={bulkHosts} showGroupHint={layout !== "conversations"} visible={board ? board.visible : !pairingVisible && currentId === activeId && !adhd} scopeKey={`${layout}:${filter}:${!!board}`} archived={(host, ids) => { if (!board) conversationsArchived(host.id, ids); }}><SidebarBotSettingsProvider hosts={sidebarSettingsHosts} visible={sidebarVisible} scope={`${layout}:${filter}:${!!board}:${selectedScope}`}><ConversationBulkToolbar/><FolderListOptions hosts={bulkHosts} combined={combinedFolders} defaultConnection={toolbarHost?.connection} visible={board ? board.visible : !pairingVisible && currentId === activeId && !adhd} scope={`${preferences.sidebarLayout}:${filter}:${!!board}:${preferences.sidebarGroupByHost}`} conversationDrag={!board && !recent && layout === "conversations"} options={grouping}>{children}</FolderListOptions></SidebarBotSettingsProvider></ConversationBulkProvider>;
     if (query && !entries.some(entry => dataFor(entry.host.id)?.conversations.some(c => !c.archived))) return bulkScope(<><p className="empty-sidebar">{t("没有找到对话，换个关键词试试。")}</p></>);
-    const unavailable = (entry: ConnectedHost) => <button className="host-unavailable" onClick={() => setManaging(true)}>{entry.host.name} · {entry.host.state === "removing" ? t("等待完成移除") : entry.error ? t("无法打开主机，请重试") : localStopped && entry.host.publicKey === localHostKey ? t("本机主机已停用") : t("正在连接主机…")}</button>;
+    const unavailable = (entry: ConnectedHost) => <button className="host-unavailable" onClick={() => openNetwork(entry.host.publicKey)}>{entry.host.name} · {entry.host.state === "removing" ? t("等待完成移除") : entry.error ? t("无法打开主机，请重试") : localStopped && entry.host.publicKey === localHostKey ? t("本机主机已停用") : t("正在连接主机…")}</button>;
     if (recent) {
       const ready = entries.flatMap(entry => {
         const data = dataFor(entry.host.id);
@@ -1306,12 +1295,12 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       const offer = canOfferDesktopJoin(pool.connection(local.id)?.state.network, local.publicKey, host.publicKey);
       if (offer !== false) {
         rememberJoin({ sourceKey: local.publicKey, targetKey: host.publicKey });
-        if (offer) { setInitialJoin({ hostId: local.id, networkHostId: host.id }); setManaging(true); }
+        if (offer) { setInitialJoin({ hostId: local.id, networkHostId: host.id }); openNetwork(); }
       } else if (joinIntent?.sourceKey === local.publicKey && joinIntent.targetKey === host.publicKey) rememberJoin(undefined);
     }
     else if (isDesktop() && identity.hubPublicKey === pool.localHostKey) {
       const existing = hosts.find(item => item.id !== host.id && item.state === "ready" && !item.networkBlocked);
-      if (existing) { rememberOnboarding({ hostKey: host.publicKey, step: "later" }); rememberJoin({ sourceKey: host.publicKey, targetKey: existing.publicKey }); setInitialJoin({ hostId: host.id, networkHostId: existing.id }); setManaging(true); return; }
+      if (existing) { rememberOnboarding({ hostKey: host.publicKey, step: "later" }); rememberJoin({ sourceKey: host.publicKey, targetKey: existing.publicKey }); setInitialJoin({ hostId: host.id, networkHostId: existing.id }); openNetwork(); return; }
       // The network itself follows below, as soon as this host is online.
       ownNetworkTried.current = false; rememberOnboarding({ hostKey: host.publicKey, step: "network" });
       void pool.refresh();
@@ -1369,19 +1358,18 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const sourceMembership = joinSource?.connection?.state.network?.membership?.manifest;
   const joinedIntent = !!destination && sourceMembership?.id === destination.id && sourceMembership.authorityKey === destination.authorityKey && !!sourceMembership.hosts.some(host => host.publicKey === localHostKey && host.state === "active" && !host.revoked);
   useEffect(() => { if (joinedIntent) rememberJoin(undefined); }, [joinedIntent]);
-  const continueJoin = () => { if (!joinSource || !joinTarget) return; setInitialJoin({ hostId: joinSource.host.id, networkHostId: joinTarget.host.id }); setManaging(true); };
+  const continueJoin = () => { if (!joinSource || !joinTarget) return; setInitialJoin({ hostId: joinSource.host.id, networkHostId: joinTarget.host.id }); openNetwork(); };
   const unfinishedJoin = joinSource && joinTarget && !joinedIntent && canOfferDesktopJoin(joinSource.connection?.state.network, joinSource.host.publicKey, joinTarget.host.publicKey) && !joinTarget.connection?.identity.pendingPairing;
-  const networkNotice = unfinishedJoin ? <div className="network-change-notice" role="status"><span>{t("已连接「{0}」，这台电脑还没有加入同一网络：网络里的其他设备暂时用不了本机 Bot，「{0}」的 Bot 可以照常使用。", joinTarget!.host.name)}</span><button onClick={continueJoin}>{t("继续加入网络")}</button><button onClick={() => rememberJoin(undefined)}>{t("暂不加入")}</button></div> : state.hosts.some(entry => entry.connection?.state.networkChange) ? <div className="network-change-notice" role="status"><span>{t("主机网络已变更，请确认后同步其他主机。")}</span><button onClick={() => setManaging(true)}>{t("查看变更")}</button></div> : undefined;
+  const networkNotice = unfinishedJoin ? <div className="network-change-notice" role="status"><span>{t("已连接「{0}」，这台电脑还没有加入同一网络：网络里的其他设备暂时用不了本机 Bot，「{0}」的 Bot 可以照常使用。", joinTarget!.host.name)}</span><button onClick={continueJoin}>{t("继续加入网络")}</button><button onClick={() => rememberJoin(undefined)}>{t("暂不加入")}</button></div> : state.hosts.some(entry => entry.connection?.state.networkChange) ? <div className="network-change-notice" role="status"><span>{t("主机网络已变更，请确认后同步其他主机。")}</span><button onClick={() => openNetwork()}>{t("查看变更")}</button></div> : undefined;
   // First use only: another host, a pending join or any open surface means the
   // user is already doing something else.
   const onlyHost = isDesktop() && localHostKey && state.hosts.length === 1 && state.hosts[0]!.host.publicKey === localHostKey ? state.hosts[0] : undefined;
-  const firstBotHost = onlyHost?.host.state === "ready" && !loading && !joinIntent && !pairingVisible && !managing && !connections && !adhd && !teamworkOpen && !usageOverviewOpen && !overviewBoardOpen && !hostCreation && !chooseCreation ? onlyHost : undefined;
-  const boardSettingsHost = allHosts.find(entry => entry.host.registrationId === boardConnectionSettings && entry.connection && !networkHostBlocked(entry, localHostKey));
+  const firstBotHost = onlyHost?.host.state === "ready" && !loading && !joinIntent && !pairingVisible && !managing && !adhd && !teamworkOpen && !usageOverviewOpen && !overviewBoardOpen && !hostCreation && !chooseCreation ? onlyHost : undefined;
   const currentHost = state.hosts.find(entry => entry.host.id === activeId);
   const { key: addDeviceKey, ready: addDeviceReady } = addDeviceTarget(state.hosts, currentHost);
   const openAddDevice = useRef<() => void>(() => undefined); openAddDevice.current = () => {
     if (addDeviceReady) { setNetworkDeviceRevoke(undefined); setNetworkDeviceMode("invite"); setNetworkDeviceHostKey(addDeviceKey); }
-    else openNetwork(undefined, currentHost?.host.publicKey); // That page says which host is missing and why.
+    else openNetwork(); // That page says which host is missing and why.
   };
   const addDeviceOffered = !!addDeviceKey;
   const addDevice = useMemo<AddDevice>(() => ({ approved: setApprovedDevice, ...(addDeviceOffered ? { open: () => openAddDevice.current() } : {}) }), [addDeviceOffered]);
@@ -1390,12 +1378,16 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   if (legacyReset) return <Suspense fallback={<div className="loading-screen" role="status"><LoaderCircle className="spin"/></div>}><LocalReset complete={() => location.reload()}/></Suspense>;
   if ((error || localStartupError) && !initialized.current) return <StartupFailure message={localStartupError || error} attempts={startupAttempts}/>;
   const confirmNetworkDevice = (hostKey: string, mode: "invite" | "approve" | "manage" = "invite") => { setNetworkDeviceRevoke(undefined); setNetworkDeviceMode(mode); setNetworkDeviceHostKey(hostKey); };
-  // The same manager inside settings; the dialog below stays for joining right after pairing.
-  const networkPage = (page: NetworkPage) => <PageLoadBoundary beside={page.devices}><Suspense fallback={null}><NetworkManager page={page} entries={state.hosts} browserUnavailablePeers={state.browserUnavailablePeers} localHostKey={localHostKey} localHostStart={localStopped ? localStartControl : undefined} localHostStop={isElectron() && localHostKey && !localStopped ? localStopControl : undefined} initialHostKey={page.hostKey} close={() => undefined} addHost={() => page.leave(() => setPairing(true))} manageConnections={() => openConnections(page.leave)} confirmDevice={confirmNetworkDevice} savedHosts={{ busy: savedRemoval.busy, error: savedRemoval.dialog ? "" : savedRemoval.error, remove: savedRemoval.start, history: entry => page.leave(() => { setHistoryHostId(entry.host.id); selectHost(entry.host.id); }) }} onChanged={() => { void pool.refreshNetwork(); }} joinCancelled={key => { if (joinIntent?.sourceKey === key) { rememberJoin(undefined); setInitialJoin(undefined); } }}/></Suspense></PageLoadBoundary>;
+  const usable = (entry?: ConnectedHost) => !!entry?.connection && !networkHostBlocked(entry, localHostKey);
+  const networkSettingsHost = !managing ? undefined : state.hosts.find(entry => entry.connection && entry.host.registrationId === networkSettings.current)
+    ?? [currentHost, ...state.hosts.filter(entry => entry.connection?.state.status === "online"), ...state.hosts].find(usable) ?? state.hosts.find(entry => entry.connection);
+  networkSettings.current = networkSettingsHost?.host.registrationId;
+  // Computers and networks of this device, wherever settings show them.
+  const networkPage = (page: NetworkPage) => <PageLoadBoundary beside={page.devices}><Suspense fallback={null}><NetworkManager page={page} entries={state.hosts} browserUnavailablePeers={state.browserUnavailablePeers} localHostKey={localHostKey} localHostStart={localStopped ? localStartControl : undefined} localHostStop={isElectron() && localHostKey && !localStopped ? localStopControl : undefined} initialJoin={managing ? initialJoin : undefined} addHost={() => page.leave(() => setPairing(true))} confirmDevice={confirmNetworkDevice} savedHosts={{ busy: savedRemoval.busy, error: savedRemoval.dialog ? "" : savedRemoval.error, remove: savedRemoval.start, history: entry => page.leave(() => { setHistoryHostId(entry.host.id); selectHost(entry.host.id); }) }} onChanged={() => { void pool.refreshNetwork(); }} joinCancelled={key => { if (joinIntent?.sourceKey === key) { rememberJoin(undefined); setInitialJoin(undefined); } }}/></Suspense></PageLoadBoundary>;
   return <SidebarOverviewContext.Provider value={overviewControl}><LocalHostKeyContext.Provider value={localHostKey}><AddDeviceContext.Provider value={addDevice}><NetworkPageContext.Provider value={networkPage}><BotMessageHostsContext.Provider value={state.hosts}><WorkbenchLibraryContext.Provider value={{ hosts: libraryHosts, open: openLibraryFile, request: workbenchFileRequest, consumed: serial => setWorkbenchFileRequest(old => old?.serial === serial ? undefined : old) }}>{state.hosts.filter((entry) => entry.connection).map((entry) => <DirectoryObserver key={entry.host.registrationId} entry={entry} changed={changed} windowsTray={windowsTray}/>)}
     {!!localStartupError && <div className="host-error" role="alert"><span className="host-error-text">{localStartupError}</span><span className="host-error-actions">{localStopped && <LocalHostStartButton control={localStartControl} className="primary"/>}<button type="button" onClick={() => setLocalStartupError("")}>{t("关闭")}</button></span>{localStopped && <LocalHostStartError control={localStartControl}/>}</div>}
     {!!error && <div className="host-error" role="alert"><span className="host-error-text">{error}</span><span className="host-error-actions"><button type="button" onClick={() => setError("")}>{t("关闭")}</button></span></div>}
-    {adhd && !pairingVisible && <Suspense fallback={<div className="loading-screen">{t("正在读取面板…")}</div>}><AdhdBoard openTeamwork={desktopBoard ? () => openTeamwork() : undefined} navigationRejected={serial => setWorkbenchFileRequest(old => old?.serial === serial ? undefined : old)} busNavigation={busNavigation} obscured={teamworkOpen} compact={!adhdBoard} agentBus={desktopBoard} activeHostId={activeId} navigation={boardNavigation} registry={registry} preferences={preferences} updatePreferences={setPreferences} Workspace={Workspace} sidebarControls={controls} tools={{ manageHosts: openNetwork, manageConnections: openConnections, addHost: () => { setAdhd(false); setPairing(true); }, createBot: hostId => { setAdhd(false); command(hostId, { kind: "bot" }); } }} renderConversations={options => navigation(activeId, { ...(directories[activeId] ?? { conversations: [], bots: [], pins: [], activity: {} }), selected: selected[activeId] ?? "" }, options)}
+    {adhd && !pairingVisible && <Suspense fallback={<div className="loading-screen">{t("正在读取面板…")}</div>}><AdhdBoard openTeamwork={desktopBoard ? () => openTeamwork() : undefined} navigationRejected={serial => setWorkbenchFileRequest(old => old?.serial === serial ? undefined : old)} busNavigation={busNavigation} obscured={teamworkOpen} compact={!adhdBoard} agentBus={desktopBoard} activeHostId={activeId} navigation={boardNavigation} registry={registry} preferences={preferences} updatePreferences={setPreferences} Workspace={Workspace} sidebarControls={controls} tools={{ manageHosts: openNetwork, addHost: () => { setAdhd(false); setPairing(true); }, createBot: hostId => { setAdhd(false); command(hostId, { kind: "bot" }); } }} renderConversations={options => navigation(activeId, { ...(directories[activeId] ?? { conversations: [], bots: [], pins: [], activity: {} }), selected: selected[activeId] ?? "" }, options)}
       hosts={allHosts.map(entry => ({ ...entry, directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, blocked: networkHostBlocked(entry, localHostKey), local: isDesktop() && entry.host.publicKey === localHostKey }))}
       exit={exitBoard} revealDesktopBot={revealDesktopBot} overview={overviewWide} open={(hostId, conversationId) => { setAdhd(false); command(hostId, { kind: "select", conversationId }); }}/></Suspense>}
     {teamworkOpen && !pairingVisible && <TeamworkErrorBoundary close={() => setTeamworkOpen(false)}><Suspense fallback={<div ref={phoneTeamworkView ? mobileTeamworkLoading : undefined} className="loading-screen" role="status">{t("正在打开 Team work…")}</div>}><TeamworkWorkspace
@@ -1441,7 +1433,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     })()}
     {/* While the board is open, retain only workspaces with live or sleeping plugin tabs. */}
     {allHosts.filter((entry) => entry.connection && visited.includes(entry.host.id)
-      && (!adhd || workspaceLocks[entry.host.registrationId]?.panels)).map((entry) => <section key={entry.host.registrationId} inert={firstRunCovered} hidden={adhd || pairingVisible || activeId !== entry.host.id || overviewBoardOpen || teamworkOpen || wideMobileTeamworkListOpen} style={adhd || pairingVisible || activeId !== entry.host.id ? { display: "none" } : undefined} className="host-workspace" data-active-host={entry.host.id}><Workspace connection={entry.connection!} forget={async () => { setManaging(true); }} shell={{ host: entry.host, lifecycleChanged, updateFooterVisibility, openAgentBus: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined) : undefined, createTeamwork: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined, true, sidebarCreationSource?.target.key) : undefined, openUsageOverview: !networkHostBlocked(entry, localHostKey) ? () => { setOverviewExpanded(false); setUsageOverviewOpen(true); } : undefined, closeUsageOverview: () => setUsageOverviewOpen(false), usageOverviewOpen: usageOverviewOpen && !pairingVisible && activeId === entry.host.id, usageOverviewHosts, adhdBlocked: workspaceLocked, adhdOwnsDrafts: adhd, openAdhd: adhdBoard && !networkHostBlocked(entry, localHostKey) ? enterBoard : undefined, sidebarCollapsed, toggleSidebar: () => setSidebarCollapsed(old => !old), localHost: isDesktop() && !!localHostKey && entry.host.publicKey === localHostKey, soleHost: state.hosts.length === 1, active: !adhd && !pairingVisible && activeId === entry.host.id && !overviewBoardOpen && !teamworkOpen && !wideMobileTeamworkListOpen, command: commands[entry.host.id], directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, networkNotice: networkHostBlocked(entry, localHostKey) ? <div className="network-change-notice" role="status"><span>{t("这是已停用连接的本机历史。历史和草稿保留。")}</span><button onClick={() => setConnections(true)}>{t("此设备的连接")}</button></div> : networkNotice, controls, navigation: (current, query) => navigation(entry.host.id, current, undefined, query), unreadCount, pendingCount, workingCount, inboxFilter, changeInboxFilter, revealDesktopBot, desktopBotReveal, revealedDesktopBot, desktopShortcutHosts: current => hosts.flatMap(other => {
+      && (!adhd || workspaceLocks[entry.host.registrationId]?.panels)).map((entry) => <section key={entry.host.registrationId} inert={firstRunCovered} hidden={adhd || pairingVisible || activeId !== entry.host.id || overviewBoardOpen || teamworkOpen || wideMobileTeamworkListOpen} style={adhd || pairingVisible || activeId !== entry.host.id ? { display: "none" } : undefined} className="host-workspace" data-active-host={entry.host.id}><Workspace connection={entry.connection!} forget={async () => { setManaging(true); }} shell={{ host: entry.host, lifecycleChanged, updateFooterVisibility, openAgentBus: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined) : undefined, createTeamwork: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined, true, sidebarCreationSource?.target.key) : undefined, openUsageOverview: !networkHostBlocked(entry, localHostKey) ? () => { setOverviewExpanded(false); setUsageOverviewOpen(true); } : undefined, closeUsageOverview: () => setUsageOverviewOpen(false), usageOverviewOpen: usageOverviewOpen && !pairingVisible && activeId === entry.host.id, usageOverviewHosts, adhdBlocked: workspaceLocked, adhdOwnsDrafts: adhd, openAdhd: adhdBoard && !networkHostBlocked(entry, localHostKey) ? enterBoard : undefined, sidebarCollapsed, toggleSidebar: () => setSidebarCollapsed(old => !old), localHost: isDesktop() && !!localHostKey && entry.host.publicKey === localHostKey, soleHost: state.hosts.length === 1, active: !adhd && !pairingVisible && activeId === entry.host.id && !overviewBoardOpen && !teamworkOpen && !wideMobileTeamworkListOpen, command: commands[entry.host.id], directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, networkNotice: networkHostBlocked(entry, localHostKey) ? <div className="network-change-notice" role="status"><span>{t("这是已停用连接的本机历史。历史和草稿保留。")}</span><button onClick={() => openNetwork(entry.host.publicKey)}>{t("设备与网络")}</button></div> : networkNotice, controls, navigation: (current, query) => navigation(entry.host.id, current, undefined, query), unreadCount, pendingCount, workingCount, inboxFilter, changeInboxFilter, revealDesktopBot, desktopBotReveal, revealedDesktopBot, desktopShortcutHosts: current => hosts.flatMap(other => {
         if (other.host.state !== "ready" || !other.connection) return [];
         const data = other.host.registrationId === entry.host.registrationId ? current
           : directories[other.host.id]?.registration === other.host.registrationId ? directories[other.host.id] : undefined;
@@ -1461,7 +1453,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
           if (target && action.botId) quickChat.start(target, action.botId);
           else if (target) setHostCreation({ kind: "direct", phone: true, registration: target.host.registrationId });
         } else command(id, action);
-      }, activeConversation: activeId ? { hostId: activeId, conversationId: selected[activeId] ?? "" } : undefined, conversationsArchived, manageHosts: openNetwork, manageConnections: openConnections, addHost: () => setPairing(true), multiHost, hostSwitch: multiHost ? { hosts: hosts.map(other => ({ id: other.host.id, name: other.host.name, connection: other.connection })), select: selectHost } : undefined, registeredHostCount: (historyHostId === entry.host.id ? allHosts.filter(other => other.host.id === entry.host.id || !networkHostBlocked(other, localHostKey)) : hosts).length, hostFilter: filter, hostFilterOptions: hosts.map(other => ({ id: other.host.id, name: other.host.name })), changeMobileHostFilter, preferences, updatePreferences: setPreferences, create,
+      }, activeConversation: activeId ? { hostId: activeId, conversationId: selected[activeId] ?? "" } : undefined, conversationsArchived, manageHosts: openNetwork, addHost: () => setPairing(true), multiHost, hostSwitch: multiHost ? { hosts: hosts.map(other => ({ id: other.host.id, name: other.host.name, connection: other.connection })), select: selectHost } : undefined, registeredHostCount: (historyHostId === entry.host.id ? allHosts.filter(other => other.host.id === entry.host.id || !networkHostBlocked(other, localHostKey)) : hosts).length, hostFilter: filter, hostFilterOptions: hosts.map(other => ({ id: other.host.id, name: other.host.name })), changeMobileHostFilter, preferences, updatePreferences: setPreferences, create,
       createDirect: inlineCreation ? botId => setHostCreation({ kind: "direct", phone: phonePicker, registration: entry.host.registrationId, botId }) : undefined,
       selection: (id) => setSelected((old) => old[entry.host.id] === id ? old : { ...old, [entry.host.id]: id }), conversationOpened: () => {
         if (activeRef.current === entry.host.id && entriesRef.current.some(current => current.host.registrationId === entry.host.registrationId && current.connection === entry.connection)) {
@@ -1474,10 +1466,10 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         return [{ id: other.host.id, name: other.host.name, connection: other.connection, conversations: listedConversations(data?.conversations ?? []), bots: data?.bots ?? other.connection.state.bots, currentHost: other.host.id === entry.host.id }];
       }), openForwardedConversation: (hostId, conversationId, messageId) => { setFilter(current => current === hostId ? current : ""); command(hostId, { kind: "select", conversationId, ...(messageId ? { messageId } : {}) }); } }}/></section>)}
     <DesktopUpdateNotice hasSidebarFooter={!!activeId && updateFooterHost === activeId && !pairingVisible && !teamworkOpen && !wideMobileTeamworkListOpen && !overviewBoardOpen && !adhd} onOpenSettings={activeId && !pairingVisible ? () => { setTeamworkOpen(false); setOverviewExpanded(false); setUsageOverviewOpen(false); setAdhd(false); command(activeId, { kind: "app-settings" }); } : undefined}/>
-    {(pairingVisible || !state.hosts.length) && <Pairing localHostReady={!!localHostKey && state.hosts.some(entry => entry.host.publicKey === localHostKey && !entry.connection?.identity.pendingPairing)} localHost={state.hosts.find(entry => !!localHostKey && entry.host.publicKey === localHostKey)?.connection} localHostSetup={localHostSetup} firstUse={firstUse} changeLocale={locale => setPreferences(old => ({ ...old, locale }))} key={pairingEpoch} manage={() => setManaging(true)} manageConnections={() => setConnections(true)} existingHostStatus={existingHostStatus} existingHost={existingHost} pendingHostName={pendingEntry?.host.name} browserImport={deliveredBrowserImport} consumeBrowserImport={consumeBrowserImport} pendingConnection={pendingConnection} save={savePairing} beforePair={beforePair} discard={discardPairing} connected={onConnected} cancel={!firstUse && state.hosts.some((entry) => entry.connection && !entry.connection.identity.pendingPairing) ? () => leavePairing() : undefined}/>}
+    {(pairingVisible || !state.hosts.length) && <Pairing localHostReady={!!localHostKey && state.hosts.some(entry => entry.host.publicKey === localHostKey && !entry.connection?.identity.pendingPairing)} localHost={state.hosts.find(entry => !!localHostKey && entry.host.publicKey === localHostKey)?.connection} localHostSetup={localHostSetup} firstUse={firstUse} changeLocale={locale => setPreferences(old => ({ ...old, locale }))} key={pairingEpoch} manage={() => openNetwork()} manageHost={openNetwork} existingHostStatus={existingHostStatus} existingHost={existingHost} pendingHostName={pendingEntry?.host.name} browserImport={deliveredBrowserImport} consumeBrowserImport={consumeBrowserImport} pendingConnection={pendingConnection} save={savePairing} beforePair={beforePair} discard={discardPairing} connected={onConnected} cancel={!firstUse && state.hosts.some((entry) => entry.connection && !entry.connection.identity.pendingPairing) ? () => leavePairing() : undefined}/>}
     {!pairingVisible && !!state.hosts.length && !hosts.some((entry) => entry.connection) && !historyHostId && (() => {
       const failedEntry = hosts.find((entry) => entry.error);
-      return <main className="pairing-page"><BrandMark/><p>{failedEntry?.error ? connectionErrorMessage(failedEntry.error) : t("主机连接尚未就绪。其他主机的配对和数据会保留。")}</p><button onClick={() => { void registry.recoverPreparations().then(() => pool.refresh()); }}>{t("重试")}</button><button onClick={() => setConnections(true)}>{t("此设备的连接")}</button><button onClick={() => setManaging(true)}>{t("设备与网络")}</button><button onClick={() => setPairing(true)}>{t("连接另一台主机")}</button></main>;
+      return <main className="pairing-page"><BrandMark/><p>{failedEntry?.error ? connectionErrorMessage(failedEntry.error) : t("主机连接尚未就绪。其他主机的配对和数据会保留。")}</p><button onClick={() => { void registry.recoverPreparations().then(() => pool.refresh()); }}>{t("重试")}</button><button onClick={() => openNetwork()}>{t("设备与网络")}</button><button onClick={() => setPairing(true)}>{t("连接另一台主机")}</button></main>;
     })()}
     {boardEntryPending && <div className="adhd-entry-notice" role="status"><span>{t("正在保存草稿…")}</span><button onClick={() => setBoardEntryPending(false)}>{t("取消")}</button></div>}
     {boardEntryConfirm && <CreationDialog title={t("有草稿尚未保存")} close={cancelBoardEntry} showHost={false} className="adhd-leave-dialog"><p>{state.hosts.filter(entry => workspaceLocks[entry.host.registrationId]?.dirty).map(entry => entry.host.name).join(" · ")}</p><p>{t("关闭后，未保存的文字或附件修改将丢失。已保存的内容和正在运行的任务会保留。")}</p><footer><button className="primary" onClick={cancelBoardEntry}>{t("继续编辑")}</button><button className="text-danger" disabled={workspaceLocked || state.hosts.some(entry => workspaceLocks[entry.host.registrationId]?.saving)} onClick={() => { setBoardEntryConfirm(false); continueBoardEntry(true); }}>{t("放弃未保存的修改")}</button></footer></CreationDialog>}
@@ -1501,70 +1493,11 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         close={() => setChooseCreation(undefined)}
       />
     ) : chooseCreation && <CreationDialog title={t("选择运行主机")} close={() => setChooseCreation(undefined)}><p>{chooseCreation === "group" ? t("所选主机保存这个群组。创建后，可在群组设置中加入其他主机上已授权的 Bot。") : t("Bot、工作区和会话将保存在所选主机上。")}</p><div className="host-choices">{hosts.map((entry) => <button key={entry.host.id} disabled={!entry.connection || entry.connection.state.status !== "online" || (chooseCreation === "bot" || chooseCreation === "schedule") && entry.connection.state.user?.role !== "owner"} onClick={() => { command(entry.host.id, { kind: chooseCreation }); setChooseCreation(undefined); }}><Monitor size={20}/><span><strong>{entry.host.name}</strong><small>{(chooseCreation === "bot" || chooseCreation === "schedule") && entry.connection?.state.user?.role !== "owner" ? t("需要管理员权限") : hostConnectionLabel(entry)}</small></span></button>)}</div></CreationDialog>}
-    {managing && <PageLoadBoundary close={() => { setManaging(false); setInitialJoin(undefined); setNetworkInitialHostKey(undefined); setNetworkInitialHostDetails(false); networkNavigationGuard.current = undefined; }}><Suspense fallback={null}><NetworkManager entries={state.hosts} browserUnavailablePeers={state.browserUnavailablePeers} localHostKey={localHostKey} localHostStart={localStopped ? localStartControl : undefined} localHostStop={isElectron() && localHostKey && !localStopped ? localStopControl : undefined} initialJoin={initialJoin} initialHostKey={networkInitialHostKey} initialHostDetails={networkInitialHostDetails} close={() => { setManaging(false); setInitialJoin(undefined); setNetworkInitialHostKey(undefined); setNetworkInitialHostDetails(false); networkNavigationGuard.current = undefined; }} addHost={() => leaveNetworkPage(() => setPairing(true))} manageConnections={() => openConnections(navigate => leaveNetworkPage(navigate))} confirmDevice={confirmNetworkDevice} onChanged={() => { void pool.refreshNetwork(); }} joinCancelled={key => { if (joinIntent?.sourceKey === key) { rememberJoin(undefined); setInitialJoin(undefined); } }}/></Suspense></PageLoadBoundary>}
-    {networkDeviceHost && <RuntimeHostContext.Provider value={networkDeviceHost.host.name}><Suspense fallback={null}><PreferencesPanel key={`${networkDeviceHost.host.registrationId}:${networkDeviceMode}:${networkDeviceRevoke ?? ""}`} initialRevoke={networkDeviceRevoke} connection={networkDeviceHost.connection!} preferences={preferences} update={setPreferences} initialSection="devices" initialPairingStep={networkDeviceMode === "manage" ? undefined : networkDeviceMode === "approve" ? 1 : 0} singleSection backLabel={t("返回设备与网络")} close={() => setNetworkDeviceHostKey(undefined)} forget={async () => { setNetworkDeviceHostKey(undefined); openConnections(navigate => leaveNetworkPage(navigate)); }}/></Suspense></RuntimeHostContext.Provider>}
-    {boardSettingsHost && <RuntimeHostContext.Provider value={boardSettingsHost.host.name}><Suspense fallback={null}><ConnectionPanel key={boardSettingsHost.host.registrationId} connection={boardSettingsHost.connection!} close={() => setBoardConnectionSettings("")} backLabel={t("返回此设备的连接")}/></Suspense></RuntimeHostContext.Provider>}
+    {managing && (networkSettingsHost ? <RuntimeHostContext.Provider value={networkSettingsHost.host.name}><Suspense fallback={null}><PreferencesPanel key={networkSettingsHost.host.registrationId} connection={networkSettingsHost.connection!} preferences={preferences} update={setPreferences} initialSection="network" initialComputer={networkComputer} close={closeNetwork} forget={async () => closeNetwork()}/></Suspense></RuntimeHostContext.Provider>
+      : <NetworkPageDialog computer={networkComputer} page={networkPage} close={closeNetwork}/>)}
+    {networkDeviceHost && <RuntimeHostContext.Provider value={networkDeviceHost.host.name}><Suspense fallback={null}><PreferencesPanel key={`${networkDeviceHost.host.registrationId}:${networkDeviceMode}:${networkDeviceRevoke ?? ""}`} initialRevoke={networkDeviceRevoke} connection={networkDeviceHost.connection!} preferences={preferences} update={setPreferences} initialSection="devices" initialPairingStep={networkDeviceMode === "manage" ? undefined : networkDeviceMode === "approve" ? 1 : 0} singleSection backLabel={t("返回设备与网络")} close={() => setNetworkDeviceHostKey(undefined)} forget={async () => setNetworkDeviceHostKey(undefined)}/></Suspense></RuntimeHostContext.Provider>}
     {savedRemoval.dialog}
-    {connections && <HostManager registry={registry} entries={state.hosts} pool={pool} close={() => { setConnections(false); connectionNavigationGuard.current = undefined; }} history={id => leaveConnectionPage(() => { setHistoryHostId(id); selectHost(id); })} settings={id => { const entry = allHosts.find(entry => entry.host.id === id); if (entry) setBoardConnectionSettings(entry.host.registrationId); }} add={() => leaveConnectionPage(() => setPairing(true))}/>}{approvedDevice && <DeviceApprovedNotice key={approvedDevice.deviceId ?? approvedDevice.hostKey} device={approvedDevice} close={dismissApproved} revoke={approvedDevice.deviceId && state.hosts.some(entry => entry.host.publicKey === approvedDevice.hostKey && entry.connection) ? () => {
+    {approvedDevice && <DeviceApprovedNotice key={approvedDevice.deviceId ?? approvedDevice.hostKey} device={approvedDevice} close={dismissApproved} revoke={approvedDevice.deviceId && state.hosts.some(entry => entry.host.publicKey === approvedDevice.hostKey && entry.connection) ? () => {
       setApprovedDevice(undefined); setNetworkDeviceRevoke(approvedDevice.deviceId); setNetworkDeviceMode("manage"); setNetworkDeviceHostKey(approvedDevice.hostKey);
     } : undefined}/>}</WorkbenchLibraryContext.Provider></BotMessageHostsContext.Provider></NetworkPageContext.Provider></AddDeviceContext.Provider></LocalHostKeyContext.Provider></SidebarOverviewContext.Provider>;
-}
-
-function HostManager({ registry, entries, pool, close, add, settings, history }: { registry: HostRegistry; entries: ConnectedHost[]; pool: HostConnections; close: () => void; add: () => void; settings: (id:string) => void; history: (id:string) => void }) {
-  const [names, setNames] = useState<Record<string, string>>({}), [saveBusy, setBusy] = useState(false), [error, setError] = useState("");
-  const removal = useSavedHostRemoval(registry, pool), busy = saveBusy || removal.busy;
-  const saving = useRef(false);
-  const [savedName, setSavedName] = useState("");
-  const [editingName, setEditingName] = useState<string>(), [discardName, setDiscardName] = useState(false);
-  const renameEntry = entries.find(entry => entry.host.registrationId === editingName);
-  const clearRename = () => { if (renameEntry) setNames(old => { const next = { ...old }; delete next[renameEntry.host.id]; return next; }); setEditingName(undefined); setDiscardName(false); };
-  const closeRename = () => { if (busy || saving.current) return; if (renameEntry && (names[renameEntry.host.id] ?? renameEntry.host.name) !== renameEntry.host.name) setDiscardName(true); else clearRename(); };
-  const canRename = (entry: ConnectedHost) => entry.host.state === "ready" && !networkHostBlocked(entry, pool.localHostKey)
-    && entry.connection?.state.status === "online" && entry.connection.state.user?.role === "owner";
-  async function saveName(entry: ConnectedHost) {
-    if (saving.current || busy || !canRename(entry)) return;
-    saving.current = true; setBusy(true); setError(""); setSavedName("");
-    try {
-      const name = hostNameSchema.parse(names[entry.host.id] ?? entry.host.name), c = entry.connection!;
-      const profile = hostProfileSchema.parse(await c.http("/api/host-profile", { signal: timeoutSignal(20_000) }));
-      if (!canRename(entry)) throw new Error(t("连接恢复后即可操作"));
-      const saved = hostProfileSchema.parse(await c.http("/api/host-profile", { method: "PATCH", signal: timeoutSignal(20_000), body: JSON.stringify({ name, revision: profile.revision }) }));
-      setSavedName(saved.name); setEditingName(undefined);
-      setNames(old => { const next = { ...old }; delete next[entry.host.id]; return next; });
-      // The host receipt is success. A cache/directory failure cannot turn it
-      // into a failed rename or make the next attempt submit the old revision.
-      await registry.cacheHostProfile(entry.host.id, entry.host.registrationId, saved).catch(() => undefined);
-      void c.refreshNetwork().catch(() => undefined);
-    } catch (e) {
-      setError(e instanceof HubHttpError && e.status === 404 ? t("此主机尚不支持共享改名，请先更新主机。名称未改变。")
-        : e instanceof HubHttpError && e.status === 409 ? t("主机名称已被其他设备修改，请重新打开名称编辑后保存。")
-        : e instanceof Error ? e.message : t("操作失败"));
-    } finally { saving.current = false; setBusy(false); }
-  }
-  // The key tail only tells hosts of the same name apart; 「设备与网络」 shows it in the host's details.
-  const nameOf = (entry: ConnectedHost) => entry.host.name.normalize("NFKC").trim().toLowerCase();
-  return <CreationDialog mobilePage title={t("此设备的连接")} close={close} closeLabel={t("关闭连接管理")} busy={busy} showHost={false} className="saved-host-manager">
-    <p className="muted">{t("这些连接保存在此设备。移除连接不会让主机退出网络，也不会删除主机上的 Bot。")}</p>
-    {!entries.length && <p className="settings-note">{t("还没有保存的主机连接。")}</p>}
-    {entries.map(entry => {
-      const blocked = networkHostBlocked(entry, pool.localHostKey);
-      const issue = savedHostIssue(entry, pool.localHostKey);
-      return <section className="host-manager-row" aria-label={entry.host.name} key={entry.host.registrationId}>
-      <div className="saved-host-heading"><Monitor size={20} aria-hidden="true"/><div><strong>{entry.host.name}</strong>{entries.some(other => other !== entry && nameOf(other) === nameOf(entry)) && <small>{t("公钥尾号 {0}", entry.host.publicKey.slice(-8))}</small>}</div><span className="saved-host-state">{issue ? issue.label : pairingState(entry.connection?.identity) ? pairingStateLabel(pairingState(entry.connection?.identity)!) : hostConnectionLabel(entry)}</span></div>
-      {issue && <p className="muted">{issue.detail}</p>}
-      <div className="quick-actions">
-        {blocked && <button disabled={busy || !entry.connection} onClick={() => history(entry.host.id)}>{t("查看历史记录")}</button>}
-        <button disabled={busy || !canRename(entry)} onClick={() => { setSavedName(""); setError(""); setEditingName(entry.host.registrationId); }}>{t("修改名称")}</button>
-        <button disabled={!entry.connection || busy || !!issue?.disableSettings} onClick={event => { event.currentTarget.focus({ preventScroll: true }); settings(entry.host.id); }}>{t("设置连接")}</button>
-        <button className="text-danger" disabled={busy} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setError(""); removal.start(entry); }}>{entry.host.state === "removing" ? t("重试清理") : t("从此设备移除")}</button>
-      </div>
-    </section>;
-    })}
-    {renameEntry && <CreationDialog mobilePage title={t("修改主机名称")} close={closeRename} closeLabel={t("返回此设备的连接")} busy={busy} showHost={false}>
-      <form className="network-form" onSubmit={event => { event.preventDefault(); void saveName(renameEntry); }}><label className="network-field">{t("主机名称")}<input maxLength={100} disabled={busy} value={names[renameEntry.host.id] ?? renameEntry.host.name} onChange={event => setNames(old => ({ ...old, [renameEntry.host.id]: event.target.value }))}/></label><p className="muted">{t("名称会同步到连接这台主机的其他设备。")}</p>{error && <p role="alert" className="error-text">{error}</p>}<footer className="network-actions"><button type="button" disabled={busy} onClick={closeRename}>{t("取消")}</button><button type="submit" className="primary" disabled={busy || !canRename(renameEntry) || !hostNameSchema.safeParse(names[renameEntry.host.id] ?? renameEntry.host.name).success}>{t("保存名称")}</button></footer></form>
-    </CreationDialog>}
-    {discardName && <CreationDialog title={t("放弃主机名称修改？")} close={() => setDiscardName(false)} showHost={false} closeLabel={t("关闭确认")}><p>{t("主机名称尚未保存。")}</p><div className="quick-actions"><button onClick={() => setDiscardName(false)}>{t("继续编辑")}</button><button onClick={clearRename}>{t("放弃修改")}</button></div></CreationDialog>}
-    {savedName && <p role="status">{t("主机名称已保存为「{0}」，其他设备连接后会同步。", savedName)}</p>}{(error || removal.error) && !renameEntry && !removal.dialog && <p role="alert" className="error-text">{error || removal.error}</p>}<button disabled={busy} onClick={add}><Plus size={16}/>{t("连接另一台主机")}</button>
-    {removal.dialog}
-  </CreationDialog>;
 }

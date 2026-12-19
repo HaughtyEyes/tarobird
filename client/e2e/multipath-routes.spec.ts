@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import type { ViteDevServer } from "vite";
+import { backToComputer, routeRow } from "./fixtures/settings.js";
 import { createServer } from "./fixtures/vite.js";
 
 let server: ViteDevServer;
@@ -9,7 +10,7 @@ test.beforeEach(async ({ page }) => { await page.goto(server.resolvedUrls!.local
 
 for (const width of [390, 1360]) test(`LAN, Tailscale and relay survive save/reload without losing trust (${width})`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 920 });
-  await page.getByRole("button", { name: "编辑线路", exact: true }).click();
+  await routeRow(page, "tailscale").click();
   const vpn = page.getByLabel("主机的 Tailscale 连接地址（可选）", { exact: true });
   // Typing into an initially absent route must not remount and lose focus.
   await vpn.pressSequentially("https://100.80.1.20:8788");
@@ -21,14 +22,15 @@ for (const width of [390, 1360]) test(`LAN, Tailscale and relay survive save/rel
   expect(saved.find((route: any) => route.name === "Direct").certificateAuthority).toBe("A".repeat(120));
   expect(saved.find((route: any) => route.name === "VPS").certificateAuthority).toBe("B".repeat(120));
   expect(saved.find((route: any) => route.name === "Tailscale").certificateAuthority).toBeUndefined();
-  await page.reload(); await expect(page.locator(".saved-routes li")).toHaveCount(3);
-  await page.getByRole("button", { name: "编辑线路", exact: true }).click(); await expect(vpn).toHaveValue("https://100.80.1.20:8788");
+  await page.reload();
+  for (const [kind, address] of [["lan", "192.168.1.20:8788"], ["tailscale", "100.80.1.20:8788"], ["server", "relay.example.test"]] as const) await expect(routeRow(page, kind)).toContainText(address);
+  await routeRow(page, "tailscale").click(); await expect(vpn).toHaveValue("https://100.80.1.20:8788");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath(`multipath-${width}.png`), fullPage: true });
 });
 
 test("failed save and concurrent automatic updates never falsely succeed or discard saved routes", async ({ page }) => {
-  await page.getByRole("button", { name: "编辑线路", exact: true }).click();
+  await routeRow(page, "tailscale").click();
   await page.getByLabel("主机的 Tailscale 连接地址（可选）", { exact: true }).fill("https://100.80.1.20:8788");
   await page.evaluate(() => { (window as any).multipathFixture.data.fail = true; });
   await page.getByRole("button", { name: "保存线路", exact: true }).click();
@@ -39,7 +41,7 @@ test("failed save and concurrent automatic updates never falsely succeed or disc
   await expect(page.getByRole("alert")).toContainText("主机线路刚刚更新");
   expect(await page.evaluate(() => (window as any).multipathFixture.data.saves)).toBe(0);
   await page.getByRole("button", { name: "取消", exact: true }).click();
-  await page.getByRole("button", { name: "编辑线路", exact: true }).click();
+  await backToComputer(page).click(); await routeRow(page, "tailscale").click();
   await expect(page.getByLabel("主机的 Tailscale 连接地址（可选）", { exact: true })).toHaveValue("https://100.80.1.21:8788");
 });
 
@@ -61,14 +63,13 @@ test("host listener status distinguishes an enabled but non-listening Tailscale 
 
 test("shows when a host route cannot be added because local routes are full", async ({ page }) => {
   await page.evaluate(() => (window as any).showHostRouteStatus(true));
-  await expect(page.getByRole("status")).toContainText("线路数量已达上限");
-  await expect(page.getByRole("status")).toContainText("上次同步");
-  await expect(page.locator(".saved-routes li")).toHaveCount(4);
+  await expect(page.locator(".computer-routes-help [role=status]")).toContainText("上次同步时线路数量已达上限");
+  await expect(routeRow(page, "lan")).toContainText("4 个地址");
 });
 
 test("a deliberately deleted host route does not produce a false full-route warning", async ({ page }) => {
   await page.evaluate(() => (window as any).showHostRouteStatus(true, true));
   await expect(page.locator(".host-route-status")).toBeVisible();
   await expect(page.getByText(/上次同步时线路数量已达上限/)).toHaveCount(0);
-  await expect(page.locator(".saved-routes li")).toHaveCount(4);
+  await expect(routeRow(page, "lan")).toContainText("4 个地址");
 });

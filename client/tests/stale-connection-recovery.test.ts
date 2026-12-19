@@ -255,7 +255,7 @@ describe("HubConnection stale-state handling (issue #754)", () => {
     expect(connection.isRevoked).toBe(false);
     expect(markIdentityRevoked).not.toHaveBeenCalled();
     expect(connection.state.error).toBe(connectionErrorMessage("untrusted_device"));
-    expect(connection.state.error).toContain("此设备的连接");
+    expect(connection.state.error).toContain("设备与网络");
     // Must not spin at 0ms / 1s into rate_limited on a single route.
     await vi.advanceTimersByTimeAsync(14_000);
     expect(sockets).toHaveLength(1);
@@ -844,7 +844,7 @@ describe("saved-host status & beforePair refusal guidance (issue #754)", () => {
         expect(refusal, item.name).toContain("更新线路");
       } else {
         expect(refusal, item.name).not.toContain("更新线路");
-        expect(refusal, item.name).toContain("此设备的连接");
+        expect(refusal, item.name).toContain("设备与网络");
       }
     }
   });

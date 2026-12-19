@@ -568,7 +568,7 @@ test.describe('phone Working filter', () => {
       const remoteChat = await remote.store.createConversation('owner', ['alpha'], '远端审批对话', 'remote-approval');
       const remoteApproval = await remote.store.publishBotMessage('alpha', { conversationId: remoteChat.id, blocks: approvalCard('确认导出') });
       await openWorkspacePage(page, '设备与网络');
-      await page.getByRole('dialog', { name: '设备与网络', exact: true }).getByRole('button', { name: /^此设备连接另一台主机/ }).click();
+      await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
       await page.getByLabel('主机名称', { exact: true }).fill('示例主机 B');
       await page.getByLabel('Hub 地址', { exact: true }).fill(remote.url);
       await preparePairing(page, remote);

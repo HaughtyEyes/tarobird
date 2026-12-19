@@ -104,3 +104,22 @@ test("an unreachable computer says what to check where its routes are", async ({
   expect(await fixture(page, "routesFixture.state.resumed")).toBe(1);
   await expect(row(page, "lan")).toBeEnabled();
 });
+
+test("an address this computer has not confirmed is not called ready", async ({ page }) => {
+  await openComputer(page, "?local");
+  const read = (local: object, notices: string[]) => page.evaluate(async ({ local, notices }) => {
+    const f = (window as any).routesFixture, frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)));
+    f.state.view = { ...f.state.view, local, notices }; f.publish({ hostRoutesAvailable: false }); await frame(); f.publish({ hostRoutesAvailable: true });
+  }, { local, notices });
+  const both = { lan: { enabled: true, listening: true }, tailscale: { enabled: true, listening: true } };
+  const expectRows = async (lan: string, tailscale: string) => { await expect(row(page, "lan")).toContainText(lan); await expect(row(page, "tailscale")).toContainText(tailscale); };
+  // The host keeps the old address while another one is already listening, and
+  // a replacement notice does not say which of the two it is about.
+  await read(both, ["replacement_pending"]); await expectRows("地址需确认", "地址需确认");
+  // A notice about one way must not downgrade the other, healthy one.
+  for (const notice of ["lan_selection_required", "lan_not_listening"]) { await read(both, [notice]); await expectRows("地址需确认", "已就绪"); }
+  await read(both, ["tailscale_not_listening"]); await expectRows("已就绪", "地址需确认");
+  await expect(row(page, "tailscale").locator(".network-member-status")).toHaveAttribute("data-tone", "warn");
+  await read({ ...both, tailscale: { enabled: true, listening: false } }, ["tailscale_not_listening"]); await expectRows("已就绪", "等待网络连接");
+  await read({ ...both, tailscale: { enabled: false, listening: false } }, []); await expectRows("已就绪", "去设置");
+});

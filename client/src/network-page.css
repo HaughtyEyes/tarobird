@@ -6,6 +6,7 @@
 .settings-content .network-page-head > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 13px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; font-weight: 550; white-space: nowrap; }
 .settings-content .network-page-head > button.primary { border-color: transparent; }
 .network-settings [hidden] { display: none; }
+.network-settings .network-page-error > .network-members { margin-top: 26px; }
 
 /* Groups */
 .network-settings .network-members { margin: 0 0 26px; }
@@ -14,7 +15,7 @@
 .network-settings .network-members > header h3 > span { margin-left: 7px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .network-settings .network-members > header h3:focus { outline: none; }
 .settings-content .device-list > header > .device-host-scope { align-self: center; margin: 0; color: var(--muted); font-size: 12.5px; font-weight: 400; }
-.settings-content .network-settings .network-refresh,.settings-content .network-page .network-refresh { flex: none; display: grid; place-items: center; width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; border-radius: var(--radius-sm); color: var(--muted); }
+.settings-content .network-settings .network-refresh,.settings-content .network-page .network-refresh { flex: none; display: grid; place-items: center; width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin: -2px; padding: 0; border-radius: var(--radius-sm); color: var(--muted); }
 :is(.network-settings,.preferences-single-section) :is(.network-member-list,.network-detail-card) { padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); }
 
 /* Rows: 56px, one icon column, dividers start at the text. */
@@ -83,7 +84,7 @@
 .network-page-title { display: flex; align-items: center; gap: 9px; min-width: 0; margin: 0 0 22px; }
 .network-page-title > h3 { min-width: 0; }
 .network-page-title > .network-member-status { margin-left: auto; }
-.settings-content .network-page-edit { flex: none; display: grid; place-items: center; width: 30px; height: 30px; min-width: 30px; min-height: 30px; margin-left: -4px; padding: 0; border-radius: var(--radius-sm); color: var(--muted); }
+.settings-content .network-page-edit { flex: none; display: grid; place-items: center; width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin: -1px -1px -1px -5px; padding: 0; border-radius: var(--radius-sm); color: var(--muted); }
 .network-page-title:has(+ .network-detail-facts) { margin-bottom: 4px; }
 .settings-content .network-detail-facts { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0 0 22px; color: var(--muted); font-size: 12.5px; }
 .network-detail-facts > .network-fingerprint::before { content: "·"; margin-right: 8px; }
@@ -126,7 +127,7 @@
 .computer-routes-help .settings-help { margin: 0; }
 .computer-route .computer-route-repair { margin: 0 0 22px; }
 .computer-route .computer-route-repair:empty { display: none; }
-.computer-route .direct-route-groups.is-single { display: block; }
+.computer-route .direct-route-groups { display: block; }
 .computer-route :is(.vps-routes,.direct-route-groups .direct-route-group) { margin: 0; }
 .computer-route .direct-route-group > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .computer-route .routes-editor .vps-route { border-radius: 12px; background: var(--raised); }
@@ -172,6 +173,8 @@
   .network-page-view > .lb-settings { margin-top: 0; }
   .network-settings :is(.network-member,.network-option,.network-danger-button) { min-height: 60px; }
   .network-settings .network-members > header { min-height: 28px; }
-  .settings-content .network-page .network-refresh { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
-  .settings-content .network-page-edit { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+  .settings-content .network-page .network-refresh { width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: -8px -10px -8px 0; }
+  .settings-content .network-page-edit { width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: -6px -4px -6px -8px; }
 }
+/* Without settings around it the dialog already pads and scrolls the page. */
+.network-page-dialog .settings-content { padding: 0; overflow: visible; }

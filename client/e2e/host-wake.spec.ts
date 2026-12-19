@@ -1,4 +1,4 @@
-import { backToComputer, routeRow } from "./fixtures/settings.js";
+import { backToComputer, openComputerPage, routeRow } from "./fixtures/settings.js";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -6,7 +6,6 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { waitForClientOnline } from "./fixtures/mobile.js";
-import { openWorkspacePage } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 
@@ -86,7 +85,7 @@ test("hides Wake on Send settings completely in plain Web browsers", async ({ pa
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
   try {
     await pairAndCreateChat(page, hub);
-    await openWorkspacePage(page, "连接状态与线路");
+    await openComputerPage(page);
     await expect(routeRow(page, "lan")).toBeVisible();
     await expect(page.getByText("发送时唤醒主机", { exact: true })).toHaveCount(0);
   } finally {
@@ -106,7 +105,7 @@ test("Wake on Send configures HTTPS URL + token, wakes only on offline Send (60s
     await installDesktopWakeShim(page);
 
     // 1. Open Connection Settings and configure Wake on Send.
-    await openWorkspacePage(page, "连接状态与线路");
+    await openComputerPage(page);
     const dialog = page.locator(".computer-route"), wakeRow = routeRow(page, "wake");
     await expect(wakeRow).toContainText("去设置"); await wakeRow.click();
     const wakeDetails = dialog.locator(".host-wake-page");

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { NetworkManager } from "../../src/NetworkManager.js";
+import { NetworkPageDialog } from "../../src/network-page.js";
 import { DesktopPreferences } from "../../src/NotificationSettings.js";
 import { runtimeHostId } from "../../src/host-registry.js";
 import { localHostStopFailureMessage, type LocalHostStopControl } from "../../src/local-host-run.js";
@@ -60,9 +61,9 @@ function NetworkFixture() {
     },
   };
   const entries = (stopped ? [{ host: local.host }, remote] : [local, remote]) as unknown as ConnectedHost[];
-  return <NetworkManager entries={entries} localHostKey={localKey} initialHostKey={localKey} initialHostDetails
+  return <NetworkPageDialog computer={localKey} close={() => {}} page={page => <NetworkManager page={page} entries={entries} localHostKey={localKey}
     localHostStop={stopped ? undefined : control} localHostStart={stopped ? { busy: false, error: "", start: () => { fixture.starts++; } } : undefined}
-    close={() => {}} addHost={() => {}} manageConnections={() => {}}/>;
+    addHost={() => {}}/>}/>;
 }
 
 function SettingsFixture() {

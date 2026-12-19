@@ -1,5 +1,6 @@
-import { createContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { createContext, useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ChevronLeft } from "lucide-react";
+import { CreationDialog } from "./CreationDialog.js";
 import type { NetworkNavigationGuard } from "./network-navigation.js";
 import { t } from "./i18n.js";
 
@@ -8,11 +9,12 @@ export type NetworkPageView = { title: string; /** Where back leads when it is n
 /** 「设备与网络」 as a settings page: settings owns the frame, the navigation and
  * the devices of its host; the network manager fills in computers and networks. */
 export type NetworkPage = {
+  /** The host these settings belong to: its network is the first one shown. */
   hostKey?: string;
   phone: boolean;
   /** A child page of settings itself (one device) covers the list. */
   covered: boolean;
-  /** Another part of settings asks for one computer's details. */
+  /** Opens one computer's details: from the start, or asked for later. */
   request?: { hostKey: string; serial: number };
   addButton: RefObject<HTMLButtonElement | null>;
   /** True when settings itself runs the pairing flow for this host. */
@@ -21,6 +23,8 @@ export type NetworkPage = {
   balancing?: { on: boolean; content: ReactNode };
   /** Leaves settings, asking about unsaved changes first. */
   leave: NetworkNavigationGuard;
+  /** Closes settings, for a phone page that was opened without its list. */
+  exit: () => void;
   refreshing: boolean;
   refresh: () => void;
   viewChange: (view: NetworkPageView | undefined) => void;
@@ -40,4 +44,14 @@ export function NetworkSubpage({ title, parent, named, badge, edit, aside, phone
     {(!phone || named) && <div className="network-page-title"><h3>{title}</h3>{badge}{edit}{aside}</div>}
     {children}
   </section>;
+}
+
+/** The same page without settings around it, for a device none of whose saved
+ * computers can be opened: settings always belong to one of them. */
+export function NetworkPageDialog({ computer, page, close }: { computer?: string; page: (page: NetworkPage) => ReactNode; close: () => void }) {
+  const [view, setView] = useState<NetworkPageView>(), [state, setState] = useState({ dirty: false, busy: false }), addButton = useRef<HTMLButtonElement>(null);
+  const refresh = useCallback(() => undefined, []);
+  return <CreationDialog mobilePage back={!!view} title={view?.title ?? t("设备与网络")} close={view ? view.back : close} closeLabel={view ? view.backLabel ?? t("返回设备与网络") : t("关闭设备与网络")} busy={state.busy} showHost={false} className="network-page-dialog">
+    <div className="settings-content"><div className="network-settings">{page({ request: computer ? { hostKey: computer, serial: 0 } : undefined, phone: true, covered: false, addButton, addDevice: () => false, devices: null, leave: navigate => { close(); navigate(); }, exit: close, refreshing: false, refresh, viewChange: setView, stateChange: setState })}</div></div>
+  </CreationDialog>;
 }

@@ -11,28 +11,28 @@ test.afterAll(async () => {
   await server?.close();
 });
 
-test("RoutesEditor warns before saving an unanchored Tailscale IP and RouteFields points to Tailscale QR repair (#370)", async ({ page }) => {
+test("A computer's Tailscale page warns before saving an unanchored Tailscale IP and RouteFields points to Tailscale QR repair (#370)", async ({ page }) => {
   await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/multipath-routes.html");
-  await page.getByRole("button", { name: "编辑线路", exact: true }).click();
+  await page.locator('[data-route-kind="tailscale"]').click();
 
-  // Tailscale help copy explicitly warns against copying raw private-CA URLs, qualifies owner-only LAN sync, and guides members to QR update.
-  await expect(page.locator(".routes-editor")).toContainText("扫描二维码更新连接");
-  await expect(page.locator(".routes-editor")).toContainText("添加设备 → Tailscale");
-  await expect(page.locator(".routes-editor")).toContainText("所有者权限");
-  await expect(page.locator(".routes-editor")).toContainText("普通成员设备请直接扫码更新");
+  // The help asks for a scan first and says which addresses can be typed.
+  await expect(page.locator(".routes-editor")).toContainText("扫码更新地址");
+  await expect(page.locator(".routes-editor")).toContainText("手动填写只适合 Tailscale 的 HTTPS 域名");
+  await expect(page.locator(".computer-route-repair").getByRole("button", { name: /^扫码更新地址/ })).toBeVisible();
 
   // Initially only already-trusted LAN/VPS routes exist -> no unanchored private-IP warning.
-  await expect(page.locator(".routes-editor .settings-warning")).toHaveCount(0);
+  await expect(page.locator(".computer-route .settings-warning")).toHaveCount(0);
 
   // Typing a new Tailscale IP (100.64.0.1) without a saved CA triggers the pre-save warning.
   const vpn = page.getByLabel("主机的 Tailscale 连接地址（可选）", { exact: true });
   await vpn.fill("https://100.64.0.1:8788");
-  await expect(page.locator(".routes-editor .settings-warning")).toContainText("主机证书不受信任");
-  await expect(page.locator(".routes-editor .settings-warning")).toContainText("扫描二维码更新连接");
+  await expect(page.locator(".computer-route .settings-warning")).toContainText("主机证书不受信任");
+  await expect(page.locator(".computer-route .settings-warning")).toContainText("扫码更新地址");
+  await expect(page.locator(".computer-route .settings-warning")).toContainText("扫描主机「添加设备」中对应网络的二维码");
 
   // Switching to a non-private HTTPS domain clears the private-IP warning.
   await vpn.fill("https://tailscale.example.org");
-  await expect(page.locator(".routes-editor .settings-warning")).toHaveCount(0);
+  await expect(page.locator(".computer-route .settings-warning")).toHaveCount(0);
 });
 
 test("LocalConnectionSettings warns not to paste raw private Tailscale/LAN URLs into mobile Edit routes (#370)", async ({ page }) => {
@@ -40,14 +40,14 @@ test("LocalConnectionSettings warns not to paste raw private Tailscale/LAN URLs 
   await page.waitForFunction(() => !!(window as unknown as { tailscaleFixture?: unknown }).tailscaleFixture);
   await page.evaluate(() => {
     const f = (window as unknown as {
-      tailscaleFixture: { state: { certificateAuthority: string }; renderSettings(): void };
+      tailscaleFixture: { state: { certificateAuthority: string }; renderSettings(method?: string): void };
     }).tailscaleFixture;
     f.state.certificateAuthority = "A".repeat(120);
     f.renderSettings();
   });
   await expect(page.locator(".local-access-addresses")).toContainText("私有 IP 地址不携带主机 TLS 证书");
   // Enable Tailscale and confirm Tailscale-specific warning qualifies owner-only LAN sync and guides members to Add Device -> Tailscale QR.
-  await page.getByRole("button", { name: "Tailscale 未开启", exact: true }).click();
+  await page.evaluate(() => (window as unknown as { tailscaleFixture: { renderSettings(method: string): void } }).tailscaleFixture.renderSettings("tailscale"));
   await page.getByRole("button", { name: "开启 Tailscale 访问", exact: true }).click();
   await expect(page.locator(".local-access-addresses")).toContainText("仅所有者设备可通过局域网自动同步");
   await expect(page.locator(".local-access-addresses")).toContainText("切换到「Tailscale」生成二维码");

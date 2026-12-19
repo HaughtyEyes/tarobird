@@ -250,12 +250,12 @@ test("revoked browser opening a fresh #pair= link strips fragment, routes to Pai
     await expect(page.locator(".pairing-existing-host")).toBeVisible();
 
     // Remove the old revoked connection via the inline button, keeping the loaded browser pairing link intact.
-    await page.getByRole("button", { name: "打开此设备的连接", exact: true }).click();
+    await page.getByRole("button", { name: "打开「设备与网络」", exact: true }).click();
     await page.getByRole("button", { name: "从此设备移除", exact: true }).click();
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "确认移除", exact: true }).click();
-    await expect(page.getByText("还没有保存的主机连接。", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "关闭连接管理", exact: true }).click();
+    await expect(page.locator(".network-member[data-host-key]")).toHaveCount(0);
+    await page.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
 
     // Complete re-pairing immediately using the already-loaded fresh invite.
     await expect(page.getByText("已读取浏览器配对链接", { exact: true })).toBeVisible();

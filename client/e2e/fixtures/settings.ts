@@ -1,20 +1,21 @@
 import { expect, type Page } from "@playwright/test";
+import { openComputer } from "./desktop-actions.js";
 import { openWorkspacePage } from "./mobile.js";
 import type { ColorPalette } from "../../src/palettes.js";
 
 /** User-facing category navigation, shared by desktop and phone journeys. */
 export async function openSettings(page: Page, section: "general" | "connection" | "devices" | "security" | "notifications" = "general", route: "lan" | "tailscale" | "server" | "cloudflare" = "lan") {
   if (section === "connection") {
-    await openWorkspacePage(page, "连接状态与线路");
-    // Desktop edits one kind of route on its own page; phones still use the dialog.
-    if ((page.viewportSize()?.width ?? 1360) > 760) await routeRow(page, route).click();
-    else await page.getByRole("button", { name: "编辑线路", exact: true }).click();
+    await openComputerPage(page); await routeRow(page, route).click();
     return;
   }
   await openWorkspacePage(page, "设置");
   const names = { general: /^通用/, connection: /^连接/, devices: /^设备与网络/, security: /^安全/, notifications: /^通知/ };
   await page.getByRole("navigation", { name: "设置分类" }).getByRole("button", { name: names[section] }).click();
 }
+
+/** 「设备与网络」, then one computer: its routes, its name and its removal. */
+export async function openComputerPage(page: Page, name?: string) { await openWorkspacePage(page, "设备与网络"); await openComputer(page, name); }
 
 /** One way to reach the opened computer, and the way back from its page. */
 export const routeRow = (page: Page, kind: "lan" | "tailscale" | "server" | "cloudflare" | "wake") => page.locator(`.network-detail [data-route-kind="${kind}"]`);
@@ -28,11 +29,9 @@ export async function selectPaletteForCoverage(page: Page, palette: ColorPalette
 
 /** Close the actual page stack, leaving a discard confirmation open if needed. */
 export async function closeSettings(page: Page, english = false) {
-  // Desktop opens routes from one computer's page; leave both levels first.
+  // Routes are two levels below the list; a computer's page is one.
   const toComputer = page.getByRole("button", { name: english ? "Back to host details" : "返回主机详情", exact: true });
   if (await toComputer.isVisible()) await toComputer.click();
-  const connectionClose = page.getByRole("button", { name: english ? "Close connection status & routes" : "关闭连接状态与线路", exact: true });
-  if (await connectionClose.isVisible()) { await connectionClose.click(); return; }
   const toList = page.getByRole("button", { name: english ? "Back to devices & network" : "返回设备与网络", exact: true }).filter({ visible: true });
   if (await toList.isVisible()) await toList.click();
   const back = page.getByRole("button", { name: english ? "Back to settings categories" : "返回设置分类", exact: true });

@@ -1,6 +1,6 @@
 import { openComputer } from "./fixtures/desktop-actions.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { openSettings, closeSettings, openDevicePairing, closeDevicePairing, backToComputer, routeRow } from "./fixtures/settings.js";
+import { openSettings, closeSettings, openDevicePairing, closeDevicePairing, backToComputer, backToDevices, routeRow } from "./fixtures/settings.js";
 import { enterMobileChat, mobileChatAction, mobileHome, openWorkspacePage, showDisconnectedBots } from "./fixtures/mobile.js";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -178,36 +178,20 @@ for (const phone of [false, true]) test(`connection shortcuts and settings categ
     await expect(settings.locator(".settings-danger")).toHaveCount(0);
     await expect(settings.getByRole("button", { name: "添加设备", exact: true })).toHaveCount(0);
     await closeSettings(page);
-    // Phones keep the shortcut on 「我的」 and its dialog.
+    // Phones open all of it from one entry on 「我的」; back returns there, one level at a time.
     if (phone) {
-      const container = mobileHome(page), connectionEntry = container.getByRole("button", { name: /^连接状态与线路/ });
-      await expect(container.getByRole("button", { name: /^屏幕控制设置/ })).toHaveCount(0);
-      const networkEntry = container.getByRole("button", { name: /^设备与网络/ }); await networkEntry.scrollIntoViewIfNeeded();
-      expect((await networkEntry.boundingBox())!.y).toBeLessThan((await connectionEntry.boundingBox())!.y);
-      await page.screenshot({ path: info.outputPath("connection-entry-phone.png"), animations: "disabled" });
-      await connectionEntry.click();
-      const panel = page.getByRole("dialog", { name: "连接状态与线路", exact: true });
-      await expect(panel).toBeVisible(); await expect(panel.getByRole("navigation")).toHaveCount(0);
-      await page.getByRole("button", { name: "编辑线路", exact: true }).click();
-      await expect(panel.getByRole("combobox")).toHaveCount(0);
-      const address = page.getByLabel("主机的直连地址（可选）", { exact: true }); await address.fill("invalid-address");
-      await page.getByRole("button", { name: "保存线路", exact: true }).click(); await expect(page.getByText("请输入有效 Hub HTTPS 地址", { exact: true })).toBeVisible();
-      await page.getByRole("button", { name: "关闭连接状态与线路", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "放弃未保存的修改？" })).toBeVisible();
-      await page.getByRole("button", { name: "继续编辑", exact: true }).click(); await expect(address).toHaveValue("invalid-address");
-      await page.keyboard.press("Escape"); await expect(page.getByRole("heading", { name: "放弃未保存的修改？" })).toBeVisible();
-      await page.keyboard.press("Escape"); await expect(address).toHaveValue("invalid-address");
-      await page.getByRole("button", { name: "取消", exact: true }).click(); await page.getByRole("button", { name: "编辑线路", exact: true }).click(); await expect(address).toHaveValue(hub.url);
-      await page.screenshot({ path: info.outputPath("connection-editor-phone.png") });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const container = mobileHome(page), entry = container.getByRole("button", { name: "设备与网络", exact: true });
+      await expect(container.getByRole("button", { name: /^(连接线路|连接状态与线路|屏幕控制设置)/ })).toHaveCount(0);
+      await entry.scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath("connection-entry-phone.png"), animations: "disabled" });
+      await openSettings(page, "connection");
       await page.setViewportSize({ width: 320, height: 780 });
-      await expect(page.getByRole("button", { name: "关闭连接状态与线路", exact: true })).toBeInViewport();
-      await expect(page.getByRole("button", { name: "保存线路", exact: true })).toBeInViewport();
-      expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await expect(backToComputer(page)).toBeInViewport(); await expect(page.getByRole("button", { name: "保存线路", exact: true })).toBeInViewport();
+      expect(await page.locator(".preferences-dialog").evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       await page.screenshot({ path: info.outputPath("connection-editor-320px.png"), animations: "disabled" });
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.getByRole("button", { name: "关闭连接状态与线路", exact: true }).click(); await expect(panel).toHaveCount(0);
-      await expect(mobileHome(page).getByRole("button", { name: "连接状态与线路", exact: true })).toBeFocused();
+      await backToComputer(page).click(); await backToDevices(page);
+      await page.getByRole("button", { name: "关闭设置", exact: true }).click(); await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(entry).toBeFocused();
     }
     await openSettings(page, "devices"); await openDevicePairing(page);
     await expect(page.getByRole("button", { name: "确认配对", exact: true })).toBeDisabled();
@@ -231,9 +215,11 @@ test("phone settings titles and Escape follow page depth without discarding a ro
     await showDisconnectedBots(page); await enterMobileChat(page, "页面层级");
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("聊天草稿仍在");
     await mobileChatAction(page, "打开连接设置");
-    const settings = page.getByRole("dialog", { name: "连接状态与线路", exact: true });
-    await expect(settings.getByRole("heading", { name: "连接状态与线路", level: 2, exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "编辑线路", exact: true }).click();
+    // It opens this chat's computer, in the same pages as 「我的」.
+    const settings = page.locator(".network-detail"), direct = routeRow(page, "lan");
+    await expect(page.getByRole("heading", { name: "电脑", level: 2, exact: true })).toBeVisible();
+    await direct.click();
+    await expect(page.getByRole("heading", { name: "主机直连", level: 2, exact: true })).toBeVisible();
     const address = page.getByLabel("主机的直连地址（可选）", { exact: true });
     await address.fill("draft-address");
     await page.keyboard.press("Escape");
@@ -241,8 +227,10 @@ test("phone settings titles and Escape follow page depth without discarding a ro
     await page.keyboard.press("Escape");
     await expect(address).toHaveValue("draft-address");
     await page.getByRole("button", { name: "取消", exact: true }).click();
+    await page.keyboard.press("Escape"); await expect(direct).toBeFocused();
+    // The list was never shown, so the next step back is the chat.
     await page.keyboard.press("Escape");
-    await expect(settings).toHaveCount(0);
+    await expect(settings).toHaveCount(0); await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "更多聊天操作", exact: true })).toBeFocused();
     await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("聊天草稿仍在");
     await openSettings(page, "connection");
@@ -250,8 +238,9 @@ test("phone settings titles and Escape follow page depth without discarding a ro
     await page.keyboard.press("Escape");
     await expect(page.getByRole("heading", { name: "放弃未保存的修改？", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "放弃修改", exact: true }).click();
-    await expect(settings).toHaveCount(0);
-    await expect(mobileHome(page).getByRole("button", { name: "连接状态与线路", exact: true })).toBeFocused();
+    await expect(direct).toBeFocused();
+    await closeSettings(page);
+    await expect(mobileHome(page).getByRole("button", { name: "设备与网络", exact: true })).toBeFocused();
     await mobileHome(page).getByRole("button", { name: "设置", exact: true }).click();
     const generalSettings = page.getByRole("dialog", { name: "设置", exact: true });
     await expect(generalSettings.getByRole("heading", { name: "设置", level: 2, exact: true })).toBeVisible();
@@ -265,6 +254,28 @@ test("phone settings titles and Escape follow page depth without discarding a ro
     await page.keyboard.press("Escape"); await expect(generalSettings).toHaveCount(0);
     await expect(mobileHome(page).getByRole("button", { name: "设置", exact: true })).toBeFocused();
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+// A browser loads its pages from the computer it is connected to.
+test("the page of a computer opens for the first time after that computer went offline", async ({ browser }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "network-page-offline-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1360, height: 900 } });
+  const page = await context.newPage(), loaded = page.waitForResponse(/\/assets\/NetworkManager-.*\.js$/);
+  try {
+    await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('alpha','助手','fixture')");
+    await hub.store.createConversation("owner", ["alpha"], "离线检查", "network-offline");
+    await page.goto(hub.url); await preparePairing(page, hub); await page.getByRole("button", { name: "配对此设备", exact: true }).click();
+    await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
+    await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
+    await showDisconnectedBots(page); await page.locator(".conversation-row").filter({ hasText: "离线检查" }).first().click();
+    await (await loaded).finished(); await page.waitForLoadState("networkidle");
+    await hub.close();
+    await page.getByRole("button", { name: "打开连接设置", exact: true }).filter({ visible: true }).first().click();
+    const checks = page.getByRole("region", { name: "连不上时先检查", exact: true });
+    await expect(checks.getByRole("button", { name: "重新连接", exact: true })).toBeVisible();
+    await expect(page.locator('[data-route-kind="lan"]')).toBeVisible();
+  } finally { await context.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("a failed network page chunk preserves the workspace and offers a deliberate reload", async ({ browser }) => {

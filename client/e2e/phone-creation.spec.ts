@@ -14,8 +14,7 @@ async function pairHost(page: Page, hub: HubServer, name: string, add = false) {
   if (add) {
     await mobileHome(page).getByRole("button", { name: "我的", exact: true }).click();
     await mobileHome(page).getByRole("button", { name: "设备与网络", exact: true }).click();
-    await page.getByRole("dialog", { name: "设备与网络", exact: true })
-      .getByRole("button", { name: /^此设备连接另一台主机/ }).click();
+    await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   } else {
     await page.goto(hub.url);
   }

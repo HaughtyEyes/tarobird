@@ -216,7 +216,7 @@ test('a network change made on another device requires review, then enrolls the 
     expect(await browserHosts(page)).toHaveLength(1);
 
     await page.locator('.network-change-notice').getByRole('button', { name: '查看变更', exact: true }).click();
-    const manager = page.getByRole('dialog', { name: '设备与网络', exact: true });
+    const manager = page.getByRole('dialog', { name: '设置', exact: true });
     await expect(manager.getByText('主机 B · 主机的网络已变更', { exact: true })).toBeVisible();
     await manager.getByRole('button', { name: '查看变更', exact: true }).click();
     const review = page.getByRole('dialog', { name: '查看网络变更', exact: true });
@@ -226,7 +226,7 @@ test('a network change made on another device requires review, then enrolls the 
     await review.getByRole('checkbox', { name: '确认使用这个网络及其已授权设备', exact: true }).check();
     await review.getByRole('button', { name: '确认变更', exact: true }).click();
     await expect(review).not.toBeVisible();
-    await manager.getByRole('button', { name: '关闭设备与网络', exact: true }).click();
+    await manager.getByRole('button', { name: '关闭设置', exact: true }).click();
     await expect(page.locator('.network-change-notice')).not.toBeVisible();
     await setListOption(page, '按主机分组', true);
     for (const name of ['主机 A', '主机 B']) await expect(visible(page).getByRole('region', { name: `主机：${name}`, exact: true }).locator('.host-heading')).toHaveAttribute('aria-label', `${name}，已连接`, { timeout: 30000 });

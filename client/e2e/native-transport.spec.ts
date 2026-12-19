@@ -191,14 +191,15 @@ test("reconnect and route settings retain each verification cause, including aft
     { url: "https://primary.invalid", status: "unreachable", failure: "verification-unavailable" },
     { url: "https://backup.invalid", status: "wrong-hub", failure: "identity-mismatch" },
   ] });
-  await expect(page.getByText("主机安全验证不可用", { exact: true })).toBeVisible();
-  await expect(page.getByText("主机身份不匹配", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "编辑线路", exact: true }).click();
-  await expect(page.getByText("主机安全验证不可用", { exact: true })).toBeVisible();
-  await expect(page.getByText("主机身份不匹配", { exact: true })).toBeVisible();
+  // The row names one reason; its page lists the state of every address.
+  const row = page.locator('[data-route-kind="server"]');
+  await expect(row).toContainText("2 个地址"); await expect(row).toContainText("主机安全验证不可用");
+  await row.click(); const states = page.locator(".computer-route");
+  await expect(states.getByText("主机安全验证不可用", { exact: true })).toBeVisible();
+  await expect(states.getByText("主机身份不匹配", { exact: true })).toBeVisible();
   await page.evaluate(() => window.nativeTransportFixture.setLocale("en"));
-  await expect(page.getByText("Host verification unavailable", { exact: true })).toBeVisible();
-  await expect(page.getByText("Host identity mismatch", { exact: true })).toBeVisible();
+  await expect(states.getByText("Host verification unavailable", { exact: true })).toBeVisible();
+  await expect(states.getByText("Host identity mismatch", { exact: true })).toBeVisible();
 });
 
 test("a rejected primary identity does not block a verified backup", async ({ page }) => {
@@ -585,18 +586,19 @@ for (const platform of ["macos", "windows"]) test(`${platform}: returning from r
 test("local route protection stays closed during identity lookup and failure, then resolves the native host", async ({ page }) => {
   await page.evaluate(() => {
     const f = window.nativeTransportFixture as any;
-    f.mockIPC((cmd: string) => { if (cmd === "desktop_host") return new Promise((_resolve, reject) => { (window as any).failLocalLookup = () => reject(new Error("host restarting")); }); });
-    f.renderProtectedRoutes(new f.HubConnection({ deviceId: "fixture", name: "Fixture", publicKey: "device", hubPublicKey: "local-key", routes: [{ name: "Direct", url: "http://127.0.0.1:8788" }] }));
+    f.mockIPC((cmd: string) => { if (cmd === "desktop_host") return new Promise((_resolve, reject) => { ((window as any).localLookups ??= []).push(() => reject(new Error("host restarting"))); }); });
+    f.renderRoutes(new f.HubConnection({ deviceId: "fixture", name: "Fixture", publicKey: "device", hubPublicKey: "local-key", routes: [{ name: "Direct", url: "http://127.0.0.1:8788" }] }));
   });
-  await expect(page.getByRole("button", { name: "编辑线路", exact: true })).toHaveCount(0);
-  await expect(page.getByText("正在确认本机身份，暂不修改连接线路。", { exact: true })).toBeVisible();
-  await page.evaluate(() => (window as any).failLocalLookup());
+  const rows = page.locator(".computer-routes [data-route-kind]");
+  await expect(page.getByText("正在确认本机身份，暂不修改连接线路。", { exact: true })).toBeVisible(); await expect(rows).toHaveCount(0);
+  await page.evaluate(() => { for (const fail of (window as any).localLookups) fail(); });
   await expect(page.getByRole("button", { name: "重试", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "编辑线路", exact: true })).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
   await page.evaluate(() => window.nativeTransportFixture.mockIPC(cmd => { if (cmd === "desktop_host") return { publicKey: "local-key" }; }));
   await page.getByRole("button", { name: "重试", exact: true }).click();
-  await expect(page.getByRole("button", { name: "局域网与 Tailscale", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "编辑线路", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "其他设备怎么连到这台电脑", exact: true })).toBeVisible(); await expect(rows).toHaveCount(4);
+  // Its own address is not a route to edit or to update by scanning.
+  await expect(page.getByRole("button", { name: /^扫码更新地址/ })).toHaveCount(0); await expect(rows.first()).not.toContainText("127.0.0.1");
 });
 
 for (const phase of ["open", "read"] as const) test(`native ${phase} EOF resumes only the incomplete range without a socket reconnect`, async ({ page }) => {
@@ -683,8 +685,9 @@ test("local VPS validation uses native pinned transport and rejects the wrong ho
       if (cmd === "net_allocate") return "relay-probe";
       if (cmd === "net_http_open") { result.requests.push(args.input); throw "tls_identity_mismatch"; }
     });
-    f.renderConnectionPanel(connection);
+    f.renderRoutes(connection);
   });
+  await page.locator('[data-route-kind="server"]').click();
   await page.getByRole("button", { name: "添加 VPS 中转", exact: true }).click();
   await page.getByLabel("中转地址", { exact: true }).fill("https://relay.example.com:8445");
   await page.getByRole("button", { name: "验证并保存中转", exact: true }).click();

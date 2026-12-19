@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight, ExternalLink, FileText, LoaderCircle, Search, 
 import pkg from "../package.json";
 import { t, useLocale } from "./i18n.js";
 import "./about-settings.css";
+import "./network-settings.css";
 
 export type AcknowledgementCategory = "npm" | "asset" | "vendored" | "desktop" | "android" | "ios";
 

@@ -9,30 +9,31 @@ test("the stopped coordinator's network status offers the local start entry", as
   await vite.listen();
   try {
     await page.goto(`${vite.resolvedUrls!.local[0]}__local-start-network`);
-    const summary = page.getByRole("region", { name: "网络概况" });
-    await expect(summary.getByText("未连接协调主机")).toBeVisible();
-    await expect(summary.getByRole("status")).toHaveText("协调主机「macmini」就是这台电脑上的主机，目前已停用，所以暂时无法管理网络。启动后会自动重新连接。");
-    const summaryStart = summary.getByRole("button", { name: "启动本机主机" });
-    const members = page.getByRole("region", { name: "网络成员" });
+    // The list says it where this computer is, above its own row.
+    const members = page.getByRole("region", { name: "电脑", exact: true });
+    const notice = members.locator(".network-local-start").filter({ has: page.locator(".network-availability") }), own = members.locator(".network-member-list .network-local-start");
+    await expect(page.locator('.network-member[data-view="network"]')).toContainText("未连接协调主机");
+    await expect(notice.getByRole("status")).toHaveText("协调主机「macmini」就是这台电脑上的主机，目前已停用，所以暂时无法管理网络。启动后会自动重新连接。");
+    const noticeStart = notice.getByRole("button", { name: "启动本机主机" }), rowStart = own.getByRole("button", { name: "启动本机主机" });
     await expect(members.getByRole("button", { name: /macmini.*本机.*本机主机已停用，App 不会自动重新启用。.*已停止/ })).toBeVisible();
-    const rowStart = members.getByRole("button", { name: "启动本机主机" });
-    // Members stay in the member list, connected or not: neither this desktop's
+    // Members stay in the list, connected or not: neither this desktop's
     // stopped coordinator nor another saved member is ever "not joined".
     await expect(members.getByRole("button", { name: /离线工作机.*未连接/ })).toBeVisible();
-    await expect(page.getByRole("region", { name: "未加入网络" })).toHaveCount(0);
+    await expect(members).not.toContainText("未加入网络");
     await expect(page.getByRole("button", { name: "启动本机主机" })).toHaveCount(2);
-    await expect(summaryStart).toBeEnabled(); await expect(rowStart).toBeEnabled();
+    await expect(noticeStart).toBeEnabled(); await expect(rowStart).toBeEnabled();
     await page.screenshot({ path: test.info().outputPath("coordinator-stopped.png"), fullPage: true });
-    await summaryStart.click();
+    await noticeStart.click();
     // One shared state: both entries are busy, then both show the reason; it
     // is announced once (the member row), not twice.
-    await expect(summary.getByRole("button", { name: "正在启动本机主机…" })).toHaveAttribute("aria-disabled", "true");
-    await expect(members.getByRole("button", { name: "正在启动本机主机…" })).toHaveAttribute("aria-disabled", "true");
+    for (const place of [notice, own]) await expect(place.getByRole("button", { name: "正在启动本机主机…" })).toHaveAttribute("aria-disabled", "true");
     await page.evaluate(() => (window as any).startFixture.release());
-    await expect(summary.locator(".local-host-start-error")).toContainText("数据未改动");
-    await expect(members.locator(".local-host-start-error")).toContainText("数据未改动");
+    for (const place of [notice, own]) await expect(place.locator(".local-host-start-error")).toContainText("数据未改动");
     await expect(page.locator(".local-host-start-error[role]")).toHaveCount(1);
-    await expect(summaryStart).not.toHaveAttribute("aria-disabled");
+    await expect(noticeStart).not.toHaveAttribute("aria-disabled");
+    // The network's own page repeats the reason and the same action.
+    await page.locator('.network-member[data-view="network"]').click();
+    await expect(page.getByRole("region", { name: "网络概况" }).getByRole("button", { name: "启动本机主机" })).toBeVisible();
     expect(await page.evaluate(() => (window as any).startFixture.starts.length)).toBe(1);
   } finally { await vite.close(); }
 });

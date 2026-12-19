@@ -131,7 +131,7 @@ describe("MobileHome HomeConnectionNotice stale-connection display (issue #754)"
 
     expect(html).toContain("未连接到「Studio Mac」");
     expect(html).not.toContain("正在连接「Studio Mac」");
-    expect(html).toContain("主机管理");
+    expect(html).toContain("设备与网络");
     expect(html).toContain(expectedReason);
     expect(html).not.toContain("host_cache_identity_mismatch");
   });

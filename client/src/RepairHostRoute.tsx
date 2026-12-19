@@ -26,7 +26,7 @@ export function repairRoutes(identity: Pick<Identity, "hubPublicKey" | "routes" 
   if (!identity.hubPublicKey || payload.hubPublicKey !== identity.hubPublicKey) throw new Error(t("这不是当前主机的二维码。请扫描此主机显示的连接二维码。"));
   const scannedAll = payload.routes.filter(isDirectRoute);
   const scanned = scannedAll[0];
-  if (!scanned) throw new Error(t("此二维码不含直连地址。如需修改中转，请使用「编辑线路」。"));
+  if (!scanned) throw new Error(t("此二维码不含直连地址。如需修改中转，请使用「连接线路」。"));
   if (scannedAll.some(route => loopback(route.url))) throw new Error(t("二维码中的地址只能在主机本机使用。请在主机上开启局域网配对后重新扫描。"));
   const managedMatches = identity.routes.filter(route => route.name === scanned.name
     && !!scanned.certificateAuthority && route.certificateAuthority === scanned.certificateAuthority
@@ -63,9 +63,9 @@ export function repairRoutes(identity: Pick<Identity, "hubPublicKey" | "routes" 
   const mergedDirects = [...appliedDirects, ...keptDirects];
   const candidateRoutes = [...mergedDirects, ...relays];
   const parsed = localRoutesSchema.safeParse(candidateRoutes);
-  if (!parsed.success) throw new Error(t("无法添加此地址：地址重复或线路数量已达上限。请使用「编辑线路」调整。"));
+  if (!parsed.success) throw new Error(t("无法添加此地址：地址重复或线路数量已达上限。请使用「连接线路」调整。"));
   const routes = parsed.data, deployment = payload.deployment ?? (deploymentMatchesRoutes(identity.deployment, routes) ? identity.deployment : undefined);
-  if (!deploymentMatchesRoutes(deployment, routes)) throw new Error(t("二维码中的连接方式与已保存的线路不一致，请使用「编辑线路」调整。"));
+  if (!deploymentMatchesRoutes(deployment, routes)) throw new Error(t("二维码中的连接方式与已保存的线路不一致，请使用「连接线路」调整。"));
   const parsedAppliedDirects = routes.slice(0, appliedDirects.length);
   const certificateChangedDirects = parsedAppliedDirects.filter(item => {
     const existing = identity.routes.find(route => isDirectRoute(route) && route.url === item.url);
@@ -156,7 +156,7 @@ export function RepairHostRoute({ connection, online, busyChange, row = false }:
     {row ? <button ref={button} type="button" className="network-option" aria-haspopup="dialog" disabled={busy} onClick={open}><ScanLine size={18} aria-hidden="true"/><span><strong>{t("扫码更新地址")}</strong><small>{t("电脑换了网络或地址时使用，无需重新配对")}</small></span><ChevronRight size={15} aria-hidden="true"/></button> : <div className="device-add">
       <span className="device-add-icon" aria-hidden="true"><QrCode size={20}/></span>
       <div className="device-add-text"><strong id={titleId}>{t("主机换了网络或地址？")}</strong><small>{t("在电脑或其他已连接的设备上打开「设备与网络 → 添加设备」，扫描连接二维码即可更新。无需重新配对，聊天记录保持不变。")}</small></div>
-      <button ref={button} type="button" className={online ? "secondary" : "primary"} aria-haspopup="dialog" aria-describedby={titleId} disabled={busy} onClick={open}><ScanLine size={16}/>{t("扫描二维码更新连接")}</button>
+      <button ref={button} type="button" className={online ? "secondary" : "primary"} aria-haspopup="dialog" aria-describedby={titleId} disabled={busy} onClick={open}><ScanLine size={16}/>{t("扫码更新地址")}</button>
     </div>}
     {!shown && error && <p role="alert" className="error-text">{error}</p>}
     {status && <p role="status" className="settings-feedback">{status}</p>}

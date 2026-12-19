@@ -179,11 +179,11 @@ const settingsConnection = {
     return { view: { host: { publicKey: key, routes: [...shared] }, sync: state.syncStatus } };
   }
 } as unknown as HubConnection;
-function SettingsDialog() {
+function SettingsDialog({ method }: { method: "network" | "tailscale" }) {
   const [busy, setBusy] = useState(false);
-  return <FlowDialog title="局域网与 Tailscale" busy={busy} closeLabel="关闭本机对外连接" close={() => root.render(null)}><LocalConnectionSettings connection={settingsConnection} busyChange={setBusy}/></FlowDialog>;
+  return <FlowDialog title={method === "tailscale" ? "Tailscale" : "局域网"} busy={busy} closeLabel="关闭本机对外连接" close={() => root.render(null)}><LocalConnectionSettings connection={settingsConnection} busyChange={setBusy} method={method}/></FlowDialog>;
 }
-const renderSettings = () => { settingsConnection.state.hostRoutesAvailable = !state.legacy; settingsConnection.state.hostLanSelectionAvailable = state.selectionAvailable; settingsConnection.state.hostSharedDirectAvailable = !state.legacy && state.sharedDirectAvailable; root.render(<SettingsDialog/>); };
+const renderSettings = (method: "network" | "tailscale" = "network") => { settingsConnection.state.hostRoutesAvailable = !state.legacy; settingsConnection.state.hostLanSelectionAvailable = state.selectionAvailable; settingsConnection.state.hostSharedDirectAvailable = !state.legacy && state.sharedDirectAvailable; root.render(<SettingsDialog key={method} method={method}/>); };
 // Exercise the same bounded pixel samplers as a real imported pairing image.
 const decode = async () => {
   const image = document.querySelector(".pair-qr") as HTMLImageElement;

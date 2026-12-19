@@ -1,4 +1,4 @@
-import { closeSettings } from "./fixtures/settings.js";
+import { closeSettings, openComputerPage } from "./fixtures/settings.js";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -149,10 +149,9 @@ for (const width of [390, 950]) test(`native phone uses More while keeping wide/
     if (width <= 760) {
       await page.getByRole("button", { name: "更多聊天操作", exact: true }).filter({ visible: true }).click();
       await page.getByRole("button", { name: "打开连接设置", exact: true }).filter({ visible: true }).click();
-    } else await openWorkspacePage(page, "连接状态与线路"); // Online, the desktop header keeps the pill out of the way.
-    // The connection page keeps one row to Screen control, now its own page.
-    // Wide layouts list that row on the computer's own page in settings.
-    const settings = width <= 760 ? page.getByRole("dialog", { name: "连接状态与线路", exact: true }) : page.locator(".network-detail"); await expect(settings.locator(".screen-settings")).toHaveCount(0);
+    } else await openComputerPage(page); // Online, the desktop header keeps the pill out of the way.
+    // The computer's own page keeps one row to Screen control, now its own page.
+    const settings = page.locator(".network-detail"); await expect(settings.locator(".screen-settings")).toHaveCount(0);
     await settings.getByRole("button", { name: /^屏幕控制设置/ }).click();
     const screen = page.getByRole("dialog", { name: "屏幕控制设置", exact: true }); await expect(screen.locator(".screen-settings")).toBeVisible(); await expect(screen.getByRole("button", { name: "查看屏幕", exact: true })).toBeVisible();
     await page.keyboard.press("Escape"); await expect(screen).toBeHidden(); await page.keyboard.press("Escape"); await expect(settings).toBeHidden();
@@ -162,13 +161,15 @@ for (const width of [390, 950]) test(`native phone uses More while keeping wide/
     const direct = page.getByRole("button", { name: "屏幕控制设置", exact: true }).filter({ visible: true }); await expect(direct).toBeVisible(); await expect.poll(async () => (await direct.boundingBox())!.height).toBeGreaterThanOrEqual(44); await direct.click();
     await expect(screen.locator(".screen-settings")).toBeVisible(); await page.keyboard.press("Escape"); await expect(screen).toBeHidden();
     if (width <= 760) {
-      // "Me" lists Screen control right after Connection status and routes, for the selected computer.
+      // "Me" has one entry for everything about connections; screen control is on the computer's page there.
       await openMobileHome(page); await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "我的", exact: true }).click();
-      const cell = mobileHome(page).getByRole("button", { name: "屏幕控制设置", exact: true }); await expect(cell).toBeVisible();
-      expect(await cell.evaluate(node => node.closest("li")?.previousElementSibling?.querySelector("button")?.getAttribute("aria-label"))).toBe("连接状态与线路");
-      await page.screenshot({ path: info.outputPath("me-screen-control.png") });
+      await expect(mobileHome(page).getByRole("button", { name: "设备与网络", exact: true })).toBeVisible();
+      await expect(mobileHome(page).getByRole("button", { name: /^(屏幕控制设置|连接线路|连接状态与线路)/ })).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath("me-one-entry.png") });
+      await openComputerPage(page); const cell = settings.getByRole("button", { name: /^屏幕控制设置/ });
       await cell.click(); const own = page.getByRole("dialog", { name: "屏幕控制设置", exact: true }); await expect(own.locator(".screen-settings")).toBeVisible();
-      await page.getByRole("button", { name: "关闭屏幕控制设置", exact: true }).click(); await expect(own).toHaveCount(0); await expect(cell).toBeFocused();
+      await own.getByRole("button", { name: "返回主机详情", exact: true }).click(); await expect(own).toHaveCount(0); await expect(cell).toBeFocused();
+      await closeSettings(page);
       await expect(page.getByRole("button", { name: "打开 ADHD 模式", exact: true })).toHaveCount(0); return;
     }
     await openWorkspacePage(page, "打开 ADHD 模式"); await page.getByRole("checkbox", { name: new RegExp(`^加入面板：.*${chat.title}$`) }).check();

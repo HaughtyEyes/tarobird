@@ -68,7 +68,7 @@ async function main() {
   const entry = { host: { id: "mini", registrationId: "mini", publicKey: key, name: "Mac mini", deviceId: "fixture", state: "ready", createdAt: 1 }, connection } as never;
   Object.assign(window, { routesFixture: { state, connection, publish } });
   const root = createRoot(document.getElementById("root")!);
-  root.render(<RuntimeHostContext.Provider value="Mac mini"><NetworkPageContext.Provider value={page => <NetworkManager page={page} entries={[entry]} localHostKey={local ? key : undefined} close={() => {}} addHost={() => {}} manageConnections={() => {}} onChanged={() => {}}/>}>
+  root.render(<RuntimeHostContext.Provider value="Mac mini"><NetworkPageContext.Provider value={page => <NetworkManager page={page} entries={[entry]} localHostKey={local ? key : undefined} addHost={() => {}} onChanged={() => {}}/>}>
     <PreferencesPanel connection={connection} preferences={await cache.preferences()} update={() => {}} close={() => root.render(<p>closed</p>)} forget={async () => {}} initialSection="network"/>
   </NetworkPageContext.Provider></RuntimeHostContext.Provider>);
 }

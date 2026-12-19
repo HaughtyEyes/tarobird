@@ -36,7 +36,7 @@ async function pairHost(page: Page, hub: HubServer, name: string, add = false) {
   if (add) {
     if (isPhone(page)) {
       await openWorkspacePage(page, "设备与网络");
-      await page.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: /^此设备连接另一台主机/ }).click();
+      await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
     } else {
       await clickAppAction(page, "连接另一台主机", workspace(page).getByRole("button", { name: "连接另一台主机", exact: true }));
     }

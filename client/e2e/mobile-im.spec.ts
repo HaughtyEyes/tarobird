@@ -202,7 +202,7 @@ test('mobile Bot scope isolates identical IDs across hosts and restores the scop
     await page.setViewportSize({width:320, height:568}); await page.goto(a.url); await pair(page, a, '台式机');
     await home(page).getByRole('button', {name:'我的', exact:true}).click();
     await home(page).getByRole('button', {name:'设备与网络', exact:true}).click();
-    await page.getByRole('dialog', {name:'设备与网络', exact:true}).getByRole('button', {name:/^此设备连接另一台主机/}).click();
+    await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
     await pair(page, b, '笔记本');
     await home(page).getByRole('button', {name:'我的', exact:true}).click();
     await home(page).getByRole('button', {name:/台式机 已连接/}).click();
@@ -337,7 +337,7 @@ test('mobile host switching keeps same-ID chats and drafts separate; search and 
     await page.getByRole('button',{name:'打开会话列表',exact:true}).click();
     await home(page).getByRole('button',{name:'我的',exact:true}).click();
     await home(page).getByRole('button',{name:'设备与网络',exact:true}).click();
-    await page.getByRole('dialog',{name:'设备与网络',exact:true}).getByRole('button',{name:/^此设备连接另一台主机/}).click();
+    await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
     await pair(page,b,'笔记本');
     // The host badge belongs to the folder, not to each conversation inside it.
     const sameChat = (name: string) => home(page).locator('.conversation-folder[data-folder-id=""]')
@@ -497,7 +497,7 @@ test('the unified inbox restores its scroll position after opening another host'
     await page.setViewportSize({width:320,height:568}); await page.goto(a.url); await pair(page,a,'Mac mini');
     await home(page).getByRole('button',{name:'我的',exact:true}).click();
     await home(page).getByRole('button',{name:'设备与网络',exact:true}).click();
-    await page.getByRole('dialog',{name:'设备与网络',exact:true}).getByRole('button',{name:/^此设备连接另一台主机/}).click();
+    await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
     await pair(page,b,'笔记本');
     await home(page).getByRole('button',{name:'我的',exact:true}).click();
     await home(page).getByRole('button',{name:/Mac mini 已连接/}).click();
@@ -594,7 +594,7 @@ test('a phone keeps a dismissed notice with its Host until that Host reconnects'
     await page.goto(a.url); await pair(page, a, '台式机');
     await nav.getByRole('button', {name:'我的', exact:true}).click();
     await ui.getByRole('button', {name:'设备与网络', exact:true}).click();
-    await page.getByRole('dialog', {name:'设备与网络', exact:true}).getByRole('button', {name:/^此设备连接另一台主机/}).click();
+    await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
     await pair(page, b, '笔记本');
     await nav.getByRole('button', {name:'我的', exact:true}).click();
     await ui.getByRole('button', {name:/台式机 已连接/}).click();

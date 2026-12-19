@@ -276,7 +276,7 @@ test("screen control and connection routes live together in settings without dup
  await openMenu();
  const menu=page.getByRole("group",{name:"工作台",exact:true});
  await expect(menu).toBeVisible();
- await expect(menu.getByRole("button",{name:/屏幕控制设置|连接状态与线路|插件市场|设备与网络|连接另一台主机|ADHD/})).toHaveCount(0);
+ await expect(menu.getByRole("button",{name:/屏幕控制设置|连接线路|插件市场|设备与网络|连接另一台主机|ADHD/})).toHaveCount(0);
  await page.keyboard.press("Escape");
  await page.locator('.sidebar-footer [data-settings-entry="settings"]').filter({visible:true}).focus();
  await page.keyboard.press("Enter");
@@ -288,10 +288,8 @@ test("screen control and connection routes live together in settings without dup
  await entry.click();const dialog=page.getByRole("dialog",{name:"屏幕控制设置",exact:true});
  await expect(dialog.getByRole("region",{name:"远程屏幕",exact:true})).toBeVisible();await expect(dialog.getByRole("button",{name:"查看屏幕",exact:true})).toBeVisible();
  await dialog.getByRole("button",{name:"返回主机详情",exact:true}).click();await expect(dialog).toHaveCount(0);
- // The connection page keeps a row that leads here instead of repeating the section.
- await network.getByRole("button",{name:/^连接状态与线路/}).click();
- const connection=page.getByRole("dialog",{name:"连接状态与线路",exact:true});await expect(connection.locator(".screen-settings")).toHaveCount(0);
- await expect(connection.getByRole("button",{name:/^屏幕控制设置/})).toBeVisible();
+ // The computer's page lists its routes next to a row that leads here, instead of repeating the section.
+ await expect(network.locator(".screen-settings")).toHaveCount(0);await expect(network.getByRole("region",{name:"连接线路",exact:true})).toBeVisible();
  expect(await page.evaluate(()=>(window as any).screenEntryFixture.calls.filter((v:string)=>/^(open|configure):/.test(v)))).toEqual([]);
 });
 

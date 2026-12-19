@@ -178,7 +178,7 @@ test("mobile actions target the held host even with matching conversation IDs", 
     await page.goto(a.url); await pair(page, a, "主机甲");
     await mobileHome(page).getByRole("button", { name: "我的", exact: true }).tap();
     await mobileHome(page).getByRole("button", { name: "设备与网络", exact: true }).tap();
-    await page.getByRole("dialog", { name: "设备与网络", exact: true }).getByRole("button", { name: /^此设备连接另一台主机/ }).tap();
+    await page.getByRole("button", { name: "连接另一台电脑", exact: true }).tap();
     await pair(page, b, "主机乙");
     const target = row(page, "周末计划").filter({ hasText: "主机甲" });
     const other = row(page, "周末计划").filter({ hasText: "主机乙" });

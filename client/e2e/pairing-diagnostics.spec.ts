@@ -133,12 +133,12 @@ test("saved routes settings show per-route failure reason and summary in zh and 
 
   await expect(page.getByText("缺少本地网络权限", { exact: true })).toBeVisible();
   await expect(page.getByText("连接超时", { exact: true })).toBeVisible();
-  await expect(page.locator(".connection-summary")).toContainText("本地网络");
+  await expect(page.locator(".connection-checks > p")).toContainText("本地网络");
 
   await page.evaluate(() => window.nativeTransportFixture.setLocale("en"));
   await expect(page.getByText("Local network permission denied", { exact: true })).toBeVisible();
   await expect(page.getByText("Connection timed out", { exact: true })).toBeVisible();
-  await expect(page.locator(".connection-summary")).toContainText("Local Network permission");
+  await expect(page.locator(".connection-checks > p")).toContainText("Local Network permission");
 });
 
 test("pending /api/pair failure omits client device name, avoids paired retry wording, and re-translates on locale switch", async ({ page }) => {
@@ -186,7 +186,7 @@ test("pending /api/pair failure omits client device name, avoids paired retry wo
   await expect(alert).toContainText("无法通过 Tailscale 连接到主机");
   await expect(alert).not.toContainText("FixturePhone");
   await expect(alert).not.toContainText("正在自动重试");
-  await expect(alert).not.toContainText("编辑线路");
+  await expect(alert).not.toContainText("连接线路");
 
   await page.evaluate(() => window.nativeTransportFixture.setLocale("en"));
   await expect(alert).toContainText("Pairing result unconfirmed");

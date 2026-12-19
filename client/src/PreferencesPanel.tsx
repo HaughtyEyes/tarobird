@@ -44,7 +44,7 @@ import { AddDeviceContext } from "./add-device-context.js";
 import { usePairingColumns } from "./pairing-columns.js";
 import { requestPhoneCamera, type CameraRequest } from "./camera-stream.js";
 import { PairingScanner } from "./PairingCode.js";
-import { DeviceName } from "./RoutesEditor.js";
+import { DeviceName } from "./DeviceName.js";
 import { PlatformIcon, SettingsGroupHeading, SettingsScope, platformName } from "./SettingsParts.js";
 import { deviceOperationError } from "./device-errors.js";
 import { HubHttpError } from "./http-error.js";
@@ -122,7 +122,7 @@ function FlowDialog({ title, closeLabel, busy, back, close, returnFocus, classNa
   </dialog>;
 }
 
-export function PreferencesPanel({ connection, preferences, update, close, forget, openWorkbenchFile, onOpenPluginContribution, returnFocus, initialSection = "general", backLabel, initialPairingStep, initialRevoke, singleSection = false }: { /** Opens the usual confirmation to revoke this device. */ initialRevoke?: string; openWorkbenchFile?: (file: WorkbenchFileTarget) => Promise<void>; onOpenPluginContribution?: (pluginId: string, contributionId: string, kind: "workbench-item" | "side-panel", title: string) => void; initialPairingStep?: 0 | 1; singleSection?: boolean; returnFocus?: RefObject<HTMLElement | null>; initialSection?: Section; backLabel?: string; connection: HubConnection; preferences: Preferences; update: (next: Preferences) => void; close: () => void; forget: () => Promise<void> }) {
+export function PreferencesPanel({ connection, preferences, update, close, forget, openWorkbenchFile, onOpenPluginContribution, returnFocus, initialSection = "general", initialComputer, backLabel, initialPairingStep, initialRevoke, singleSection = false }: { /** Opens the usual confirmation to revoke this device. */ initialRevoke?: string; openWorkbenchFile?: (file: WorkbenchFileTarget) => Promise<void>; onOpenPluginContribution?: (pluginId: string, contributionId: string, kind: "workbench-item" | "side-panel", title: string) => void; initialPairingStep?: 0 | 1; singleSection?: boolean; returnFocus?: RefObject<HTMLElement | null>; initialSection?: Section; /** With the network section: this computer’s own page comes first. */ initialComputer?: string; backLabel?: string; connection: HubConnection; preferences: Preferences; update: (next: Preferences) => void; close: () => void; forget: () => Promise<void> }) {
   const activeLocale = useLocale(); const hostName = useContext(RuntimeHostContext), approved = useContext(AddDeviceContext)?.approved;
   const cloudAccount = useCloudAccountSurface();
   const state = useSyncExternalStore((notify) => connection.subscribe(notify), () => connection.state);
@@ -144,7 +144,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   const networkPage = useContext(NetworkPageContext), networkSeen = useRef(false);
   const [terminalStatus, setTerminalStatus] = useState<{ canManage: boolean }>();
   const [networkView, setNetworkView] = useState<NetworkPageView>(), [networkState, setNetworkState] = useState({ dirty: false, busy: false });
-  const [networkRequest, setNetworkRequest] = useState<{ hostKey: string; serial: number }>();
+  const [networkRequest, setNetworkRequest] = useState(initialComputer ? { hostKey: initialComputer, serial: 0 } : undefined);
   useSceneMotion(dialog, `${overview}:${section}`, phone, overview ? -1 : 1, overview ? ".settings-navigation" : ".settings-content");
   // A category opened directly (Devices from the phone home) is the first phone page:
   // its Back returns to where it was opened, not to categories never shown.
@@ -551,7 +551,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
             hostKey: connection.identity.hubPublicKey, phone, covered: !!detailDevice, request: networkRequest, addButton,
             addDevice: (hostKey, mode) => { if (hostKey !== connection.identity.hubPublicKey) return false; openWizard(mode === "approve" ? 1 : 0); return true; },
             devices: devicesBlock, balancing: balancingHosts ? { on: !!preferences.loadBalancing?.enabled, content: balancing } : undefined,
-            leave: guardNetworkNavigation, refreshing: devicesLoading, refresh: () => void load(), viewChange: setNetworkView, stateChange: setNetworkState,
+            leave: guardNetworkNavigation, exit: close, refreshing: devicesLoading, refresh: () => void load(), viewChange: setNetworkView, stateChange: setNetworkState,
           }) : <><h3>{t("设备与网络")}</h3>{devicesBlock}</>)}
           {deviceInPage && detailDevice && <NetworkSubpage phone={phone} title={deviceDisplayName(detailDevice)} busy={busy} back={closeDevice} className="device-detail">{deviceDetail}</NetworkSubpage>}
         </section>

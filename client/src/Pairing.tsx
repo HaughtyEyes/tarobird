@@ -43,7 +43,7 @@ class PairingRequestError extends Error { constructor(readonly code: string, mes
 class PairingDiagnosticError extends Error { constructor(message: string, readonly diagnostic?: string) { super(message); } }
 const idle = { status: "offline" as const, error: undefined as string | undefined, route: undefined as Route | undefined, routeDiagnosis: undefined as RouteDiagnosis | undefined, awaitingApproval: false };
 const noopSubscribe = () => () => undefined;
-export function Pairing({ connected, save, beforePair, discard, cancel, pendingConnection, manage, manageConnections, existingHostStatus, existingHost, pendingHostName, browserImport, consumeBrowserImport, localHostReady = false, localHost, localHostSetup, firstUse = false, changeLocale }: PairingProps) {
+export function Pairing({ connected, save, beforePair, discard, cancel, pendingConnection, manage, manageHost, existingHostStatus, existingHost, pendingHostName, browserImport, consumeBrowserImport, localHostReady = false, localHost, localHostSetup, firstUse = false, changeLocale }: PairingProps) {
   useLocale();
   const [preparedLocal, setPreparedLocal] = useState<Identity>();
   const saveLocal = async (identity: Identity, name: string) => { if (save) await save(identity, name); else await cache.saveIdentity(identity); setPreparedLocal(identity); setName(name); };
@@ -128,18 +128,18 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
   const knownHost = trustedKey && existingStatus === "paired" ? existingHost?.(trustedKey) : undefined;
   const existingHostNotice = existingStatus === "revoked"
     ? (platform === "web"
-      ? t("此浏览器在该主机上的旧授权已失效。请先在「此设备的连接」中移除旧连接，再点击下方「配对此设备」。")
-      : t("此设备在该主机上的旧授权已失效。请先在「此设备的连接」中移除旧连接，再点击下方「配对此设备」。"))
+      ? t("此浏览器在该主机上的旧授权已失效。请先在「设备与网络」中移除旧连接，再点击下方「配对此设备」。")
+      : t("此设备在该主机上的旧授权已失效。请先在「设备与网络」中移除旧连接，再点击下方「配对此设备」。"))
     : existingStatus === "pairing-required"
-      ? t("此安装不能使用该主机的旧设备授权。请先在「此设备的连接」中移除旧连接，再点击下方「配对此设备」。")
+      ? t("此安装不能使用该主机的旧设备授权。请先在「设备与网络」中移除旧连接，再点击下方「配对此设备」。")
       : existingStatus === "mismatch"
-        ? t("此设备保存的该主机连接与本地缓存不一致。请先在「此设备的连接」中移除旧连接，再点击下方「配对此设备」。")
+        ? t("此设备保存的该主机连接与本地缓存不一致。请先在「设备与网络」中移除旧连接，再点击下方「配对此设备」。")
         : existingStatus === "removing"
-          ? t("这台主机的旧连接尚未清理完成。请先在「此设备的连接」中完成清理，再点击下方「配对此设备」。")
+          ? t("这台主机的旧连接尚未清理完成。请先在「设备与网络」中完成清理，再点击下方「配对此设备」。")
           : existingStatus === "paired"
-            ? knownHost ? t("这台设备已经连接过「{0}」，可以直接切换过去，不用重新配对。只想更新地址时，请打开此设备的连接。", knownHost.name) : (platform === "web"
-              ? t("此浏览器已配对这台主机。如需重新配对，请先在「此设备的连接」中移除旧连接，或返回会话继续使用。")
-              : t("此设备已配对这台主机。如只需更新地址，请在「此设备的连接」中打开连接设置；如需重新配对，请先移除旧连接，再点击下方「配对此设备」。"))
+            ? knownHost ? t("这台设备已经连接过「{0}」，可以直接切换过去，不用重新配对。只想更新地址时，请打开「设备与网络」。", knownHost.name) : (platform === "web"
+              ? t("此浏览器已配对这台主机。如需重新配对，请先在「设备与网络」中移除旧连接，或返回会话继续使用。")
+              : t("此设备已配对这台主机。如只需更新地址，请在「设备与网络」中更新；如需重新配对，请先移除旧连接，再点击下方「配对此设备」。"))
             : undefined;
   const tailscaleRoute = matchedLegacyDirect?.name === "Tailscale" || directRouteKind === "tailscale";
   const lanRoute = directRouteKind === "lan";
@@ -525,7 +525,7 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
         {!phone && <button type="button" className="pairing-scan full" disabled={busy} onClick={(event) => { event.currentTarget.focus(); openScanner(); }}><QrCode size={20} aria-hidden="true"/>{t("扫描连接二维码")}</button>}
         </div>}
         {expectedKey && <div className="pairing-import" role="status"><Monitor size={18}/><div><strong>{fromBrowserLink ? t("已读取浏览器配对链接") : t("已读取主机信息")}</strong>{fromDeepLink ? linkedHost([...(matchedLegacyDirect ? importedDirects : address ? [{ url: address }] : []), ...relays], expectedKey) : <p className="muted">{importedDirects.length > 1 ? t("{0} 等 {1} 个候选地址{2}", directHost || address, importedDirects.length, relays.length ? t(" + 中转") : "") : routeSummary}</p>}{(reviewing || fromBrowserLink || fromDeepLink || (!fromBrowserLink && !!routeFailure)) && <p className="pairing-import-state">{fromBrowserLink ? t("点击下方「配对此设备」，再在已配对设备上确认 8 位配对码。") : routeFailure ? t("主机信息已读取，连接或校验失败；请按下方具体提示处理。") : fromDeepLink ? t("这份连接信息来自 App 外的链接。请先确认这是你自己的电脑，再继续。") : t("尚未连接，请继续完成下方配对。")}</p>}</div><button type="button" disabled={busy} onClick={() => { if (phone) openScanner(); else { setInputMode("text"); setScan(true); } }}>{t("更换连接信息")}</button></div>}
-        {existingHostNotice && <div className="pairing-existing-host" role="status"><p>{existingHostNotice}</p>{knownHost && <button type="button" className="primary" disabled={busy} onClick={knownHost.open}>{t("切换到「{0}」", knownHost.name)}</button>}{manageConnections && <button type="button" className="secondary" disabled={busy} onClick={manageConnections}>{t("打开此设备的连接")}</button>}</div>}
+        {existingHostNotice && <div className="pairing-existing-host" role="status"><p>{existingHostNotice}</p>{knownHost && <button type="button" className="primary" disabled={busy} onClick={knownHost.open}>{t("切换到「{0}」", knownHost.name)}</button>}{manageHost && <button type="button" className="secondary" disabled={busy} onClick={() => manageHost(trustedKey!)}>{t("打开「设备与网络」")}</button>}</div>}
         {!reviewing && routeHint}
         {/* First pairing needs an invitation, which no field below can hold: on a
             phone the form would only lead to a refusal, so it waits for a code. */}

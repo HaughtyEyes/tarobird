@@ -61,7 +61,7 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     expect((await fixture.hubs[1]!.network.view()).host.routes).toHaveLength(0);
     expect((await fixture.hubs[1]!.network.view()).membership).toBeUndefined();
     await join.getByRole("button", { name: "返回设备与网络", exact: true }).click();
-    await page.getByRole("button", { name: "关闭设备与网络", exact: true }).click();
+    await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(page.getByRole("button", { name: "继续加入网络", exact: true })).toBeVisible();
     if (approvalView === "controller-only") {
       await page.getByRole("button", { name: "暂不加入", exact: true }).click();

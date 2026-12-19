@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +20,9 @@ test.beforeEach(async ({ page }) => {
   await page.waitForFunction(() => !!window.tailscaleFixture);
   await page.evaluate(ca => { window.tailscaleFixture.state.certificateAuthority = ca; window.tailscaleFixture.render(); }, certificateAuthority);
 });
+
+/** One way to reach this computer has its own page; the other one is a page away. */
+const settings = (page: Page, method: "network" | "tailscale") => page.evaluate(method => (window.tailscaleFixture as any).renderSettings(method), method);
 
 test("explicit Tailscale choice creates a decodable, scoped HTTPS invite and explains existing phone repair", async ({ page }, testInfo) => {
   expect(await page.evaluate(() => window.tailscaleFixture.state.calls)).toEqual([]);
@@ -154,14 +157,13 @@ test("capability alone does not falsely confirm that a LAN address was shared", 
 
 test("connection settings show listener state without QR or mutations and fit compact windows", async ({ page }, testInfo) => {
   await page.evaluate(() => (window.tailscaleFixture as any).renderSettings());
-  await expect(page.getByRole("button", { name: "局域网 本机已就绪", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Tailscale 未开启", exact: true })).toBeVisible();
+  await expect(page.getByText("本机入口已就绪", { exact: true })).toBeVisible();
   await expect(page.locator(".pair-qr")).toHaveCount(0);
   expect(await page.evaluate(() => window.tailscaleFixture.state.calls)).toEqual([]);
   await page.getByRole("button", { name: "刷新状态", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window.tailscaleFixture.state as any).reads)).toBe(2);
   expect(await page.evaluate(() => window.tailscaleFixture.state.calls)).toEqual([]);
-  await page.getByRole("button", { name: "Tailscale 未开启", exact: true }).click();
+  await settings(page, "tailscale");
   await expect(page.getByRole("button", { name: "开启 Tailscale 访问", exact: true })).toBeVisible();
   await expect(page.getByText(/若旧线路已全部失效/)).not.toBeVisible();
   for (const width of [320, 390, 1360]) {
@@ -178,15 +180,16 @@ test("connection settings show listener state without QR or mutations and fit co
 
 test("enabling access preserves LAN, waits for publication, and never creates a QR", async ({ page }) => {
   await page.evaluate(() => { const f = window.tailscaleFixture as any; f.renderSettings(); f.holdRoutes(); });
-  await page.getByRole("button", { name: "Tailscale 未开启", exact: true }).click();
+  await settings(page, "tailscale");
   await page.getByRole("button", { name: "开启 Tailscale 访问", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window.tailscaleFixture as any).networkCalls.length)).toBe(1);
   await expect(page.getByRole("button", { name: "关闭本机对外连接", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "正在准备连接…", exact: true })).toBeDisabled();
   await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toBeVisible();
   await page.evaluate(() => (window.tailscaleFixture as any).releaseRoutes());
-  await expect(page.getByRole("button", { name: "Tailscale 本机已就绪", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "局域网 本机已就绪", exact: true })).toBeVisible();
+  await expect(page.getByText("本机入口已就绪", { exact: true })).toBeVisible();
+  await settings(page, "network"); await expect(page.getByText("本机入口已就绪", { exact: true })).toBeVisible();
+  await settings(page, "tailscale");
   expect(await page.evaluate(() => window.tailscaleFixture.state.calls)).toEqual(["status", "tailscale"]);
   await expect(page.locator(".pair-qr")).toHaveCount(0);
   await page.getByRole("button", { name: "刷新状态", exact: true }).click();
@@ -204,7 +207,7 @@ test("failed or mismatched status never reports ready and native identity is che
   await expect(page.getByRole("alert")).toBeVisible();
   await page.evaluate(() => { const s = window.tailscaleFixture.state as any; s.statusFail = false; s.wrongHost = true; });
   await page.getByRole("button", { name: "重新读取", exact: true }).click();
-  await page.getByRole("button", { name: "Tailscale 未开启", exact: true }).click();
+  await settings(page, "tailscale");
   await page.getByRole("button", { name: "开启 Tailscale 访问", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("请先启动当前电脑上的主机");
   expect(await page.evaluate(() => window.tailscaleFixture.state.calls)).toEqual(["status"]);
@@ -213,16 +216,16 @@ test("failed or mismatched status never reports ready and native identity is che
 
 test("disconnected Tailscale and older hosts do not imply a working remote connection", async ({ page }) => {
   await page.evaluate(() => { const f = window.tailscaleFixture as any; f.state.local.tailscale = { enabled: true, listening: false }; f.renderSettings(); });
-  await page.getByRole("button", { name: "Tailscale 等待网络连接", exact: true }).click();
+  await settings(page, "tailscale");
   await expect(page.getByText("本机入口已就绪", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "重新准备线路", exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "刷新状态", exact: true })).toBeVisible();
   await page.evaluate(() => { (window.tailscaleFixture.state as any).local.tailscale.listening = true; });
   await page.getByRole("button", { name: "刷新状态", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Tailscale 本机已就绪", exact: true })).toBeVisible();
+  await expect(page.getByText("本机入口已就绪", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.tailscaleFixture.state.calls)).toEqual([]);
   await page.evaluate(() => { const f = window.tailscaleFixture as any; f.state.legacy = true; f.renderSettings(); });
-  await expect(page.getByRole("button", { name: "Tailscale 状态不可用", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "开启局域网访问", exact: true })).toBeVisible();
   await expect(page.getByText("本机入口已就绪", { exact: true })).toHaveCount(0);
 });
 
@@ -235,7 +238,7 @@ test("host addresses include the port, stay discoverable on reopen, and copy wit
     f.renderSettings();
   });
   await expect(page.getByLabel("连接地址 1", { exact: true })).toHaveText("https://192.168.10.20:8788");
-  await page.getByRole("button", { name: "Tailscale 本机已就绪", exact: true }).click();
+  await settings(page, "tailscale");
   await expect(page.getByLabel("连接地址 1", { exact: true })).toHaveText("https://100.101.102.103:8788");
   await page.getByRole("button", { name: "复制主机地址 1", exact: true }).click();
   await expect(page.getByRole("button", { name: "复制主机地址 1", exact: true })).toHaveText("已复制");
@@ -248,7 +251,7 @@ test("host addresses include the port, stay discoverable on reopen, and copy wit
   await expect(page.getByRole("status")).toContainText("不代表其他设备已连接");
   await page.getByRole("button", { name: "关闭本机对外连接", exact: true }).click();
   await page.evaluate(() => (window.tailscaleFixture as any).renderSettings());
-  await page.getByRole("button", { name: "Tailscale 本机已就绪", exact: true }).click();
+  await settings(page, "tailscale");
   await expect(page.getByLabel("连接地址 1", { exact: true })).toHaveText("https://100.101.102.103:8788");
   await page.evaluate(() => { (window.tailscaleFixture.state as any).statusFail = true; });
   await page.getByRole("button", { name: "刷新状态", exact: true }).click();
@@ -615,10 +618,10 @@ test("Issue #369: LocalConnectionSettings preserves [LAN, VPS] on Tailscale enab
     f.state.local = { lan: { enabled: true, listening: true }, tailscale: { enabled: false, listening: false } };
     f.renderSettings();
   }, certificateAuthority);
-  await expect(page.getByRole("button", { name: "局域网 本机已就绪", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Tailscale 未开启", exact: true }).click();
+  await expect(page.getByText("本机入口已就绪", { exact: true })).toBeVisible();
+  await settings(page, "tailscale");
   await page.getByRole("button", { name: "开启 Tailscale 访问", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Tailscale 本机已就绪", exact: true })).toBeVisible();
+  await expect(page.getByText("本机入口已就绪", { exact: true })).toBeVisible();
   await expect(page.getByLabel("连接地址 1", { exact: true })).toHaveText("https://100.101.102.103:8788");
   expect(await page.evaluate(() => (window.tailscaleFixture as any).networkCalls)).toEqual([]);
   expect(await page.evaluate(() => (window.tailscaleFixture as any).selectLanCalls)).toEqual([]);
@@ -650,7 +653,7 @@ test("Issue #369: LocalConnectionSettings preserves [LAN, VPS] on Tailscale enab
   }]);
 
   // Switch back deliberately to LAN while preserving VPS.
-  await page.getByRole("button", { name: "局域网 本机已就绪", exact: true }).click();
+  await settings(page, "network");
   const switchToLan = page.getByRole("button", { name: "改为向网络共享局域网线路", exact: true });
   await expect(switchToLan).toBeVisible();
   await switchToLan.click();
@@ -674,15 +677,15 @@ test("Issue #369 R2: blocks switching during replacement_pending, shows waiting 
     f.state.replacementPending = true;
     f.renderSettings();
   }, certificateAuthority);
-  await page.getByRole("button", { name: "Tailscale 本机已就绪", exact: true }).click();
+  await settings(page, "tailscale");
   await expect(page.getByText("主机地址正在更新，以下地址可能尚未生效。", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "改为向网络共享 Tailscale 线路", exact: true })).toHaveCount(0);
 
   // 2. Re-preparing LAN when signed directory order is [VPS, LAN] performs ZERO directory writes.
-  await page.getByRole("button", { name: "局域网 本机已就绪", exact: true }).click();
+  await settings(page, "network");
   await page.getByText("连接说明与排查", { exact: true }).click();
   await page.getByRole("button", { name: "重新准备线路", exact: true }).click();
-  await expect(page.getByRole("button", { name: "局域网 本机已就绪", exact: true })).toBeVisible();
+  await expect(page.getByText("本机入口已就绪", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window.tailscaleFixture as any).networkCalls)).toEqual([]);
   expect(await page.evaluate(() => (window.tailscaleFixture as any).shared)).toEqual([
     { name: "VPS", url: "https://relay.example.test" },
@@ -696,7 +699,7 @@ test("Issue #369 R2: blocks switching during replacement_pending, shows waiting 
     f.state.replacementPending = false;
   });
   await page.getByRole("button", { name: "刷新状态", exact: true }).click();
-  await page.getByRole("button", { name: "Tailscale 本机已就绪", exact: true }).click();
+  await settings(page, "tailscale");
   const switchBtn = page.getByRole("button", { name: "改为向网络共享 Tailscale 线路", exact: true });
   await expect(switchBtn).toBeVisible();
   await page.evaluate(() => { (window.tailscaleFixture.state as any).replacementPending = true; });
@@ -744,7 +747,7 @@ test("Issue #369 R3: older Host without share-direct hides switch button with up
     f.state.sharedDirectAvailable = false;
     f.renderSettings();
   }, certificateAuthority);
-  await page.getByRole("button", { name: "Tailscale 本机已就绪", exact: true }).click();
+  await settings(page, "tailscale");
   await expect(page.getByRole("button", { name: "改为向网络共享 Tailscale 线路", exact: true })).toHaveCount(0);
   await expect(page.getByText(/请先更新本机主机，或在「同步主机地址」中核对后确认/)).toBeVisible();
   expect(await page.evaluate(() => (window.tailscaleFixture as any).networkCalls)).toEqual([]);
@@ -758,13 +761,13 @@ test("Issue #369 R3: older Host without share-direct hides switch button with up
     f.state.failRefreshAfterDrop = false;
     f.renderSettings();
   });
-  await page.getByRole("button", { name: "Tailscale 本机已就绪", exact: true }).click();
+  await settings(page, "tailscale");
   await page.getByRole("button", { name: "改为向网络共享 Tailscale 线路", exact: true }).click();
   await expect(page.getByText("已将向网络共享的直连线路切换为 Tailscale，备用中转保持不变。", { exact: true })).toBeVisible();
   await expect(page.getByText(/原线路保持不变/)).toHaveCount(0);
 
   // 3. Lost ack after Hub commit when reconciliation read also fails -> reports uncertain with refresh guidance, NEVER "原线路保持不变".
-  await page.getByRole("button", { name: "局域网 本机已就绪", exact: true }).click();
+  await settings(page, "network");
   await page.evaluate(() => {
     const f = window.tailscaleFixture as any;
     f.state.dropAckAfterCommit = true;
@@ -778,7 +781,7 @@ test("Issue #369 R3: older Host without share-direct hides switch button with up
   await expect(page.getByRole("button", { name: "改为向网络共享局域网线路", exact: true })).toHaveCount(0);
 
   // 4. Post-commit 401 device_revoked (session invalidated between commit and reply) -> reconciles / stays uncertain, NEVER claims "原线路保持不变".
-  await page.getByRole("button", { name: "Tailscale 本机已就绪", exact: true }).click();
+  await settings(page, "tailscale");
   await page.evaluate(() => {
     const f = window.tailscaleFixture as any;
     f.state.switchHttpError = { status: 401, code: "device_revoked", afterCommit: true };
@@ -792,7 +795,7 @@ test("Issue #369 R3: older Host without share-direct hides switch button with up
 
   // 5. Proxy returns 502 early before delayed forwarded commit -> first reconciliation still sees old route;
   //    MUST NOT assert "原线路保持不变", and a later refresh sees the delayed commit cleanly.
-  await page.getByRole("button", { name: "局域网 本机已就绪", exact: true }).click();
+  await settings(page, "network");
   await page.evaluate(() => {
     const f = window.tailscaleFixture as any;
     f.state.switchHttpError = { status: 502, code: "bad_gateway", afterCommit: false };
@@ -812,11 +815,10 @@ test("Issue #369 R3: older Host without share-direct hides switch button with up
   await expect(page.getByRole("button", { name: "改为向网络共享局域网线路", exact: true })).toHaveCount(0);
 });
 
-for (const entry of [{ name: "adding a device", render: "render", open: "生成局域网二维码" }, { name: "the connection settings", render: "renderSettings", first: "Tailscale 未开启", open: "开启 Tailscale 访问" }])
+for (const entry of [{ name: "adding a device", render: "render", open: "生成局域网二维码" }, { name: "the connection settings", render: "renderSettings", method: "tailscale", open: "开启 Tailscale 访问" }])
   test(`opening the connection from ${entry.name} asks before it interrupts running work`, async ({ page }) => {
     const opened = () => page.evaluate(() => (window.tailscaleFixture as any).state.opened as unknown[]);
-    await page.evaluate(render => { const f = window.tailscaleFixture as any; f.state.busy = { bots: 1, needsAnswer: false }; f[render](); }, entry.render);
-    if (entry.first) await page.getByRole("button", { name: entry.first, exact: true }).click();
+    await page.evaluate(({ render, method }) => { const f = window.tailscaleFixture as any; f.state.busy = { bots: 1, needsAnswer: false }; f[render](method); }, entry);
     await page.getByRole("button", { name: entry.open, exact: true }).click();
     const question = page.getByRole("dialog", { name: "有 Bot 正在工作", exact: true });
     await expect(question).toContainText("1 个 Bot 正在工作。");

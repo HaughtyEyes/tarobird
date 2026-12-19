@@ -80,7 +80,7 @@ async function main() {
   if (chrome) { await import("../../src/desktop-window-chrome.css"); installDesktopWindowChrome(); }
   if (chrome) await import("../../src/desktop-shell-modern.css");
   function Fixture() { const [index,setIndex] = useState(0); const connection = connections[index]!, host = {id:`gui-${index}`,registrationId:`gui-${index}`,publicKey:connection.identity.hubPublicKey!,name:connection.identity.name,deviceId:connection.identity.deviceId,state:"ready" as const,createdAt:1};
-    const workspace = <NetworkPageContext.Provider value={page => <NetworkManager page={page} entries={[{host,connection} as never]} close={()=>{}} addHost={()=>{}} manageConnections={()=>{}} onChanged={()=>{}}/>}><Workspace key={index} connection={connection} forget={async()=>{}}/></NetworkPageContext.Provider>; return <><button style={{position:"fixed",bottom:0,left:0,zIndex:999}} onClick={()=>setIndex(i=>1-i)}>Switch fixture host</button>{chrome ? <div className="host-workspace">{workspace}</div> : workspace}</>; }
+    const workspace = <NetworkPageContext.Provider value={page => <NetworkManager page={page} entries={[{host,connection} as never]} addHost={()=>{}} onChanged={()=>{}}/>}><Workspace key={index} connection={connection} forget={async()=>{}}/></NetworkPageContext.Provider>; return <><button style={{position:"fixed",bottom:0,left:0,zIndex:999}} onClick={()=>setIndex(i=>1-i)}>Switch fixture host</button>{chrome ? <div className="host-workspace">{workspace}</div> : workspace}</>; }
   Object.assign(window,{screenEntryFixture:{calls,statuses,connections}});
   createRoot(document.getElementById("root")!).render(<Fixture/>);
 }

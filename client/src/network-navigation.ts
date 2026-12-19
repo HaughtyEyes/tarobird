@@ -1,5 +1,5 @@
-/** A settings page may stay mounted behind the network manager. Actions that
- * leave that page (pairing another host or opening the connection registry)
- * must pass through its unsaved-draft guard before navigating. */
+/** Actions that leave settings (pairing another host, reading a blocked host's
+ * history) must pass through its unsaved-draft guard before navigating. */
 export type NetworkNavigationGuard = (navigate: () => void) => void;
-export type OpenNetwork = (beforeLeave?: NetworkNavigationGuard, initialHostKey?: string, options?: { details?: boolean }) => void;
+/** Opens 「设备与网络」, or one computer's own page there. */
+export type OpenNetwork = (computer?: string) => void;
