@@ -8,6 +8,7 @@ import { desktopTls } from "../../src/hub/desktop-tls.js";
 import { HOST_ROUTES_PATH, HOST_ROUTE_SELF_CHECK_PATH, type HostRouteSelfCheckEntry } from "../../src/client-protocol/host-routes.js";
 import { isLoopbackOrUnspecified } from "../../src/client-protocol/loopback-address.js";
 import { parsePairingLink, type PairingPayload } from "../src/pairing-link.js";
+import { inspectBrowserPairingHash } from "../src/web-browser.js";
 import type { HostSpec } from "./fixtures/device-invite.js";
 import { createServer } from "./fixtures/vite.js";
 
@@ -68,6 +69,8 @@ async function codeShown(page: Page): Promise<boolean> {
   await expect(qr(page)).toBeVisible();
   return true;
 }
+// Where there is room for two columns the extra choices are folded away.
+const openOtherWays = (page: Page) => page.locator(".device-invite-options > summary").click();
 const managed = (route: { name: "Direct" | "Tailscale" | "VPS"; url: string; certificateAuthority?: string }) => ({ source: "managed" as const, route });
 const shared = (route: { name: "Direct" | "Tailscale" | "VPS"; url: string; certificateAuthority?: string }) => ({ source: "shared" as const, route });
 
@@ -141,6 +144,7 @@ test("every offered connection choice yields a decodable code for that network",
   await choice.selectOption(lan);
   const several = page.getByLabel("加入多个候选地址（仅适用于高于 1.6.0 的 App）");
   await expect(several).not.toBeChecked();
+  await openOtherWays(page);
   await several.check();
   await expect.poll(async () => {
     const links = await page.evaluate(() => window.inviteFixture.decodeAll());
@@ -415,6 +419,7 @@ test("first-time compact pairing waits for the chosen LAN address before advanci
   const payload = await scanned(page);
   expect(payload.v).toBe(1);
   expect(payload.routes.map(route => route.url)).toEqual([lan]);
+  await openOtherWays(page);
   await page.getByLabel("加入多个候选地址（仅适用于高于 1.6.0 的 App）").check();
   await expect.poll(async () => {
     const links = await page.evaluate(() => window.inviteFixture.decodeAll());
@@ -578,6 +583,31 @@ test("LAN, Tailscale, and VPS invites exclude Cloudflare for v1.6.0 compatibilit
   expect(vpsPayload.routes).not.toEqual(cfPayload.routes);
 });
 
+test("a browser link can use the Cloudflare route, alone, and a VPS link never carries it", async ({ page }) => {
+  const cfUrl = "https://cf-hub.example.com", link = { v: 1, kind: "connect", hubPublicKey: keyA };
+  const opened = async (origin: string) => {
+    const read = async () => { const texts = await page.evaluate(() => window.inviteFixture.decodeAll()); return texts.length === 1 && texts[0]!.startsWith(`${origin}/#pair=`) ? texts[0]! : undefined; };
+    await expect.poll(read).toBeTruthy();
+    const url = new URL((await read())!); expect([url.origin, url.pathname, url.search]).toEqual([origin, "/", ""]);
+    const result = inspectBrowserPairingHash(url.hash, origin); expect(result.kind).toBe("valid");
+    return result.kind === "valid" ? result.payload : undefined;
+  };
+  // Cloudflare is the only address a browser elsewhere can open: no detour needed.
+  await add(page, "CF", { key: keyA, identityRoutes: [{ name: "Direct", url: lan, certificateAuthority: ca }, { name: "Cloudflare", url: cfUrl }],
+    view: { routes: [managed({ name: "Direct", url: lan, certificateAuthority: ca })], lan: { enabled: true, listening: true } } });
+  await show(page, "CF"); await scanned(page);
+  await page.getByRole("button", { name: "浏览器", exact: true }).click();
+  expect(await opened(cfUrl)).toMatchObject({ ...link, routes: [{ name: "Cloudflare", url: cfUrl }] });
+  await expect(page.getByRole("combobox").locator("option:checked")).toHaveText("Cloudflare Tunnel");
+
+  await add(page, "BOTH", { key: keyA, identityRoutes: [{ name: "VPS", url: relay }, { name: "Cloudflare", url: cfUrl }], view: { routes: [shared({ name: "VPS", url: relay })] } });
+  await show(page, "BOTH");
+  await page.getByRole("button", { name: "浏览器", exact: true }).click();
+  expect((await opened(relay))!.routes).toEqual([{ name: "VPS", url: relay }]);
+  await page.getByRole("combobox").selectOption(cfUrl);
+  expect((await opened(cfUrl))!.routes).toEqual([{ name: "Cloudflare", url: cfUrl }]);
+});
+
 test("pre-QR TLS self-check conflict hides QR without minting an invite, and retry unblocks after resolution", async ({ page }) => {
   await add(page, "TS", {
     key: keyA,
@@ -699,6 +729,7 @@ test("conflicted direct routes are excluded from multi-address v2 QR payloads", 
   await show(page, "TWO_HEALTHY", true);
   await scanned(page);
   const several = page.getByLabel("加入多个候选地址（仅适用于高于 1.6.0 的 App）");
+  await openOtherWays(page);
   await expect(several).toBeVisible();
   await several.check();
   await expect.poll(async () => {

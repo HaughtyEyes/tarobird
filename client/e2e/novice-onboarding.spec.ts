@@ -38,7 +38,7 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     await page.reload();
     await expect(page.getByLabel("配对码", { exact: true })).toHaveText(code, { timeout: 20000 });
     if (approvalView === "background") await page.getByRole("button", { name: "返回会话", exact: true }).click();
-    await phone.getByRole("button", { name: "已扫码，输入配对码", exact: true }).click();
+    // The used invitation asks the phone for the code by itself.
     await phone.getByLabel("新设备配对码", { exact: true }).fill(code);
     await phone.getByRole("button", { name: "确认配对", exact: true }).click();
     const join = page.getByRole("dialog", { name: /加入同一网络$/ });
@@ -91,7 +91,6 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     expect((await fixture.hubs[1]!.network.view()).host.routes).toHaveLength(1);
     const localKey = fixture.hubs[1]!.auth.publicKey;
     await expect.poll(async () => (await fixture.hubs[0]!.network.view()).membership?.manifest.hosts.find(host => host.publicKey === localKey)?.state).toBe("active");
-    await phone.getByRole("button", { name: "完成", exact: true }).click();
     await phone.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(phone.getByRole("button", { name: "新的 MacBook Pro 已连接", exact: true })).toBeVisible({ timeout: 30000 });
     await page.screenshot({ path: info.outputPath("joined-desktop.png") });

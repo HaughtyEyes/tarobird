@@ -11,6 +11,7 @@ import { HoldTracker, type HoldPoint } from "./qr-hold.js";
 import { qrSaveError, qrSaveLabel, qrSaveTarget, saveQrImage } from "./qr-photo-save.js";
 import { t, useLocale } from "./i18n.js";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 /** A save is bound to one live invitation: `key` identifies it and `valid`
  * reports, at the moment of the request, that it is neither expired nor replaced. */
@@ -25,7 +26,7 @@ export function pairingQrErrorCorrectionLevel(text: string): "L" | "M" {
   return text.length > 400 ? "L" : "M";
 }
 
-export function PairingCode({ payload, save, textOverride, browserMode = false, hideQr = false }: { payload: PairingPayload; save?: QrSaveBinding; textOverride?: string; browserMode?: boolean; hideQr?: boolean }) {
+export function PairingCode({ payload, save, textOverride, browserMode = false, hideQr = false, linkSlot }: { payload: PairingPayload; save?: QrSaveBinding; textOverride?: string; browserMode?: boolean; hideQr?: boolean; /** Shows the link, masked, with its copy button in this element instead of under the code. */ linkSlot?: HTMLElement | null }) {
   useLocale();
   const text = textOverride ?? pairingLink(payload);
   const [qr, setQr] = useState<{ text: string; url: string }>(); const [error, setError] = useState(false);
@@ -102,15 +103,19 @@ export function PairingCode({ payload, save, textOverride, browserMode = false, 
     } finally { inflight.current = false; }
   };
   const label = qrSaveLabel(target);
+  const copyButton = <button type="button" onClick={() => void copy()}><Copy size={15}/>{browserMode ? t("复制浏览器链接") : payload.kind === "connect" ? t("复制连接信息") : t("复制配对信息")}</button>;
+  const copyResult = copyState?.text === text && (copyState.status === "copied" ? <small role="status">{browserMode ? t("已复制浏览器链接。在目标浏览器中打开后点「配对此设备」，再核对 8 位配对码确认。") : t("已复制。在新设备选择「粘贴连接信息」；确认配对时也可粘贴到扫码窗口。")}</small> : <><small role="status">{t("无法自动复制，请选中下方信息复制。")}</small><textarea aria-label={t("可复制的配对信息")} readOnly value={text} onFocus={event => event.currentTarget.select()}/></>);
   return <>
     {!hideQr && (error ? <p role="alert">{t("线路信息过长，无法生成二维码。请复制配对信息，在新设备粘贴。")}</p> : url ? <img ref={image} className="pair-qr" data-save={saveKey ? "hold" : undefined} draggable={false} src={url} width={300} height={300} alt={browserMode ? t("浏览器配对二维码") : payload.kind === "connect" ? t("连接二维码") : t("确认新设备二维码")}/> : null)}
     <div className="pair-code-actions">
-      <button type="button" onClick={() => void copy()}><Copy size={15}/>{browserMode ? t("复制浏览器链接") : payload.kind === "connect" ? t("复制连接信息") : t("复制配对信息")}</button>
+      {!linkSlot && copyButton}
       {!hideQr && url && <button type="button" onClick={() => { setMenu(undefined); if (save && !save.valid()) return; setEnlarged(true); }}><Maximize2 size={15} aria-hidden="true"/>{t("放大二维码")}</button>}
       {!hideQr && saveKey && url && <button ref={saveButton} type="button" disabled={busy} aria-busy={busy || undefined} onClick={() => void saveImage()}>{busy ? <LoaderCircle size={15} className="spin" aria-hidden="true"/> : <ImageDown size={15} aria-hidden="true"/>}{label}</button>}
-      {copyState?.text === text && (copyState.status === "copied" ? <small role="status">{browserMode ? t("已复制浏览器链接。在目标浏览器中打开后点「配对此设备」，再核对 8 位配对码确认。") : t("已复制。在新设备选择「粘贴连接信息」；确认配对时也可粘贴到扫码窗口。")}</small> : <><small role="status">{t("无法自动复制，请选中下方信息复制。")}</small><textarea aria-label={t("可复制的配对信息")} readOnly value={text} onFocus={event => event.currentTarget.select()}/></>)}
+      {!linkSlot && copyResult}
       {saving && saving.key === saveKey && <small role={saving.error ? "alert" : "status"} className={saving.error ? "error-text" : undefined}>{saving.text}</small>}
     </div>
+    {/* The link carries a one-time invitation, so the page shows only its start. */}
+    {linkSlot && createPortal(<><div className="pair-link-bar"><code aria-hidden="true">{text.slice(0, text.search(/[=#]/) + 1)}••••••••••••</code>{copyButton}</div>{copyResult}</>, linkSlot)}
     {enlarged && !hideQr && url && <CreationDialog title={t("放大二维码")} className="pair-qr-enlarged-dialog" close={() => setEnlarged(false)} closeLabel={t("关闭")}>
       <div className="pair-qr-enlarged-frame">
         <img className="pair-qr pair-qr-enlarged" draggable={false} src={url} alt={browserMode ? t("已放大的浏览器配对二维码") : payload.kind === "connect" ? t("已放大的连接二维码") : t("已放大的确认新设备二维码")}/>
@@ -276,7 +281,7 @@ export function PairingScanner({ receive, close, initialMode = "scan", purpose =
     catch (e) { setError(e instanceof Error ? e.message : t("配对二维码无效")); }
   };
   return <CreationDialog title={textMode ? t("粘贴配对信息") : mode === "image" ? t("导入二维码图片") : immersive && purpose === "connect" ? t("扫描连接二维码") : t("扫描配对二维码")} className={`pairing-scanner${immersive ? " is-immersive" : ""}`} close={close} closeLabel={t("关闭")} onPaste={event => { const file = [...event.clipboardData?.files ?? []].find(item => item.type.startsWith("image/")); if (file) { event.preventDefault(); setMode("image"); void fromImage(file); } }} onDragOver={event => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }} onDrop={event => { event.preventDefault(); const file = [...event.dataTransfer.files].find(item => item.type.startsWith("image/")); if (file) { setMode("image"); void fromImage(file); } }}>
-    {!immersive && <p className="scanner-description">{textMode ? purpose === "approve" ? t("在新设备的 8 位配对码页面展开「其他确认方式」，复制配对信息并粘贴到这里。") : t("复制已连接设备「添加设备」页面中的连接信息，并粘贴到这里。") : mode === "image" ? t("选择、拖入或粘贴包含二维码的图片。整张截图也可以，无需先裁剪。") : purpose === "approve" ? t("在新设备的 8 位配对码页面展开「其他确认方式」，扫描其中的确认二维码。") : t("扫描已连接手机或电脑「设备与网络 → 添加设备」页面上的二维码。")}</p>}
+    {!immersive && <p className="scanner-description">{textMode ? purpose === "approve" ? t("在新设备的 8 位配对码页面展开「其他确认方式」，复制配对信息并粘贴到这里。") : t("复制已连接设备「添加设备」页面中的连接信息，并粘贴到这里。") : mode === "image" ? t("选择、拖入或粘贴包含二维码的图片。整张截图也可以，无需先裁剪。") : purpose === "approve" ? t("在新设备的 8 位配对码页面展开「其他确认方式」，扫描其中的确认二维码。") : t("扫描已连接设备上「添加设备」页面的二维码。电脑：设置 → 网络与连接 → 添加设备；手机：我的 → 设备与网络 → 添加设备。")}</p>}
     {textMode ? <div className="scanner-text-label"><label htmlFor={textId}>{t("配对信息")}</label><textarea id={textId} className="scanner-text-input" value={text} maxLength={MAX_PAIRING_LINK_LENGTH} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder={t("在此粘贴完整的配对信息")} onChange={event => setText(event.target.value)}/></div> : <div className={`scanner-viewfinder${phase === "live" ? " is-live" : ""}`}>
       <video ref={video} className="scanner-video" aria-hidden="true" autoPlay muted playsInline disablePictureInPicture onPlaying={() => { if (!done.current && cameraBusy.current && stream.current && video.current?.srcObject === stream.current) setPhase("live"); }}/>
       {immersive && <canvas ref={frame} className="scanner-frame" aria-hidden="true" hidden={phase !== "found"}/>}
