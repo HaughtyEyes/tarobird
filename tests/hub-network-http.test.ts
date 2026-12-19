@@ -187,6 +187,35 @@ it("rejects a device revoked while its profile mutation body is still arriving",
   expect(await hub.profile.read()).toEqual(initial);
 });
 
+it("lists a newly approved device at once, so a review right after pairing is not outdated seconds later", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }); // The regular sync never runs here.
+  await hub.close(); hub = await HubServer.start({ stateDir: path.join(directory, "approved") });
+  const owner = await enroll();
+  const created = await fetch(hub.url + "/api/network/manage", { method: "POST", headers: owner.headers, body: JSON.stringify(await commandBody(owner, { operation: "create", name: "家庭网络" })) });
+  expect(created.status).toBe(200);
+  const listed = async () => (await hub.network.view()).membership!.manifest.devices.map(device => device.id).sort();
+  expect(await listed()).toEqual(["owner_device"]);
+  await enroll("new_phone");
+  await vi.waitFor(async () => expect(await listed()).toEqual(["new_phone", "owner_device"]));
+});
+
+it("looks again when a device is approved while the member list is being synchronized", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  await hub.close(); hub = await HubServer.start({ stateDir: path.join(directory, "approved-during-sync") });
+  await hub.network.view();
+  const releases: Array<() => void> = [];
+  const tick = vi.spyOn(hub.network, "tick").mockImplementation(() => new Promise<void>(resolve => { releases.push(resolve); }));
+  await vi.advanceTimersByTimeAsync(5_000);
+  await vi.waitFor(() => expect(releases).toHaveLength(1));
+  await enroll("first_phone"); await enroll("second_phone");
+  expect(tick).toHaveBeenCalledTimes(1);
+  releases[0]!();
+  // Both approvals share one further run.
+  await vi.waitFor(() => expect(releases).toHaveLength(2));
+  releases[1]!(); await new Promise(resolve => setImmediate(resolve));
+  expect(tick).toHaveBeenCalledTimes(2);
+});
+
 it("waits for an in-flight network tick before closing SQLite and does not overlap ticks", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   await hub.close(); hub = await HubServer.start({ stateDir: path.join(directory, "lifecycle") });
