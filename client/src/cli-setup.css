@@ -1,0 +1,63 @@
+/* First run without any supported CLI. The page covers the window below error
+   notices; its background moves the window like the other full pages. */
+.cli-setup-page{position:fixed;inset:0;z-index:85;display:grid;padding:32px;overflow:auto;background:var(--canvas,var(--surface));color:var(--text)}
+:root[data-window-chrome] .cli-setup-page{padding-top:60px}
+.cli-setup-content{display:flex;flex-direction:column;gap:16px;width:min(1000px,100%);margin:auto;min-width:0}
+.cli-setup-content>header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 24px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+.cli-setup-content>header>div:first-child{flex:1 1 420px;min-width:0}
+.cli-setup-content h1{margin:6px 0 4px;font-size:24px;font-weight:680;line-height:1.35;letter-spacing:-.02em;outline:0;text-wrap:balance}
+.cli-setup-content>header p{font-size:13.5px;line-height:1.6;color:var(--grey)}
+.cli-setup-content .cli-setup-host{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.cli-setup-host .wordmark-icon{width:22px;height:22px;border-radius:6px}
+.cli-setup-platforms{display:flex;flex:none;gap:2px;padding:3px;border:1px solid var(--border);border-radius:var(--radius-lg,10px);background:var(--raised,var(--bg))}
+.cli-setup-platforms button{min-height:30px;padding:3px 12px;border-radius:7px;font-size:12.5px;font-weight:550;color:var(--grey)}
+.cli-setup-platforms button[aria-pressed=true]{background:var(--surface-alt,var(--hover));color:var(--text);font-weight:650}
+.cli-setup-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.cli-setup-grid>button{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px;min-width:0;min-height:126px;padding:13px 14px 11px;border:1px solid var(--border);border-radius:var(--radius-xl,12px);background:var(--raised,var(--bg));text-align:left;font-weight:400;white-space:normal}
+.cli-setup-grid>button:hover:not(:disabled){background:var(--raised,var(--bg));border-color:var(--border-strong)}
+.cli-setup-grid>button[aria-pressed=true]{border-color:color-mix(in srgb,var(--text) 55%,var(--border));box-shadow:0 0 0 3px color-mix(in srgb,var(--text) 7%,transparent)}
+.cli-setup-name{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 9px}
+.cli-setup-name>.cli-setup-mark{grid-row:1/3}
+.cli-setup-name strong{font-size:14px;font-weight:650;line-height:1.35}
+.cli-setup-name small{grid-column:2/4;font:11.5px/1.45 var(--font-mono,monospace);color:var(--muted);overflow-wrap:anywhere}
+.cli-setup-name em,.cli-setup-command>p>code{padding:1px 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:11px;font-style:normal;font-weight:600;line-height:1.5;color:var(--grey)}
+.cli-setup-mark{display:grid;flex:none;place-items:center;width:34px;height:34px;border:1px solid var(--border);border-radius:9px;background:var(--surface)}
+/* The default palettes shrink marks beside a name; these stand in their own tile. */
+.cli-setup-page .cli-setup-content .cli-setup-mark>.bot-brand-icon{flex-basis:20px;width:20px;height:20px}
+.cli-setup-note{flex:1;font-size:12.5px;line-height:1.5;color:var(--text);overflow-wrap:anywhere}
+.cli-setup-foot{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:11.5px;line-height:1.4;color:var(--muted)}
+.cli-setup-foot>span:last-child{flex:none}
+[aria-pressed=true]>.cli-setup-foot>span:first-child{color:var(--text);font-weight:600}
+.cli-setup-detail{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) auto;align-items:center;gap:14px 24px;padding:18px 20px;border:1px solid var(--border);border-radius:var(--radius-xl,12px);background:var(--raised,var(--bg))}
+.cli-setup-detail h2{display:flex;align-items:center;gap:9px;margin-bottom:6px;font-size:16px;font-weight:650;line-height:1.4}
+.cli-setup-detail h2 .cli-setup-mark{width:auto;height:auto;border:0;background:none}
+.cli-setup-detail .cli-setup-steps>p{font-size:13px;line-height:1.6;color:var(--grey)}
+.cli-setup-steps strong{color:var(--text)}
+.cli-setup-detail>ol{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 18px;margin:0;padding:0;list-style:none;counter-reset:step;font-size:12px;line-height:1.6;color:var(--muted)}
+.cli-setup-detail li{counter-increment:step}
+.cli-setup-detail li::before{content:counter(step) ". "}
+.cli-setup-command{min-width:0}
+.cli-setup-command>p:not(.error-text){display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;font-size:12px;font-weight:600;color:var(--grey)}
+.cli-setup-command>p>code{font-family:var(--font-mono,monospace)}
+.cli-setup-command>div{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 12px;border:1px solid var(--border);border-radius:var(--radius,8px);background:var(--surface)}
+.cli-setup-command>div>code{flex:1;min-width:0;font:12px/1.55 var(--font-mono,monospace);overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.cli-setup-command>div>button{flex:none;min-height:30px;padding:3px 10px;font-size:12.5px}
+.cli-setup-command>.error-text{margin-top:6px}
+.cli-setup-docs{min-height:36px;font-size:13px;font-weight:600}
+.cli-setup-detail:not(:has(.cli-setup-command code)) .cli-setup-command{display:none}
+.cli-setup-detail:not(:has(.cli-setup-command code)){grid-template-columns:minmax(0,1fr) auto}
+.cli-setup-notice{font-size:13px;line-height:1.5;color:var(--text)}
+/* Stays in the page for screen readers, without leaving an empty line. */
+.cli-setup-notice:empty{position:absolute}
+.cli-setup-content>footer{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
+.cli-setup-content>footer>button{min-height:38px;font-size:13.5px;font-weight:600}
+.cli-setup-content>footer>.primary{padding-inline:18px}
+.cli-setup-content>footer>.cli-setup-skip{margin-left:auto}
+.cli-setup-content .cli-setup-path{padding-inline:6px;font-size:13px;font-weight:500;color:var(--grey);text-decoration:underline;text-underline-offset:3px}
+.cli-setup-content .cli-setup-path:hover:not(:disabled){background:none;color:var(--text)}
+@media(max-width:940px){
+  .cli-setup-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cli-setup-detail,.cli-setup-detail:not(:has(.cli-setup-command code)){grid-template-columns:minmax(0,1fr)}
+  .cli-setup-docs{justify-self:start}
+}
+@media(max-width:700px){.cli-setup-page{padding-inline:20px}}
