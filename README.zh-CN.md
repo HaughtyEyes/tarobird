@@ -28,9 +28,9 @@
   项目联系 &nbsp;·&nbsp; <a href="mailto:erictea@gmail.com">erictea@gmail.com</a> &nbsp;·&nbsp; <a href="https://x.com/cloveric">X @cloveric</a>
 </p>
 
-https://github.com/user-attachments/assets/6cd6e2a9-92c9-47e5-96f1-8b0a02df69a7
+https://github.com/user-attachments/assets/41323edd-e33d-4c79-b14a-54c0b33c99f0
 
-<p align="center"><sub>57 秒产品演示 · <a href="https://www.youtube.com/watch?v=R0WvfGiIFiw">YouTube</a> · <a href="assets/product/demo-zh.gif">原版动图</a></sub></p>
+<p align="center"><sub>66 秒产品演示 · <a href="https://www.youtube.com/watch?v=WX2MQSdv0Yg">YouTube</a> · <a href="assets/product/demo-zh.gif">原版动图</a></sub></p>
 
 TaroBird 是像聊天软件（IM）一样的开源、自托管 ADE（Agentic Development Environment，智能体开发环境），支持 Codex、Claude Code、DeepSeek 等终端智能体，零门槛上手。电脑上的任务，手机随时接得上：不在电脑前，也能派任务、看进度、收结果。Bot、对话与文件始终保存在你自己的主机上。
 

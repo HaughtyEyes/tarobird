@@ -2208,6 +2208,30 @@
           "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
         }
       ]
+    },
+    {
+      "path": "README.md",
+      "sha256": "28ddcd5a8446cc5834086592da5372eb53ea61144f996a6469cad46ad4815c7e",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the homepage video changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.zh-CN.md",
+      "sha256": "d46f549de7af5353cf2150412dbd977e582e75ea7ffaf322113ce30799fa0368",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the homepage video changed.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
     }
   ]
 }

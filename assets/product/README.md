@@ -566,21 +566,29 @@ notice. Authorization and Host behavior are unchanged; CLI changes are not
 applicable to this display fix. No installer, version change or release is
 performed.
 
-## Homepage embedded video (2026-11-06)
+## Homepage embedded video (2026-12-19)
 
-The English and Chinese homepages use the same 57-second product video in a
-GitHub-native player. The original animated overviews remain linked beneath it.
-This changes documentation only, with no App, Host or CLI behavior change.
+The English and Chinese homepages each embed their own language version of the
+66-second product video in a GitHub-native player. It shows the 1.11.6 interface.
+The Japanese homepage keeps its Japanese video. The animated overviews remain
+linked beneath the player. This changes documentation only, with no App, Host or
+CLI behavior change.
 
-- Source selected by the owner: [TaroBird on YouTube](https://www.youtube.com/watch?v=R0WvfGiIFiw).
-- Reviewed source file: [tarobird-overview.mp4](tarobird-overview.mp4), H.264/AAC,
-  1920 × 1080, 56.912 seconds, 8,453,796 bytes.
-- SHA-256: `66d9f0e310afd92b9138987f533d40effd43d44c2fd3927ee5f96af0739e7092`.
-- The GitHub-native player uses the same reviewed bytes.
+| Homepage | YouTube | GitHub-native player file (H.264/AAC, 1920 × 1080, 65.8 seconds) |
+|---|---|---|
+| English | [TaroBird: Your agents. One conversation away.](https://www.youtube.com/watch?v=RGYrekG6z58) | 9,450,556 bytes, SHA-256 `c53cfc016e6708d7decd5edae6469f36e02e7426cc5f74ffade93230f7a48dc8` |
+| Chinese | [TaroBird：和你的 AI 搭档，随时接着聊](https://www.youtube.com/watch?v=WX2MQSdv0Yg) | 9,449,314 bytes, SHA-256 `7935201223592bb4ff86014c01043d716ffb33a5cd2d1ee08b693abb2f88d9e7` |
 
-Original container metadata was removed without re-encoding the video or audio.
-Review covered the contact sheet, 57 one-second OCR samples, the full-resolution
-frame containing the synthetic demo workspace, and media metadata. Local audio
-recognition found no speech. The media review is bound to this file and digest in
-`.privacy-reviewed-media.json`; the recording is product demonstration material,
-not proof of model execution or physical-device acceptance.
+The player files are smaller encodes of the YouTube masters, because GitHub
+limits video attachments to about 10 MB. They are hosted as GitHub attachments
+and are not stored in this repository.
+
+The interface was captured from the built 1.11.6 client against isolated local
+Hosts with synthetic Bots, conversations and devices. Contact sheets of both
+versions were reviewed. The recording is product demonstration material, not
+proof of model execution or physical-device acceptance.
+
+The previous 57-second video (2026-11-06) is kept as
+[tarobird-overview.mp4](tarobird-overview.mp4), SHA-256
+`66d9f0e310afd92b9138987f533d40effd43d44c2fd3927ee5f96af0739e7092`; the homepages
+no longer use it.
