@@ -9064,7 +9064,6 @@
   "仅你确认的设备可访问": "Only devices you approve can connect",
   "仅你确认的设备可访问 · 首次启动 macOS 可能询问钥匙串": "Only devices you approve can connect · macOS may ask about the keychain on first launch",
   "复制登录命令": "Copy the sign-in command",
-  "TaroBird 不内置模型，直接用你电脑上的 CLI 和账号。任选一款装好就行。": "TaroBird has no built-in model. It uses the CLI and account on this computer. Any one of these is enough.",
   "在终端里安装": "Install it in a terminal",
   "在 PowerShell 里安装": "Install it in PowerShell",
   "从官网下载安装": "Download it from the official site",
@@ -9078,5 +9077,12 @@
   "需要 Google 账号。": "You need a Google account.",
   "需要 Node.js 24.22.3 及以上的 24 版，或 26.13.1 及以上；版本不够时 npm 会报 No matching version found。": "You need Node.js 24 (24.22.3 or later) or 26.13.1 or later. With an older one, npm says “No matching version found”.",
   "需要任一模型服务的账号或 API 密钥。Windows 上下载较慢，可能要几分钟。": "You need an account or API key for any model provider. The download can take a few minutes on Windows.",
-  "需要任一模型服务的账号或 API 密钥。": "You need an account or API key for any model provider."
+  "需要任一模型服务的账号或 API 密钥。": "You need an account or API key for any model provider.",
+  "已检测到可用的 AI 命令行工具（CLI）": "AI command-line tools (CLIs) detected",
+  "可以直接用来创建 Bot。想再装别的，点名字看步骤。": "Ready to use for your Bot. To add another one, pick its name for the steps.",
+  "这台电脑上还没检测到 CLI。TaroBird 不内置模型，用的是你自己的 CLI 和账号，任选一款装好就行。": "No CLI detected on this computer yet. TaroBird has no built-in model; it uses your own CLI and account. Any one of these is enough.",
+  "已安装在这台电脑上。": "Installed on this computer.",
+  "还没登录的话，运行并按提示登录": "Not signed in yet? Run this and follow the prompts",
+  "还没登录的话，运行后输入 /login 登录": "Not signed in yet? Run this, then enter /login",
+  "下一步：创建 Bot": "Next: create a Bot"
 }
