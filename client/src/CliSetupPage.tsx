@@ -34,14 +34,18 @@ export function CliSetupPage({ connection, rows: initial, found, skip }: {
   const state = useSyncExternalStore(listener => connection.subscribe(listener), () => connection.state);
   const host = state.hostPlatform && state.hostPlatform in SETUP_PLATFORMS ? state.hostPlatform as SetupPlatform : "darwin";
   const [rows, setRows] = useState(initial), [platform, setPlatform] = useState(host), [selected, setSelected] = useState<HostEngine>("claude");
-  const [checking, setChecking] = useState(false), [notice, setNotice] = useState<"missing" | "failed">(), [copy, setCopy] = useState<"done" | "failed">();
+  const [checking, setChecking] = useState(false), [notice, setNotice] = useState<"missing" | "failed">(), [copy, setCopy] = useState<{ text: string; failed?: true }>();
   const [dialog, setDialog] = useState<"agent" | "path">(), [pathsBusy, setPathsBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null), request = useRef<AbortController>(undefined), detail = useId();
   const online = state.status === "online", engine = CLI_SETUP[selected];
-  const command = platform === "win32" ? engine.install?.win32 : engine.install?.unix;
+  const system = platform === "win32" ? "win32" : "unix", command = engine.install[system], run = engine.run[system];
+  // The translation decides where the command stands in the sentence.
+  const signIn = (engine.run.slashLogin ? t("运行 {0}，输入 /login 完成登录", "\n") : t("运行 {0}，按提示完成登录", "\n")).split("\n");
+  const copied = (text: string) => copy?.text === text && !copy.failed;
+  const copyText = (text: string) => { void writeClipboardText(text).then(() => setCopy({ text }), () => setCopy({ text, failed: true })); };
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); return () => request.current?.abort(); }, []);
   useEffect(() => {
-    if (copy !== "done") return;
+    if (!copy || copy.failed) return;
     const timer = setTimeout(() => setCopy(undefined), 2000); return () => clearTimeout(timer);
   }, [copy]);
   const check = async (refresh: boolean) => {
@@ -86,16 +90,16 @@ export function CliSetupPage({ connection, rows: initial, found, skip }: {
       </div>
       <div className="cli-setup-command">
         {command && <><p><span>{t(engine.method === "npm" ? "npm 安装命令" : "官方安装命令")}</span><code>{engine.command}</code></p>
-        <div><code>{command}</code><button type="button" className="secondary" onClick={() => { void writeClipboardText(command).then(() => setCopy("done"), () => setCopy("failed")); }}>
-          {copy === "done" ? <Check size={14} aria-hidden="true"/> : <Copy size={14} aria-hidden="true"/>}{copy === "done" ? t("已复制") : t("复制")}</button></div></>}
-        {copy === "failed" && <p role="alert" className="error-text">{t("复制失败，请选择文字后复制。")}</p>}
+        <div><code>{command}</code><button type="button" className="secondary" onClick={() => copyText(command)}>
+          {copied(command) ? <Check size={14} aria-hidden="true"/> : <Copy size={14} aria-hidden="true"/>}{copied(command) ? t("已复制") : t("复制")}</button></div></>}
+        {copy?.failed && <p role="alert" className="error-text">{t("复制失败，请选择文字后复制。")}</p>}
       </div>
       <button type="button" className="secondary cli-setup-docs" onClick={() => { void openDesktopUrl(engine.docs).catch(() => undefined); }}>{t("打开官网文档")}<ExternalLink size={14} aria-hidden="true"/></button>
-      <ol><li>{command ? platform === "win32" ? t("复制命令，在 PowerShell 中执行") : t("复制命令，在系统终端执行") : t("打开官网文档，按对应系统安装")}</li><li>{t("按提示完成登录")}</li><li>{t("点击下方「装好了，重新检测」")}</li></ol>
+      <ol><li>{command ? platform === "win32" ? t("复制命令，在 PowerShell 中执行") : t("复制命令，在系统终端执行") : t("打开官网文档，按对应系统安装")}</li><li>{signIn[0]}<span className="cli-setup-run"><code>{run}</code><button type="button" aria-label={copied(run) ? t("已复制") : t("复制登录命令")} onClick={() => copyText(run)}>{copied(run) ? <Check size={13} aria-hidden="true"/> : <Copy size={13} aria-hidden="true"/>}</button></span>{signIn[1]}</li><li>{t("点击下方「装好了，重新检测」")}</li></ol>
     </section>
-    <p className="cli-setup-notice" role="status">{checking ? t("正在检测这台电脑上的 CLI…") : !online ? t("连接中断，恢复后可重新检测。")
-      : notice === "missing" ? t("还没有检测到可用的 CLI。请确认安装已完成，或指定程序路径。") : notice === "failed" ? t("这次检测没有完成，请重试。") : ""}</p>
     <footer>
+      <p className="cli-setup-notice" role="status">{checking ? t("正在检测这台电脑上的 CLI…") : !online ? t("连接中断，恢复后可重新检测。")
+      : notice === "missing" ? t("还没有检测到可用的 CLI。请确认安装已完成，或指定程序路径。") : notice === "failed" ? t("这次检测没有完成，请重试。") : ""}</p>
       {state.customAgentsAvailable && <button type="button" className="secondary" disabled={!online} onClick={() => setDialog("agent")}><SquareTerminal size={15} aria-hidden="true"/>{t("添加其他 CLI（ACP）")}</button>}
       <button type="button" className="cli-setup-path" disabled={!online} onClick={() => setDialog("path")}>{t("已安装但未检测到？指定程序路径")}</button>
       <button type="button" className="secondary cli-setup-skip" onClick={skip}>{t("先跳过，进入界面")}</button>

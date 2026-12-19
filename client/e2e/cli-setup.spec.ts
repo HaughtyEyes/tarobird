@@ -52,7 +52,9 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
     await view.getByRole("button", { name: "复制", exact: true }).click();
     await expect(view.getByRole("button", { name: "已复制", exact: true })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("irm https://code.kimi.com/kimi-code/install.ps1 | iex");
-    await view.locator("[data-engine=omp]").click();
+    await view.getByRole("button", { name: "复制登录命令", exact: true }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('& "$env:USERPROFILE\\.kimi-code\\bin\\kimi.exe" login');
+    await view.locator("[data-engine=opencode]").click();
     await expect(command).toHaveCount(0);
     await expect(view.getByRole("button", { name: "打开官网文档", exact: true })).toBeVisible();
 
@@ -68,6 +70,15 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
 
     await view.getByRole("button", { name: "装好了，重新检测", exact: true }).click();
     await expect(view.getByRole("status")).toHaveText("还没有检测到可用的 CLI。请确认安装已完成，或指定程序路径。");
+    // The window of a small laptop screen: the answer and both ways on stay in view.
+    await page.setViewportSize({ width: 1120, height: 624 });
+    await view.evaluate(node => { node.scrollTop = 0; });
+    for (const item of [view.getByRole("status"), view.getByRole("button", { name: "装好了，重新检测", exact: true }), view.getByRole("button", { name: "先跳过，进入界面", exact: true })]) await expect(item).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath("cli-setup-low.png"), animations: "disabled" });
+    await view.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    const [steps, footer] = await Promise.all([view.locator(".cli-setup-detail").boundingBox(), view.locator("footer").boundingBox()]);
+    expect(steps!.y + steps!.height, "nothing stays hidden below the buttons").toBeLessThanOrEqual(footer!.y);
+    await page.setViewportSize({ width: 1280, height: 820 });
     expect(host.reads.at(-1)).toContain("refresh=1");
 
     // Quitting to install something and coming back continues on this page.
