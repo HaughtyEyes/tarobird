@@ -2268,6 +2268,42 @@
           "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
         }
       ]
+    },
+    {
+      "path": "README.ja.md",
+      "sha256": "f6c5ba60acf0897ceb4cb21da567530572a12ab803bbb4110a5c349b8d28419a",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the TestFlight button was added.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.md",
+      "sha256": "6043f4bbc11cdb6381fd6f3fa14ee1a42f81eb8744bf2b552b56b0df6add262b",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the TestFlight button was added.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.zh-CN.md",
+      "sha256": "92cd6ef52b5e4dd87167104a6073fb4a709e5460351588a189400cd4153a4db2",
+      "reviewer": "claude",
+      "note": "Same owner-published project contact line as the previous reviewed version; only the TestFlight button was added.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
     }
   ]
 }
