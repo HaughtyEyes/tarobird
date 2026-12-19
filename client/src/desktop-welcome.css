@@ -38,7 +38,8 @@
 .desktop-welcome-error .error-text{overflow-wrap:anywhere}
 .desktop-welcome-error .muted{font-size:12px}
 .desktop-welcome .cloud-membership-entry{max-width:100%;margin-top:12px}
-.desktop-welcome-language,.desktop-welcome-privacy{grid-row:2;align-self:end;min-width:0;margin-bottom:20px;padding:5px 12px;border-radius:10px}
+/* At the bottom of the window, also while a low window scrolls. */
+.desktop-welcome-language,.desktop-welcome-privacy{grid-row:2;align-self:end;position:sticky;bottom:20px;min-width:0;margin-bottom:20px;padding:5px 12px;border-radius:10px}
 .desktop-welcome-language{justify-self:start;padding-right:2px;min-height:34px;font-weight:550;white-space:nowrap}
 .desktop-welcome-language:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 .desktop-welcome-language select{min-height:24px;padding:0 30px 0 0;border:0;border-radius:0;background-color:transparent;color:var(--text);font-size:12.5px;font-weight:650;outline:0}

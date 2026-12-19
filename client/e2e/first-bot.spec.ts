@@ -62,6 +62,16 @@ for (const width of [1240, 700]) test(`the first local Bot opens its chat from a
         const [permissions, footer] = await Promise.all([card.getByRole("combobox", { name: "权限与批准", exact: true }).boundingBox(), card.locator(".new-bot-footer").boundingBox()]);
         expect(permissions!.y + permissions!.height, `permissions stay reachable at ${height}px`).toBeLessThanOrEqual(footer!.y);
       }
+      // Longer labels keep the link and the button on one row.
+      for (const locale of ["en", "ja", "zh"]) {
+        await page.setViewportSize({ width: 1120, height: 624 });
+        await page.evaluate(async value => { const module = "/src/i18n.ts"; (await import(module)).setLocale(value); }, locale);
+        const submit = page.locator(".first-bot-card .new-bot-footer .primary");
+        const [link, button] = await Promise.all([page.locator(".first-bot-card .first-bot-full").boundingBox(), submit.boundingBox()]);
+        expect(link!.x + link!.width, `${locale} actions`).toBeLessThanOrEqual(button!.x);
+        await expect(submit).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: info.outputPath(`first-bot-${locale}.png`), animations: "disabled" });
+      }
       await page.setViewportSize({ width, height: 816 });
     }
     await cardName.press("Enter");

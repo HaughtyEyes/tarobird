@@ -23,7 +23,7 @@ for (const platform of ["macos", "windows"] as const) test(`${platform}: the pai
   for (const lang of ["zh", "en", "ja"]) {
     await open(page, `platform=${platform}&running=1&lang=${lang}`);
     await expect(page.locator(".desktop-welcome-service")).toBeVisible();
-    for (const [width, height] of [[1200, 820], [1920, 1080], [1600, 700], [960, 640], [600, 480], [390, 800]] as const) {
+    for (const [width, height] of [[1200, 820], [1920, 1080], [1600, 700], [1120, 624], [960, 640], [600, 480], [390, 800]] as const) {
       await page.setViewportSize({ width, height });
       const at = `${lang} ${width}x${height}`, box = await layout(page);
       expect(box.background, at).toContain("tb-pano-desk");
@@ -34,10 +34,12 @@ for (const platform of ["macos", "windows"] as const) test(`${platform}: the pai
       expect(box.language.right, at).toBeLessThanOrEqual(box.privacy.left);
       expect(box.page.bottom - box.privacy.bottom, at).toBeGreaterThanOrEqual(16);
       if (width >= 1200 && height >= 800) expect(box.scrollHeight, at).toBe(height); // nothing to scroll
+      // The window of a small laptop screen: nothing is cut off at its bottom.
+      if (width === 1120) for (const item of [".desktop-welcome-language", ".desktop-welcome-privacy", ".desktop-welcome-actions"]) await expect(page.locator(item), at).toBeInViewport({ ratio: 1 });
       await page.locator(".desktop-welcome-privacy").scrollIntoViewIfNeeded();
       await expect(page.locator(".desktop-welcome-privacy")).toBeInViewport({ ratio: 1 });
       await page.evaluate(() => scrollTo(0, 0));
-      if (width === 1200 || width === 600) await page.screenshot({ path: info.outputPath(`welcome-${lang}-${width}.png`), animations: "disabled" });
+      if ([1200, 1120, 600].includes(width)) await page.screenshot({ path: info.outputPath(`welcome-${lang}-${width}.png`), animations: "disabled" });
     }
   }
   await expect(page.locator(".desktop-welcome-privacy")).toContainText(platform === "macos" ? "キーチェーン" : "承認したデバイス");

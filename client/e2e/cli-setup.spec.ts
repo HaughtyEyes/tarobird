@@ -75,6 +75,17 @@ test("a host without any CLI gets the setup page, then the first-Bot card once o
     await view.evaluate(node => { node.scrollTop = 0; });
     for (const item of [view.getByRole("status"), view.getByRole("button", { name: "装好了，重新检测", exact: true }), view.getByRole("button", { name: "先跳过，进入界面", exact: true })]) await expect(item).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath("cli-setup-low.png"), animations: "disabled" });
+    // Choosing an engine brings its steps up, in every language.
+    for (const locale of ["en", "ja", "zh"]) {
+      await page.evaluate(async value => { const module = "/src/i18n.ts"; (await import(module)).setLocale(value); }, locale);
+      await view.evaluate(node => { node.scrollTop = 0; });
+      await view.locator("[data-engine=claude]").click();
+      await expect.poll(async () => {
+        const [run, footer] = await Promise.all([view.locator(".cli-setup-run").boundingBox(), view.locator("footer").boundingBox()]);
+        return run!.y + run!.height <= footer!.y;
+      }, { message: `${locale} steps above the buttons` }).toBe(true);
+      await page.screenshot({ path: info.outputPath(`cli-setup-low-${locale}.png`), animations: "disabled" });
+    }
     await view.evaluate(node => { node.scrollTop = node.scrollHeight; });
     const [steps, footer] = await Promise.all([view.locator(".cli-setup-detail").boundingBox(), view.locator("footer").boundingBox()]);
     expect(steps!.y + steps!.height, "nothing stays hidden below the buttons").toBeLessThanOrEqual(footer!.y);
