@@ -142,8 +142,7 @@ test("「添加设备」 creates the missing network, but not while a join is wa
   try {
     await begin(page).click();
     await expect(page.getByRole("alert").filter({ hasText: "本机已准备好，网络尚未创建。" })).toBeVisible({ timeout: 20_000 });
-    const card = page.getByRole("dialog", { name: "创建你的第一个 Bot", exact: true });
-    await expect(card).toBeVisible({ timeout: 20_000 }); await page.keyboard.press("Escape"); await expect(card).toHaveCount(0);
+    await page.getByRole("button", { name: "先跳过", exact: true }).click();
     refuse = false; sent.length = 0;
     await page.evaluate(([key, value]) => localStorage.setItem(key!, value!), [intent, join]);
     await add(); await page.waitForLoadState("networkidle");
