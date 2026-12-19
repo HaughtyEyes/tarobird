@@ -177,7 +177,9 @@ window.tarobotDesktop={version:1,engine:'electron',platform:'darwin',invoke,on:(
 window.unused=()=>{const detail={pending:[],unused:false};window.dispatchEvent(new CustomEvent('tarobot:quit-host-status',{detail}));return detail.unused;};
 const [{createElement},{createRoot},{HostApp},{Pairing},{HubConnection}]=await Promise.all([import('react'),import('react-dom/client'),import('/src/HostApp.tsx'),import('/src/Pairing.tsx'),import('/src/connection.ts')]);
 import '/src/styles.css';
-HubConnection.prototype.start=async()=>{};
+HubConnection.prototype.start=async function(){window.connection=this;};
+// The host's network now exists, as after a completed 「开始使用」.
+window.joinOwnNetwork=()=>window.connection.update({network:{sync:'synced',membership:{manifest:{id:'net_fixture',name:'macmini',revision:1,hosts:[{id:'hub_fixture',name:'macmini',publicKey:key(1),state:'active',revoked:false}]}}}});
 createRoot(document.getElementById('root')).render(createElement(HostApp,{Workspace:()=>createElement('p',null,'WORKSPACE'),Pairing}));
 </script></body></html>`;
   const server = await createServer({ server: { host: "127.0.0.1", port: 0 }, plugins: [{ name: "quit-unused-fixture", configureServer(vite) {
@@ -196,6 +198,11 @@ createRoot(document.getElementById('root')).render(createElement(HostApp,{Worksp
     await expect(page.getByText("WORKSPACE", { exact: true })).toBeVisible();
     expect(await onboarding(page)).toBe("network");
     // Offline and no longer certain: Quit asks as before.
+    expect(await unused()).toBe(false);
+    // Also once the network exists and the setup state is gone: a phone can
+    // use this host before its first Bot.
+    await page.evaluate(() => (window as unknown as { joinOwnNetwork: () => void }).joinOwnNetwork());
+    await expect.poll(() => onboarding(page)).toBeUndefined();
     expect(await unused()).toBe(false);
   } finally { await server.close(); }
 });

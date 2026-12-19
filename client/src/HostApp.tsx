@@ -366,6 +366,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const localRecovery = useRef<(() => Promise<unknown>) | undefined>(undefined);
   // First use: this launch found the bundled host, never set up before.
   const [localHostSetup] = useState(() => new LocalHostSetup());
+  // `created`: this launch set it up and 「开始使用」 has not been chosen since.
   const freshLocalHost = useRef(false), createdLocalHost = useRef(false);
   const startLocal = async () => {
     if (localStartBusy.current) return;
@@ -459,7 +460,10 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const pendingConnection = pendingEntry?.connection;
   const [onboarding, setOnboarding] = useState<Onboarding | undefined>(readOnboarding);
   const onboardingRef = useRef(onboarding);
-  const rememberOnboarding = (value?: Onboarding) => { onboardingRef.current = value; writeOnboarding(value); setOnboarding(value); };
+  const rememberOnboarding = (value?: Onboarding) => {
+    if (value?.step !== "welcome") createdLocalHost.current = false;
+    onboardingRef.current = value; writeOnboarding(value); setOnboarding(value);
+  };
   const ownHost = isDesktop() && localHostKey ? state.hosts.find(entry => entry.host.publicKey === localHostKey) : undefined;
   // The welcome page stays until 「开始使用」, also across a restart. Once another
   // computer is connected the user is past it.
@@ -746,7 +750,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       // A host this launch has just created cannot have a Bot before 「开始使用」,
       // even while its connection or network view is still loading.
       detail.unused = localHostUnused(local?.connection)
-        || createdLocalHost.current && (onboardingRef.current?.step ?? "welcome") === "welcome" && !local?.connection?.state.bots.length;
+        || createdLocalHost.current && !local?.connection?.state.bots.length;
       pending.push(local?.connection?.state.status === "online" ? workingBotCount(local.connection) : Promise.resolve(undefined));
     };
     window.addEventListener(QUIT_HOST_STATUS_EVENT, answer);
