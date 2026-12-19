@@ -28,9 +28,9 @@
   Project contact &nbsp;·&nbsp; <a href="mailto:erictea@gmail.com">erictea@gmail.com</a> &nbsp;·&nbsp; <a href="https://x.com/cloveric">X @cloveric</a>
 </p>
 
-https://github.com/user-attachments/assets/6cd6e2a9-92c9-47e5-96f1-8b0a02df69a7
+https://github.com/user-attachments/assets/68f37c42-4bf5-48d8-bee0-993dd739c6b5
 
-<p align="center"><sub>57-second product overview · <a href="https://www.youtube.com/watch?v=R0WvfGiIFiw">YouTube</a> · <a href="assets/product/demo-en.gif">Animated overview</a></sub></p>
+<p align="center"><sub>66-second product overview · <a href="https://www.youtube.com/watch?v=RGYrekG6z58">YouTube</a> · <a href="assets/product/demo-en.gif">Animated overview</a></sub></p>
 
 TaroBird is an open-source, self-hosted ADE (agentic development environment) that works like a chat app (IM). It supports Codex, Claude Code, DeepSeek and other terminal agents, with no learning curve. Your phone can pick up any task from your computer at any time: away from your desk, you can still send tasks, follow progress and get results. Bots, conversations and files stay on your own hosts.
 
