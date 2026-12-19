@@ -36,6 +36,7 @@ export function CliSetupPage({ connection, rows: initial, found, skip }: {
   const [rows, setRows] = useState(initial), [platform, setPlatform] = useState(host), [selected, setSelected] = useState<HostEngine>("claude");
   const [checking, setChecking] = useState(false), [notice, setNotice] = useState<"missing" | "failed">(), [copy, setCopy] = useState<{ text: string; failed?: true }>();
   const [dialog, setDialog] = useState<"agent" | "path">(), [pathsBusy, setPathsBusy] = useState(false);
+  const [chosen, setChosen] = useState(0), steps = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null), request = useRef<AbortController>(undefined), detail = useId();
   const online = state.status === "online", engine = CLI_SETUP[selected];
   const system = platform === "win32" ? "win32" : "unix", command = engine.install[system], run = engine.run[system];
@@ -44,6 +45,10 @@ export function CliSetupPage({ connection, rows: initial, found, skip }: {
   const copied = (text: string) => copy?.text === text && !copy.failed;
   const copyText = (text: string) => { void writeClipboardText(text).then(() => setCopy({ text }), () => setCopy({ text, failed: true })); };
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); return () => request.current?.abort(); }, []);
+  // In a low window the steps start below the fold: show those just asked for.
+  useLayoutEffect(() => {
+    if (chosen) steps.current?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [chosen]);
   useEffect(() => {
     if (!copy || copy.failed) return;
     const timer = setTimeout(() => setCopy(undefined), 2000); return () => clearTimeout(timer);
@@ -77,13 +82,13 @@ export function CliSetupPage({ connection, rows: initial, found, skip }: {
     </header>
     <div className="cli-setup-grid" role="group" aria-label={t("支持的 AI 命令行工具")}>
       {order.map(id => { const item = CLI_SETUP[id], active = id === selected;
-        return <button key={id} type="button" data-engine={id} aria-pressed={active} aria-controls={detail} onClick={() => { setSelected(id); setCopy(undefined); }}>
+        return <button key={id} type="button" data-engine={id} aria-pressed={active} aria-controls={detail} onClick={() => { setSelected(id); setCopy(undefined); setChosen(count => count + 1); }}>
           <span className="cli-setup-name"><Mark engine={id}/><strong>{label(id)}</strong><em>{t(item.method)}</em><small>{item.command} · {t(item.vendor)}</small></span>
           <span className="cli-setup-note">{t(item.note)}</span>
           <span className="cli-setup-foot"><span>{active ? t("已选中 · 查看下方步骤") : t(item.foot)}</span><span>{status(id)}</span></span>
         </button>; })}
     </div>
-    <section id={detail} className="cli-setup-detail" aria-labelledby={`${detail}-title`}>
+    <section ref={steps} id={detail} className="cli-setup-detail" aria-labelledby={`${detail}-title`}>
       <div className="cli-setup-steps">
         <h2 id={`${detail}-title`}><Mark engine={selected}/>{t("安装 {0}（{1}）", label(selected), SETUP_PLATFORMS[platform])}</h2>
         <p><strong>{t("前提：")}</strong>{t(engine.before)}</p>

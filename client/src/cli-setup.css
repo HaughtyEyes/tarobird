@@ -29,6 +29,8 @@
 .cli-setup-foot>span:last-child{flex:none}
 [aria-pressed=true]>.cli-setup-foot>span:first-child{color:var(--text);font-weight:600}
 .cli-setup-detail{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) auto;align-items:center;gap:14px 24px;padding:18px 20px;border:1px solid var(--border);border-radius:var(--radius-xl,12px);background:var(--raised,var(--bg))}
+/* Scrolled into view, it stops above the sticky buttons and their notice. */
+.cli-setup-detail{scroll-margin-bottom:120px}
 .cli-setup-detail h2{display:flex;align-items:center;gap:9px;margin-bottom:6px;font-size:16px;font-weight:650;line-height:1.4}
 .cli-setup-detail h2 .cli-setup-mark{width:auto;height:auto;border:0;background:none}
 .cli-setup-detail .cli-setup-steps>p{font-size:13px;line-height:1.6;color:var(--grey)}
