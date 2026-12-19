@@ -83,6 +83,105 @@ impl ServerCertVerifier for PinnedVerifier {
     }
 }
 
+/// Reads the certificate a compact pairing code names by its SHA-256. The
+/// handshake is refused whatever the server presents: nothing is trusted here
+/// and no request leaves this device. The caller uses the result as an ordinary
+/// route authority, so every later check stays as it is.
+#[derive(Debug)]
+struct AuthorityProbe {
+    wanted: [u8; 32],
+    presented: std::sync::OnceLock<Option<Vec<u8>>>,
+}
+impl ServerCertVerifier for AuthorityProbe {
+    fn verify_server_cert(
+        &self,
+        leaf: &CertificateDer<'_>,
+        chain: &[CertificateDer<'_>],
+        _name: &ServerName<'_>,
+        _ocsp: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        let found = std::iter::once(leaf)
+            .chain(chain)
+            .find(|der| Sha256::digest(der.as_ref()).as_slice() == self.wanted);
+        let _ = self.presented.set(found.map(|der| der.as_ref().to_vec()));
+        Err(rustls::Error::General("authority_probe_finished".into()))
+    }
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Err(rustls::Error::General("authority_probe_finished".into()))
+    }
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Err(rustls::Error::General("authority_probe_finished".into()))
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+pub async fn read_authority(raw: &str, sha256: &str) -> Result<String, String> {
+    let base = origin(raw)?;
+    if base.scheme() != "https" {
+        return Err("https_required".into());
+    }
+    let wanted = STANDARD
+        .decode(sha256)
+        .ok()
+        .filter(|bytes| STANDARD.encode(bytes) == sha256)
+        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+        .ok_or("invalid_host_authority")?;
+    let probe = Arc::new(AuthorityProbe {
+        wanted,
+        presented: std::sync::OnceLock::new(),
+    });
+    let reply = https_client(probe.clone())?
+        .get(base)
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await;
+    match (probe.presented.get(), reply) {
+        (Some(Some(der)), _) => Ok(STANDARD.encode(der)),
+        (Some(None), _) => Err("tls_identity_mismatch".into()),
+        (None, Err(error)) => Err(classify_reqwest_error(&error, "tls_connection_failed").into()),
+        (None, Ok(_)) => Err("tls_certificate_unavailable".into()),
+    }
+}
+
+fn https_client(verifier: Arc<dyn ServerCertVerifier>) -> Result<Client, String> {
+    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|_| "system_tls_unavailable")?
+    .dangerous()
+    .with_custom_certificate_verifier(verifier)
+    .with_no_client_auth();
+    // Every new physical connection presents and verifies its certificate.
+    // rustls rejects TLS renegotiation; pooled connections retain their pin.
+    tls.resumption = rustls::client::Resumption::disabled();
+    Client::builder()
+        .tls_backend_preconfigured(tls)
+        .tls_info(true)
+        .http1_only()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .pool_idle_timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|_| "native_transport_unavailable".into())
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdentityProof {
@@ -350,27 +449,7 @@ impl Network {
             }),
             None => self.normal.clone(),
         };
-        let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|_| "system_tls_unavailable")?
-        .dangerous()
-        .with_custom_certificate_verifier(verifier)
-        .with_no_client_auth();
-        // Every new physical connection presents and verifies its certificate.
-        // rustls rejects TLS renegotiation; pooled connections retain their pin.
-        tls.resumption = rustls::client::Resumption::disabled();
-        Client::builder()
-            .tls_backend_preconfigured(tls)
-            .tls_info(true)
-            .http1_only()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(5))
-            .pool_idle_timeout(Duration::from_secs(60))
-            .build()
-            .map_err(|_| "native_transport_unavailable".into())
+        https_client(verifier)
     }
     pub async fn prepare(&self, raw: &str, key: Option<&str>) -> Result<VerifiedRoute, String> {
         let base = origin(raw)?;

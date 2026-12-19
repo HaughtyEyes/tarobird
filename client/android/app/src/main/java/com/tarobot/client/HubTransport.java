@@ -42,6 +42,9 @@ final class HubTransport implements AutoCloseable {
     private final Events events;
     private final java.util.function.BooleanSupplier screenActive;
     private final Map<String, Slot> slots = new HashMap<>();
+    // At most one per route a pairing code can carry; a new page ends them all.
+    private final java.util.Set<Object> probes = new java.util.HashSet<>();
+    private final java.util.Set<Call> probeCalls = new java.util.HashSet<>();
     private int retiringHttp;
     private final java.util.concurrent.ThreadPoolExecutor cleanup = new java.util.concurrent.ThreadPoolExecutor(1,1,30,TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<>(32));
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1);
@@ -71,7 +74,21 @@ final class HubTransport implements AutoCloseable {
         reset();
         document = UUID.randomUUID().toString(); return document;
     }
-    synchronized void reset() { document=null; for(Slot slot:new ArrayList<>(slots.values())) cancel(slot); }
+    synchronized void reset() { document=null; for(Slot slot:new ArrayList<>(slots.values())) cancel(slot); for(Call call:probeCalls) call.cancel(); probeCalls.clear(); }
+    /** The certificate a compact pairing code names; see HubTls.authority. */
+    String authority(String origin, String sha256) throws IOException {
+        Object probe=new Object(); String owner;
+        synchronized(this) {
+            owner=document; if(destroyed || owner==null) throw new IOException("native_document_retired");
+            if(probes.size()>=12) throw new IOException("native_transport_busy"); probes.add(probe);
+        }
+        Call[] started=new Call[1];
+        try {
+            return org.bouncycastle.util.encoders.Base64.toBase64String(HubTls.authority(origin,sha256,call->{
+                synchronized(this) { if(!owner.equals(document)) { call.cancel(); throw new IOException("native_document_retired"); } started[0]=call; probeCalls.add(call); }
+            }));
+        } finally { synchronized(this) { probes.remove(probe); if(started[0]!=null) probeCalls.remove(started[0]); } }
+    }
     synchronized String allocate(String kind, String document) throws IOException {
         if (destroyed || this.document == null || !this.document.equals(document)) throw new IOException("native_document_retired");
         if (!kind.equals("http") && !kind.equals("socket") && !kind.equals("screen")) throw new IOException("invalid_native_kind");

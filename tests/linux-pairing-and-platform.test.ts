@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { pairingLink, parsePairingLink } from "../client/src/pairing-link.js";
 import { flushDeferredPairingLink, navigateDeepLink, PAIRING_LINK_EVENT, type PairingLinkDetail } from "../client/src/native.js";
+import { encodeCompactPairing } from "../src/client-protocol/compact-pairing.js";
 import { pairingSchema } from "../src/client-protocol/index.js";
 import { pairRequestSchema } from "../src/client-protocol/pairing-invites.js";
 import { networkDeviceSchema, networkEnrollmentSchema, networkPublishedEnrollmentSchema } from "../src/client-protocol/private-network.js";
@@ -58,6 +59,13 @@ describe("Linux desktop pairing and protocol platform support", () => {
       { payload: { ...base, invite }, raw: tarobirdLink },
       { payload: { ...base, invite }, raw: tarocubLink },
     ]);
+
+    // So is a compact code, in either scheme.
+    const compact = encodeCompactPairing({ hubPublicKey: key, invite, routes: base.routes }, () => undefined);
+    for (const raw of [compact, compact.replace("TAROCUB", "TAROBIRD")]) {
+      expect(navigateDeepLink(raw)).toBe(true);
+      expect(received.pop()).toEqual({ payload: { v: 2, kind: "connect", hubPublicKey: key, invite, routes: base.routes }, raw });
+    }
 
     // Malformed pair URLs are ignored.
     expect(navigateDeepLink("tarobird://pair?data=not-json")).toBe(false);

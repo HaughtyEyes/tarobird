@@ -3,6 +3,7 @@ import { pairingClockOffset, pairingRemaining } from "./pairing-time.js";
 import { defaultDeviceName } from "./device-presentation.js";
 import { isDirectRoute, isRelayRoute } from "../../src/client-protocol/routes.js";
 import { rememberRouteTrust } from "./route-trust.js";
+import { ScannedAuthorities, scannedFingerprints, withKnownAuthorities } from "./scanned-authorities.js";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArrowLeft, ChevronLeft, ClipboardPaste, ImagePlus, LoaderCircle, Monitor, QrCode, ShieldCheck, Smartphone } from "lucide-react";
 import type { BrowserPairingImport, PairingProps } from "./HostApp.js";
@@ -42,6 +43,7 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
   const [hostName, setHostName] = useState(t("我的主机"));
   const [scan, setScan] = useState(false), [inputMode, setInputMode] = useState<"scan" | "text" | "image">("scan"), [optionsOpen, setOptionsOpen] = useState(false), [expectedKey, setExpectedKey] = useState<string>();
   const [invite, setInvite] = useState<string>();
+  const [authorities, setAuthorities] = useState(() => new ScannedAuthorities());
   const [requestError, setRequestError] = useState<string>();
   const [manualKey, setManualKey] = useState(""); const trustedKey = expectedKey ?? (manualKey.replace(/\s/g, "") || undefined);
   const [deployment, setDeployment] = useState<Deployment>(), [legacyDirect, setLegacyDirect] = useState<Route>(), [importedDirects, setImportedDirects] = useState<Route[]>([]), [importedRoutes, setImportedRoutes] = useState<Route[]>([]);
@@ -125,14 +127,15 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
     const next: PendingPairing = { code: "", expiresAt: 0, request: { invite: payload.invite!, requestId: randomNonce() } };
     void (async () => {
       const snapshot = { ...targetConnection.identity };
-      const scannedDirects = payload.routes.filter(isDirectRoute);
-      const unchanged = !scannedDirects.length || scannedDirects.every(direct =>
+      const scanned = withKnownAuthorities(payload, snapshot.routes) as ConnectPayload;
+      const scannedDirects = scanned.routes.filter(isDirectRoute);
+      const unchanged = !scannedDirects.length || scannedDirects.every(direct => !scannedFingerprints(scanned)?.[direct.url] &&
         snapshot.routes.some(route => isDirectRoute(route) && route.url === direct.url && route.certificateAuthority === direct.certificateAuthority)
       );
       let repair;
       if (!unchanged) {
         const { renewedPairingRoutes } = await import("./RepairHostRoute.js");
-        repair = renewedPairingRoutes(snapshot, payload);
+        repair = renewedPairingRoutes(snapshot, scanned);
       }
       await targetConnection.updateRoutes(repair?.routes ?? snapshot.routes, {
         expected: snapshot.routes, deployment: repair ? repair.deployment : snapshot.deployment, reason: "user",
@@ -166,6 +169,7 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
     imported.current = true;
     setFromBrowserLink(fromBrowser);
     setInvite(payload.invite);
+    setAuthorities(new ScannedAuthorities(scannedFingerprints(payload)));
     setDeployment(payload.deployment);
     // Same bookkeeping as a scanned code: the candidate list always belongs to
     // the details shown, never to an earlier scan of another host.
@@ -229,6 +233,7 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
     return { code: result.code, expiresAt: result.expiresAt, request: { requestId: request.requestId }, serverTimeOffset: Number.isFinite(result.serverTime) ? result.serverTime! - Date.now() : pairingClockOffset(response.headers.get("date"), Date.now()) };
   };
   const probeHealth = async (route: Route, key: string | undefined, signal?: AbortSignal) => {
+    if (usesPinnedTransport()) await authorities.trust(route, key);
     const response = await hubFetch(route.url, "/health", key, {
       // Pinned native probes run the 12 s TLS identity check first; stay above it.
       signal: signal ? anySignal([signal, timeoutSignal(usesPinnedTransport() ? 15_000 : 4000)]) : timeoutSignal(usesPinnedTransport() ? 15_000 : 4000),
@@ -296,7 +301,7 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
       }
       if (!available.supportsInvites) throw new Error(t("请先更新此主机，才能使用限时连接码配对新设备。"));
       await beforePair?.(available.publicKey);
-      const identityRoutes = [available.route, ...routes.filter(route => route.url !== available.route.url)];
+      const identityRoutes = authorities.complete([available.route, ...routes.filter(route => route.url !== available.route.url)]);
       const device = await createIdentity(name.trim(), identityRoutes); device.deployment = routeDeployment; device.hubPublicKey = available.publicKey; created = device;
       device.pendingPairing = { code: "", expiresAt: 0, request: { invite, requestId: randomNonce() } };
       if (save) await save(device, hostName); else await cache.saveIdentity(device);
@@ -473,6 +478,7 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
     setFromBrowserLink(false);
     const directRoutes = payload.routes.filter(isDirectRoute);
     setInvite(payload.invite);
+    setAuthorities(new ScannedAuthorities(scannedFingerprints(payload)));
     setDeployment(payload.deployment); setImportedRoutes(payload.routes); setImportedDirects(directRoutes); setLegacyDirect(directRoutes[0]); setAddress(directRoutes[0]?.url ?? ""); setRelays(payload.routes.filter(isRelayRoute)); setExpectedKey(payload.hubPublicKey); setManual(false); setOptionsOpen(false); clearError(); setRouteFailure(undefined);
   }}/></Suspense>}</main>;
 }

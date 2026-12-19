@@ -159,6 +159,11 @@ final class HubTls implements AutoCloseable {
                     catch (IOException error) { throw new CertificateException("tls_identity_mismatch", error); }
                 }
             };
+            return https(verifier);
+        } catch (Exception error) { throw new IOException("native_transport_unavailable", error); }
+    }
+    private static OkHttpClient https(X509ExtendedTrustManager verifier) throws IOException {
+        try {
             SSLContext context = SSLContext.getInstance("TLS"); context.init(null, new TrustManager[]{verifier}, new SecureRandom());
             // A new context and pool per generation isolates both full handshakes
             // and TLS-resumed sessions. Never reuse a bootstrap's unpinned pool.
@@ -171,6 +176,44 @@ final class HubTls implements AutoCloseable {
                 .connectTimeout(5,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS).writeTimeout(30,TimeUnit.SECONDS);
             return builder.build();
         } catch (Exception error) { throw new IOException("native_transport_unavailable", error); }
+    }
+    /** Takes the one certificate with this SHA-256 from whatever a server
+     * presents, and refuses the handshake either way. */
+    private static final class AuthorityProbe extends X509ExtendedTrustManager {
+        final byte[] wanted; volatile boolean presented; volatile byte[] found;
+        AuthorityProbe(byte[] wanted) { this.wanted = wanted; }
+        private void read(X509Certificate[] chain) throws CertificateException {
+            for (X509Certificate certificate : chain) {
+                byte[] der = certificate.getEncoded();
+                try { if (MessageDigest.isEqual(wanted, digest(der))) found = der; } catch (IOException error) { throw new CertificateException(error); }
+            }
+            presented = true;
+            throw new CertificateException("authority_probe_finished");
+        }
+        public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+        public void checkClientTrusted(X509Certificate[] chain, String auth) throws CertificateException { throw new CertificateException("authority_probe_finished"); }
+        public void checkClientTrusted(X509Certificate[] chain, String auth, Socket socket) throws CertificateException { throw new CertificateException("authority_probe_finished"); }
+        public void checkClientTrusted(X509Certificate[] chain, String auth, SSLEngine engine) throws CertificateException { throw new CertificateException("authority_probe_finished"); }
+        public void checkServerTrusted(X509Certificate[] chain, String auth) throws CertificateException { read(chain); }
+        public void checkServerTrusted(X509Certificate[] chain, String auth, Socket socket) throws CertificateException { read(chain); }
+        public void checkServerTrusted(X509Certificate[] chain, String auth, SSLEngine engine) throws CertificateException { read(chain); }
+    }
+    /** Reads the certificate a compact pairing code names by its SHA-256.
+     * Nothing is trusted here and no request leaves this device; the caller
+     * uses the result as an ordinary route authority, with every later check. */
+    static byte[] authority(String raw, String sha256, Track track) throws IOException {
+        HttpUrl base = origin(raw);
+        byte[] wanted = decode(sha256);
+        if (wanted.length != 32) throw new IOException("invalid_host_authority");
+        AuthorityProbe probe = new AuthorityProbe(wanted);
+        OkHttpClient client = https(probe);
+        Call call = client.newCall(new Request.Builder().url(base).build());
+        call.timeout().timeout(12, TimeUnit.SECONDS); track.call(call);
+        try (Response response = call.execute()) { throw new IOException("tls_certificate_unavailable"); }
+        catch (IOException error) {
+            if (probe.found != null) return probe.found;
+            throw probe.presented ? new IOException("tls_identity_mismatch") : error;
+        } finally { client.connectionPool().evictAll(); client.dispatcher().executorService().shutdown(); }
     }
     Route prepare(String raw, String publicKey, String authority, Track track) throws IOException {
         return prepare(raw, publicKey, authority, false, track);

@@ -7,6 +7,7 @@ interface MobileTransport {
   document(args?: Record<string, unknown>): Promise<{ value: string }>;
   allocate(args: Record<string, unknown>): Promise<{ value: string }>;
   cancel(args: Record<string, unknown>): Promise<void>;
+  authority?(args: Record<string, unknown>): Promise<{ value: string }>;
   httpOpen(args: Record<string, unknown>): Promise<unknown>;
   httpRead(args: Record<string, unknown>): Promise<{ data: string }>;
   socketOpen(args: Record<string, unknown>): Promise<void>;
@@ -70,6 +71,7 @@ export function mobileNetwork(plugin: MobileTransport, pageToken?: string) {
       case "net_document": return (await plugin.document(pageToken ? { pageToken } : undefined)).value;
       case "net_allocate": return (await plugin.allocate(args)).value;
       case "net_cancel": channels.delete(String(args.id)); return plugin.cancel(args);
+      case "net_authority": if (!plugin.authority) throw new Error("native_transport_unavailable"); return (await plugin.authority(args)).value;
       case "net_http_open": return plugin.httpOpen(args);
       case "net_http_read":
       case "net_screen_read": {

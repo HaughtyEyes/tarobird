@@ -155,9 +155,10 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
   const remember = raw => {
     if (typeof raw !== 'string' || raw.length > 8192) return;
     let url; try { url = new URL(raw); } catch { return; }
-    if (!linkSchemes.includes(url.protocol) || !linkHosts.includes(url.hostname)) return;
-    if (url.hostname !== 'pair' && raw.length > 2048) return;
-    if (url.hostname === 'notification') { addon?.notificationActivationArgs([process.execPath, raw]); return; }
+    const host = url.hostname.toLowerCase(); // A compact pairing code is upper case.
+    if (!linkSchemes.includes(url.protocol) || !linkHosts.includes(host)) return;
+    if (host !== 'pair' && raw.length > 2048) return;
+    if (host === 'notification') { addon?.notificationActivationArgs([process.execPath, raw]); return; }
     links.push(raw); if (links.length > 16) links.shift();
     if (window && !window.isDestroyed()) window.webContents.send('tarobot:desktop-event:v1', { name: 'deep-link', payload: [raw] });
   };

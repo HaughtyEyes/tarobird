@@ -11,6 +11,7 @@ import {
   MAX_VPS_ROUTES,
   type Deployment,
 } from "../../src/client-protocol/routes.js";
+import { decodeCompactPairing } from "../../src/client-protocol/compact-pairing.js";
 import { z } from "zod";
 import { t } from "./i18n.js";
 import type { Route } from "./storage.js";
@@ -58,6 +59,9 @@ export type ConnectV2Payload = {
   routes: Route[];
   deployment?: Deployment;
   invite?: string;
+  /** SHA-256 (base64) by route address, from a compact code: those routes have
+   * a private certificate that still has to be found. See ScannedAuthorities. */
+  fingerprints?: Readonly<Record<string, string>>;
 };
 export type PairingPayload = Extract<LegacyPairingPayload, { kind: "approve" }>
   | (Extract<LegacyPairingPayload, { kind: "connect" }> & { invite?: string })
@@ -143,6 +147,20 @@ export function connectionPairingPayload(
   };
 }
 
+function parseCompactPairing(value: string): ConnectV2Payload | undefined {
+  try {
+    const code = decodeCompactPairing(value);
+    if (!code) return undefined;
+    const { routes, ...connect } = code, fingerprints: Record<string, string> = {};
+    const plain = routes.map(({ certificateSha256, ...route }): Route => { if (certificateSha256) fingerprints[route.url] = certificateSha256; return route; });
+    return { v: 2, kind: "connect", ...connect, routes: plain, ...(Object.keys(fingerprints).length ? { fingerprints } : {}) };
+  } catch (error) {
+    throw new Error(error instanceof Error && error.message === "compact_pairing_newer"
+      ? t("这个连接码需要更新版本的 TaroBird 才能读取。请先更新这台设备上的 TaroBird。")
+      : t("配对信息不完整或已损坏，请重新复制或扫描二维码。"));
+  }
+}
+
 export function pairingLink(payload: PairingPayload): string {
   // Keep v1 data intact: previously paired older clients can still read routes.
   // Their first-time registration cannot bypass the Host's invitation gate.
@@ -154,6 +172,8 @@ export function pairingLink(payload: PairingPayload): string {
 
 export function parsePairingLink(value: string): PairingPayload {
   if (value.length > MAX_PAIRING_LINK_LENGTH) throw new Error(t("配对二维码无效"));
+  const compact = parseCompactPairing(value);
+  if (compact) return compact;
   // Some WebViews expose //pair as a path with an empty hostname for custom
   // schemes. Match the literal endpoint before decoding any query parameters.
   const parts = /^([A-Za-z]+):\/\/pair(\?[^#\r\n\t]*)?$/.exec(value.trim());

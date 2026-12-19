@@ -75,6 +75,7 @@ public class HubTransportPlugin extends Plugin {
     @PluginMethod public void document(PluginCall call) { try { if(transport==null) throw new IOException("native_transport_unavailable"); epoch.incrementAndGet(); removeAllListeners(); call.resolve(value(transport.document())); } catch(Exception error) { call.reject("native_transport_unavailable"); } }
     @PluginMethod public void allocate(PluginCall call) { complete(call,()->value(transport.allocate(text(call,"kind"),text(call,"document")))); }
     @PluginMethod public void cancel(PluginCall call) { if(transport!=null) transport.cancel(call.getString("id")); call.resolve(); }
+    @PluginMethod public void authority(PluginCall call) { perform(call,()->value(transport.authority(text(call,"origin"),text(call,"sha256")))); }
     @PluginMethod public void httpOpen(PluginCall call) { perform(call,()->JSObject.fromJSONObject(transport.httpOpen(text(call,"id"),call.getObject("input")))); }
     @PluginMethod public void httpRead(PluginCall call) { perform(call,()->{ JSObject result=new JSObject(); result.put("data",Base64.toBase64String(transport.httpRead(text(call,"id")))); return result; }); }
     @PluginMethod public void socketOpen(PluginCall call) {
