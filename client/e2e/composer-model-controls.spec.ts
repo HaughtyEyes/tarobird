@@ -19,9 +19,11 @@ async function expectControlsBesideSend(page: Page) {
   const toolbar = page.locator(".host-workspace:not([hidden]) .composer-toolbar");
   const geometry = await toolbar.evaluate(node => {
     const group = node.querySelector(".composer-model-controls")!;
-    const bounds = group.getBoundingClientRect(), send = node.querySelector(".send-button")!.getBoundingClientRect();
+    // Stop and Send share one group while a reply runs; alone, Send is that group.
+    const button = node.querySelector(".send-button")!, actions = button.closest(".composer-actions") ?? button;
+    const bounds = group.getBoundingClientRect(), send = actions.getBoundingClientRect();
     const compact = getComputedStyle(group).order === "-1";
-    return { compact, bottom: bounds.bottom, sendTop: send.top, adjacent: group.nextElementSibling?.classList.contains("send-button"),
+    return { compact, bottom: bounds.bottom, sendTop: send.top, adjacent: group.nextElementSibling === actions,
       gap: send.left - bounds.right, centerOffset: bounds.top + bounds.height / 2 - (send.top + send.height / 2),
       fits: node.scrollWidth <= node.clientWidth };
   });

@@ -857,7 +857,7 @@ test("pairing clears stale diagnostics across navigation and surfaces /api/pair 
   await importNativeInvitation(page, key);
   // First attempt fails with native_tls_untrusted and surfaces its diagnostic code
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("主机证书不受信任");
+  await expect(page.getByRole("alert")).toContainText("转发或公网线路证书不受信任");
   await page.getByText("技术诊断", { exact: true }).click();
   await expect(page.locator(".pairing-diagnostic")).toContainText("诊断码：native_tls_untrusted");
 

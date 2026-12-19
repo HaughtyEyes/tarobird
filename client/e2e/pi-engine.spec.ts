@@ -69,7 +69,7 @@ for (const width of [390, 1360]) for (const english of [false, true]) {
       catalog.engines[1]!.catalogStatus = "no-models"; catalog.engines[1]!.models = [{ id: "", efforts: [""] }];
       await page.getByRole("button", { name: english ? "Refresh models" : "重新读取模型", exact: true }).click();
       await expect(page.getByRole("status").filter({ hasText: "pi auth login" })).toBeVisible();
-      await expect(page.getByRole("button", { name: english ? "Create Bot" : "创建 Bot", exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: width <= 760 ? english ? "Create only" : "仅创建" : english ? "Create Bot" : "创建 Bot", exact: true })).toBeDisabled();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: info.outputPath("pi-new-bot.png"), fullPage: true });
       await engine.selectOption("codex"); await expect(chief).not.toBeChecked();
