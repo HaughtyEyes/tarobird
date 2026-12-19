@@ -2,7 +2,7 @@
 
 ## Homepage picture layout (2026-12-19)
 
-The three homepages open with a headline, four download buttons, the product
+The three homepages open with a headline, the download buttons, the product
 video, four large scenes and eight feature tiles. The longer explanations,
 animations and full-size screenshots are still on the page, inside folds.
 

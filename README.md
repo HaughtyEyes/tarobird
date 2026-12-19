@@ -10,6 +10,7 @@
 <p align="center">
   <a href="https://github.com/cloveric/tarobird/releases/latest"><img src="assets/product/home-button-desktop-en.webp" height="40" alt="Download for desktop"></a> &nbsp;
   <a href="https://apps.apple.com/app/tarobird/id6828071641"><img src="assets/product/home-button-ios-en.webp" height="40" alt="App Store"></a> &nbsp;
+  <a href="https://testflight.apple.com/join/ByFWEfFW"><img src="assets/product/home-button-testflight-en.webp" height="40" alt="iOS TestFlight beta"></a> &nbsp;
   <a href="https://play.google.com/store/apps/details?id=com.tarobot.client"><img src="assets/product/home-button-android-en.webp" height="40" alt="Google Play"></a> &nbsp;
   <a href="docs/client/web-client.md"><img src="assets/product/home-button-web-en.webp" height="40" alt="Web version"></a>
 </p>

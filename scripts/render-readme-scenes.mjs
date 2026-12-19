@@ -39,7 +39,7 @@ const T = { cream: 'linear-gradient(160deg,#f8f2ea,#f1e8dc)', peach: 'linear-gra
 const COPY = {
   zh: {
     head: '像聊天一样，指挥电脑上的 AI 智能体<i>。</i>',
-    buttons: ['下载桌面版', 'App Store', 'Google Play', '网页版'],
+    buttons: ['下载桌面版', 'App Store', 'TestFlight 公测', 'Google Play', '网页版'],
     phone: ['电脑上开始，<br>手机上接着<i>。</i>', '同一段对话，两边同步。<br>看进度、批准、回一句话，<br>都在手机上。'],
     bots: ['Bot 之间，相互通信<i>。</i>', '说一句「让 Antigravity 检查一下」，它们自己聊，<br>结果带回来。每一句，你都看得到。'],
     network: ['几台电脑，一个网络<i>。</i>', '每台电脑带着自己的 Bot 加入，全部归到同一个列表里。'],
@@ -49,7 +49,7 @@ const COPY = {
   },
   en: {
     head: 'Chat with the AI agents on your computer<i>.</i>',
-    buttons: ['Download for desktop', 'App Store', 'Google Play', 'Web version'],
+    buttons: ['Download for desktop', 'App Store', 'TestFlight beta', 'Google Play', 'Web version'],
     phone: ['Start at your desk.<br>Keep going on<br>your phone<i>.</i>', 'One conversation, in sync.<br>Check progress, approve,<br>or just reply.'],
     bots: ['Bots message each other<i>.</i>', 'Say “Ask Antigravity to check it.” They talk, and the<br>answer comes back. You can read every message.'],
     network: ['Several computers. One network<i>.</i>', 'Each one joins with its own Bots, and they all show up in one list.'],
@@ -59,7 +59,7 @@ const COPY = {
   },
   ja: {
     head: 'チャットするように、AI エージェントを動かす<i>。</i>',
-    buttons: ['デスクトップ版', 'App Store', 'Google Play', 'Web 版'],
+    buttons: ['デスクトップ版', 'App Store', 'TestFlight ベータ', 'Google Play', 'Web 版'],
     phone: ['PC で始めて、<br>スマホで続ける<i>。</i>', '同じ会話が、どちらでも同期。<br>進み具合の確認も、承認も、<br>返信も、スマホから。'],
     bots: ['Bot 同士でメッセージ<i>。</i>', '「Antigravity に確認してもらって」と頼めば、<br>結果が戻ってきます。やり取りもすべて読めます。'],
     network: ['複数の PC を、ひとつに<i>。</i>', 'それぞれの PC が自分の Bot を連れて参加。ひとつの一覧にまとまります。'],
@@ -108,7 +108,7 @@ async function pictures(locale) {
     [`home-tile-workspace-${locale}`]: tile('workspace', T.rose, productWin('workspace-rail', 1600, 48, 190, 900, 540, [917, 96, 470])),
     [`home-steps-${locale}`]: [1660, 330, `<div style="width:1660px;height:330px;display:flex;gap:26px">${c.steps.map(([a, b], i) => `<div style="flex:1;border-radius:32px;background:${[T.peach, T.sage, T.mist][i]};padding:44px 40px"><div style="width:66px;height:66px;border-radius:40px;background:#1f1a16;color:#fff;font-family:Brico;font-weight:800;font-size:34px;display:flex;align-items:center;justify-content:center">${i + 1}</div><div class="title" style="font-size:${z.step}px;margin-top:28px;white-space:nowrap">${a}</div><div style="color:#7a6f65;font-weight:700;font-size:27px;margin-top:12px">${b}</div></div>`).join('')}</div>`],
   };
-  ['desktop', 'ios', 'android', 'web'].forEach((k, i) => { out[`home-button-${k}-${locale}`] = [0, 88, `<div style="display:inline-flex;height:88px;align-items:center;padding:0 44px;border-radius:50px;font-weight:700;font-size:32px;white-space:nowrap;${i ? 'background:#f4ece2;color:#1f1a16;box-shadow:inset 0 0 0 2px #e6d9c9' : 'background:#d9641c;color:#fff'}">${c.buttons[i]}</div>`]; });
+  ['desktop', 'ios', 'testflight', 'android', 'web'].forEach((k, i) => { out[`home-button-${k}-${locale}`] = [0, 88, `<div style="display:inline-flex;height:88px;align-items:center;padding:0 44px;border-radius:50px;font-weight:700;font-size:32px;white-space:nowrap;${i ? 'background:#f4ece2;color:#1f1a16;box-shadow:inset 0 0 0 2px #e6d9c9' : 'background:#d9641c;color:#fff'}">${c.buttons[i]}</div>`]; });
   if (locale === locales[0]) out['home-engines'] = [1660, 236, `<div class="c" style="width:1660px;height:236px;background:${T.cream};display:flex;justify-content:center;align-items:center;gap:20px">${[['openai', 'Codex'], ['claude', 'Claude Code'], ['antigravity', 'Antigravity'], ['kimi', 'Kimi Code'], ['deepseek', 'DeepSeek'], ['opencode', 'OpenCode'], ['pi', 'Pi'], ['omp-color', 'oh-my-pi']].map(([i, n]) => `<div style="width:180px;height:168px;background:#fff;border-radius:26px;box-shadow:0 10px 26px rgba(96,62,30,.09);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px"><img src="${brand(i)}" style="width:62px;height:62px;object-fit:contain"><b style="font-size:24px">${n}</b></div>`).join('')}</div>`];
   return out;
 }

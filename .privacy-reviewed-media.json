@@ -6146,6 +6146,27 @@
       "reviewer": "claude",
       "method": "visual-review",
       "note": "Homepage picture layout (zh/en/ja): composed by scripts/render-readme-scenes.mjs from already reviewed product captures and 1.11.6 demo captures on disposable loopback Hubs. Every picture was reviewed visually, and OCR text was searched for user names, home paths, network addresses, email addresses and tokens. Fictional hosts, conversations and data, preset avatars; no personal account, device, chat, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-testflight-en.webp",
+      "sha256": "7b6bbe1821f5f45b4e6d9858215155eb19201bf2b6cc408827f4d6191d90894b",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage download button (zh/en/ja) drawn by scripts/render-readme-scenes.mjs: a rounded label with the text \"TestFlight\", no screenshot, account, device, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-testflight-ja.webp",
+      "sha256": "2482fb46dfa7ba42e7fb2c8ae30e98bc807e62a8f8f53f58e2fa86da884bd9bf",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage download button (zh/en/ja) drawn by scripts/render-readme-scenes.mjs: a rounded label with the text \"TestFlight\", no screenshot, account, device, path, address or credential data."
+    },
+    {
+      "path": "assets/product/home-button-testflight-zh.webp",
+      "sha256": "fd3a16994aaeca5d0fcbe4f65b5188921d8ae9dd419d768f9643580413ae12a1",
+      "reviewer": "claude",
+      "method": "visual-review",
+      "note": "Homepage download button (zh/en/ja) drawn by scripts/render-readme-scenes.mjs: a rounded label with the text \"TestFlight\", no screenshot, account, device, path, address or credential data."
     }
   ]
 }

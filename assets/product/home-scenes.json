@@ -51,6 +51,18 @@
       "sha256": "c35fd03d5e7f394cc7cd08f93565bb1f857a5bc5ba632b414821f47bba2326ed"
     },
     {
+      "file": "home-button-testflight-en.webp",
+      "sha256": "7b6bbe1821f5f45b4e6d9858215155eb19201bf2b6cc408827f4d6191d90894b"
+    },
+    {
+      "file": "home-button-testflight-ja.webp",
+      "sha256": "2482fb46dfa7ba42e7fb2c8ae30e98bc807e62a8f8f53f58e2fa86da884bd9bf"
+    },
+    {
+      "file": "home-button-testflight-zh.webp",
+      "sha256": "fd3a16994aaeca5d0fcbe4f65b5188921d8ae9dd419d768f9643580413ae12a1"
+    },
+    {
       "file": "home-button-web-en.webp",
       "sha256": "d395b7d8fcb9b4c7ebe321720d1e6b26af9835ad7ba6656af2b9f1a6db3814ef"
     },
