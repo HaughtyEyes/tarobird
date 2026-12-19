@@ -2504,6 +2504,30 @@
           "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
         }
       ]
+    },
+    {
+      "path": "client/e2e/fixtures/network-manager.tsx",
+      "sha256": "2f5570d5bb337d52c860f3b8563f0198483c354d40b845b4b8a2f127178ac67c",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
+    },
+    {
+      "path": "client/e2e/network-manager.spec.ts",
+      "sha256": "88a14818d62590906af717508c990e008473c03aae89f69dd966bd866939381c",
+      "reviewer": "claude",
+      "note": "Reviewed synthetic test identities, addresses and negative-case data; no owner deployment or contact information.",
+      "findings": [
+        {
+          "kind": "non-example-public-ip",
+          "fingerprint": "8308f3a233cf4bd3987f20880945ac60b08eacaa9e85391fd66c5919780196e3"
+        }
+      ]
     }
   ]
 }

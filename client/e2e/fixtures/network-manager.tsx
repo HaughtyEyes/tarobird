@@ -295,6 +295,16 @@ const entries = connections.map((connection, index) => ({ host: { id: runtimeHos
     const nextCaps = connections[0]!.state.network.hostCapabilities ? { ...connections[0]!.state.network.hostCapabilities, [addedKey]: [PRIVATE_NETWORK_RECOVERY_CAPABILITY] } : undefined;
     connections[0]!.state.network = { ...connections[0]!.state.network, membership, ...(nextCaps ? { hostCapabilities: nextCaps } : {}) }; connections[0]!.emit(); connections[1]!.failJoin = false;
   },
+  /** Any other change of the reviewed list, as the coordinator would publish it. */
+  editDirectory(patch: { rename?: Record<string, string>; add?: string[]; remove?: string[]; phone?: string; ownDevice?: string }) {
+    const membership = structuredClone(connections[0]!.state.network.membership!), manifest = membership.manifest; manifest.revision++;
+    manifest.hosts = manifest.hosts.filter(host => !patch.remove?.includes(host.name)).map(host => ({ ...host, name: patch.rename?.[host.name] ?? host.name }));
+    patch.add?.forEach((name, index) => manifest.hosts.push({ publicKey: key(20 + index), name, routes: [], ...(manifest.v === 2 ? { protocol: 2 as const } : {}), state: "active", revoked: false }));
+    const device = (id: string, name: string, platform: "ios" | "macos") => manifest.devices.push({ id, publicKey: key(40 + manifest.devices.length), host: keys[0]!, name, platform, memberId: `member-${id}`, originHost: keys[0]!, attestedBy: keys[0]!, revoked: false });
+    if (patch.phone) device("phone-new", patch.phone, "ios");
+    if (patch.ownDevice) device(connections[0]!.identity.deviceId, patch.ownDevice, "macos");
+    connections[0]!.state.network = { ...connections[0]!.state.network, membership }; connections[0]!.emit(); connections[1]!.failJoin = false;
+  },
   addLegacyPeer(name = "legacy-1.6.0-peer") {
     const membership = structuredClone(connections[0]!.state.network.membership!); membership.manifest.v = 2; membership.manifest.revision++;
     const legacyKey = key(9);
