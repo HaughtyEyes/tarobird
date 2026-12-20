@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefO
 import { ArrowLeft, ChevronRight, ExternalLink, FileText, LoaderCircle, Search, X } from "lucide-react";
 import pkg from "../package.json";
 import { t, useLocale } from "./i18n.js";
+import { isDesktop } from "./desktop-bridge.js";
+import { ProjectStar } from "./ProjectStar.js";
 import "./about-settings.css";
 import "./network-settings.css";
 
@@ -275,6 +277,7 @@ export function AboutSettings({
         </div>
 
         <div className="network-settings-options">
+          {active && isDesktop() && <ProjectStar/>}
           <button
             ref={aboutAckButtonRef}
             type="button"

@@ -53,6 +53,7 @@ import { prepareLocalController, recoverLocalController, startLocalHost, watchLo
 import { LocalControllerStartupError, type StartupAttempt } from "./startup-diagnostics.js";
 import { StartupFailure } from "./StartupFailure.js";
 import { HostCreation, usePhoneQuickChat, type CreationTarget } from "./HostCreation.js";
+import { syncReceipt } from "./project-invitation.js";
 import { FirstBotOffer } from "./FirstBotOffer.js";
 import { isDesktopDevice } from "./desktop-layout.js";
 import type { IntegrationFeature } from "./IntegrationRecommendations.js";
@@ -249,6 +250,7 @@ function DirectoryObserver({ entry, changed, windowsTray }: { entry: ConnectedHo
   useEffect(() => {
     if (initialLink && status === "online") void connection.cache.saveBotNames([...bots, ...(deletedBots ?? [])], connection.identity).catch(() => undefined);
   }, [connection, status, bots, deletedBots, initialLink]);
+  useEffect(() => { if (isDesktop() && status === "online") syncReceipt([entry]); }, [connection, entry, status]);
   useEffect(() => maintainSystemPush(connection), [connection]);
   useEffect(() => {
     if (status !== "online") return;

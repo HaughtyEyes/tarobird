@@ -222,3 +222,68 @@ test("card buttons keep the palette's primary fill in every accent and theme", a
     await page.screenshot({ path: info.outputPath("first-chat-narrow.png"), animations: "disabled" });
   });
 });
+
+test("a single GitHub invitation can be closed without dismissing setup or stealing focus", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await withFirstChat(page, async local => {
+    const invite = page.locator(".project-invite");
+    await expect(invite).toBeVisible();
+    await expect(composer(page)).toBeFocused();
+    await page.screenshot({ path: info.outputPath("first-invitation.png"), animations: "disabled" });
+    await invite.getByRole("button", { name: "不再提醒加星" }).click();
+    await expect(invite).toHaveCount(0);
+    await expect(cards(page)).toBeVisible();
+    await page.reload(); await waitForClientOnline(page);
+    await expect(cards(page)).toBeVisible();
+    await expect(invite).toHaveCount(0);
+    // Another profile has no local receipt. The common Host still vetoes it.
+    await page.evaluate(() => localStorage.removeItem("tarobird:project-invitation:v1"));
+    await page.reload(); await waitForClientOnline(page);
+    await expect(cards(page)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("tarobird:project-invitation:v1"))).toBe("1");
+    await expect(invite).toHaveCount(0);
+    expect(await local.store.conversations("owner")).toHaveLength(1);
+  });
+});
+
+test("an existing desktop gets one quiet invitation only when idle, and can still visit About", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  // Model a pre-upgrade chat with a completed activity gate and no first-chat marker.
+  await page.addInitScript(() => {
+    const put = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key !== "tarobird:first-chat:v1") put.call(this, key, value);
+    };
+  });
+  await withFirstChat(page, async local => {
+    const chat = (await local.store.conversations("owner"))[0]!;
+    await local.store.publishBotMessage(chat.botIds[0]!, { conversationId: chat.id, blocks: [{ type: "text", text: "测试回复" }] });
+    await page.evaluate(() => localStorage.setItem("tarobird:project-activity:v1", JSON.stringify({ count: 10, days: ["2025-1-2", "2025-1-3", "2025-1-4"] })));
+    await page.reload(); await waitForClientOnline(page); await page.bringToFront();
+    await expect(page.getByText("测试回复", { exact: true }).first()).toBeVisible();
+    await expect(cards(page)).toHaveCount(0);
+    const invite = page.locator(".project-invite.is-idle");
+    await composer(page).fill("还在输入");
+    await expect(invite).toHaveCount(0);
+    await composer(page).fill("");
+    await expect(invite).toBeVisible({ timeout: 42_000 });
+    await expect(composer(page)).toBeFocused();
+    await page.screenshot({ path: info.outputPath("quiet-invitation.png"), animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await expect(invite).toHaveCount(0);
+    await page.getByRole("button", { name: "设置", exact: true }).filter({ visible: true }).click();
+    await page.locator('.settings-navigation [data-section="about"]').click();
+    const about = page.locator(".about-settings .project-star");
+    await expect(about).toBeVisible();
+    await page.evaluate(() => {
+      const internals = (window as any).__TAURI_INTERNALS__, invoke = internals.invoke, opened: string[] = [];
+      internals.invoke = (command: string, args: any, options: unknown) => {
+        if (command !== "plugin:opener|open_url") return invoke(command, args, options);
+        opened.push(args.url); return Promise.resolve(null);
+      };
+      Object.assign(window, { opened });
+    });
+    await about.click();
+    await expect.poll(() => page.evaluate(() => (window as any).opened)).toEqual(["https://github.com/cloveric/tarobird"]);
+  });
+});

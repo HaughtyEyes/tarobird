@@ -175,6 +175,7 @@ import { pluginEntryKey } from "./plugin-pins.js";
 import { SidePanelResize } from "./SidePanelResize.js";
 import { BrandName } from "./BrandScenes.js";
 import { DirectEmpty, WelcomeHome } from "./ChatEmpty.js";
+import { ChatInvitation } from "./ProjectInvitation.js";
 import { FirstChatSetup } from "./FirstChatSetup.js";
 import { forgetFirstChat, useIsFirstChat } from "./first-chat.js";
 import { blocksText, messageSchema, type Conversation, type Message } from "../../src/client-protocol/index.js";
@@ -3536,7 +3537,10 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     {railEnabled && !searchResults && selected && railItems.length >= 2 && <MessageRail items={railItems} scrollRef={scroll} anchorIndex={railPosition.index} atBottom={railPosition.atBottom} onJump={jumpToRailItem} onWheelDirection={(deltaY) => { if (deltaY < 0) readHistory(); else if (deltaY > 0) readTowardLatest(); }}/>}
     {deletion.toolbar}
     {!searchResults && selected && (current?.archived || group?.archived) && <div className="archived-notice"><span>{!current?.botIds.length || current.botIds.some(id => state.deletedBots?.some(bot => bot.id === id)) ? t("Bot 已删除，此对话仅保留历史记录。") : t("已归档，历史记录仍可查看。恢复后可继续讨论。")}</span><button onClick={() => { if (group?.archived) setSelected(group.id); setManage(true); }}>{current?.parentId && !group?.archived ? t("管理话题") : t("管理对话")}</button></div>}
-    {!searchResults && selected && !current?.archived && !group?.archived && <div className="composer-wrap" hidden={deletion.active}><ConversationHistoryStatus history={history}/>{workbenchDraft && (() => {
+    {!searchResults && selected && !current?.archived && !group?.archived && <div className="composer-wrap" hidden={deletion.active}>{!pane && shell?.localHost && historyVisible && isDesktop() && !phone && live && state.user?.role === "owner" && !connection.isReadOnly && current?.type === "direct" &&
+      <ChatInvitation connection={connection} messages={messages} replies={replyStatuses}
+        idle={messagesReady && !!messages.length && !firstChatSetup && !settings && !canStopRoom && !paneBusy && !draft && !richDraftContent && !files.length && !deletion.active && !menu && !pendingMessages.length && !attentionQueued.length && !shell.pendingCount && !shell.workingCount}/>}
+      <ConversationHistoryStatus history={history}/>{workbenchDraft && (() => {
       const isDesign = workbenchDraft.context.kind === "design";
       const needsOpen = draftWorkbenchStatus !== "ready";
       const actionDisabled = connection.isReadOnly || sending || uploadProgress !== undefined;
