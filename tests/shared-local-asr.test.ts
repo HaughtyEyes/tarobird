@@ -65,13 +65,14 @@ describe("local voice selection", () => {
 
 // Route only the transport to ephemeral loopback listeners. Never depend on
 // an operator's real ASR service, home, recording or installed model.
-async function fixture() {
+async function fixture(workerPort = 18413, onProbe?: () => void) {
   const home = await mkdtemp(path.join(os.tmpdir(), "asr-share-")); roots.push(home);
   const state = { model: sense as unknown, code: 200, redirectHealth: false, probes: 0, paths: [] as string[], redirected: false };
   const server = http.createServer(async (req, res) => {
     if (req.url === "/other") { state.redirected = true; res.end("unexpected"); return; }
     if (req.url === "/health") {
       state.probes++;
+      onProbe?.();
       if (state.redirectHealth) res.writeHead(307, { Location: "/other" });
       res.end(JSON.stringify(state.model)); return;
     }
@@ -87,7 +88,7 @@ async function fixture() {
   const original = http.request;
   vi.spyOn(http, "request").mockImplementation(((opts: http.RequestOptions, cb: (response: http.IncomingMessage) => void) => {
     if (opts.host !== "127.0.0.1" || ![8412, 18412, 18413].includes(Number(opts.port))) throw new Error("unexpected destination");
-    if (opts.port !== 18413) return absent();
+    if (opts.port !== workerPort) return absent();
     return original({ ...opts, port: address.port }, cb);
   }) as typeof http.request);
   const watchdog = { recordSuccess: vi.fn(), recordFailure: vi.fn(async () => {}) };
@@ -133,11 +134,58 @@ it("reports a missing converter without forwarding the original recording or sta
   expect(state.paths).toHaveLength(0);
 });
 
-it("does not start a missing CLI or wait again after discovery on a new home", async () => {
-  const { state, home } = await fixture();
+it.each([408, 429, 500, 503, "refused", "timeout"])("allows an HTTP-only local service to recover from %s without a CLI", async first => {
+  const { home, state } = await fixture(first === "refused" ? 18413 : 8412);
   state.model = null;
-  const request = vi.fn(async () => { throw new Error("unavailable"); });
+  const request = vi.fn(async () => new Response("recovered"))
+    .mockImplementationOnce(async () => {
+      if (first === "refused") throw new TypeError("fetch failed", { cause: Object.assign(new Error(), { code: "ECONNREFUSED" }) });
+      if (first === "timeout") throw new DOMException("timed out", "TimeoutError");
+      return new Response("", { status: Number(first) });
+    });
   const transcribe = createDefaultTranscribeVoice({ env: { HOME: home }, fetchImpl: request,
+    httpRetryWindowMs: 1500, httpRetryDelayMs: 1,
+    execFileImpl: (file, _args, _opts, done) => { expect(file).toBe("ffprobe"); done(null, "2", ""); } });
+  await expect(transcribe("note.ogg")).resolves.toBe("recovered");
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(state.paths).toHaveLength(0);
+});
+
+it("cancels an HTTP-only retry delay without issuing another request", async () => {
+  const { home, state } = await fixture();
+  state.model = null;
+  const controller = new AbortController();
+  const request = vi.fn(async () => {
+    setTimeout(() => controller.abort(), 10);
+    return new Response("", { status: 503 });
+  });
+  const transcribe = createDefaultTranscribeVoice({ env: { HOME: home }, fetchImpl: request,
+    httpRetryWindowMs: 1500, httpRetryDelayMs: 500,
+    execFileImpl: (file, _args, _opts, done) => { expect(file).toBe("ffprobe"); done(null, "2", ""); } });
+  await expect(transcribe("note.ogg", { abortSignal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it.each([[400, 1000], [422, 1000], [503, 0]])("does not retry status %i with retry window %i or launch a missing CLI", async (status, window) => {
+  const { home, state } = await fixture();
+  state.model = null;
+  const request = vi.fn(async () => new Response("", { status }));
+  const transcribe = createDefaultTranscribeVoice({ env: { HOME: home }, fetchImpl: request,
+    httpRetryWindowMs: window, httpRetryDelayMs: 1,
+    execFileImpl: (file, _args, _opts, done) => { expect(file).toBe("ffprobe"); done(null, "2", ""); } });
+  await expect(transcribe("note.ogg")).rejects.toThrow(`ASR HTTP server returned ${status}`);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("does not start a missing CLI or wait a second window after QingYu discovery on a new home", async () => {
+  // The standby probe consumes the entire window without sleeping in the test.
+  const now = vi.spyOn(Date, "now").mockReturnValue(10000);
+  const { home, state } = await fixture(18412, () => { now.mockReturnValue(10200); });
+  state.model = { ...qwen, state: "loading", ok: false };
+  const request = vi.fn(async () => { now.mockReturnValue(10500); throw new Error("unavailable"); })
+    .mockImplementationOnce(async () => { throw new Error("unavailable"); });
+  const transcribe = createDefaultTranscribeVoice({ env: { HOME: home }, fetchImpl: request,
+    httpRetryWindowMs: 200,
     execFileImpl: (file, _args, _opts, done) => { expect(file).toBe("ffprobe"); done(null, "2", ""); } });
   await expect(transcribe("note.ogg")).rejects.toThrow("unavailable");
   expect(request).toHaveBeenCalledTimes(1);

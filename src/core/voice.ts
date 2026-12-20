@@ -397,10 +397,12 @@ export function createDefaultTranscribeVoice(options: {
     duration: number | null,
     abortSignal?: AbortSignal,
     allowCliChunking = true,
+    httpOnlyDeadline?: number,
   ): Promise<string> {
     abortSignal?.throwIfAborted();
     if (httpUrl) {
-      const retryDeadline = Date.now() + Math.max(0, httpRetryWindowMs);
+      const retryDeadline = httpOnlyDeadline ?? Date.now() + Math.max(0, httpRetryWindowMs);
+      const hasCli = !!cliPython && !!cliScript;
       let failureRecorded = false;
       while (true) {
         let failure: Error;
@@ -443,8 +445,11 @@ export function createDefaultTranscribeVoice(options: {
         const remainingMs = Date.now() < httpRetryCooldownUntil
           ? 0
           : retryDeadline - Date.now();
-        if (!cliPython || !cliScript) throw failure;
-        if (!retryable || remainingMs <= 0 || httpRetryWindowMs <= 0) break;
+        if (!hasCli && httpOnlyDeadline === undefined) throw failure;
+        if (!retryable || remainingMs <= 0 || httpRetryWindowMs <= 0) {
+          if (!hasCli) throw failure;
+          break;
+        }
         await waitBeforeHttpRetry(Math.min(httpRetryDelayMs, remainingMs), abortSignal);
       }
       httpRetryCooldownUntil = Date.now() + Math.max(0, httpRetryWindowMs);
@@ -464,7 +469,7 @@ export function createDefaultTranscribeVoice(options: {
   async function transcribeLocally(
     audioPath: string,
     duration: number | null,
-    shared: SharedLocalAsr | undefined,
+    { shared, httpOnlyDeadline }: { shared?: SharedLocalAsr; httpOnlyDeadline?: number },
     abortSignal?: AbortSignal,
   ): Promise<string> {
     abortSignal?.throwIfAborted();
@@ -498,7 +503,7 @@ export function createDefaultTranscribeVoice(options: {
           chunks,
           async (chunk) => shared
             ? transcribeSharedWav(shared, chunk, httpTimeoutMs, abortSignal)
-            : transcribeSingleFile(chunk, chunkSeconds, abortSignal, false),
+            : transcribeSingleFile(chunk, chunkSeconds, abortSignal, false, httpOnlyDeadline),
           abortSignal,
         );
       } finally {
@@ -506,7 +511,7 @@ export function createDefaultTranscribeVoice(options: {
       }
     }
 
-    return transcribeSingleFile(audioPath, duration, abortSignal);
+    return transcribeSingleFile(audioPath, duration, abortSignal, true, httpOnlyDeadline);
   }
 
   return async function defaultTranscribeVoice(audioPath: string, callOptions?: TranscribeMediaOptions): Promise<string> {
@@ -525,10 +530,15 @@ export function createDefaultTranscribeVoice(options: {
       (override === "cloud" || (duration !== null && duration >= cloudConfig.thresholdSeconds))));
     // Resolve once per recording before cache lookup. A cloud request must
     // not contact local services unless auto mode actually needs fallback.
-    const discover = () => shareLocal
-      ? findSharedLocalAsr({ signal: abortSignal, waitMs: httpRetryWindowMs, retryMs: httpRetryDelayMs })
-      : undefined;
-    const shared = shouldUseCloud ? undefined : await discover();
+    const discover = async () => {
+      if (!shareLocal) return { shared: undefined };
+      // A manually installed HTTP service can recover without a CLI. Give
+      // discovery and its retries one budget per recording, never two.
+      const httpOnlyDeadline = asrHome && !cliScript ? Date.now() + httpRetryWindowMs : undefined;
+      const shared = await findSharedLocalAsr({ signal: abortSignal, waitMs: httpRetryWindowMs, retryMs: httpRetryDelayMs });
+      return { shared, httpOnlyDeadline };
+    };
+    const local = shouldUseCloud ? undefined : await discover();
     const transcribe = async () => {
       if (shouldUseCloud && cloudConfig !== null) {
         const jobStateDir = callOptions?.stateDir ?? factoryStateDir;
@@ -585,7 +595,7 @@ export function createDefaultTranscribeVoice(options: {
         } finally { if (audioDirectory) await rm(audioDirectory, { recursive: true, force: true }).catch(() => undefined); }
       }
 
-      return transcribeLocally(audioPath, duration, shouldUseCloud ? await discover() : shared, abortSignal);
+      return transcribeLocally(audioPath, duration, local ?? await discover(), abortSignal);
     };
     // Resolve routing before cache lookup: disabling cloud or changing its
     // adapter must not reuse a result from a different transcription policy.
@@ -593,7 +603,7 @@ export function createDefaultTranscribeVoice(options: {
     if (!hostDir || !callOptions?.reuse) return transcribe();
     return reuseMediaTranscript({ hostDir, ...callOptions.reuse, file: audioPath, signal: abortSignal,
       policy: { cloud: shouldUseCloud ? cloudConfig : null, mediaKind: callOptions.mediaKind ?? "unknown",
-        local: { httpUrl, shared, cliPython, cliScript, chunkAfterSeconds, chunkSeconds, cliChunkSeconds, unknownDurationDirectMaxBytes, maxAudioSeconds } },
+        local: { httpUrl, shared: local?.shared, cliPython, cliScript, chunkAfterSeconds, chunkSeconds, cliChunkSeconds, unknownDurationDirectMaxBytes, maxAudioSeconds } },
       waitTimeoutMs: Math.max(20 * 60_000, (cloudConfig?.processWallClockSeconds ?? 0) * 1000 + 90_000),
     }, transcribe);
   };
