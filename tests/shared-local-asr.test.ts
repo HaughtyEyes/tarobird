@@ -92,9 +92,9 @@ async function fixture(workerPort = 18413, onProbe?: () => void) {
     return original({ ...opts, port: address.port }, cb);
   }) as typeof http.request);
   const watchdog = { recordSuccess: vi.fn(), recordFailure: vi.fn(async () => {}) };
-  const oldHttp = vi.fn(async () => new Response("old service"));
+  const oldHttp = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) => new Response("old service"));
   const commands: string[] = [];
-  const transcribe = createDefaultTranscribeVoice({ env: { HOME: home, TAROBOT_HOST_DIR: home }, watchdog, fetchImpl: oldHttp,
+  const transcribe = createDefaultTranscribeVoice({ env: { HOME: home, TAROBOT_HOST_DIR: home }, watchdog, fetchImpl: oldHttp, httpRetryDelayMs: 1,
     execFileImpl: (file, args, _opts, done) => {
       commands.push(file);
       if (file === "ffprobe") { done(null, "3.5", ""); return; }
@@ -149,6 +149,36 @@ it.each([408, 429, 500, 503, "refused", "timeout"])("allows an HTTP-only local s
   await expect(transcribe("note.ogg")).resolves.toBe("recovered");
   expect(request).toHaveBeenCalledTimes(2);
   expect(state.paths).toHaveLength(0);
+});
+
+it("retries only the busy chunk after a slow successful HTTP-only transcription", async () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+  const { state, transcribe, oldHttp, commands } = await fixture(8412);
+  state.model = null;
+  oldHttp.mockImplementationOnce(async () => {
+    now.mockReturnValue(35_000); // The first chunk succeeded after the initial 20 seconds.
+    return new Response("first");
+  }).mockResolvedValueOnce(new Response("", { status: 503 }))
+    .mockResolvedValueOnce(new Response("second"));
+  await expect(transcribe("long.mp4")).resolves.toBe("first\nsecond");
+  expect(commands).toEqual(["ffprobe", "ffmpeg"]);
+  expect(oldHttp).toHaveBeenCalledTimes(3);
+  const parts = oldHttp.mock.calls.map(([, init]) => path.basename(JSON.parse(String(init?.body)).path));
+  expect(parts).toEqual(["chunk-000.wav", "chunk-001.wav", "chunk-001.wav"]);
+});
+
+it("does not reset an exhausted discovery window between failed chunks", async () => {
+  let time = 10_000;
+  vi.spyOn(Date, "now").mockImplementation(() => time);
+  const { state, transcribe, oldHttp, commands } = await fixture(18412, () => { time += 25_000; });
+  state.model = { ...qwen, state: "loading", ok: false };
+  oldHttp.mockImplementation(async () => {
+    time += 1000;
+    return new Response("", { status: 503 });
+  });
+  await expect(transcribe("long.mp4")).rejects.toThrow("ASR chunk transcription failed");
+  expect(oldHttp).toHaveBeenCalledTimes(2);
+  expect(commands).toEqual(["ffprobe", "ffmpeg"]);
 });
 
 it("cancels an HTTP-only retry delay without issuing another request", async () => {

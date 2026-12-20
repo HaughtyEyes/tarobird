@@ -469,7 +469,7 @@ export function createDefaultTranscribeVoice(options: {
   async function transcribeLocally(
     audioPath: string,
     duration: number | null,
-    { shared, httpOnlyDeadline }: { shared?: SharedLocalAsr; httpOnlyDeadline?: number },
+    { shared, httpOnlyWindowMs }: { shared?: SharedLocalAsr; httpOnlyWindowMs?: number },
     abortSignal?: AbortSignal,
   ): Promise<string> {
     abortSignal?.throwIfAborted();
@@ -488,6 +488,8 @@ export function createDefaultTranscribeVoice(options: {
     }
     // Even short phone recordings can be AAC, WebM or Ogg. The shared
     // engines only receive disposable mono PCM WAVs, never the original path.
+    // Only discovery consumes the initial retry window, not media conversion.
+    const initialDeadline = () => httpOnlyWindowMs === undefined ? undefined : Date.now() + httpOnlyWindowMs;
     const shouldExtractOrChunk = !!shared || unknownDurationNeedsChunking
       || isLikelyVideoFile(audioPath)
       || (duration !== null && duration > chunkAfterSeconds);
@@ -499,19 +501,21 @@ export function createDefaultTranscribeVoice(options: {
         ...(abortSignal ? { abortSignal } : {}),
       });
       try {
-        return await transcribeChunkFiles(
-          chunks,
-          async (chunk) => shared
-            ? transcribeSharedWav(shared, chunk, httpTimeoutMs, abortSignal)
-            : transcribeSingleFile(chunk, chunkSeconds, abortSignal, false, httpOnlyDeadline),
-          abortSignal,
-        );
+        let deadline = initialDeadline();
+        return await transcribeChunkFiles(chunks, async (chunk) => {
+          if (shared) return transcribeSharedWav(shared, chunk, httpTimeoutMs, abortSignal);
+          const text = await transcribeSingleFile(chunk, chunkSeconds, abortSignal, false, deadline);
+          // Give the next chunk its normal retry window only after success.
+          // An absent service must not cost another full wait per chunk.
+          if (deadline !== undefined) deadline = Date.now() + httpRetryWindowMs;
+          return text;
+        }, abortSignal);
       } finally {
         await cleanup();
       }
     }
 
-    return transcribeSingleFile(audioPath, duration, abortSignal, true, httpOnlyDeadline);
+    return transcribeSingleFile(audioPath, duration, abortSignal, true, initialDeadline());
   }
 
   return async function defaultTranscribeVoice(audioPath: string, callOptions?: TranscribeMediaOptions): Promise<string> {
@@ -533,10 +537,11 @@ export function createDefaultTranscribeVoice(options: {
     const discover = async () => {
       if (!shareLocal) return { shared: undefined };
       // A manually installed HTTP service can recover without a CLI. Give
-      // discovery and its retries one budget per recording, never two.
+      // discovery and the first HTTP attempt a single retry window.
       const httpOnlyDeadline = asrHome && !cliScript ? Date.now() + httpRetryWindowMs : undefined;
       const shared = await findSharedLocalAsr({ signal: abortSignal, waitMs: httpRetryWindowMs, retryMs: httpRetryDelayMs });
-      return { shared, httpOnlyDeadline };
+      const httpOnlyWindowMs = httpOnlyDeadline === undefined ? undefined : Math.max(0, httpOnlyDeadline - Date.now());
+      return { shared, httpOnlyWindowMs };
     };
     const local = shouldUseCloud ? undefined : await discover();
     const transcribe = async () => {
