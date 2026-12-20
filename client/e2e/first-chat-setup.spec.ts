@@ -159,8 +159,9 @@ test("the voice card follows the local host's system and never reads its speech 
     const preview = page.getByRole("textbox", { name: "配置消息", exact: true });
     await expect(preview).toHaveValue(/Qwen3-ASR-0\.6B/);
     // The draft asks for the host's existing speech services before any install.
-    await expect(preview).toHaveValue(/是否已有清语（TaroVoice）或其他本机语音服务在运行/);
-    await expect(preview).toHaveValue(/8412、18412、18413/);
+    await expect(preview).toHaveValue(/是否已有清语或其他可用的本机语音服务/);
+    await expect(preview).toHaveValue(/tarobot integrations asr status --json/);
+    await expect(preview).not.toHaveValue(/8412|18413/);
     await expect(preview).not.toHaveValue(/Tavily/);
     await page.getByRole("button", { name: "关闭配置消息", exact: true }).click();
     expect(await local.store.conversations("owner")).toHaveLength(1);
