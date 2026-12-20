@@ -219,7 +219,7 @@ export function HostCreation({ initial, hosts, soleHost = false, localHostKey, l
     picker={{ rail, phone, title, setTitle, manual: () => setAuto(false) }}/>;
   if (!entry || !connection || !state || entry.host.state !== "ready" || connection.isReadOnly
     || (kind === "bot" && state.status === "online" && state.user?.role !== "owner")) {
-    return <CreationDialog title={kind === "bot" ? t("新建 Bot") : t("新建对话")} close={close} hostRail={rail} inlineHost={phone}>
+    return <CreationDialog className={kind === "direct" ? "conversation-creation" : ""} title={kind === "bot" ? t("新建 Bot") : t("新建对话")} close={close} hostRail={rail} inlineHost={phone}>
       <p className="creation-help">{state?.status === "online" ? t("需要管理员权限") : t("所选主机当前不在线，请重新选择或改为手动选择。")}</p>
     </CreationDialog>;
   }
