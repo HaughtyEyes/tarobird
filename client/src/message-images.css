@@ -105,3 +105,37 @@
   .image-grid .attachment-image > .image-thumbnail img { height:130px; }
   .image-grid .long-image-label { right:4px; bottom:6px; padding:3px 5px; max-width:calc(100% - 8px); font-size:10px; }
 }
+
+/* Only authenticated chat images use a floating desktop window. The same
+   reader, controls and gallery remain mounted when entering full screen. */
+:root dialog.image-preview-lightbox[data-image-window] { z-index: 28; }
+:root dialog.image-preview-lightbox[data-floating] {
+  border-radius: 14px;
+  box-shadow: 0 15px 52px #0004, 0 0 0 1px #8884;
+  container-type: inline-size;
+}
+:root dialog.image-preview-lightbox[data-floating] > .image-preview-toolbar {
+  padding-inline: 10px;
+  touch-action: none;
+  user-select: none;
+  cursor: move;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+.image-window-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 48%, #fff9 49% 53%, transparent 54% 62%, #fff9 63% 67%, transparent 68%);
+}
+@container (max-width: 580px) {
+  [data-floating] .image-preview-actions > button > span { display: none; }
+  [data-floating] .image-preview-actions { gap: 4px; }
+  [data-floating] .image-preview-actions > button { padding: 6px; }
+  [data-floating] .image-preview-controls { flex-wrap: wrap; }
+}

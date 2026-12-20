@@ -5,12 +5,14 @@ import { attachmentSaveLabel, canOpenAttachmentExternally } from "./attachment-e
 import { useBackAction } from "./back-navigation.js";
 import { t, useLocale } from "./i18n.js";
 import { acquireDarkNativeStatusBar } from "./appearance.js";
+import { useFloatingImage } from "./use-floating-image.js";
 import { useImageView } from "./use-image-view.js";
 import { acquireImageViewerImmersive, useImageFullscreen } from "./image-viewer-fullscreen.js";
 import { DesktopMenu } from "./DesktopMenu.js";
 import { canCopyImage, copyImage } from "./image-clipboard.js";
 
 export type ImageViewerProps = {
+  windowed?: boolean;
   imageKey: string; name: string; url?: string; blob?: Blob; error?: string; retry?: () => void;
   /** The owner deleted the host copy: say so and offer no retry. */ deleted?: boolean;
   index?: number; count?: number; change?: (offset: number) => void;
@@ -21,7 +23,7 @@ export type ImageViewerProps = {
 };
 
 /** Shared by authenticated message images and already-local draft/file originals. */
-export function ImageViewer({ imageKey, name, url, blob, error, retry, deleted = false, index = 0, count = 1, change, close, saving = false, save, onQuote, onEditInWhiteboard, feedback, feedbackKey }: ImageViewerProps) {
+export function ImageViewer({ windowed = false, imageKey, name, url, blob, error, retry, deleted = false, index = 0, count = 1, change, close, saving = false, save, onQuote, onEditInWhiteboard, feedback, feedbackKey }: ImageViewerProps) {
   useLocale();
   const panel = useRef<HTMLDialogElement>(null), dismiss = useRef<HTMLButtonElement>(null), reader = useRef<HTMLDivElement>(null), canvas = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLSpanElement>(null);
@@ -36,11 +38,19 @@ export function ImageViewer({ imageKey, name, url, blob, error, retry, deleted =
   const view = useImageView({ reader, canvas, imageKey, natural: loaded ? natural : undefined,
     change: offset => change?.(offset), toggleControls: () => setControls(value => !value), dismiss: () => dismissPreview() });
   const fullscreen = useImageFullscreen(panel);
+  const floating = useFloatingImage(windowed, fullscreen.active);
   const dismissPreview = () => {
     if (closed.current) return; closed.current = true; view.stop(); panel.current?.close(); close();
   };
   const menuOpen = menu?.key === sourceKey;
-  const closeMenu = () => setMenu(undefined);
+  const closeMenu = () => {
+    // A resize can remove the focused menu item without a pointer action.
+    // Restore shortcuts inside this preview only if the menu still owns focus.
+    if (floating.floating && panel.current?.querySelector(".image-preview-menu:focus-within")) {
+      reader.current?.focus({ preventScroll: true });
+    }
+    setMenu(undefined);
+  };
   const back = () => { if (menuOpen) { closeMenu(); reader.current?.focus({ preventScroll: true }); } else if (!fullscreen.consumeEscape()) dismissPreview(); };
   useBackAction(panel, back, 200);
   useEffect(() => { closeMenu(); setCopyStatus(undefined); }, [sourceKey]);
@@ -63,18 +73,33 @@ export function ImageViewer({ imageKey, name, url, blob, error, retry, deleted =
   useLayoutEffect(() => {
     // Start at passive content, not a visibly focused action. Tab below still
     // reaches Close first, while viewer shortcuts work from the title.
-    const dialog = panel.current!; dialog.showModal(); heading.current?.focus({ preventScroll: true });
+    const dialog = panel.current!;
+    closed.current = false;
+    if (floating.floating) {
+      // Opening a different thumbnail replaces only the existing floating viewer.
+      document.querySelector<HTMLDialogElement>("dialog[data-image-window][open]")?.close();
+      dialog.show();
+    } else dialog.showModal();
+    heading.current?.focus({ preventScroll: true });
     return () => { closed.current = true; dialog.close(); };
-  }, []);
+  }, [floating.floating]);
   useEffect(() => { if (feedbackKey || error || decodeError === sourceKey || fullscreen.error) setControls(true); }, [feedbackKey, error, decodeError, sourceKey, fullscreen.error]);
   const showControls = () => { setControls(true); requestAnimationFrame(() => dismiss.current?.focus({ preventScroll: true })); };
   const failure = error || !!url && decodeError === sourceKey;
-  return createPortal(<dialog ref={panel} aria-label={t("图片预览")} className="lightbox image-preview-lightbox" data-long={view.long || undefined} data-controls={controls ? "visible" : "hidden"}
-    onPointerDownCapture={event => { if ((event.target as HTMLElement).closest("button")) view.stop(); }}
+  return createPortal(<dialog ref={panel} style={floating.style}
+    data-image-window={floating.floating || undefined} data-floating={floating.style ? "true" : undefined}
+    aria-label={t("图片预览")} className="lightbox image-preview-lightbox" data-long={view.long || undefined} data-controls={controls ? "visible" : "hidden"}
+    onPointerDownCapture={event => {
+      if ((event.target as HTMLElement).closest("button")) view.stop();
+      else if (floating.floating && !panel.current?.contains(document.activeElement)) reader.current?.focus({ preventScroll: true });
+    }}
     onClose={event => { if (!event.currentTarget.open) dismissPreview(); }}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); back(); }}
     onKeyDown={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+      if (floating.floating && event.key === "Escape") {
+        event.preventDefault(); event.stopPropagation(); back(); return;
+      }
       // A keyboard interaction supersedes a pending touch tap, including Tab
       // into the toolbar and shortcuts that do not change zoom or image.
       view.stop();
@@ -86,7 +111,7 @@ export function ImageViewer({ imageKey, name, url, blob, error, retry, deleted =
         event.preventDefault(); event.stopPropagation(); copy(); closeMenu(); return;
       }
       if (menuOpen && (event.target as HTMLElement).closest('[role="menu"]')) return;
-      if (event.key === "Tab") {
+      if (event.key === "Tab" && (!floating.floating || fullscreen.active || !controls || event.target === heading.current)) {
         event.preventDefault();
         if (!controls) { showControls(); return; }
         const nodes = [...event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), [tabindex='0']")].filter(node => node.getClientRects().length && !node.closest('[aria-hidden="true"]'));
@@ -111,7 +136,8 @@ export function ImageViewer({ imageKey, name, url, blob, error, retry, deleted =
         node.scrollTop = event.key === "Home" ? 0 : event.key === "End" ? node.scrollHeight : node.scrollTop + (event.key === "ArrowUp" || event.key === "PageUp" ? -1 : 1) * (event.key.startsWith("Page") ? node.clientHeight * .8 : 80);
       }
     }}>
-    <header className="image-preview-toolbar" aria-hidden={!controls} inert={!controls}>
+    {floating.style && <div aria-hidden="true" className="image-window-resize" {...floating.resize}/>}
+    <header {...floating.move} className="image-preview-toolbar" aria-hidden={!controls} inert={!controls}>
       <div className="image-preview-actions">
         <button ref={dismiss} type="button" className="lightbox-close" aria-label={t("关闭")} title={t("关闭")} onClick={dismissPreview}><X size={20}/></button>
         <span ref={heading} tabIndex={-1} className="image-preview-title" title={name}>{name}</span>

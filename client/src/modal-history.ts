@@ -1,10 +1,10 @@
-/** WebKit can undo a hidden textarea despite a modal's inert background. All
- * current App dialogs use showModal(); ordinary cross-field undo stays native. */
+/** WebKit can undo a hidden textarea despite a modal's inert background. Keep
+ * ordinary editing available beside non-modal image windows. */
 export function blocksModalHistory(inputType: string | undefined, target: EventTarget | null): boolean {
   if (inputType !== "historyUndo" && inputType !== "historyRedo" || !(target instanceof Node)) return false;
-  const dialogs = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")];
+  const dialogs = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]:not([data-image-window])")];
   if (!dialogs.length) return false;
-  const owner = document.activeElement?.closest("dialog[open]");
+  const owner = document.activeElement?.closest("dialog[open]:not([data-image-window])");
   return owner ? !owner.contains(target) : !dialogs.some(dialog => dialog.contains(target));
 }
 

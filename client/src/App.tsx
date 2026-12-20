@@ -924,7 +924,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     if (!sideCanOpen || !keyboardActive || phone) return;
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 || backRoot.current?.closest("[hidden],[inert]")) return;
-      if ([...document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]')].some(node => node.getClientRects().length && !node.closest("[hidden],[inert]"))) return;
+      if ([...document.querySelectorAll('dialog[open]:not([data-floating]), dialog[data-floating]:focus-within, [role="dialog"][aria-modal="true"]')].some(node => node.getClientRects().length && !node.closest("[hidden],[inert]"))) return;
       if (matchesShortcut(event, shortcuts.toggle_side, macKeyboard)) { event.preventDefault(); toggleSide(); }
     };
     return addGlobalListener(window, "keydown", key);
@@ -2244,7 +2244,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || backRoot.current?.closest("[hidden],[inert]")) return;
       // A file preview or settings dialog owns its own keyboard interactions.
-      if ([...document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]')].some(node => node.getClientRects().length && !node.closest("[hidden],[inert]"))) return;
+      if ([...document.querySelectorAll('dialog[open]:not([data-floating]), dialog[data-floating]:focus-within, [role="dialog"][aria-modal="true"]')].some(node => node.getClientRects().length && !node.closest("[hidden],[inert]"))) return;
       if (!event.repeat && matchesShortcut(event, shortcuts.search_conversation, macKeyboard)) {
         event.preventDefault(); searchCurrentConversation();
         return;
