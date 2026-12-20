@@ -147,7 +147,16 @@ export function buildConversationRows(hosts: InboxHost[], matchActivity?: (activ
 /** Recent orders each conversation by content activity, independent of pins
  * and other conversations' activity, including topics of the same group. */
 export function buildRecentRows(hosts: InboxHost[], matchActivity?: (activity: ConversationActivity | undefined) => boolean): InboxRow[] {
-  return conversationRows(hosts, matchActivity, true).sort((a, b) => b.sortAt - a.sortAt || a.key.localeCompare(b.key));
+  return conversationRows(hosts, matchActivity, true).sort(compareRecentConversations);
+}
+
+export function recentConversationOrder(hostId: string, conversation: Conversation, activity: ConversationActivity | undefined) {
+  const activityAt = Math.max(activity?.at ?? 0, activity?.lastMessageAt ?? 0);
+  return { key: `${hostId}\0${conversation.id}`, activityAt, sortAt: Math.max(activityAt, conversation.createdAt) };
+}
+
+export function compareRecentConversations(a: Pick<InboxRow, 'sortAt' | 'key'>, b: Pick<InboxRow, 'sortAt' | 'key'>) {
+  return b.sortAt - a.sortAt || a.key.localeCompare(b.key);
 }
 
 function conversationRows(hosts: InboxHost[], matchActivity: ((activity: ConversationActivity | undefined) => boolean) | undefined, recent: boolean): InboxRow[] {
@@ -176,8 +185,8 @@ function conversationRows(hosts: InboxHost[], matchActivity: ((activity: Convers
       if (matchActivity && !matchActivity(own)) continue;
       const topics = (topicsByParent.get(conversation.id) ?? []).filter(topic => !globals.has(topic.id));
       let latest = own;
-      const contentAt = Math.max(own?.at ?? 0, own?.lastMessageAt ?? 0);
-      let sortAt = recent ? Math.max(contentAt, conversation.createdAt) : conversationSortAt(own, conversation.createdAt);
+      const recentOrder = recent ? recentConversationOrder(host.id, conversation, own) : undefined;
+      let sortAt = recentOrder?.sortAt ?? conversationSortAt(own, conversation.createdAt);
       let latestTopic: Conversation | undefined;
       let unread = unreadFor(own);
       for (const topic of topics) {
@@ -189,9 +198,9 @@ function conversationRows(hosts: InboxHost[], matchActivity: ((activity: Convers
           latestTopic = topic;
         }
       }
-      const activityAt = recent ? contentAt : latest?.at ?? 0;
+      const activityAt = recentOrder?.activityAt ?? latest?.at ?? 0;
       rows.push({
-        key: `${host.id}\u0000${conversation.id}`,
+        key: recentOrder?.key ?? `${host.id}\0${conversation.id}`,
         hostId: host.id,
         hostName: host.name,
         conversation,

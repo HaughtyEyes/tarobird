@@ -2568,7 +2568,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     ? shell.forwardHosts({ conversations, activity, pins, globalPins, bots: navigationBots })
     : pane?.forwardHosts;
   // Only the main workspace owns the native share inbox. Reuse the full paired directory, independent of list filters.
-  const share = useShareInbox({ connection, conversations: listedChats, active: visible, enabled: !pane, hosts: shell?.shareHosts, destinations: forwardHosts });
+  const share = useShareInbox({ connection, conversations: listedChats, activity, active: visible, enabled: !pane, hosts: shell?.shareHosts, destinations: forwardHosts });
   const openCrossHostTarget = shell?.openForwardedConversation ?? pane?.openForwardedConversation;
   const forwardHostsRef = useRef(forwardHosts); forwardHostsRef.current = forwardHosts;
   const openCrossHostTargetRef = useRef(openCrossHostTarget); openCrossHostTargetRef.current = openCrossHostTarget;

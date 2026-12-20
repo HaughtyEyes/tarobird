@@ -15,6 +15,7 @@ import { AvatarProvider, ConversationAvatar } from "./Avatar.js";
 import { FileTypeIcon } from "./FileTypeIcon.js";
 import "./share-review.css";
 import { useShareDraft } from "./share-drafts.js";
+import { compareRecentConversations, recentConversationOrder } from "./conversation-inbox.js";
 
 /** Same rule as the composer and Hub: an archived group also closes its topics. */
 function archivedReason(conversations: Conversation[], target: Conversation): string | undefined {
@@ -25,7 +26,7 @@ function targetTitle(conversations: Conversation[], target: Conversation): strin
   const parent = target.parentId ? conversations.find((c) => c.id === target.parentId) : undefined;
   return `${parent ? `${parent.title} / ` : ""}${target.title}${archivedReason(conversations, target) ? ` · ${t("已归档")}` : ""}`;
 }
-type ShareHost = Pick<ForwardHostTarget, "name" | "connection" | "conversations" | "currentHost">;
+type ShareHost = Pick<ForwardHostTarget, "id" | "name" | "connection" | "conversations" | "activity" | "currentHost">;
 type ShareRoute = Pick<ShareDelivery, "hubKey" | "deviceId" | "conversationId">;
 
 function pairedHost(host: ShareHost, route: ShareRoute) {
@@ -47,11 +48,15 @@ function recipientOnline(host: ShareHost, chat: Conversation, mentions: string[]
 function Directory({ host, children }: { host: ShareHost; children: ReactNode }) {
   return host.currentHost ? children : <AvatarProvider connection={host.connection} conversations={host.conversations}>{children}</AvatarProvider>;
 }
-function SharePicker({ hosts, selected, recipient, choose }: {
+type ShareSort = "host" | "history";
+
+function SharePicker({ hosts, selected, recipient, choose, sort, setSort }: {
   hosts: ShareHost[]; selected?: ShareHost; recipient: string; choose: (host: ShareHost, id: string) => void;
+  sort: ShareSort; setSort: (sort: ShareSort) => void;
 }) {
   const [query, setQuery] = useState("");
   const key = query.trim().toLowerCase();
+  const history = sort === "history";
   const sections = hosts.filter(reachable).map(host => {
     const bots = botLabels(host.connection.state.bots);
     const online = liveBotIds(host);
@@ -59,27 +64,37 @@ function SharePicker({ hosts, selected, recipient, choose }: {
       && c.botIds.some(id => online.has(id))
       && (!key || host.name.toLowerCase().includes(key) || targetTitle(host.conversations, c).toLowerCase().includes(key)
         || c.botIds.some(id => online.has(id) && bots.get(id)?.toLowerCase().includes(key))));
-    return { host, matches, bots };
+    return { host, matches, bots, online };
   }).filter(section => section.matches.length);
-  const multiple = hosts.length > 1;
+  const ordered = history ? sections.flatMap(({ host, matches, bots, online }) => matches.map(chat => ({
+    host, chat, bots, online, ...recentConversationOrder(host.id, chat, host.activity?.[chat.id]),
+  }))).sort(compareRecentConversations) : [];
+  function option(host: ShareHost, chat: Conversation, bots: ReturnType<typeof botLabels>, online: ReadonlySet<string>) {
+    const ids = history ? chat.botIds.filter(id => online.has(id)) : chat.type === "direct" ? chat.botIds.slice(0, 1) : [];
+    const names = [...new Set(ids.map(id => bots.get(id)))].filter(name => name && name !== chat.title);
+    const detail = [hosts.length > 1 || history ? host.name : undefined, ...names].filter(Boolean).join(" · ");
+    const active = host === selected && chat.id === recipient;
+    return <button key={chat.id} type="button" value={chat.id} className="share-option" aria-pressed={active} onClick={() => choose(host, chat.id)}>
+      <ConversationAvatar conversation={chat} size={32}/>
+      <span><b>{targetTitle(host.conversations, chat)}</b>{detail && <small>{detail}</small>}</span>
+      {active && <Check size={16} aria-hidden="true"/>}
+    </button>;
+  }
   return <div className="share-picker">
     <div className="share-search">
       <Search size={16} aria-hidden="true"/>
       <input aria-label={t("搜索会话、Bot 或主机")} type="search" placeholder={t("搜索会话、Bot 或主机")} value={query} onChange={e => setQuery(e.target.value)}/>
     </div>
-    <div className="share-results" key={key}>
+    <div className="share-sort" role="group" aria-label={t("排序方式")}>
+      <button type="button" aria-pressed={!history} onClick={() => setSort("host")}>{t("按主机")}</button>
+      <button type="button" aria-pressed={history} onClick={() => setSort("history")}>{t("按历史")}</button>
+    </div>
+    <div className="share-results" key={`${sort}:${key}`}>
       {!sections.length && <p role="status" className="muted">{t("没有匹配的会话")}</p>}
-      {sections.map(({ host, matches, bots }) => <Directory key={host.connection.identity.hubPublicKey} host={host}>
-        {matches.map(c => {
-          const bot = c.type === "direct" && bots.get(c.botIds[0]!);
-          const detail = [multiple && host.name, bot && bot !== c.title && bot].filter(Boolean).join(" · ");
-          const active = host === selected && c.id === recipient;
-          return <button key={c.id} type="button" value={c.id} className="share-option" aria-pressed={active} onClick={() => choose(host, c.id)}>
-            <ConversationAvatar conversation={c} size={32}/>
-            <span><b>{targetTitle(host.conversations, c)}</b>{detail && <small>{detail}</small>}</span>
-            {active && <Check size={16} aria-hidden="true"/>}
-          </button>;
-        })}
+      {history ? ordered.map(({ key: rowKey, host, chat, bots, online }) => <Directory key={rowKey} host={host}>
+        {option(host, chat, bots, online)}
+      </Directory>) : sections.map(({ host, matches, bots, online }) => <Directory key={host.id} host={host}>
+        {matches.map(chat => option(host, chat, bots, online))}
       </Directory>)}
       {recipient && !key && <button type="button" className="share-clear" onClick={() => choose(hosts[0]!, "")}>{t("清空选择")}</button>}
     </div>
@@ -100,6 +115,7 @@ function ShareDraft({ item, connection, hosts, refresh, native, picking, pick }:
   const controller = useRef<AbortController | null>(null);
   const targetLabel = useId();
   const [recovering, setRecovering] = useState(false);
+  const [sort, setSort] = useState<ShareSort>("host");
   const latest = useRef(hosts); latest.current = hosts;
   useEffect(() => () => controller.current?.abort(), []);
   // A pinned delivery is the idempotent request: show and resend exactly it, never the editable draft.
@@ -155,7 +171,7 @@ function ShareDraft({ item, connection, hosts, refresh, native, picking, pick }:
     } catch (e) { setError(e instanceof Error ? e.message : t("操作失败")); }
     finally { controller.current = null; setBusy(false); setRecovering(false); await refresh(); }
   }
-  if (picking) return <SharePicker hosts={hosts} selected={destination} recipient={recipient} choose={(host, id) => {
+  if (picking) return <SharePicker hosts={hosts} selected={destination} recipient={recipient} sort={sort} setSort={setSort} choose={(host, id) => {
     if (!editable) return;
     if (id !== recipient || host !== destination) {
       const { hubPublicKey, deviceId } = host.connection.identity;
@@ -196,10 +212,10 @@ function ShareDraft({ item, connection, hosts, refresh, native, picking, pick }:
       <button className="primary" disabled={busy || foreign || offline || !!item.error || !!blocked || unavailableBots || !target || (!pinned && (!saved.ready || saved.retired || !!saved.error || !!group && !chosen.length)) || (!shownText.trim() && !item.files.length)} onClick={() => { void send(); }}>{busy ? recovering ? t("连接中断，等待恢复…") : t("上传 {0}%", Math.round(progress * 100)) : t("发送分享")}</button></div>
   </article>;
 }
-type ShareInboxProps = { connection: HubConnection; conversations: Conversation[]; active?: boolean; enabled?: boolean; destinations?: ForwardHostTarget[]; hosts?: { hubKey: string; deviceId: string; name: string; open: (conversationId: string) => void }[]; native?: ShareBridge };
+type ShareInboxProps = { connection: HubConnection; conversations: Conversation[]; activity?: ForwardHostTarget["activity"]; active?: boolean; enabled?: boolean; destinations?: ForwardHostTarget[]; hosts?: { hubKey: string; deviceId: string; name: string; open: (conversationId: string) => void }[]; native?: ShareBridge };
 /** Polling and review stay here; the caller places `entry` in an in-flow notice
  * slot (never a floating layer over headers, lists or the composer). */
-export function useShareInbox({ connection, conversations, active = true, enabled = true, hosts = [], destinations = [], native: bridge = supportsShareInbox() ? shareInbox : undefined }: ShareInboxProps): { entry: ReactNode; dialog: ReactNode } {
+export function useShareInbox({ connection, conversations, activity, active = true, enabled = true, hosts = [], destinations = [], native: bridge = supportsShareInbox() ? shareInbox : undefined }: ShareInboxProps): { entry: ReactNode; dialog: ReactNode } {
   const native = enabled ? bridge : undefined;
   useLocale(); const [items, setItems] = useState<SharedItem[]>([]); const [open, setOpen] = useState(false); const [error, setError] = useState("");
   const panel = useRef<HTMLElement>(null), trigger = useRef<HTMLButtonElement>(null);
@@ -294,8 +310,9 @@ export function useShareInbox({ connection, conversations, active = true, enable
   // reports its own storage failure while sharing): show no "(0)" entry. With
   // pending items the dialog still shows the error.
   if (!native || !items.length) return { entry: null, dialog: null };
+  const currentHost = destinations.find(host => host.currentHost);
   const directory: ShareHost[] = [
-    { connection, conversations, name: destinations.find(h => h.currentHost)?.name ?? connection.identity.name, currentHost: true },
+    { id: currentHost?.id ?? "local", connection, conversations, activity: activity ?? currentHost?.activity, name: currentHost?.name ?? connection.identity.name, currentHost: true },
     ...destinations.filter(host => !host.currentHost && host.connection !== connection && !!host.connection.identity.hubPublicKey),
   ];
   const entry = <button ref={trigger} type="button" className="share-inbox-button" aria-haspopup="dialog" data-reviewing={open || undefined} onClick={() => setOpen(true)}><Inbox size={17} aria-hidden="true"/><span>{t("待发送分享 ({0})", items.length)}</span><ChevronRight size={16} aria-hidden="true"/></button>;
