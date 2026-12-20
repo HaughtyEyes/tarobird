@@ -7,7 +7,7 @@ import path from 'node:path';
 import { HubServer } from '../../src/hub/server.js';
 import { showDisconnectedBots, selectConversation, waitForClientOnline } from './fixtures/mobile.js';
 
-for (const width of [320, 390, 1360]) test(`sent long images stay compact and open at readable width at ${width}px`, async ({ browser }, info) => {
+for (const width of [320, 390, 1360]) test(`sent long images stay compact and support readable width at ${width}px`, async ({ browser }, info) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'message-images-'));
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve('dist') });
   const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 760, reducedMotion: 'reduce' });
@@ -72,7 +72,11 @@ for (const width of [320, 390, 1360]) test(`sent long images stay compact and op
     await expect(viewer.getByRole('status')).toHaveText('已交给浏览器下载');
     const original = viewer.locator('img'), scroll = viewer.locator('.image-preview-scroll');
     await expect.poll(() => original.evaluate(node => { const img = node as HTMLImageElement; return img.complete && img.naturalWidth === 720 && img.naturalHeight === 7200; })).toBe(true);
-    expect((await original.boundingBox())!.width).toBeGreaterThan(Math.min(width - 40, 700));
+    if (width > 760) {
+      expect((await original.boundingBox())!.height).toBeLessThanOrEqual((await scroll.boundingBox())!.height);
+      await viewer.getByRole('button', { name: '适应宽度', exact: true }).click();
+    }
+    await expect.poll(async () => (await original.boundingBox())!.width).toBeGreaterThan(Math.min(width - 40, 700));
     await original.click({ position: { x: 50, y: 50 } }); await expect(viewer).toBeVisible();
     await scroll.evaluate(node => { node.scrollTop = node.scrollHeight; });
     expect(await scroll.evaluate(node => node.scrollTop + node.clientHeight >= node.scrollHeight - 2)).toBe(true);

@@ -148,7 +148,9 @@ test.describe("defect", () => {
         const viewer = viewerOf(page), image = picture(viewer, "第一张");
         await decoded(image, 1600);
         const fit = await width(image);
-        await viewer.getByRole("button", { name: "放大图片", exact: true }).click();
+        const zoom = viewer.getByRole("button", { name: "放大图片", exact: true });
+        await zoom.click();
+        if (from.width > 760) { await zoom.click(); await zoom.click(); }
         await expect.poll(() => width(image)).toBeGreaterThan(fit * 2);
         await settle(page);
         // The zoomed point is mid-image, so no edge clamping is needed after resizing.
@@ -170,8 +172,9 @@ test.describe("defect", () => {
       const viewer = viewerOf(page), image = picture(viewer, "长图");
       await decoded(image, 720);
       const frame = (await viewer.boundingBox())!, top = async () => { await settle(page); await page.waitForTimeout(250); return (await image.boundingBox())!.y; };
+      await viewer.getByRole("button", { name: "适应宽度", exact: true }).click();
       const initial = await top();
-      test.skip((await image.boundingBox())!.height <= frame.height, "long image opened fit-whole on desktop; nothing to scroll");
+      expect((await image.boundingBox())!.height).toBeGreaterThan(frame.height);
       await page.keyboard.press("PageDown"); const paged = await top(); expect(paged).toBeLessThan(initial - 200);
       await page.keyboard.press("ArrowDown"); const arrowed = await top(); expect(arrowed).toBeLessThan(paged - 20);
       await page.keyboard.press("ArrowUp"); expect(await top()).toBeGreaterThan(arrowed + 20);

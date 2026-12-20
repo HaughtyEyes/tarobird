@@ -11,10 +11,12 @@ for (const width of [390, 1360]) test(`mouse closes only on empty backdrop, incl
     await expect(image).toBeVisible();
     const fit = (await image.boundingBox())!.width;
     await image.click();
-    await expect(viewer).toHaveAttribute("data-controls", "hidden");
+    await page.waitForTimeout(380);
+    await expect(viewer).toHaveAttribute("data-controls", width > 760 ? "visible" : "hidden");
     await expect(viewer).toBeVisible();
     await image.dblclick({ delay: 60 });
-    await expect.poll(async () => (await image.boundingBox())!.width).toBeGreaterThan(fit * 2);
+    if (width > 760) await expect.poll(async () => (await image.boundingBox())!.width).toBeCloseTo(1600, 0);
+    else await expect.poll(async () => (await image.boundingBox())!.width).toBeGreaterThan(fit * 2);
     await page.keyboard.press("0");
     await expect.poll(async () => (await image.boundingBox())!.width).toBeCloseTo(fit, 0);
     // Dragging across the image edge is not an empty-backdrop click.
@@ -22,7 +24,9 @@ for (const width of [390, 1360]) test(`mouse closes only on empty backdrop, incl
     await page.mouse.move(width / 2, bounds.y + 10); await page.mouse.down();
     await page.mouse.move(width / 2, bounds.y - 30, { steps: 4 }); await page.mouse.up();
     await page.waitForTimeout(400); await expect(viewer).toBeVisible();
-    await page.mouse.click(width / 2, bounds.y / 2);
+    const canvas = (await viewer.locator(".image-preview-scroll").boundingBox())!;
+    expect((await image.boundingBox())!.y - canvas.y).toBeGreaterThan(3);
+    await page.mouse.click(width / 2, canvas.y + 2);
     await expect(viewer).toHaveCount(0); await expect(opener).toBeFocused();
   } finally { await page.close(); await env.close(); }
 });
@@ -131,9 +135,12 @@ for (const width of [390, 1360]) test(`image viewer uses the full canvas and tog
       await expect(viewer).toHaveAttribute("data-floating", "true");
       expect(box.height).toBeGreaterThanOrEqual(574);
       expect(box.height).toBeLessThan(900);
-      expect(Math.abs(box.height - (await viewer.boundingBox())!.height)).toBeLessThanOrEqual(2);
+      const top = (await viewer.locator("header").boundingBox())!, bottom = (await viewer.locator("footer").boundingBox())!;
+      expect(box.y).toBeCloseTo(top.y + top.height, 0);
+      expect(box.y + box.height).toBeCloseTo(bottom.y, 0);
     }
-    await reader.click({ position: { x: box.width / 2, y: box.height / 2 } });
+    if (width > 760) await page.keyboard.press("h");
+    else await reader.click({ position: { x: box.width / 2, y: box.height / 2 } });
     await expect(viewer.getByRole("button", { name: "关闭", exact: true })).toBeHidden();
     expect(await image.boundingBox()).toEqual(before);
     await page.screenshot({ path: info.outputPath(`02-immersive-${width}.png`) });
@@ -180,6 +187,8 @@ test("long image can fit the whole image then return to readable width", async (
     expect((await image.boundingBox())!.height).toBeGreaterThan(3000);
     await viewer.getByRole("button", { name: "适应窗口", exact: true }).click();
     await expect.poll(async () => (await image.boundingBox())!.height).toBeLessThanOrEqual(844);
+    await page.keyboard.press("0");
+    await expect(viewer.getByRole("button", { name: "适应宽度", exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("04-long-fit.png") });
     await viewer.getByRole("button", { name: "适应宽度", exact: true }).click();
     await expect.poll(async () => (await image.boundingBox())!.width).toBeCloseTo(390, 0);
