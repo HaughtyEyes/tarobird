@@ -284,6 +284,14 @@ export class PrivateNetwork {
     const members = [own, target].sort((a, b) => a.publicKey < b.publicKey ? -1 : 1);
     return hashSecret(networkCanonical(["bot-message-pair/v1", manifest.id, ...members.map(h => [h.publicKey, hostGeneration(h)])]));
   }
+  /** Owner dispatches locally on unjoined hosts, never across retired networks. Caller holds the DB queue. */
+  async temporaryTaskNetworkInTransaction(): Promise<string | undefined> {
+    const state = await this.load();
+    if (!state.membership) return;
+    const manifest = this.active(state);
+    if (state.waiting || state.retiredNetworks.includes(manifest.id)) throw new HubError("network_host_removed", 403);
+    return manifest.id;
+  }
   private active(state: NetworkState, allowPending = false): NetworkManifest {
     const manifest = state.membership?.manifest;
     if (!manifest) throw new HubError("network_not_joined", 409);

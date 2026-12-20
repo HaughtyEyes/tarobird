@@ -35,7 +35,7 @@ import {
   type RefObject,
   useId,
 } from 'react';
-import { Bot as BotViewIcon, MessageCircle, BarChart3, CalendarClock, Archive as ArchiveIcon, ArrowLeft, ChevronDown, Cpu, Globe, History, LayoutGrid, Settings, Bell, ShieldCheck, WifiOff, RefreshCw, Puzzle, Workflow, Check } from 'lucide-react';
+import { Bot as BotViewIcon, MessageCircle, BarChart3, CalendarClock, Archive as ArchiveIcon, ArrowLeft, ChevronDown, Cpu, Globe, History, LayoutGrid, Settings, Bell, ShieldCheck, WifiOff, RefreshCw, Puzzle, Workflow, Check, ListChecks } from 'lucide-react';
 import type { Conversation } from '../../src/client-protocol/index.js';
 import { Avatar, AvatarProvider, ConversationAvatar } from './Avatar.js';
 import { BotReferences, ReferencePreview } from './BotReferences.js';
@@ -67,7 +67,7 @@ export type MobileFilter = MobileInboxFilter;
 type InboxView = 'chats' | 'byBot' | 'recent' | 'overview';
 type MobileScrollKey = MobileTab | Exclude<InboxView, 'chats'>;
 export type MobileScrollPositions = Record<MobileScrollKey, number> & { messageListConditions?: string };
-export type MobileCreateKind = 'bot' | 'group' | 'direct' | 'schedule';
+export type MobileCreateKind = 'bot' | 'group' | 'direct' | 'schedule' | 'temporary';
 export type MobileOpenTarget = 'settings' | 'devices' | 'notifications' | 'files' | 'capabilities' | 'operations' | 'usage' | 'resources' | 'schedules' | 'hosts' | 'archives' | 'plugins';
 type Locale = ReturnType<typeof useLocale>;
 
@@ -96,6 +96,7 @@ export type MobileHomeProps = {
   select: (hostId: string, conversationId: string, messageId?: string) => void;
   newChat: (hostId: string, botId: string) => void;
   settingsBot: (hostId: string, botId: string) => void;
+  temporaryTasksAvailable?: boolean;
   create: (kind: MobileCreateKind, options?: { ignoreFilter?: boolean; hostId?: string }) => void;
   selectHost: (hostId: string) => void;
   open: (kind: MobileOpenTarget) => void;
@@ -404,6 +405,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
               <button type="button" className="mh-icon-button" aria-label={t('与 {0} 新建对话', scopeBot.name)} onClick={() => props.newChat(scopeHost.id, scopeBot.id)}><PlusIcon size={22}/></button>
             ) : browseConversations && (
               <CreateMenu
+                temporaryTasksAvailable={props.temporaryTasksAvailable}
                 hostName={singleCreateHost}
                 targets={filteredCreateHost && {
                   direct: filteredCreateHost.name,
@@ -1336,8 +1338,9 @@ function InboxMenu<K extends string>({ kind, label, options, value, disabled, vi
   );
 }
 
-function CreateMenu({ hostName, targets, disabled, onCreate }: {
+function CreateMenu({ hostName, targets, disabled, onCreate, temporaryTasksAvailable }: {
   hostName?: string;
+  temporaryTasksAvailable?: boolean;
   targets?: Partial<Record<MobileCreateKind, string>>;
   disabled: boolean;
   onCreate: (kind: MobileCreateKind) => void;
@@ -1387,6 +1390,7 @@ function CreateMenu({ hostName, targets, disabled, onCreate }: {
 
   const items: Array<{ kind: MobileCreateKind; label: string; icon: ReactNode }> = [
     { kind: 'direct', label: t('新建对话'), icon: <MessageIcon size={18} /> },
+    ...(temporaryTasksAvailable ? [{ kind: 'temporary' as const, label: t('临时任务'), icon: <ListChecks size={18}/> }] : []),
     { kind: 'group', label: t('新建群组'), icon: <UsersIcon size={18} /> },
     { kind: 'bot', label: t('新建 Bot'), icon: <BotIcon size={18} /> },
     { kind: 'schedule', label: t('新建定时任务'), icon: <CalendarClock size={18} /> },

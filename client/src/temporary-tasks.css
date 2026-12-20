@@ -1,0 +1,31 @@
+.temporary-task-dialog:not(.mobile-settings-dialog) { width: min(36rem, calc(100vw - 24px)); }
+.temporary-task-form, .temporary-task-form fieldset, .temporary-task-followup { display: grid; gap: 12px; min-width: 0; }
+.temporary-task-form { padding: 12px 18px 16px; }
+.temporary-task-dialog.mobile-settings-dialog .temporary-task-form { padding-inline: 0; }
+.temporary-task-form fieldset { border: 0; padding: 0; margin: 0; }
+.temporary-task-form label, .temporary-task-followup label { display: grid; gap: 6px; min-width: 0; }
+.temporary-task-form select, .temporary-task-form textarea, .temporary-task-form input:not([type="checkbox"]),
+.temporary-task-followup textarea { min-width: 0; width: 100%; max-width: 100%; }
+.temporary-task-network, .temporary-task-selectors, .temporary-task-card-title, .temporary-task-file { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.temporary-task-network, .temporary-task-file { justify-content: space-between; }
+.temporary-task-selectors > label { flex: 1; }
+.temporary-task-form .temporary-task-check, .temporary-task-opt-in label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.temporary-task-form .temporary-task-file { display: flex; }
+.temporary-task-file span { overflow-wrap: anywhere; }
+.temporary-task-matches, .temporary-task-card { display: grid; gap: 6px; border: 1px solid var(--border); padding: 10px; border-radius: 10px; overflow-wrap: anywhere; }
+.temporary-task-matches summary { cursor: pointer; }
+.temporary-task-matches ul { margin: 8px 0 0; padding-inline-start: 18px; }
+.temporary-task-matches li + li { margin-block-start: 6px; }
+.temporary-task-matches li > :is(span,small) { display: block; }
+.temporary-task-form p, .temporary-task-card p { margin: 0; }
+.temporary-task-form footer, .temporary-task-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.temporary-task-form footer { justify-content: end; }
+.temporary-task-cards { display: grid; gap: 8px; margin: 8px 12px; max-height: 30vh; overflow: auto; }
+.temporary-task-card-title svg { flex: none; }
+.temporary-task-card-title strong { flex: 1; }
+.temporary-task-result { display: grid; gap: 8px; }
+.temporary-task-followup { max-width: 30rem; }
+@media (max-width: 480px) {
+  .temporary-task-selectors { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .temporary-task-form :is(select,textarea,input:not([type="checkbox"])), .temporary-task-followup textarea { font-size: 16px; }
+}

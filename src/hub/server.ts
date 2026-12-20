@@ -96,6 +96,8 @@ import { ConversationFolders } from "./conversation-folders.js";
 import { ConversationPins } from "./conversation-pins.js";
 import { CrossHostFolderOrder } from "./cross-host-folder-order.js";
 import { HostProfile } from "./host-profile.js";
+import { TemporaryTasks } from "./temporary-tasks.js";
+import { TEMPORARY_TASKS_PATH, temporaryRequestSchema } from "../client-protocol/temporary-tasks.js";
 import { HOST_BALANCE_RESOURCES_PATH } from "../client-protocol/host-balance-resources.js";
 import { HOST_BALANCE_PREFERENCES_PATH } from "../client-protocol/host-balancer.js";
 import { readHostBalanceResources } from "./host-balance-resources.js";
@@ -3850,6 +3852,43 @@ export class HubServer {
       if (route === "/api/host-profile" && (req.method === "GET" || req.method === "PATCH")) {
         if (req.method === "GET") await reply(200, await this.profile.read(validateInQueue));
         else { await requireOwner(); await reply(200, await this.profile.update(await this.jsonBody(req), validateInQueue)); }
+        return;
+      }
+      if (route === TEMPORARY_TASKS_PATH || route.startsWith(TEMPORARY_TASKS_PATH + "/")) {
+        await requireOwner();
+        const tasks = new TemporaryTasks({
+          store: this.store, owner: userId, publicKey: this.auth.publicKey, guard: validateInQueue,
+          networkInTransaction: () => this.network.temporaryTaskNetworkInTransaction(),
+          worker: id => {
+            const worker = this.bots.get(id);
+            return worker?.ready && worker.ws.readyState === WebSocket.OPEN && !this.stopping ? worker : undefined;
+          },
+          model: id => this.callBot(id, "model.get", {}, BOT_MODEL_SETTINGS_RPC_TIMEOUT_MS),
+          quota: async () => this.botMessages.readQuotaDirectory?.(),
+          workspace: id => this.resolveBotDefaultWorkspace(id),
+        });
+        if (route !== TEMPORARY_TASKS_PATH) {
+          const id = route.slice(TEMPORARY_TASKS_PATH.length + 1);
+          if (!/^[A-Za-z0-9_-]{12,128}$/.test(id) || req.method !== "GET") throw new HubError("not_found", 404);
+          await reply(200, await tasks.receipt(id));
+        } else if (req.method === "GET") await reply(200, await tasks.directory());
+        else if (req.method === "PUT") await reply(200, await tasks.optIn(await this.jsonBody(req, 2048)));
+        else if (req.method === "POST") {
+          const input = temporaryRequestSchema.parse(await this.jsonBody(req));
+          let result: Awaited<ReturnType<TemporaryTasks["submit"]>> | undefined;
+          await this.runBotSettingsOperation(input.botId, async () => {
+            result = await tasks.submit(input);
+          }, true);
+          if (!result) throw new HubError("temporary_task_unconfirmed", 409);
+          const { receipt, event } = result;
+          try {
+            const conversation = await this.store.conversation(userId, receipt.conversationId);
+            await this.broadcastConversation(conversation, client => client.session?.userId === userId, undefined, true);
+          } finally {
+            if (event) this.store.emitCommitted([event]);
+          }
+          await reply(200, receipt);
+        } else throw new HubError("not_found", 404);
         return;
       }
       if (route === HOST_BALANCE_RESOURCES_PATH && req.method === "GET") {
