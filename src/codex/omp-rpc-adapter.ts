@@ -1971,7 +1971,9 @@ export class OmpRpcAdapter implements CodexAdapter {
     if (!worker || worker.closed || !worker.client.alive || !turn || turn.settled || turn.finalizing || turn.aborting) {
       return reject("stale");
     }
-    if (!turn.sessionPublication) return reject("not_ready");
+    // Manual compact has no prompt owner. OMP could start a separate run after the RPC
+    // completes, too late for this turn to deliver its answer or handle its approvals.
+    if (turn.manualCompaction || !turn.sessionPublication) return reject("not_ready");
     const text = input.text.trim();
     if (!text) return reject("not_ready");
 

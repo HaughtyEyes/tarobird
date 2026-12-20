@@ -768,6 +768,8 @@ describe("Issue #83: oh-my-pi (omp) RPC engine integration", () => {
           onEngineEvent: (event) => { compactEvents.push(event); },
         }).then(result => { outcome = result; }, error => { outcome = error; });
         await compactStarted;
+        expect(await adapter.steerActiveTurn("conv-compact-stop", { text: "during compact" })).toBe(false);
+        expect(processes[0].received.some(cmd => cmd.type === "steer")).toBe(false);
         if (isStop) controller.abort();
 
         await vi.waitFor(() => expect(outcome).toBeInstanceOf(Error), { timeout: 750, interval: 10 });
