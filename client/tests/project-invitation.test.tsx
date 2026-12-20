@@ -6,11 +6,12 @@ import { BotMessageHostsContext, LocalHostKeyContext } from "../src/bot-message-
 import type { ConnectedHost } from "../src/host-connections.js";
 import { ChatInvitation, ProjectInvitation } from "../src/ProjectInvitation.js";
 import { eligibleAfterReply, invitationReceipt, reserveInvitation, syncReceipt } from "../src/project-invitation.js";
-import { openDesktopUrl } from "../src/desktop-bridge.js";
+import { ProjectStar } from "../src/ProjectStar.js";
+import { isElectron, invoke, openDesktopUrl } from "../src/desktop-bridge.js";
 import type { Message } from "../../src/client-protocol/index.js";
 import type { UserReply } from "../src/user-reply-status.js";
 
-vi.mock("../src/desktop-bridge.js", () => ({ openDesktopUrl: vi.fn(), isElectron: () => false }));
+vi.mock("../src/desktop-bridge.js", () => ({ openDesktopUrl: vi.fn(), isElectron: vi.fn(() => false), invoke: vi.fn() }));
 const saved = new Map<string, string>();
 const host = (key = "local", http = vi.fn().mockResolvedValue({ claimed: true })) => ({
   host: { publicKey: key }, connection: {
@@ -23,6 +24,7 @@ let root: Root, container: HTMLElement, local: ConnectedHost;
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
+  vi.mocked(isElectron).mockReturnValue(false);
   saved.clear(); local = host();
   const dom = parseHTML("<html><body><main></main></body></html>");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -67,7 +69,7 @@ it("requires the tenth successful send and three usage days, with no retroactive
   expect(openDesktopUrl).not.toHaveBeenCalled();
   await act(async () => { window.dispatchEvent(Object.assign(new window.Event("keydown"), { key: "Escape" })); });
   expect(invite()).toBeNull();
-  await render(null); await render(<ProjectInvitation first/>); await wait(40_000);
+  await render(null); await render(<ProjectInvitation placement="first"/>); await wait(40_000);
   expect(invite()).toBeNull();
 });
 
@@ -113,17 +115,58 @@ it("fails closed on an ambiguous grant and ignores a late reply after unmount", 
   saved.clear();
   let resolve!: (value: { claimed: boolean }) => void;
   local = host("local", vi.fn(() => new Promise(done => { resolve = done; })));
-  await render(<ProjectInvitation first/>); await wait(0); await render(null);
+  await render(<ProjectInvitation placement="first"/>); await wait(0); await render(null);
   await act(async () => { resolve({ claimed: true }); });
-  await render(<ProjectInvitation first/>); await wait(0);
+  await render(<ProjectInvitation placement="first"/>); await wait(0);
   expect(invite()).toBeNull();
 });
 
 it("keeps the close control available while opening the browser, with no automatic retry", async () => {
   vi.mocked(openDesktopUrl).mockReturnValueOnce(new Promise(() => {}));
-  await render(<ProjectInvitation first/>); await wait(0);
+  await render(<ProjectInvitation placement="first"/>); await wait(0);
   const star = container.querySelector<HTMLButtonElement>(".project-star")!;
   await act(async () => { star.click(); star.click(); container.querySelector<HTMLButtonElement>(".project-dismiss")!.click(); });
   expect(invite()).toBeNull(); expect(openDesktopUrl).toHaveBeenCalledOnce();
   expect(openDesktopUrl).toHaveBeenCalledWith("https://github.com/cloveric/tarobird");
+});
+
+it("counts the welcome footer once, even if ignored before first chat", async () => {
+  await render(<ProjectInvitation placement="welcome"/>); await wait(0);
+  expect(invite()?.textContent).toContain("打开 GitHub");
+  await render(null);
+  for (const placement of ["welcome", "first", "idle"] as const) {
+    await render(<ProjectInvitation placement={placement}/>); await wait(31_000);
+    expect(invite()).toBeNull();
+    await render(null);
+  }
+  expect(local.connection!.http).toHaveBeenCalledOnce();
+  expect(openDesktopUrl).not.toHaveBeenCalled();
+});
+
+it("never renders the account name in the welcome page, chat, reminder or About", async () => {
+  vi.mocked(isElectron).mockReturnValue(true);
+  vi.mocked(invoke).mockResolvedValue({ mode: "direct", login: "sample-login" });
+  for (const placement of ["welcome", "first", "idle", "about"] as const) {
+    local = host();
+    saved.clear();
+    await render(placement === "about" ? <ProjectStar/> : <ProjectInvitation placement={placement}/>);
+    await wait(placement === "idle" ? 30_000 : 0);
+    const button = container.querySelector<HTMLButtonElement>(".project-star")!;
+    expect(button.textContent).toContain("在 GitHub 加星");
+    expect(container.innerHTML).not.toContain("sample-login");
+    await act(async () => button.click());
+    await render(null);
+  }
+  expect(vi.mocked(invoke).mock.calls).toEqual(Array(4).fill(["desktop_project_star", {}]));
+  expect(openDesktopUrl).not.toHaveBeenCalled();
+});
+
+it("never flashes the star action during the check or for an already-starred account", async () => {
+  vi.mocked(isElectron).mockReturnValue(true);
+  let finish!: (value: { mode: "starred" }) => void;
+  vi.mocked(invoke).mockReturnValueOnce(new Promise(done => { finish = done; }));
+  await render(<ProjectInvitation placement="welcome"/>); await wait(0);
+  expect(container.querySelector(".project-star")).toBeNull();
+  await act(async () => finish({ mode: "starred" }));
+  expect(invite()).toBeNull();
 });

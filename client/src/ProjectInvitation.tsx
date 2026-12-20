@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Star, X } from "lucide-react";
 import type { Message } from "../../src/client-protocol/index.js";
 import type { HubConnection } from "./connection.js";
 import type { UserReply } from "./user-reply-status.js";
@@ -53,7 +53,8 @@ function foreground() {
   return !document.hidden && document.hasFocus() && !hasOverlay() && !document.querySelector(".first-chat-setup");
 }
 
-export function ProjectInvitation({ first = false }: { first?: boolean }) {
+export function ProjectInvitation({ placement = "idle" }: { placement?: "welcome" | "first" | "idle" }) {
+  const idle = placement === "idle";
   const hosts = useContext(BotMessageHostsContext);
   const latest = useRef(hosts);
   latest.current = hosts;
@@ -68,10 +69,10 @@ export function ProjectInvitation({ first = false }: { first?: boolean }) {
       clearTimeout(timer);
       const attempt = ++generation;
       timer = setTimeout(async () => {
-        if (!first && !foreground()) return;
+        if (idle && !foreground()) return;
         const granted = await reserveInvitation(latest.current, localKey);
-        if (alive && granted && generation === attempt && (first || foreground())) setVisible(true);
-      }, first ? 0 : 30_000);
+        if (alive && granted && generation === attempt && (!idle || foreground())) setVisible(true);
+      }, idle ? 30_000 : 0);
     };
     const events = ["keydown", "pointerdown", "wheel", "input", "focus", "blur", "visibilitychange"];
     const reset = () => {
@@ -79,20 +80,20 @@ export function ProjectInvitation({ first = false }: { first?: boolean }) {
       else { generation++; clearTimeout(timer); }
     };
     schedule();
-    if (!first) for (const event of events) window.addEventListener(event, reset, true);
+    if (idle) for (const event of events) window.addEventListener(event, reset, true);
     return () => {
       alive = false;
       clearTimeout(timer);
       for (const event of events) window.removeEventListener(event, reset, true);
     };
-  }, [first, localKey]);
+  }, [idle, localKey]);
   useEffect(() => {
     if (!visible) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.isComposing && !hasOverlay()) close();
     };
     const sync = (event: StorageEvent) => { if (event.key === invitationReceipt) close(); };
-    const timeout = first ? undefined : setTimeout(close, 20_000);
+    const timeout = idle ? setTimeout(close, 20_000) : undefined;
     window.addEventListener("keydown", escape, true);
     window.addEventListener("storage", sync);
     return () => {
@@ -100,13 +101,16 @@ export function ProjectInvitation({ first = false }: { first?: boolean }) {
       window.removeEventListener("keydown", escape, true);
       window.removeEventListener("storage", sync);
     };
-  }, [visible, first]);
+  }, [visible, idle]);
   if (!visible) return null;
-  return <div className={first ? "project-invite is-inline" : "project-invite is-idle"}>
-    {!first && <span>{t("喜欢 TaroBird 吗？给项目加星，让更多人发现它。")}</span>}
-    <ProjectStar dismiss={close}/>
+  return <div className={`project-invite is-${placement}`}>
+    {idle && <>
+      <Star className="project-invite-mark" size={22} aria-hidden="true"/>
+      <span><strong>{t("喜欢 TaroBird 吗？")}</strong>{t("在 GitHub 上给项目加颗星，帮更多人发现它。")}</span>
+    </>}
+    <ProjectStar dismiss={close} showStar={!idle}/>
     <button type="button" className="project-dismiss" onClick={close} aria-label={t("不再提醒加星")} title={t("不再提醒加星")}>
-      {!first && t("不再提醒")}<X size={14} aria-hidden="true"/>
+      {idle && t("不再提醒")}<X size={14} aria-hidden="true"/>
     </button>
   </div>;
 }

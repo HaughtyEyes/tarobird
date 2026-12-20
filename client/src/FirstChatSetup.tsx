@@ -55,7 +55,7 @@ export function FirstChatSetup({ platform, openVoice, askBot, openMore, openLink
       </article>
     </div>
     <div className="first-chat-links">
-      <ProjectInvitation first/>
+      <ProjectInvitation placement="first"/>
       <button type="button" className="first-chat-more" onClick={openMore}>{t("更多能力（通义听悟 · Skills 与 MCP）")}</button>
     </div>
   </section>;
