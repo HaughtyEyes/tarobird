@@ -34,7 +34,7 @@ export function navigationItems(host: Pick<InboxHost, 'connection' | 'bots' | 'c
   const conversations = listedConversations(host.conversations, host.activity);
   if (showDisconnectedBots || host.viewingHistory) return { bots: host.bots, conversations };
   const online = host.connection.state.status === 'online' || retainsOfflineNavigation(host.connection);
-  // Both phone layouts may show the last visible directory during the first
+  // Desktop and phone layouts may show the last visible directory during the first
   // probe. A legacy cache without presence evidence stays subject to the
   // existing offline filter. Never write cached presence to bot.online.
   const { connection } = host;

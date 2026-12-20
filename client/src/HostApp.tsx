@@ -336,9 +336,9 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   };
   const adhdRef = useRef(adhd); adhdRef.current = adhd;
   const [boardNavigation, setBoardNavigation] = useState<{ hostId: string; conversationId: string; messageId?: string; serial: number }>();
-  // Capture the startup surface once. Rotation must not put a loaded inbox
-  // back behind the splash, and narrow desktop windows keep native bootstrap.
-  const [pool] = useState(() => new HostConnections(registry, nativeTeamworkDevice || (!isDesktop() && !overviewWide)));
+  // Native desktop still establishes the local controller before pool.start().
+  // Every surface can then use validated cached rows while routes are probed.
+  const [pool] = useState(() => new HostConnections(registry, true));
   const [crossHostOrderSource] = useState(() => ({
     subscribe: (listener: () => void) => pool.subscribe(listener),
     getConnections: () => pool.state.hosts
@@ -692,10 +692,11 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     return () => { alive = false; pool.close(); registry.close(); };
   }, [pool, registry, selectHost]);
   useEffect(() => {
-    // Only release the phone splash. The pool still owns the complete startup
+    // Only release the splash. The pool still owns the complete startup
     // promise, including probe failures, superseding refreshes and network sync.
     if (!loading || !pool.previewInbox || state.loading || state.error) return;
-    if (!state.hosts.some(entry => entry.connection?.state.initialLink)) return;
+    if (!state.hosts.some(({ connection }) => connection?.state.initialLink && !connection.isClosed
+      && !connection.isReadOnly && !connection.identity.pendingPairing && !connection.isAuthRejected)) return;
     if (state.hosts.some(entry => entry.host.state === "ready" && !entry.connection?.state.initialLink && !entry.error)) return;
     initialized.current = true;
     setLoading(false);

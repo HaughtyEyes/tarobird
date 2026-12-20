@@ -110,3 +110,25 @@ dialog.has-creation-rail > header {
 @media (max-width: 760px) {
   dialog.creation-dialog.new-chat-panel.has-creation-rail[open] { width: 100%; max-width: 100%; max-height: 90dvh; }
 }
+
+/* Changing Host remounts the form. Keep the rail's pointer targets still
+   even with no results or a different number of saved workspaces. */
+dialog.creation-dialog:is(.conversation-creation,.lb-create-dialog).has-creation-rail[open] {
+  height: min(680px, calc(100dvh - 48px));
+  animation: none;
+}
+:is(.conversation-creation,.lb-create-dialog).has-creation-rail .creation-columns { flex: 1; }
+:is(.conversation-creation,.lb-create-dialog).has-creation-rail .creation-content { scrollbar-gutter: stable; }
+
+/* The composite field owns focus, including the search icon and clear button. */
+:root dialog.conversation-creation:not(.has-phone-host) .conversation-bot-search:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+:root dialog.conversation-creation:not(.has-phone-host) .conversation-bot-search > input[type=search] {
+  appearance: none;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+}

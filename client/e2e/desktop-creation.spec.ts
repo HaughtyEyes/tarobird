@@ -81,6 +81,24 @@ test("desktop creation switches hosts in place and keeps same-name Bots, workspa
     await expect.poll(() => grid.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     await page.mouse.wheel(0, -350);
     await expect.poll(() => grid.evaluate(el => el.scrollTop)).toBe(0);
+    const positions = () => dialog.evaluate(el => [el, el.querySelector("header button")!, ...el.querySelectorAll(".creation-host-rail button")].map(x => [x.getBoundingClientRect().x, x.getBoundingClientRect().y]));
+    const startPositions = await positions();
+    await search.click();
+    const checkFocus = async () => {
+      await expect(search).toBeFocused();
+      await expect(search).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(search).toHaveCSS("outline-style", "none");
+      await expect(search).toHaveCSS("box-shadow", "none");
+      await expect(dialog.locator(".conversation-bot-search")).toHaveCSS("outline-style", "solid");
+    };
+    await checkFocus();
+    await search.fill("nomatches_1076");
+    await expect(grid).toHaveCount(0);
+    expect(await positions()).toEqual(startPositions);
+    await dialog.getByRole("button", { name: "清除搜索" }).click();
+    await search.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await checkFocus();
     await search.fill("尼奥");
     await expect(grid.getByRole("checkbox")).toHaveCount(1);
     await expect(submit).toBeDisabled();
@@ -90,6 +108,7 @@ test("desktop creation switches hosts in place and keeps same-name Bots, workspa
     await dialog.getByText("仅在甲机", { exact: true }).click();
     await host("工作站乙").click();
     await expect(host("工作站乙")).toHaveAttribute("aria-pressed", "true");
+    expect(await positions()).toEqual(startPositions);
     await expect(title).toHaveValue("跨主机新对话");
     await expect(dialog.getByText("仅在甲机", { exact: true })).toHaveCount(0);
     await expect(grid.getByRole("checkbox")).toHaveCount(3);
@@ -139,6 +158,51 @@ test("desktop creation switches hosts in place and keeps same-name Bots, workspa
     expect(errors).toEqual([]);
   } finally {
     await Promise.all([a.close(), b.close()]);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("desktop restores the selected inbox and draft before another Host finishes probing", async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "inbox-start-"));
+  const a = await HubServer.start({ stateDir: path.join(root, "a"), clientDir: path.resolve("dist") });
+  const b = await HubServer.start({ stateDir: path.join(root, "b"), origins: [a.url] });
+  try {
+    for (const [hub, id] of [[a, "slow"], [b, "ready"]] as const) {
+      await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES(?,?,'fixture',1)", [id, id]);
+      await hub.store.createConversation("owner", [id], id + "-cache", id + "-first");
+    }
+    await pair(page, a, "一号");
+    await pair(page, b, "二号", true);
+    const active = page.locator(".host-workspace:not([hidden])");
+    const row = active.locator(".sidebar").getByText("ready-cache", { exact: true }).first();
+    await row.click();
+    const message = active.getByRole("textbox", { name: "消息", exact: true });
+    await message.fill("本地草稿");
+    await message.blur();
+    const selected = await active.getAttribute("data-active-host");
+    // Hold the probe even past its network timeout. The cached inbox must be
+    // usable before route selection settles, independently of machine speed.
+    await page.addInitScript(origin => {
+      const fetchOriginal = window.fetch;
+      window.fetch = async (request, init) => {
+        if (String(request) === origin + "/health" && !(window as any).probeReleased) {
+          (window as any).probeHeld = true;
+          await new Promise<void>(resume => { (window as any).resumeProbe = resume; });
+        }
+        return fetchOriginal(request, init);
+      };
+    }, a.url);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => (window as any).probeHeld);
+    await expect(row).toBeVisible();
+    await expect(active).toHaveAttribute("data-active-host", selected!);
+    await expect(message).toHaveValue("本地草稿");
+    await message.fill("继续编辑草稿");
+    await page.evaluate(() => { (window as any).probeReleased = true; (window as any).resumeProbe(); });
+    await expect(active.locator(".sidebar").getByText("slow-cache", {exact: true}).first()).toBeVisible();
+    await expect(message).toHaveValue("继续编辑草稿");
+  } finally {
+    await page.close(); await b.close(); await a.close();
     await rm(root, { recursive: true, force: true });
   }
 });

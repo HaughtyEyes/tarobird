@@ -240,7 +240,7 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
   const hub = await HubServer.start({ stateDir: path.join(root, "hub"), clientDir: path.resolve("dist") });
   const secret = randomBytes(32).toString("base64url");
   await hub.store.db.run("INSERT INTO bots(id,name,engine,secret_hash) VALUES('alpha','omp','omp',?)", [hashSecret(secret)]);
-  const desktopContext = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+  const desktopContext = await browser.newContext({ viewport: { width: 1760, height: 980 } });
   const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const desktop = await desktopContext.newPage(), phone = await phoneContext.newPage();
   let finishTurn = () => {};
@@ -285,6 +285,7 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
     // One reply card for the turn, with the steer inside it and not as a
     // separate row after the reply. Live, it sits between the text streamed
     // before it was taken and the text after; finished, above the final answer.
+    const longSteer = "改用轻量方案，保留已有流程和用户选择。".repeat(13);
     const assertInside = async (page: Page, receipt: string, live: boolean) => {
       await expect(page.locator("article[data-message-id]")).toHaveCount(2);
       const reply = page.locator("article.message.bot");
@@ -295,7 +296,7 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
       await expect(meta.locator("svg")).toHaveCount(0);
       await expect(meta.locator("time")).toBeVisible();
       const label = meta.getByText("补充", { exact: true });
-      const body = steer.getByText("改用轻量方案", { exact: true });
+      const body = steer.getByText(longSteer, { exact: true });
       await expect(label).toBeVisible();
       await expect(body).toBeVisible();
       const quote = steer.locator(":scope > .message-blocks");
@@ -303,7 +304,7 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
       expect(Math.abs((await label.boundingBox())!.x - left)).toBeLessThanOrEqual(1);
       expect((await body.boundingBox())!.x).toBeGreaterThan(left);
       await expect(steer.getByText(receipt, { exact: true })).toBeVisible();
-      await expect(page.locator("article.message.user")).not.toContainText("改用轻量方案");
+      await expect(page.locator("article.message.user")).not.toContainText(longSteer);
       const post = reply.locator(".native-run-prose .card-text").filter({ hasText: "已切换到轻量方案继续执行" });
       await expect(post).toHaveCount(1);
       const steerBox = (await steer.boundingBox())!, postBox = (await post.boundingBox())!;
@@ -321,7 +322,7 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
       await expect(page.getByText("前期分析进行中", { exact: true })).toBeVisible();
     }
 
-    await desktop.getByRole("textbox", { name: "消息", exact: true }).fill("改用轻量方案");
+    await desktop.getByRole("textbox", { name: "消息", exact: true }).fill(longSteer);
     const steerBtn = desktop.getByRole("button", { name: "引导当前任务", exact: true });
     if (!await steerBtn.isVisible()) await desktop.getByRole("button", { name: "更多聊天操作", exact: true }).click();
     await steerBtn.click();
@@ -334,6 +335,26 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
     confirmSteerApplied?.();
     await emitPostSteer?.();
     for (const page of [desktop, phone]) await assertInside(page, "补充已进入模型上下文", true);
+    const checkWidth = async () => {
+      const toggle = desktop.locator("article.message.bot .native-run-width");
+      const quote = desktop.locator(".run-steer > .message-blocks");
+      const measure = () => quote.evaluate(el => {
+        const text = el.querySelector(".markdown-chunk > p")!;
+        const r = document.createRange(); r.selectNodeContents(text);
+        return { width: el.getBoundingClientRect().width, text: r.getBoundingClientRect().width, lines: r.getClientRects().length };
+      });
+      const normal = await measure();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      const wide = await measure();
+      expect(wide.width).toBeGreaterThan(normal.width + 200);
+      expect(wide.text).toBeGreaterThan(wide.width - 60);
+      expect(wide.lines).toBeLessThan(normal.lines);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
+      expect((await measure()).lines).toBe(normal.lines);
+    };
+    await checkWidth();
     // The quote bar takes the black-and-white palette's accent (点缀色), not its black accent.
     const bar = phone.locator("article.message.bot .run-steer > .message-blocks");
     const look = (accent: string) => phone.evaluate(accent => { Object.assign(document.documentElement.dataset, { palette: "mono", monoAccent: accent }); }, accent);
@@ -351,6 +372,7 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
       await assertInside(page, "补充已进入模型上下文", false);
     }
 
+    await checkWidth();
     // The same view after a reload, from the stored records.
     for (const page of [desktop, phone]) {
       await page.reload();
@@ -361,15 +383,15 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
 
     // Actions on the folded input must still address the owner's record.
     const desktopInput = desktop.locator(".run-steer");
-    await desktopInput.getByText("改用轻量方案", { exact: true }).click({ button: "right" });
+    await desktopInput.getByText(longSteer, { exact: true }).click({ button: "right" });
     await desktop.getByRole("menuitem", { name: "回复", exact: true }).click();
-    await expect(desktop.locator(".reply-preview")).toContainText("改用轻量方案");
+    await expect(desktop.locator(".reply-preview")).toContainText(longSteer);
     const phoneInput = phone.locator(".run-steer");
     await holdMessage(phone, phoneInput);
     const sheet = phone.getByRole("dialog", { name: "消息操作", exact: true });
-    await expect(sheet.locator(".message-sheet-preview")).toContainText("改用轻量方案");
+    await expect(sheet.locator(".message-sheet-preview")).toContainText("改用轻量方案，保留已有流程和用户选择。");
     await sheet.getByRole("button", { name: "多选消息", exact: true }).click();
-    await expect(phone.getByRole("checkbox", { checked: true })).toContainText("改用轻量方案");
+    await expect(phone.getByRole("checkbox", { checked: true })).toContainText(longSteer);
     await expect(phone.locator("article.message.bot")).toHaveAttribute("aria-checked", "false");
     await expect(phone.getByRole("checkbox", { checked: true })).toBeFocused();
     await expect(phone.getByRole("checkbox", { checked: true })).toBeInViewport();
@@ -377,7 +399,7 @@ test("an owner's steer is shown inside the one reply card of its turn, live, aft
     await expect(phoneInput).toBeFocused();
     // Accessibility services activate a focused item with a detail-zero click.
     await phoneInput.dispatchEvent("click", { detail: 0 });
-    await expect(sheet.locator(".message-sheet-preview")).toContainText("改用轻量方案");
+    await expect(sheet.locator(".message-sheet-preview")).toContainText("改用轻量方案，保留已有流程和用户选择。");
   } finally {
     finishTurn();
     await desktopContext.close().catch(() => {});
