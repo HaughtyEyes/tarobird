@@ -290,7 +290,7 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
   } finally { await a.close(); await b.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("only the visible Mac image title row receives pointer input; fullscreen and web preserve image gestures", async ({ page }) => {
+test("the floating image title moves the viewer on web and Mac, even in a fullscreen app", async ({ page }) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "window-chrome-image-"));
   const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
   try {
@@ -304,7 +304,8 @@ test("only the visible Mac image title row receives pointer input; fullscreen an
     const viewer = page.getByRole("dialog", { name: "图片预览", exact: true });
     const title = viewer.locator(".image-preview-title"), row = viewer.locator(".image-preview-actions");
     const hitsRow = () => title.evaluate(node => { const r = node.getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(".image-preview-actions"); });
-    await expect.poll(hitsRow).toBe(false);
+    await expect(viewer).toHaveAttribute("data-floating", "true");
+    await expect.poll(hitsRow).toBe(true);
     await page.evaluate(() => { document.documentElement.dataset.windowChrome = "mac-overlay"; });
     await expect.poll(hitsRow).toBe(true);
     await expect(row).toHaveCSS("pointer-events", "auto");
@@ -312,7 +313,7 @@ test("only the visible Mac image title row receives pointer input; fullscreen an
     await expect.poll(hitsRow).toBe(false);
     await page.keyboard.press("h"); await expect.poll(hitsRow).toBe(true);
     await page.evaluate(() => { document.documentElement.toggleAttribute("data-window-fullscreen", true); });
-    await expect.poll(hitsRow).toBe(false);
+    await expect.poll(hitsRow).toBe(true);
     await page.evaluate(() => { document.documentElement.removeAttribute("data-window-fullscreen"); });
     await expect.poll(hitsRow).toBe(true);
     // Controls still receive clicks instead of inheriting a drag surface.

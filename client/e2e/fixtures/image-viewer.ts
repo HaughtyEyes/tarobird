@@ -19,7 +19,8 @@ export async function imageViewerFixture(page: Page) {
       const bytes = Buffer.from(await page.evaluate(({width,height,color}) => {
         const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
         const ctx = canvas.getContext("2d")!; ctx.fillStyle = color; ctx.fillRect(0, 0, width, height);
-        ctx.fillStyle = "white"; ctx.font = "40px sans-serif"; ctx.fillText(`${width} × ${height}`, 30, 70);
+        ctx.fillStyle = "white"; ctx.font = "40px sans-serif"; ctx.fillText(`${width} × ${height}`, 90, 70);
+        for (const x of [0, width - 60]) for (const y of [0, height - 60]) ctx.fillRect(x, y, 60, 60);
         return canvas.toDataURL("image/png").split(",")[1]!;
       }, {width,height,color}), "base64");
       originals.push(bytes);

@@ -6,22 +6,28 @@ const middle = (a: ImagePoint, b: ImagePoint) => ({ x: (a.x + b.x) / 2, y: (a.y 
 type Drag = { start: ImagePoint; last: ImagePoint; scroll: ImagePoint; at: number; lastAt: number; moved: boolean; multi: boolean; type: string; onImage: boolean; velocity: ImagePoint };
 
 /** The scrollport owns pan bounds. Only zoom updates React, at most once per frame. */
-export function useImageView({ reader, canvas, imageKey, natural, change, toggleControls, dismiss }: {
+export function useImageView({ reader, canvas, imageKey, natural, windowed, change, toggleControls, dismiss }: {
   reader: RefObject<HTMLDivElement | null>; canvas: RefObject<HTMLDivElement | null>;
-  imageKey: string; natural?: ImageSize; change: (offset: number) => void; toggleControls: () => void; dismiss: () => void;
+  imageKey: string; natural?: ImageSize; windowed: boolean; change: (offset: number) => void; toggleControls: (type: string) => void; dismiss: () => void;
 }) {
   const [viewport, setViewport] = useState<ImageSize>({ width: 0, height: 0 });
   const [fitOverride, setFitOverride] = useState<ImageFit>();
-  const [zoom, setZoom] = useState(1), zoomRef = useRef(1), renderedZoom = useRef(1);
+  const [magnification, setZoom] = useState<number | "actual">(1), zoomRef = useRef(1), renderedZoom = useRef(1);
+  const actual = useRef(false);
   const long = !!natural && natural.height > natural.width * 2;
-  const fit = fitOverride ?? (long ? "width" : "contain");
-  const ratio = natural ? imageFitRatio(natural, viewport, fit) : 0;
+  const fit = fitOverride ?? (long && !windowed ? "width" : "contain");
+  const ratio = natural ? imageFitRatio(natural, viewport, fit, windowed) : 0;
+  const zoom = magnification === "actual" ? 1 / (ratio || 1) : magnification;
+  const minZoom = windowed && natural && ratio
+    ? Math.min(1, 1 / ratio, viewport.height / (natural.height * ratio)) : 1;
+  const maxZoom = windowed && ratio ? Math.max(6, 1 / ratio) : 6;
   const base = { width: (natural?.width ?? 0) * ratio, height: (natural?.height ?? 0) * ratio };
+  const panAfterPinch = useRef(false);
   const pending = useRef<ImagePoint | undefined>(undefined), frame = useRef<number | undefined>(undefined), momentum = useRef<number | undefined>(undefined), clickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pointers = useRef(new Map<number, ImagePoint>()), drag = useRef<Drag | undefined>(undefined), tap = useRef<{ at: number; point: ImagePoint; type: string; onImage: boolean } | undefined>(undefined);
   const pinch = useRef<{ distance: number; zoom: number; anchor: ImagePoint } | undefined>(undefined);
-  const live = useRef({ ratio, base, viewport, fit, long, change, toggleControls, dismiss });
-  live.current = { ratio, base, viewport, fit, long, change, toggleControls, dismiss };
+  const live = useRef({ ratio, minZoom, maxZoom, base, viewport, fit, long, change, toggleControls, dismiss });
+  live.current = { ratio, minZoom, maxZoom, base, viewport, fit, long, change, toggleControls, dismiss };
   const stopMomentum = () => { if (momentum.current !== undefined) cancelAnimationFrame(momentum.current); momentum.current = undefined; };
   const stopTap = () => { clearTimeout(clickTimer.current); clickTimer.current = undefined; tap.current = undefined; };
   const resetGesture = () => {
@@ -42,22 +48,33 @@ export function useImageView({ reader, canvas, imageKey, natural, change, toggle
     const node = reader.current, point = pending.current;
     if (node && point) { node.scrollLeft = point.x; node.scrollTop = point.y; pending.current = undefined; }
   };
-  const scaleTo = (value: number, point?: ImagePoint, anchor?: ImagePoint) => {
+  const scaleTo = (value: number | "actual", point?: ImagePoint, anchor?: ImagePoint) => {
     const valueNow = live.current; if (!valueNow.ratio) return;
     stopMomentum(); stopTap();
     const location = point ?? { x: valueNow.viewport.width / 2, y: valueNow.viewport.height / 2 };
-    const fixed = anchor ?? anchorAt(location), next = clampImageValue(value, 1, 6);
+    const fixed = anchor ?? anchorAt(location);
+    actual.current = value === "actual";
+    const next = value === "actual" ? 1 / valueNow.ratio : clampImageValue(value, valueNow.minZoom, valueNow.maxZoom);
     zoomRef.current = next;
     pending.current = imageScrollAt(fixed, location, scaled(), valueNow.viewport);
     if (frame.current === undefined) frame.current = requestAnimationFrame(() => {
       frame.current = undefined;
       if (renderedZoom.current === zoomRef.current) applyScroll();
-      setZoom(zoomRef.current);
+      setZoom(actual.current ? "actual" : zoomRef.current);
     });
   };
-  const toggleZoom = (point?: ImagePoint) => scaleTo(zoomRef.current > 1 ? 1 : 3, point);
+  const toggleZoom = (point?: ImagePoint) => {
+    panAfterPinch.current = false;
+    scaleTo(zoomRef.current > 1 ? 1 : 3, point);
+  };
+  const actualSize = (point?: ImagePoint) => {
+    if (!live.current.ratio) return;
+    panAfterPinch.current = false;
+    if (actual.current) fitWindow();
+    else scaleTo("actual", point);
+  };
   const reset = () => {
-    resetGesture(); zoomRef.current = 1; setZoom(1); pending.current = { x: 0, y: 0 };
+    resetGesture(); actual.current = false; panAfterPinch.current = false; zoomRef.current = 1; setZoom(1); pending.current = { x: 0, y: 0 };
     if (frame.current !== undefined) cancelAnimationFrame(frame.current); frame.current = undefined;
     applyScroll();
   };
@@ -67,11 +84,13 @@ export function useImageView({ reader, canvas, imageKey, natural, change, toggle
     const observer = new ResizeObserver(resize); observer.observe(node); resize();
     return () => { observer.disconnect(); resetGesture(); if (frame.current !== undefined) cancelAnimationFrame(frame.current); };
   }, []);
-  useLayoutEffect(() => { reset(); setFitOverride(undefined); }, [imageKey]);
+  const fitWindow = () => { reset(); setFitOverride(undefined); };
+  useLayoutEffect(fitWindow, [imageKey]);
   const geometry = useRef<{ key: string; fit: ImageFit; image: ImageSize; viewport: ImageSize; scroll: ImagePoint } | undefined>(undefined);
   useLayoutEffect(() => {
     const node = reader.current!, previous = geometry.current;
     if (base.width && base.height) {
+      if (actual.current) zoomRef.current = 1 / ratio;
       if (previous?.key === imageKey && previous.fit === fit && previous.image.width && previous.viewport.width) {
         const anchor = imageAnchor({ x: previous.viewport.width / 2, y: previous.viewport.height / 2 }, previous.scroll, previous.image, previous.viewport);
         pending.current = imageScrollAt(anchor, { x: viewport.width / 2, y: viewport.height / 2 }, scaled(), viewport);
@@ -94,6 +113,7 @@ export function useImageView({ reader, canvas, imageKey, natural, change, toggle
       if (pointers.current.size >= 2 || !live.current.ratio) return;
       const gesture = event as Gesture, rect = node.getBoundingClientRect();
       const point = local({ x: gesture.clientX ?? rect.left + node.clientWidth / 2, y: gesture.clientY ?? rect.top + node.clientHeight / 2 });
+      panAfterPinch.current = true;
       trackpad = { zoom: zoomRef.current, point, anchor: anchorAt(point) };
     };
     const gestureChange = (event: Event) => {
@@ -105,11 +125,14 @@ export function useImageView({ reader, canvas, imageKey, natural, change, toggle
       event.preventDefault(); stopTap(); stopMomentum();
       if (!live.current.ratio) return;
       const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1;
-      // Two-finger trackpad scroll and ordinary wheel movement pan the image.
-      // Chromium pinch arrives as Ctrl+wheel; WebKit has gesture events above.
-      if (!event.ctrlKey && !event.metaKey) {
+      // A vertical wheel zooms even after a toolbar operation. Preserve
+      // two-finger scrolling after a pinch and horizontal trackpad pans.
+      const plain = !event.ctrlKey && !event.metaKey;
+      if (!plain || event.deltaX) panAfterPinch.current = true;
+      if (plain && (!windowed || (panAfterPinch.current && zoomRef.current > 1) || event.deltaX)) {
         node.scrollLeft += event.deltaX * factor; node.scrollTop += event.deltaY * factor; return;
       }
+      if (plain) panAfterPinch.current = false;
       scaleTo(zoomRef.current * Math.exp(-clampImageValue(event.deltaY * factor, -600, 600) * .003), local({ x: event.clientX, y: event.clientY }));
     };
     node.addEventListener("wheel", wheel, { passive: false });
@@ -198,18 +221,24 @@ export function useImageView({ reader, canvas, imageKey, natural, change, toggle
     // overlay controls at any zoom, after allowing time for a double tap.
     if (gesture.type === "mouse" && !gesture.onImage) { stopTap(); live.current.dismiss(); return; }
     const previous = tap.current;
-    if (previous && previous.type === gesture.type && previous.onImage === gesture.onImage && now - previous.at < 320 && distance(previous.point, point) < 28) { stopTap(); if (gesture.onImage) toggleZoom(local(point)); }
-    else {
+    if (previous && previous.type === gesture.type && previous.onImage === gesture.onImage && now - previous.at < 320 && distance(previous.point, point) < 28) {
+      stopTap();
+      if (!gesture.onImage) return;
+      if (windowed && gesture.type === "mouse") actualSize(local(point));
+      else toggleZoom(local(point));
+    } else {
       tap.current = { at: now, point, type: gesture.type, onImage: gesture.onImage };
       clickTimer.current = setTimeout(() => {
         clickTimer.current = undefined; tap.current = undefined;
-        live.current.toggleControls();
+        live.current.toggleControls(gesture.type);
       }, 320);
     }
   };
   return {
     viewport, zoom, ratio, long, fit, width: base.width * zoom, height: base.height * zoom,
-    reset, toggleZoom, scaleTo, zoomBy: (factor: number) => scaleTo(zoomRef.current * factor),
+    minZoom, maxZoom, actualSize, reset: windowed ? fitWindow : reset, toggleZoom, scaleTo,
+    zoomBy: (factor: number) => { panAfterPinch.current = false; scaleTo(zoomRef.current * factor); },
+    fitWidth: () => { reset(); setFitOverride("width"); },
     toggleFit: () => { reset(); setFitOverride(fit === "width" ? "contain" : "width"); },
     stop: resetGesture,
     handlers: { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: resetGesture,

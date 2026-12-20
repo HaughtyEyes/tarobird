@@ -4930,6 +4930,8 @@
   "缩小图片": "Zoom out",
   "适应窗口": "Fit",
   "适应宽度": "Fit width",
+  "原始尺寸": "Actual size",
+  "拖动标题栏移动窗口，拖动边缘调整大小。双击图片切换原始尺寸与适应窗口，滚轮缩放，放大后拖动图片。按 Esc 关闭。": "Drag the title bar to move the window or its edges to resize. Double-click to switch between actual size and fit. Zoom with the wheel and drag to pan. Press Esc to close.",
   "缩放比例": "Zoom level",
   "全屏": "Full screen",
   "退出全屏": "Exit full screen",

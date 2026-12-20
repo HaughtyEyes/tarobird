@@ -3,8 +3,9 @@ export type ImageSize = { width: number; height: number };
 export type ImageFit = "contain" | "width";
 export const clampImageValue = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 
-export function imageFitRatio(image: ImageSize, viewport: ImageSize, fit: ImageFit): number {
+export function imageFitRatio(image: ImageSize, viewport: ImageSize, fit: ImageFit, windowed = false): number {
   if (!image.width || !image.height || !viewport.width || !viewport.height) return 0;
+  if (windowed) return Math.min(2, viewport.width / image.width, fit === "width" ? Infinity : viewport.height / image.height);
   return Math.min(1, viewport.width / image.width, fit === "width" ? 960 / image.width : viewport.height / image.height);
 }
 

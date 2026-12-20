@@ -106,36 +106,56 @@
   .image-grid .long-image-label { right:4px; bottom:6px; padding:3px 5px; max-width:calc(100% - 8px); font-size:10px; }
 }
 
-/* Only authenticated chat images use a floating desktop window. The same
-   reader, controls and gallery remain mounted when entering full screen. */
-:root dialog.image-preview-lightbox[data-image-window] { z-index: 28; }
+/* Reserve real space for the controls. The scrollport measures the remaining
+   row, so fit means the entire image even in a short or full-screen window. */
+:root dialog.image-preview-lightbox[data-image-window] {
+  z-index: 28;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+  -webkit-app-region: no-drag;
+}
 :root dialog.image-preview-lightbox[data-floating] {
   border-radius: 14px;
   box-shadow: 0 15px 52px #0004, 0 0 0 1px #8884;
-  container-type: inline-size;
 }
-:root dialog.image-preview-lightbox[data-floating] > .image-preview-toolbar {
-  padding-inline: 10px;
-  touch-action: none;
+:root dialog.image-preview-lightbox[data-image-window] > .image-preview-toolbar {
+  position: relative;
+  padding: 6px 10px 4px;
+  background: #18191c;
   user-select: none;
-  cursor: move;
   pointer-events: auto;
-  -webkit-app-region: no-drag;
 }
+[data-floating] > .image-preview-toolbar { touch-action: none; cursor: move; }
+[data-image-window] .image-preview-actions > button { min-height: 36px; padding-block: 6px; }
+[data-image-window] > .image-preview-scroll { position: relative; height: 100%; min-width: 0; }
+[data-floating] > .image-preview-scroll { margin-inline: 8px; width: auto; }
+[data-image-window] .image-preview-scroll[data-movable] { cursor: grab; }
+[data-image-window] .image-preview-scroll[data-movable]:active { cursor: grabbing; }
+[data-image-window] > .image-preview-controls { position: relative; inset: auto; padding: 4px 8px 6px; flex-wrap: wrap; gap: 8px; }
+[data-image-window] .image-preview-controls button { width: 36px; height: 36px; }
+[data-image-window] .image-preview-controls .image-window-scale {
+  width: 56px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  border-radius: 8px;
+}
+[data-image-window] > [data-resize] { position: absolute; z-index: 4; touch-action: none; }
+[data-image-window] > [data-resize="n"], [data-image-window] > [data-resize="s"] { left: 18px; right: 18px; height: 7px; cursor: ns-resize; }
+[data-image-window] > [data-resize="e"], [data-image-window] > [data-resize="w"] { top: 18px; bottom: 18px; width: 7px; cursor: ew-resize; }
+[data-image-window] > [data-resize="ne"], [data-image-window] > [data-resize="sw"] { width: 18px; height: 18px; cursor: nesw-resize; }
+[data-image-window] > [data-resize="nw"], [data-image-window] > [data-resize="se"] { width: 18px; height: 18px; cursor: nwse-resize; }
+[data-image-window] > [data-resize^="n"] { top: 0; }
+[data-image-window] > [data-resize^="s"] { bottom: 0; }
+[data-image-window] > [data-resize$="w"] { left: 0; }
+[data-image-window] > [data-resize$="e"] { right: 0; }
 .image-window-resize {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  z-index: 4;
-  width: 22px;
-  height: 22px;
-  cursor: nwse-resize;
-  touch-action: none;
-  background: linear-gradient(135deg, transparent 48%, #fff9 49% 53%, transparent 54% 62%, #fff9 63% 67%, transparent 68%);
+  background: linear-gradient(135deg, transparent 35%, #fff9 36% 40%, transparent 41% 52%, #fff9 53% 57%, transparent 58%);
 }
-@container (max-width: 580px) {
-  [data-floating] .image-preview-actions > button > span { display: none; }
-  [data-floating] .image-preview-actions { gap: 4px; }
-  [data-floating] .image-preview-actions > button { padding: 6px; }
-  [data-floating] .image-preview-controls { flex-wrap: wrap; }
+@container (max-width: 660px) {
+  [data-image-window] .image-preview-actions > button > span { display: none; }
+  [data-image-window] .image-preview-actions { gap: 4px; }
+  [data-image-window] .image-preview-actions > button { padding: 6px; }
 }
