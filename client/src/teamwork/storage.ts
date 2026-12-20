@@ -8,7 +8,9 @@ import {
   type TeamworkRun,
   type TeamworkWorkflow,
   type TeamworkWorkflowConfig,
+  TEAMWORK_COMMAND_DRAFT_CAPABILITY,
   TEAMWORK_TEXT_REPLY_CAPABILITY,
+  type TeamworkCommandDraft,
   type TeamworkTextReplyInput,
 } from "../../../src/client-protocol/teamwork.js";
 import type { ConnectedHost } from "../host-connections.js";
@@ -402,6 +404,36 @@ export async function updateTeamworkDraft(
   }
 }
 
+export function supportsTeamworkCommandDraft(target: TeamworkStorageTarget): boolean {
+  return !!target.remote && !!onlineConnection(target)?.state.hostCapabilities?.includes(TEAMWORK_COMMAND_DRAFT_CAPABILITY);
+}
+
+export async function updateTeamworkCommandDraft(
+  base: TeamworkWorkflow,
+  changes: Omit<TeamworkCommandDraft, "revision">,
+  target: TeamworkStorageTarget,
+): Promise<TeamworkWorkflow> {
+  requireScope(target);
+  const connection = writableHub(target);
+  if (!connection || !supportsTeamworkCommandDraft(target)) throw new HubHttpError(0, "teamwork_command_draft_unavailable");
+  const updated = teamworkWorkflowSchema.parse(
+    await writeWorkflow(connection, `/api/teamworks/${base.id}${textReplyQuery(connection)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ revision: base.revision, ...changes }),
+    }),
+  );
+  requireScope(target);
+  cacheWorkflowReceipt(updated, target);
+  return updated;
+}
+
+function cacheWorkflowReceipt(updated: TeamworkWorkflow, target: TeamworkStorageTarget): void {
+  const scope = requireScope(target);
+  const local = readLocalWorkflows(scope).filter(item => item.id !== updated.id);
+  writeLocalWorkflows(scope, [updated, ...local], true);
+  notifyTeamworksChanged();
+}
+
 export async function updateTeamworkWorkflow(
   id: string,
   revision: string,
@@ -417,10 +449,7 @@ export async function updateTeamworkWorkflow(
         body: JSON.stringify({ revision, config }),
       }),
     );
-    requireScope(target);
-    const local = readLocalWorkflows(scope).filter(item => item.id !== updated.id);
-    writeLocalWorkflows(scope, [updated, ...local], true);
-    notifyTeamworksChanged();
+    cacheWorkflowReceipt(updated, target);
     return updated;
   }
   const all = readLocalWorkflows(scope);

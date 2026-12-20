@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import {
   settleStoppedTeamworkRun,
   teamworkClaimRetrySchema,
+  teamworkCommandDraftSchema,
   teamworkContinuation,
   teamworkCreateSchema,
   teamworkDeleteSchema,
@@ -19,6 +20,7 @@ import {
   type TeamworkNode,
   type TeamworkRun,
   type TeamworkWorkflow,
+  type TeamworkWorkflowConfig,
 } from "../client-protocol/teamwork.js";
 import { HubError, newId, type HubStore, type TransactionGuard } from "./store.js";
 
@@ -191,18 +193,37 @@ export class HubTeamworkWorkflows {
         if (runs.length) await this.db.run("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
           [editedRoutesKey(id), JSON.stringify(runs.map(run => run.id))]);
       }
-      const next: WorkflowRow = {
-        ...row,
-        revision: newId("rev"),
-        config_json: JSON.stringify(input.config),
-        updated_at: Date.now(),
-      };
-      await this.db.run(
-        "UPDATE teamwork_workflows SET revision=?,config_json=?,updated_at=? WHERE id=? AND owner_id=?",
-        [next.revision, next.config_json, next.updated_at, id, userId],
-      );
-      return this.toWorkflow(next);
+      return this.writeConfig(row, input.config);
     });
+  }
+
+  updateCommandDraft(userId: string, id: string, raw: unknown, validate?: TransactionGuard): Promise<TeamworkWorkflow> {
+    const input = teamworkCommandDraftSchema.parse(raw);
+    return this.db.transaction(async () => {
+      await validate?.();
+      await this.store.requireOwner(userId);
+      const row = await this.findRow(userId, id);
+      if (row.revision !== input.revision) throw new HubError("teamwork_conflict", 409);
+      await this.requireNoActiveRun(userId, id);
+      const config = teamworkDraftConfigSchema.parse(JSON.parse(row.config_json));
+      if (input.draftGoal !== undefined) config.draftGoal = input.draftGoal ?? undefined;
+      if (input.questionPolicy !== undefined) config.questionPolicy = input.questionPolicy;
+      return this.writeConfig(row, config);
+    });
+  }
+
+  private async writeConfig(row: WorkflowRow, config: TeamworkWorkflowConfig): Promise<TeamworkWorkflow> {
+    const next: WorkflowRow = {
+      ...row,
+      revision: newId("rev"),
+      config_json: JSON.stringify(config),
+      updated_at: Date.now(),
+    };
+    await this.db.run(
+      "UPDATE teamwork_workflows SET revision=?,config_json=?,updated_at=? WHERE id=? AND owner_id=?",
+      [next.revision, next.config_json, next.updated_at, row.id, row.owner_id],
+    );
+    return this.toWorkflow(next);
   }
 
   bindNodeConversation(

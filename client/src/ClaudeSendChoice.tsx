@@ -52,13 +52,15 @@ export function ClaudeSendChoice({ next, lockedToNext, disabled, change, compact
   };
   const currentExplanation = lockedToNext ? explicitSteering ? t('这条消息将在当前任务结束后处理') : t('附件和引用将在当前任务结束后处理') : explicitSteering ? t('补充到当前任务，不改变待执行顺序') : t('由 CLI 适时读入，不主动打断当前任务');
   const nextExplanation = t('等待当前任务结束后再处理');
+  const currentLabel = compact ? t('补充') : t('补充当前');
+  const nextLabel = compact ? t('排队') : t('排到下一轮');
   return <div className="claude-send-choice">
     <fieldset disabled={disabled} role="radiogroup" aria-label={t('发送方式')}>
       <button type="button" role="radio" data-mode="current" aria-checked={!next} tabIndex={next ? -1 : 0} disabled={lockedToNext} onPointerDown={keepComposer} onPointerMove={moveTouch} onPointerCancel={() => { touch.current = undefined; }} onPointerUp={event => finishTouch(event, false)} onKeyDown={arrow} onClick={event => click(event, false)} title={currentExplanation}>
-        <Check size={13}/>{compact ? t('补充') : t('补充当前')}
+        <Check size={13}/><span className="send-choice-label" data-label={currentLabel}><span>{currentLabel}</span></span>
       </button>
       <button type="button" role="radio" data-mode="next" aria-checked={next} tabIndex={next ? 0 : -1} onPointerDown={keepComposer} onPointerMove={moveTouch} onPointerCancel={() => { touch.current = undefined; }} onPointerUp={event => finishTouch(event, true)} onKeyDown={arrow} onClick={event => click(event, true)} title={nextExplanation}>
-        <Check size={13}/>{compact ? t('排队') : t('排到下一轮')}
+        <Check size={13}/><span className="send-choice-label" data-label={nextLabel}><span>{nextLabel}</span></span>
       </button>
     </fieldset>
     <button ref={helpTrigger} type="button" className="send-choice-help" aria-label={t('说明发送方式')} onClick={() => setHelp(true)}><CircleHelp size={16}/></button>

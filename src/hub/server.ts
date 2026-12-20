@@ -68,7 +68,7 @@ import { STEER_CALL_TIMEOUT_MS, STEER_RECONCILE_TIMEOUT_MS, STEER_STATUS_TIMEOUT
 import { BOT_MESSAGE_STEER_CAPABILITY, botMessageSteeringCommandSchema } from "../client-protocol/bot-message-delivery.js";
 import { HubAgentBuses } from "./agent-bus.js";
 import { HubTeamworkWorkflows, teamworkDetailForReader, teamworkWorkflowForReader, teamworkWorkflowSummary } from "./teamwork.js";
-import { TEAMWORK_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY } from "../client-protocol/teamwork.js";
+import { TEAMWORK_CAPABILITY, TEAMWORK_COMMAND_DRAFT_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY } from "../client-protocol/teamwork.js";
 import { TEAMWORK_BACKGROUND_CAPABILITY } from "../client-protocol/teamwork-turn.js";
 import { HubTeamworkRunner } from "./teamwork-runner.js";
 import { HubGroupDiscussions } from "./group-discussions.js";
@@ -1609,7 +1609,7 @@ export class HubServer {
           if (client.capabilities.includes("management.v1")) {
             const user = await this.store.user(session.userId);
             const bots = listedBots(await this.store.bots(session.userId, client.capabilities.includes("bots.delete.v1")), client.capabilities);
-            await this.sendClient(client, { v: 1, type: "ready", sessionToken: session.token, expiresAt: session.expiresAt, serverTime: Date.now(), serverCapabilities: [...SERVER_CAPABILITIES, TEAMWORK_CAPABILITY, TEAMWORK_BACKGROUND_CAPABILITY, TEAMWORK_STOP_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY, TEAMWORK_CONTINUE_CAPABILITY, TEAMWORK_LARGE_HANDOFF_CAPABILITY, TEAMWORK_RECONCILE_CAPABILITY],
+            await this.sendClient(client, { v: 1, type: "ready", sessionToken: session.token, expiresAt: session.expiresAt, serverTime: Date.now(), serverCapabilities: [...SERVER_CAPABILITIES, TEAMWORK_CAPABILITY, TEAMWORK_COMMAND_DRAFT_CAPABILITY, TEAMWORK_BACKGROUND_CAPABILITY, TEAMWORK_STOP_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY, TEAMWORK_CONTINUE_CAPABILITY, TEAMWORK_LARGE_HANDOFF_CAPABILITY, TEAMWORK_RECONCILE_CAPABILITY],
               uploadLimits: { maxFileBytes: this.attachments.maxFileBytes, chunkBytes: CHUNK_BYTES }, user, bots, conversations: [], avatars: [] });
             client.readySent = true; client.syncing = false;
             client.pendingPublications.length = 0; client.pendingSync.clear();
@@ -1637,7 +1637,7 @@ export class HubServer {
           client.isOwner = user?.role === "owner";
           const relayCertAlerts = client.isOwner ? this.relayCertMonitor.activeAlerts() : undefined;
           // Authenticated display hint only. Avoid polling the resources API for each paired host.
-          await this.sendClient(client, { v: 1, type: "ready", hostPlatform: process.platform, sessionToken: session.token, expiresAt: session.expiresAt, serverTime: Date.now(), serverCapabilities: [...SERVER_CAPABILITIES, TEAMWORK_CAPABILITY, TEAMWORK_BACKGROUND_CAPABILITY, TEAMWORK_STOP_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY, TEAMWORK_CONTINUE_CAPABILITY, TEAMWORK_LARGE_HANDOFF_CAPABILITY, TEAMWORK_RECONCILE_CAPABILITY], uploadLimits: { maxFileBytes: this.attachments.maxFileBytes, chunkBytes: CHUNK_BYTES }, user, bots, conversations, ...(conversationFolders ? { conversationFolders } : {}), ...(conversationPins ? { conversationPins } : {}), ...(crossHostFolderOrder ? { crossHostFolderOrder } : {}), ...(relayCertAlerts ? { relayCertAlerts } : {}), avatars });
+          await this.sendClient(client, { v: 1, type: "ready", hostPlatform: process.platform, sessionToken: session.token, expiresAt: session.expiresAt, serverTime: Date.now(), serverCapabilities: [...SERVER_CAPABILITIES, TEAMWORK_CAPABILITY, TEAMWORK_COMMAND_DRAFT_CAPABILITY, TEAMWORK_BACKGROUND_CAPABILITY, TEAMWORK_STOP_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY, TEAMWORK_CONTINUE_CAPABILITY, TEAMWORK_LARGE_HANDOFF_CAPABILITY, TEAMWORK_RECONCILE_CAPABILITY], uploadLimits: { maxFileBytes: this.attachments.maxFileBytes, chunkBytes: CHUNK_BYTES }, user, bots, conversations, ...(conversationFolders ? { conversationFolders } : {}), ...(conversationPins ? { conversationPins } : {}), ...(crossHostFolderOrder ? { crossHostFolderOrder } : {}), ...(relayCertAlerts ? { relayCertAlerts } : {}), avatars });
           while (client.pendingPublications.length) await this.sendClient(client, client.pendingPublications.shift());
           client.readySent = true;
           if (client.capabilities.includes(CONVERSATION_SYNC_CAPABILITY)) {
@@ -5344,7 +5344,7 @@ export class HubServer {
         await reply(200, workflow); return;
       }
       const teamwork = route.match(/^\/api\/teamworks\/([A-Za-z0-9_-]+)(\/runs(?:\/(start)|\/([A-Za-z0-9_-]+)\/(stop|retry|reply))?)?$/);
-      if (teamwork && (teamwork[2] ? req.method === "POST" : ["GET", "PUT", "DELETE"].includes(req.method ?? ""))) {
+      if (teamwork && (teamwork[2] ? req.method === "POST" : ["GET", "PUT", "PATCH", "DELETE"].includes(req.method ?? ""))) {
         await requireOwner();
         const workflowId = teamwork[1]!;
         if (teamwork[3] === "start") {
@@ -5378,8 +5378,11 @@ export class HubServer {
           await reply(200, teamworkDetailForReader(detail, url.searchParams.get("textReply") === "1"));
           return;
         }
-        if (req.method === "PUT") {
-          const workflow = await this.teamworks.update(userId, workflowId, await this.jsonBody(req), validateInQueue);
+        if (req.method === "PUT" || req.method === "PATCH") {
+          const input = await this.jsonBody(req);
+          const workflow = req.method === "PATCH"
+            ? await this.teamworks.updateCommandDraft(userId, workflowId, input, validateInQueue)
+            : await this.teamworks.update(userId, workflowId, input, validateInQueue);
           await this.store.audit("teamwork.saved", session.deviceId, { workflowId });
           await reply(200, teamworkWorkflowForReader(workflow, url.searchParams.get("textReply") === "1")); return;
         }

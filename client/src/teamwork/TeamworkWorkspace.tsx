@@ -154,10 +154,13 @@ import {
   onlineTeamworkConnection,
   readAuthoritativeTeamworkDetail,
   subscribeTeamworksChanged,
+  supportsTeamworkCommandDraft,
+  updateTeamworkCommandDraft,
   type TeamworkStorageTarget,
   TeamworkLocalStorageError,
   mergeTeamworkBindings,
   updateTeamworkDraft,
+  updateTeamworkWorkflow,
   workflowConfig,
 } from "./storage.js";
 import { TeamworkAssistantPanel, type TeamworkAssistantMessage } from "./TeamworkAssistantPanel.js";
@@ -247,6 +250,7 @@ function getMobileSheetSnapshot(): boolean {
 
 function workflowError(error: unknown, fallback: string): string {
   if (error instanceof TeamworkLocalStorageError) return t("无法写入 Team work 本地存储。请检查此设备的存储空间后重试。");
+  if (error instanceof HubHttpError && error.code === "teamwork_active_run") return t("这个工作流已有任务在运行。");
   if (error instanceof HubHttpError && error.code === "teamwork_conflict") return t("工作流已更新，请重新打开后重试。");
   if (error instanceof Error && error.message === "teamwork_participant_offline") return t("执行主机未连接，请在主机恢复后重试。");
   return error instanceof Error ? error.message : fallback;
@@ -550,7 +554,9 @@ export function TeamworkWorkspace({
   const [cleanGoal, setCleanGoal] = useState("");
   const goalRef = useRef("");
   const composingGoal = useRef(false);
-  const dirty = graphDirty || goal !== cleanGoal;
+  const [phoneDraftPolicy, setPhoneDraftPolicy] = useState<TeamworkQuestionPolicy>();
+  const phonePolicyDirty = phoneDraftPolicy !== undefined && phoneDraftPolicy !== currentWorkflow?.questionPolicy;
+  const dirty = graphDirty || goal !== cleanGoal || phonePolicyDirty;
   dirtyRef.current = dirty;
   const [blockedByCycle, setBlockedByCycle] = useState(false);
   const cycles = useMemo(() => teamworkUnboundedCycles(config), [config.nodes, config.edges]);
@@ -719,6 +725,8 @@ export function TeamworkWorkspace({
       void reading.then(detail => {
         if (!alive || !detail || teamworkRuntime.isRunning(target, workflowId)) return;
         const base = currentWorkflowRef.current;
+        // An in-flight read can return the snapshot from before our save.
+        if (phoneView && (savingRef.current || base?.revision !== workflow.revision)) return;
         const remote = detail.workflow;
         if (phoneView && base && remote.revision !== base.revision &&
           !mergeTeamworkBindings(base, configRef.current, remote)) {
@@ -807,6 +815,7 @@ export function TeamworkWorkspace({
     setLoadedDetailId(undefined);
     setPhoneLoadFailed(false);
     setPhoneStale(false);
+    setPhoneDraftPolicy(undefined);
     // A missing or revoked selection must never open a different workflow.
     const selected = phoneView && selectId
       ? await readAuthoritativeTeamworkDetail(selectId, target).catch(() => undefined)
@@ -1306,16 +1315,18 @@ export function TeamworkWorkspace({
 
   const phoneReady = !phoneLoadFailed && !phoneStale && !!currentWorkflow && currentWorkflow.id === initialWorkflowId &&
     loadedDetailId === currentWorkflow.id && !!onlineTeamworkConnection(target) && !!target.remote;
+  const phoneCanEditPolicy = phoneReady && !runSyncPending && supportsTeamworkCommandDraft(target);
   const handleSave = useCallback(async (
     { saveGoal = true, proposal }: { saveGoal?: boolean; proposal?: TeamworkWorkflowConfig } = {},
   ): Promise<TeamworkWorkflow | undefined> => {
     if (savingRef.current) return undefined;
-    if (phoneView && (!phoneReady || proposal || !saveGoal || running)) return undefined;
+    if (phoneView && (!phoneReady || !currentWorkflow || proposal || !saveGoal ||
+        runningRef.current || startingRunRef.current || runSyncPending || (phonePolicyDirty && !phoneCanEditPolicy))) return undefined;
     const snapshot = configRef.current;
-    // On phones only draftGoal can change. Never serialize projected positions or pending UI edits.
-    const candidate = phoneView && currentWorkflow ? workflowConfig(currentWorkflow) : proposal ?? snapshot;
     const savedGoal = goalRef.current;
+    const savedPolicy = phonePolicyDirty ? phoneDraftPolicy : undefined;
     const epoch = workflowEpochRef.current;
+    const candidate = phoneView && currentWorkflow ? workflowConfig(currentWorkflow) : proposal ?? snapshot;
     if (!candidate.name.trim()) {
       setErrorBanner(t("请输入工作流名称"));
       return undefined;
@@ -1333,11 +1344,30 @@ export function TeamworkWorkspace({
     setErrorBanner("");
     setStatusBanner("");
     try {
-      const saved = currentWorkflow
-        ? await updateTeamworkDraft(currentWorkflow, parsed.data, target)
-        : await createTeamworkWorkflow(parsed.data, target, assistantScope);
+      let saved: TeamworkWorkflow;
+      if (phoneView && currentWorkflow && phoneCanEditPolicy) {
+        saved = await updateTeamworkCommandDraft(currentWorkflow, {
+          ...(savedGoal !== cleanGoal ? { draftGoal: savedGoal || null } : {}),
+          ...(savedPolicy !== undefined ? { questionPolicy: savedPolicy } : {}),
+        }, target);
+      } else if (currentWorkflow) {
+        if (phoneView) {
+          // Older Hosts can still save a goal through the original revisioned PUT.
+          const detail = await readAuthoritativeTeamworkDetail(currentWorkflow.id, target);
+          if (workflowEpochRef.current !== epoch) return undefined;
+          if (!detail || detail.workflow.revision !== currentWorkflow.revision) throw new HubHttpError(409, "teamwork_conflict");
+          if (detail.runs.some(runIsActive) || runIsActive(detail.workflow.latestRun)) throw new HubHttpError(409, "teamwork_active_run");
+          saved = await updateTeamworkWorkflow(currentWorkflow.id, currentWorkflow.revision, parsed.data, target);
+        } else {
+          saved = await updateTeamworkDraft(currentWorkflow, parsed.data, target);
+        }
+      } else {
+        saved = await createTeamworkWorkflow(parsed.data, target, assistantScope);
+      }
       if (workflowEpochRef.current !== epoch) return undefined;
+      currentWorkflowRef.current = saved;
       setCurrentWorkflow(saved);
+      if (phoneView) setPhoneDraftPolicy(undefined);
       setLoadedDetailId(saved.id);
       setWorkflows(items => [saved, ...items.filter(item => item.id !== saved.id)]);
       const savedConfig = workflowConfig(saved);
@@ -1376,7 +1406,7 @@ export function TeamworkWorkspace({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [assistantScope, currentWorkflow, target, updateConfig, phoneView, phoneReady, running]);
+  }, [assistantScope, cleanGoal, currentWorkflow, target, updateConfig, phoneView, phoneReady, phoneCanEditPolicy, phonePolicyDirty, phoneDraftPolicy, runSyncPending]);
 
   const resetToBlankWorkflow = useCallback(() => {
     resetAssistant();
@@ -1751,7 +1781,7 @@ export function TeamworkWorkspace({
     (running ? workflowIsExecuting : !planParticipantLaunch(currentWorkflow, target, hosts));
   const [phoneStarting, setPhoneStarting] = useState(false);
   const handleStartRun = async () => {
-    if (phoneView && (!phoneReady || graphDirty || running || runSyncPending)) return;
+    if (phoneView && (!phoneReady || graphDirty || phonePolicyDirty || running || runSyncPending)) return;
     if (startingRunRef.current || savingRef.current) return;
     const snapshot = configRef.current;
     const enteredGoal = goalRef.current;
@@ -2810,6 +2840,26 @@ export function TeamworkWorkspace({
   );
 
   const shellRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    if (!phoneView || !shell) return;
+    const pane = shell.querySelector<HTMLElement>(waitingPanelOpen ? ".teamwork-focus-body" : ".teamwork-command-bar");
+    if (!pane) return;
+    const reveal = () => {
+      const field = document.activeElement;
+      if (!(field instanceof HTMLTextAreaElement) || !pane.contains(field) ||
+          document.documentElement.dataset.keyboardOpen !== "true") return;
+      const frame = pane.getBoundingClientRect();
+      const editor = field.getBoundingClientRect();
+      // Scroll the form only. The textarea keeps its own caret scroll position.
+      if (editor.top < frame.top || editor.height > frame.height) pane.scrollTop += editor.top - frame.top;
+      else if (editor.bottom > frame.bottom) pane.scrollTop += editor.bottom - frame.bottom;
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(pane);
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, [phoneView, waitingPanelOpen]);
   useBackAction(shellRef, () => {
     if (!phoneView) return false;
     if (pendingLeaveAction) setPendingLeaveAction(undefined);
@@ -2817,6 +2867,33 @@ export function TeamworkWorkspace({
     else if (waitingPanelOpen) collapseWaitingPanel();
     else guardUnsaved(close);
   }, 110);
+  const shownQuestionPolicy = phoneView && !running ? phoneDraftPolicy ?? config.questionPolicy : config.questionPolicy;
+  const questionPolicyControl = (
+    <label className={phoneView ? "teamwork-phone-policy-label" : undefined}
+      style={phoneView ? undefined : { display: "inline-flex", alignItems: "center", gap: 5 }}>
+      <span>{t("提问处理方式")}</span>
+      <select
+        className="teamwork-select"
+        aria-describedby={questionPolicyHintId}
+        value={shownQuestionPolicy}
+        disabled={running || (phoneView && (!phoneCanEditPolicy || saving || phoneStarting))}
+        onChange={e => {
+          const policy = e.target.value as TeamworkQuestionPolicy;
+          if (phoneView) {
+            setPhoneDraftPolicy(policy === currentWorkflow?.questionPolicy ? undefined : policy);
+            setStatusBanner("");
+          } else {
+            updateConfig(prev => ({ ...prev, questionPolicy: policy }));
+          }
+        }}
+      >
+        <option value="auto_resolve">{t("Bot 自动替我决定（留痕）")}</option>
+        <option value="upstream_resolve">{t("参考上游自动决定（留痕）")}</option>
+        <option value="pause_branch">{t("Bot 提问时暂停，等我在 Team work 里回答")}</option>
+      </select>
+    </label>
+  );
+
   return (
     <div ref={shellRef} className={phoneView ? "teamwork-shell teamwork-phone" : "teamwork-shell"} role="region" aria-label="Team work">
       {/* Top Bar */}
@@ -4415,7 +4492,8 @@ export function TeamworkWorkspace({
             <div className="teamwork-command-row">
               {(!phoneView || !running) && <>
               <MessageSquare size={16} style={{ color: "var(--muted)", flexShrink: 0 }} />
-              <div className="teamwork-goal-editor" data-goal={goal} style={{ maxHeight: Math.max(36, Math.min(220, stageSize.height * 0.36)) }}>
+              <div className="teamwork-goal-editor" data-goal={goal} style={{ maxHeight: phoneView ? "clamp(44px, calc(var(--app-height, 100dvh) * .24), 180px)" :
+                Math.max(36, Math.min(220, stageSize.height * 0.36)) }}>
                 <textarea
                   ref={goalInputRef}
                   className="teamwork-goal-input"
@@ -4465,6 +4543,11 @@ export function TeamworkWorkspace({
                   {pastGoalsOpen ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
                 </button>
               )}
+              {phoneView && !running && dirty && (
+                <button type="button" className="teamwork-btn"
+                  disabled={saving || !phoneReady || phoneStarting || runSyncPending || (phonePolicyDirty && !phoneCanEditPolicy)}
+                  onClick={() => void handleSave()}>{t("保存草稿")}</button>
+              )}
               {running ? (
                 <button type="button" className="teamwork-btn is-danger" disabled={phoneView && (!phoneReady || !activeRun || !runningRun ||
                     activeRun.id !== runningRun.id || activeRun.cancellationAttempt !== runningRun.cancellationAttempt)}
@@ -4476,7 +4559,7 @@ export function TeamworkWorkspace({
                 <button
                   type="button"
                   className="teamwork-btn is-primary"
-                  disabled={config.nodes.length === 0 || (phoneView && (!phoneReady || phoneStarting || runSyncPending || !!cycle || saving))}
+                  disabled={config.nodes.length === 0 || (phoneView && (!phoneReady || phonePolicyDirty || phoneStarting || runSyncPending || !!cycle || saving))}
                   onClick={() => { void handleStartRun(); }}
                 >
                   {config.triggerMode === "watch" ? <Radio size={14} /> : <Play size={14} />}
@@ -4498,8 +4581,7 @@ export function TeamworkWorkspace({
               </div>
             )}
 
-            {!phoneView && <>
-            <div className="teamwork-command-meta">
+            {!phoneView && <div className="teamwork-command-meta">
               <div className="teamwork-command-controls">
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                   <span>{t("运行模式")}</span>
@@ -4514,33 +4596,24 @@ export function TeamworkWorkspace({
                   </select>
                 </label>
 
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                  <span>{t("提问处理方式")}</span>
-                  <select
-                    className="teamwork-select"
-                    aria-describedby={questionPolicyHintId}
-                    value={config.questionPolicy}
-                    disabled={running}
-                    onChange={e => updateConfig(prev => ({ ...prev, questionPolicy: e.target.value as TeamworkQuestionPolicy }))}
-                  >
-                    <option value="auto_resolve">{t("Bot 自动替我决定（留痕）")}</option>
-                    <option value="upstream_resolve">{t("参考上游自动决定（留痕）")}</option>
-                    <option value="pause_branch">{t("Bot 提问时暂停，等我在 Team work 里回答")}</option>
-                  </select>
-                </label>
+                {questionPolicyControl}
               </div>
               <span>
                 {t("{0} 个节点 · {1} 条连线", config.nodes.length, config.edges.length)}
               </span>
-            </div>
+            </div>}
+            {phoneView && currentWorkflow && questionPolicyControl}
+            {(!phoneView || currentWorkflow) &&
             <div id={questionPolicyHintId} className="teamwork-policy-hint">
-              {config.questionPolicy === "pause_branch"
+              {phoneView && phoneReady && !supportsTeamworkCommandDraft(target) && <p>{t("请更新主机后在手机上修改提问处理方式。")}</p>}
+              {phoneView && phonePolicyDirty && !running && <p>{t("保存草稿后，下次运行将使用新的提问处理方式。")}</p>}
+              {shownQuestionPolicy === "pause_branch"
                 ? t("Bot 需要你选择或确认时会弹出提问卡片并暂停当前分支，等你回答后再交给下游。")
-                : config.questionPolicy === "upstream_resolve"
+                : shownQuestionPolicy === "upstream_resolve"
                   ? t("优先参考上游节点结论自动代答并留痕，自动代答不代表你本人确认；Bot 标记为需要你本人确认的卡片会暂停等你回答。")
                   : t("常规选择由 Bot 按推荐自动决定并记录假设，自动代答不代表你本人确认；Bot 标记为需要你本人确认的卡片会暂停等你回答。")}
             </div>
-            </>}
+            }
           </div>
         </div>
 
@@ -4745,7 +4818,7 @@ export function TeamworkWorkspace({
           closeLabel={t("关闭")}
           showHost={false}
         >
-          <p>{phoneView ? t("是否保存修改后的总体目标？") : t("是否保存当前 Team work 画布的修改？后台正在运行的任务不会因为离开界面而中断。")}</p>
+          <p>{phoneView ? (phonePolicyDirty ? t("是否保存修改后的工作流草稿？") : t("是否保存修改后的总体目标？")) : t("是否保存当前 Team work 画布的修改？后台正在运行的任务不会因为离开界面而中断。")}</p>
           {errorBanner && <p className="error-text" role="alert">{errorBanner}</p>}
           <footer>
             <button type="button" disabled={saving} onClick={() => setPendingLeaveAction(undefined)}>{t("继续编辑")}</button>
@@ -4764,7 +4837,7 @@ export function TeamworkWorkspace({
             </button>
             <button
               type="button"
-              disabled={saving || (phoneView && (!phoneReady || running || phoneStarting))}
+              disabled={saving || (phoneView && (!phoneReady || running || phoneStarting || runSyncPending || (phonePolicyDirty && !phoneCanEditPolicy)))}
               className="primary"
               onClick={() => {
                 const run = pendingLeaveAction.run;

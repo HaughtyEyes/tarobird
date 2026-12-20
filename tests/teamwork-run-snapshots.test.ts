@@ -396,6 +396,59 @@ it("atomically reserves a failed node retry for one device and excludes ordinary
   });
 });
 
+it("patches only the idle owner command draft, with a revision fence shared by run admission", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "tarobird-tw-command-draft-"));
+  let hub: HubServer | undefined;
+  try {
+    hub = await HubServer.start({ stateDir: dir });
+    const device = testDevice("command_draft_device");
+    await bootstrapTrusted(hub.auth, deviceFields(device));
+    const { token } = await loginFor(hub.auth, device);
+    const workflow = await hub.teamworks.create("owner", { config: {
+      name: "Mobile command draft", description: "Unrelated desktop content", draftGoal: "Saved target",
+      layoutPreset: "horizontal",
+      nodes: [{ id: "worker", kind: "bot", hostId: "host", hostPublicKey: "key", hostName: "Host",
+        botId: "bot", botName: "Bot", x: 40, y: 80 }],
+      edges: [],
+    } });
+    const url = `${hub.url}/api/teamworks/${workflow.id}`;
+    const patch = (body: unknown, authorized = true) => fetch(url, {
+      method: "PATCH", headers: authorized ? { Authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify(body),
+    });
+    const change = { revision: workflow.revision, questionPolicy: "pause_branch" };
+    expect((await patch(change, false)).status).toBe(401);
+    await hub.store.db.run("UPDATE users SET role='member' WHERE id='owner'");
+    expect((await patch(change)).status).toBe(403);
+    await hub.store.db.run("UPDATE users SET role='owner' WHERE id='owner'");
+    expect((await patch({ ...change, layoutPreset: "vertical" })).status).toBe(400);
+
+    const responses = await Promise.all([patch(change), patch({ revision: workflow.revision, draftGoal: null })]);
+    expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
+    const detail = await hub.teamworks.detail("owner", workflow.id);
+    const policyWon = responses[0]!.ok;
+    expect(detail.workflow).toEqual({
+      ...workflow, revision: expect.any(String), updatedAt: expect.any(Number),
+      questionPolicy: policyWon ? "pause_branch" : "auto_resolve", draftGoal: policyWon ? "Saved target" : undefined,
+    });
+    if (!policyWon) {
+      expect((await patch({ ...change, revision: detail.workflow.revision })).status).toBe(200);
+    }
+    const saved = (await hub.teamworks.detail("owner", workflow.id)).workflow;
+    await expect(hub.teamworks.admitRun("owner", workflow.id, { revision: workflow.revision })).rejects.toThrow("teamwork_conflict");
+    await expect(hub.teamworks.admitRun("owner", workflow.id, { revision: saved.revision })).resolves.toMatchObject({
+      run: { status: "running", questionPolicy: "pause_branch" },
+    });
+    const busy = await patch({ revision: saved.revision, questionPolicy: "upstream_resolve" });
+    expect(busy.status).toBe(409);
+    await expect(busy.json()).resolves.toEqual({ error: "teamwork_active_run" });
+    expect((await hub.teamworks.detail("owner", workflow.id)).workflow.questionPolicy).toBe("pause_branch");
+  } finally {
+    await hub?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it("returns one retry receipt and one conflict to two authenticated owner devices", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "tarobird-tw-retry-http-"));
   let hub: HubServer | undefined;
