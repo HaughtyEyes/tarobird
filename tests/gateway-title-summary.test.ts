@@ -13,6 +13,17 @@ import { gatewayConversationTitleSummary } from "../src/gateway/conversation-tit
 import { SessionStore } from "../src/state/session-store.js";
 import { UsageStore } from "../src/state/usage-store.js";
 
+// The isolated Gateway only needs a stable owner for its own lock files.
+// On Windows, avoid reading the physical machine ID via PowerShell. Keep
+// the subprocess guard active and delegate other PID checks to the real reader.
+vi.mock("../src/state/process-epoch.js", async importOriginal => {
+  const epoch = await importOriginal<typeof import("../src/state/process-epoch.js")>();
+  if (process.platform !== "win32") return epoch;
+  return { ...epoch, readProcessEpoch: async (pid: number) => pid === process.pid
+    ? { machineId: "win32:00000000-0000-0000-0000-000000000001", processBirth: "win32:1" }
+    : epoch.readProcessEpoch(pid) };
+});
+
 const input = {
   conversationId: "conversation_a",
   userId: "owner",
