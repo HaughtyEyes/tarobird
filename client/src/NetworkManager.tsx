@@ -771,7 +771,7 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
       {canViewBots ? <button type="button" className="network-text-button" disabled={pageBusy}
         onClick={() => page.leave(() => openBots(completedHost.host.registrationId, "view"))}>{t("查看「{0}」的 Bot", hostName(completedHost))}</button>
         : canManage(completedHost) && <button type="button" className="network-text-button" disabled={pageBusy}
-          onClick={() => page.leave(() => openBots(completedHost.host.registrationId, "create"))}>{t("新建 Bot")}</button>}
+          onClick={() => page.leave(() => openBots(completedHost.host.registrationId, "create"))}>{t("在「{0}」新建 Bot", hostName(completedHost))}</button>}
     </div> : receiptText && <p role="status" className="settings-feedback">{receiptText}</p>}
     {routesSuccess && network?.id === routesSuccess.id && network.authorityKey === routesSuccess.authorityKey && <p role="status" className="settings-feedback">{routesSuccess.text}</p>}
     {initialTarget && !initialTargetView && <p role="status" className="network-note">{connectionOf(initialTarget)?.state.status !== "online" ? t("请等待目标主机恢复连接，再继续加入。") : connectionOf(initialTarget)?.state.networkAvailable === false ? t("请确认目标主机已升级到支持组网的版本，且当前设备拥有管理权限。") : t("正在读取目标主机的网络信息…")}</p>}

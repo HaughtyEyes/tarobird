@@ -519,12 +519,12 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
     <BrandMark/>{joiningDesktop && <ol className="pairing-journey" aria-label={t("加入步骤")}>
       <li aria-current={!pending ? "step" : undefined}>{t("获取连接信息")}</li>
       <li aria-current={pending && status.status !== "online" ? "step" : undefined}>{t("核对配对码")}</li>
-      <li aria-current={pending && status.status === "online" ? "step" : undefined}>{t("选择连接方式")}</li>
+      <li aria-current={pending && status.status === "online" ? "step" : undefined}>{t("完成配对")}</li>
     </ol>}<h1>{pending ? t("用已配对设备确认") : phone ? t("连接你的电脑") : t("连接你的 TaroBird")}</h1>
     {phone && !pending && !reviewing && <p className="pairing-lede">{t("无需注册账号，每台设备有独立密钥。")}</p>}
     {pending ? <section className="pairing-waiting">
-      <p>{!pending.code ? t("正在核对这台设备的配对申请。回执丢失时会复用原申请，设备身份不会重新生成。") : joiningDesktop ? t("在原来的电脑上打开「设备与网络 → 输入配对码确认」，输入下方 8 位配对码。也可以用有管理权限的已配对手机确认。") : t("打开已配对手机或电脑的「设备与网络」，选择「输入配对码确认」，输入下方 8 位配对码。无需回到主机旁，确认后这里会自动进入聊天。")}</p>
-      <div className="pairing-state"><div role="status" className="pairing-connection-status">{remaining > 0 && <LoaderCircle className="spin" size={16}/>}<span>{status.status === "online" ? joiningDesktop ? t("已连接，正在继续加入网络…") : t("已连接，正在打开聊天…") : !pending.code ? busy ? t("正在核对申请…") : ["pairing_invite_invalid", "pairing_invite_expired", "pairing_invite_used", "pairing_invite_required"].includes(requestError ?? "") ? t("连接码无效或已过期，请重新获取。") : t("配对申请结果待确认，请核对上次申请。") : !remaining ? t("配对码已过期，请扫描新的限时连接码。") : reached ? t("等待已配对设备确认…") : t("正在连接主机…")}</span></div>
+      <p>{!pending.code ? t("正在核对这台设备的配对申请。回执丢失时会复用原申请，设备身份不会重新生成。") : desktop ? t("在原来的电脑上输入下方 8 位配对码。邀请页已关闭？打开「设备与网络 → 输入配对码确认」。也可用有管理权限的已配对手机确认。") : t("打开已配对手机或电脑的「设备与网络」，选择「输入配对码确认」，输入下方 8 位配对码。无需回到主机旁，确认后这里会自动进入聊天。")}</p>
+      <div className="pairing-state"><div role="status" className="pairing-connection-status">{remaining > 0 && <LoaderCircle className="spin" size={16}/>}<span>{status.status === "online" ? desktop ? t("已连接") : t("已连接，正在打开聊天…") : !pending.code ? busy ? t("正在核对申请…") : ["pairing_invite_invalid", "pairing_invite_expired", "pairing_invite_used", "pairing_invite_required"].includes(requestError ?? "") ? t("连接码无效或已过期，请重新获取。") : t("配对申请结果待确认，请核对上次申请。") : !remaining ? t("配对码已过期，请扫描新的限时连接码。") : reached ? t("等待已配对设备确认…") : t("正在连接主机…")}</span></div>
         {/* Outside the live region: it changes every second. */}
         {pending.code && remaining > 0 && <span className="pairing-countdown">{t("剩余 {0}", `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`)}</span>}</div>
       {offer && <div ref={offerCard} className="pairing-offer" role="status">

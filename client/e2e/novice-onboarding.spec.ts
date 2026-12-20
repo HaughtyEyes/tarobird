@@ -33,7 +33,7 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     await page.getByLabel("配对信息", { exact: true }).fill(invitation);
     await page.getByRole("button", { name: "配对此设备", exact: true }).click();
     const code = await page.getByLabel("配对码", { exact: true }).innerText();
-    await expect(page.getByText(/在原来的电脑上打开.*已配对手机确认/)).toBeVisible();
+    await expect(page.getByText(/在原来的电脑上输入下方 8 位配对码.*设备与网络 → 输入配对码确认.*已配对手机确认/)).toBeVisible();
     // The new desktop was previously lost behind its local workspace on restart.
     await page.reload();
     await expect(page.getByLabel("配对码", { exact: true })).toHaveText(code, { timeout: 20000 });

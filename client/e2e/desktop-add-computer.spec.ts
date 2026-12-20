@@ -93,10 +93,10 @@ test("review can be undone without carrying consent or opening this computer's n
     await review.getByRole("button", { name: "返回选择" }).click();
     await choice(page).getByRole("button", { name: "仅连接" }).click();
     await expect(page.getByRole("status").filter({ hasText: "本机的共享范围未改变" })).toBeVisible();
-    await expect(page.locator(".network-pair-actions").getByRole("button", { name: "新建 Bot" })).toBeVisible();
+    await expect(page.locator(".network-pair-actions").getByRole("button", { name: "在「家里的 Mac mini」新建 Bot", exact: true })).toBeVisible();
     await expect(button(page, "添加设备")).toBeVisible();
     await page.screenshot({ path: info.outputPath("pair-direct.png"), animations: "disabled" });
-    await page.locator(".network-pair-actions").getByRole("button", { name: "新建 Bot" }).click();
+    await page.locator(".network-pair-actions").getByRole("button", { name: "在「家里的 Mac mini」新建 Bot", exact: true }).click();
     await expect(page.getByRole("dialog", { name: /新建 Bot/ })).toBeVisible();
     await expect(page.locator('.bot-setup [aria-pressed="true"][title="家里的 Mac mini"]')).toBeVisible();
     await page.reload();
