@@ -1,3 +1,4 @@
+import { enterTeamworkEditor } from "./fixtures/teamwork-directory.js";
 import { workbenchContentTargets } from "./fixtures/workbench-targets.js";
 import { widgetBlock } from "../../src/client-protocol/widget.js";
 import { test, expect, type Page } from '@playwright/test';
@@ -17,6 +18,7 @@ const workbench = (page: Page) => page.getByRole('complementary', { name: '工�
 async function openLegacyAgentBus(page: Page) {
   await page.locator('.adhd-toolbar').getByRole('button',{name:'返回聊天',exact:true}).click();
   await page.getByRole('button',{name:'打开 Team work',exact:true}).click();
+  await enterTeamworkEditor(page);
   await page.getByRole('button',{name:'旧版 Agent Bus',exact:true}).click();
 }
 

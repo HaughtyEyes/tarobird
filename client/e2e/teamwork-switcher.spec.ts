@@ -1,3 +1,4 @@
+import { enterTeamworkEditor } from "./fixtures/teamwork-directory.js";
 import { expect, test as base, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
@@ -90,6 +91,7 @@ const test = base.extend<{ host: {
         await expect(pairingCode).toBeHidden({ timeout: 15_000 });
         await waitForClientOnline(page);
         await page.getByRole("button", { name: "打开 Team work", exact: true }).click();
+        await enterTeamworkEditor(page);
       };
       await use({
         publicKey: hub.auth.publicKey, openCanvas, create, editorInputs,

@@ -3094,7 +3094,13 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   } : undefined;
   const { railAnim, cancelRailAnim, setRailCollapsed } = useDesktopRail(backRoot, railCollapsed,
     collapsed => setPreferences({ ...preferences, desktopRailCollapsed: collapsed }), menu === "workspace" ? closeMenu : undefined);
-  const currentViewTitle = preferences.sidebarLayout === "conversations"
+  const browsingTeamwork = modernDesktop && !!shell?.teamworkDirectory;
+  const openTeamworkList = modernDesktop && shell?.browseTeamwork ? () => shell.browseTeamwork!(true) : shell?.openAgentBus;
+  const changeDesktopList = (sidebarLayout: Preferences["sidebarLayout"]) => {
+    shell?.browseTeamwork?.(false);
+    setPreferences({ ...preferences, sidebarLayout });
+  };
+  const currentViewTitle = browsingTeamwork ? "Teamwork" : preferences.sidebarLayout === "conversations"
     ? t("按对话")
     : preferences.sidebarLayout === "recent"
       ? t("最近")
@@ -3118,7 +3124,10 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     sidebarObscured: detailsHideSidebar || panelHidesSidebar,
     shortcuts, mac: macKeyboard, root: backRoot, composer, search: findInput,
     collapsed: wideSidebarCollapsed, expand: toggleWideSidebar, create: newConversation,
-    teamwork: paneBusy || shell?.adhdBlocked ? undefined : shell?.openAgentBus,
+    // A narrow side panel can temporarily cover the rail. Keep the direct editor
+    // shortcut available there without closing the panel or focusing a hidden list.
+    teamwork: paneBusy || shell?.adhdBlocked ? undefined
+      : detailsHideSidebar || panelHidesSidebar ? shell?.openAgentBus : openTeamworkList,
   });
   const createMenuNode = <DesktopMenu id={`${menuId}-create`} label={t("新建")} open={menu === "create"} close={closeMenu} trigger={createTrigger} placement="down-end" className="create-menu">{([
     ["direct", MessageSquarePlus, t("新建对话"), t("为已有 Bot 开一个独立对话"), newConversation],
@@ -3127,7 +3136,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     ...(shell?.createTeamwork ? [["teamwork", Workflow, t("新建 Team work"), t("多个 Bot 按流程接力完成任务"), shell.createTeamwork] as const] : []),
     ["schedule", CalendarClock, t("新建定时任务"), t("让 Bot 按计划自动完成工作"), () => shell ? shell.create("schedule") : setScheduledTasks("create")],
   ] as const).map(([kind, Icon, label, detail, run]) => <button key={kind} aria-labelledby={`${menuId}-create-${kind}`} aria-describedby={`${menuId}-create-${kind}-detail`} disabled={kind === "teamwork" && (paneBusy || shell?.adhdBlocked)} onClick={run}><Icon size={16}/><span className="desktop-menu-text"><span id={`${menuId}-create-${kind}`}>{label}</span><small id={`${menuId}-create-${kind}-detail`}>{detail}</small></span></button>)}</DesktopMenu>;
-  const sidebarSearchAndList = <>
+  const sidebarSearchAndList = browsingTeamwork ? shell?.teamworkDirectory : <>
     {shell?.controls}
     <form className="search-box sidebar-find" onSubmit={(event) => search(event, true, findText)}><Search size={16}/><input ref={findInput} aria-label={t("查找会话或搜索消息")} placeholder={t("查找会话或搜索消息…")} maxLength={256} value={findText} onChange={(e) => { setFindText(e.target.value); if (!(e.nativeEvent as InputEvent).isComposing) setFindQuery(e.target.value); }} onCompositionEnd={(e) => setFindQuery(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape" && findText && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); setFindText(""); setFindQuery(""); } }}/>{findText ? <button type="button" className="icon-button" aria-label={t("清除查找")} title={t("清除查找")} onClick={() => { setFindText(""); setFindQuery(""); findInput.current?.focus(); }}><X size={14}/></button> : <kbd>↵</kbd>}</form>
     {findText.trim() && <button type="button" className="sidebar-message-search" aria-label={t("搜索历史消息")} onClick={(event) => search(event, true, findText)}><Search size={16} aria-hidden="true"/><span><b>{t("搜索历史消息")}</b>{shell && <small>{t("仅当前主机：{0}", shell.host.name)}</small>}</span><kbd aria-hidden="true">↵</kbd></button>}
@@ -3236,9 +3245,9 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       collapsed={railCollapsed}
       onCollapse={event => setRailCollapsed(true, event)}
       layout={preferences.sidebarLayout}
-      changeLayout={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })}
+      changeLayout={changeDesktopList}
       adhd={sidebarAdhdConfig}
-      teamwork={shell?.openAgentBus ? { open: shell.openAgentBus, disabled: paneBusy || shell.adhdBlocked } : undefined}
+      teamwork={openTeamworkList ? { open: openTeamworkList, active: browsingTeamwork, disabled: paneBusy || shell?.adhdBlocked } : undefined}
       shortcuts={<DesktopConversationShortcutList shortcuts={railShortcuts.shortcuts} currentHostId={shell?.host.id ?? "local"}
         currentConversationId={usageOverviewOpen ? "" : selected} showHostName={!!shell?.multiHost}
         dropTarget={railShortcutDropTarget} collapsed={railCollapsed}
@@ -3269,11 +3278,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       <div className={compactDesktopTitle ? "brand desktop-chat-brand" : "brand"}>
         {railAnim === "collapsing" && <span className="modern-brand-ghost modern-brand-ghost-expanded" aria-hidden="true"><BrandName mascot/></span>}
         {railAnim === "expanding" && <span className="modern-brand-ghost modern-brand-ghost-c1" aria-hidden="true">{currentViewTitle}</span>}
-        {railCollapsed ? <DesktopViewTitleMenu layout={preferences.sidebarLayout} changeLayout={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })} adhd={sidebarAdhdConfig} onExpandRail={event => setRailCollapsed(false, event)}/> : <BrandName mascot/>}
+        {railCollapsed ? <DesktopViewTitleMenu layout={preferences.sidebarLayout} teamworkActive={browsingTeamwork} changeLayout={changeDesktopList} adhd={sidebarAdhdConfig} onExpandRail={event => setRailCollapsed(false, event)}/> : <BrandName mascot/>}
         {!railCollapsed && compactDesktopTitle && collapseSidebarButton}
         {railCollapsed && <div className="desktop-c1-actions">
           {collapseSidebarButton}
-          {shell?.openAgentBus && <button type="button" className="icon-button desktop-c1-teamwork" aria-label={t("打开 Team work")} title="TeamWork" disabled={paneBusy || shell.adhdBlocked} onClick={shell.openAgentBus}><TeamworkFlowGlyph size={16}/></button>}
+          {shell?.openAgentBus && <button type="button" className="icon-button desktop-c1-teamwork" aria-label={t("打开 Team work")} title="TeamWork" disabled={paneBusy || shell.adhdBlocked} aria-pressed={browsingTeamwork} onClick={openTeamworkList}><TeamworkFlowGlyph size={16}/></button>}
           <button ref={createTrigger} className="icon-button sidebar-create-trigger" aria-label={t("新建")} title={t("新建")} aria-expanded={menu === "create"} aria-controls={menu === "create" ? `${menuId}-create` : undefined} onClick={() => toggleMenu("create")}><Plus size={16} strokeWidth={2}/></button>
         </div>}
         {!railCollapsed && <>

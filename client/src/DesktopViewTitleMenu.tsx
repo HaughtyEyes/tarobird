@@ -6,6 +6,7 @@ import { SidebarOverviewContext } from "./SidebarLayoutSwitch.js";
 import type { SidebarLayout } from "./storage.js";
 
 type Props = {
+  teamworkActive?: boolean;
   layout: SidebarLayout;
   changeLayout: (value: SidebarLayout) => void;
   adhd?: { active?: boolean; disabled?: boolean; reason?: string; open: () => void };
@@ -13,15 +14,15 @@ type Props = {
 };
 
 /** Borderless typographic view-title dropdown shown in the compact C1 header when the leftmost nav rail is collapsed. */
-export function DesktopViewTitleMenu({ layout, changeLayout, adhd, onExpandRail }: Props) {
+export function DesktopViewTitleMenu({ teamworkActive, layout, changeLayout, adhd, onExpandRail }: Props) {
   useLocale();
   const overview = useContext(SidebarOverviewContext);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const choose = (next: SidebarLayout) => { changeLayout(next); overview?.close(); setOpen(false); };
-  const listed = (candidate: SidebarLayout) => !adhd?.active && !overview?.active && layout === candidate;
-  const currentLabel = adhd?.active ? "ADHD" : overview?.active
+  const listed = (candidate: SidebarLayout) => !teamworkActive && !adhd?.active && !overview?.active && layout === candidate;
+  const currentLabel = teamworkActive ? "Teamwork" : adhd?.active ? "ADHD" : overview?.active
     ? t("全览")
     : layout === "conversations"
       ? t("按对话")

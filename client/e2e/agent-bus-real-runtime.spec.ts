@@ -1,3 +1,4 @@
+import { enterTeamworkEditor } from "./fixtures/teamwork-directory.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
@@ -27,6 +28,7 @@ async function openLegacyAgentBus(page: Page) {
     await expect(entry.or(exit)).toBeVisible();
     if (await exit.isVisible()) await exit.click();
     await entry.click();
+    await enterTeamworkEditor(page);
     await page.getByRole("button", { name: "旧版 Agent Bus", exact: true }).click();
   }
 }

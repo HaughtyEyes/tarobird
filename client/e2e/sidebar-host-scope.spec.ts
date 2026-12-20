@@ -196,3 +196,59 @@ test("the host selector icon keeps its size while resizing and folding the moder
     }
   } finally { await page.close(); await b.close(); await a.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+test("Teamwork directory includes other hosts even while the chat list is filtered", async ({ page }) => {
+  test.setTimeout(90_000);
+  const root = await mkdtemp(path.join(os.tmpdir(), "teamwork-directory-"));
+  const a = await HubServer.start({ stateDir: path.join(root, "a"), clientDir: path.resolve("dist") });
+  const b = await HubServer.start({ stateDir: path.join(root, "b"), origins: [a.url] });
+  try {
+    const [chat] = await seed(a, "alpha", "Current chat");
+    await seed(b, "bravo", "Unrelated chat");
+    const name = "Check layout";
+    await b.teamworks.create("owner", { config: { name, nodes: [], edges: [] } });
+    await pair(page, a, "Fixture Alpha");
+    await pair(page, b, "Fixture Bravo", true);
+    await setListOption(page, "显示未连接 Bot", true);
+    await hostSelect(page).selectOption({ label: "Fixture Alpha" });
+    await expectScope(page, "Fixture Alpha", chat.id);
+    await sidebar(page).getByRole("button", { name: /^Current chat/ }).click();
+    const heading = workspace(page).getByRole("heading", { name: "Current chat" });
+    await expect(heading).toBeVisible();
+    const browse = () => sidebar(page).locator(".desktop-rail-teamwork").click();
+    await browse();
+    await expect(heading).toBeVisible();
+    const rows = sidebar(page).locator(".teamwork-directory .agent-bus-saved");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("Fixture Bravo");
+    await sidebar(page).getByRole("button", { name: "按对话", exact: true }).click();
+    await expectScope(page, "Fixture Alpha", chat.id);
+    await a.teamworks.create("owner", { config: { name, nodes: [], edges: [] } });
+    await browse();
+    await expect(rows).toHaveCount(2);
+    await rows.filter({ hasText: "Fixture Bravo" }).click();
+    const title = page.getByRole("textbox", { name: "工作流名称" });
+    await expect(title).toHaveValue(name);
+    await title.fill("Only Bravo");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect.poll(async () => (await b.teamworks.list("owner"))[0]?.name).toBe("Only Bravo");
+    expect((await a.teamworks.list("owner"))[0]?.name).toBe(name);
+    const menu = page.getByRole("button", { name: "工作流菜单", exact: true });
+    await menu.click();
+    await page.getByRole("button", { name: "Check layout · Fixture Alpha", exact: true }).click();
+    await expect(title).toHaveValue(name);
+    await title.fill("unsaved edit");
+    await menu.click();
+    await page.getByRole("button", { name: "Only Bravo · Fixture Bravo", exact: true }).click();
+    const guard = page.getByRole("dialog", { name: "有未保存的工作流修改" });
+    await expect(guard).toBeVisible();
+    await guard.getByRole("button", { name: "放弃修改" }).click();
+    await expect(title).toHaveValue("Only Bravo");
+    await page.getByRole("button", { name: "返回聊天", exact: true }).click();
+    await expect(heading).toBeVisible();
+  } finally {
+    await page.close();
+    await Promise.all([a.close(), b.close()]);
+    await rm(root, { recursive: true, force: true });
+  }
+});

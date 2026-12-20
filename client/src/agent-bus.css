@@ -195,3 +195,8 @@
 .teamwork-dialog-actions>button.danger{background:color-mix(in srgb,var(--red) 9%,var(--bg));color:var(--red);font-weight:500}
 .teamwork-dialog-actions>button.danger:hover:not(:disabled){background:color-mix(in srgb,var(--red) 14%,var(--bg))}
 @media(pointer:coarse){.teamwork-dialog-actions>button{min-height:44px}}
+
+.teamwork-directory{flex:1;min-height:0;overflow:auto;padding:6px 8px}
+.teamwork-directory-empty{padding:10px 8px;font-size:13px}
+.teamwork-directory-empty p{color:var(--muted);font-size:12px;line-height:1.5}
+.teamwork-directory-empty button{padding:6px 10px;font-size:12px}
