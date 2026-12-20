@@ -336,7 +336,7 @@ final class HubTransport implements AutoCloseable {
     }
     public synchronized void close() {
         if(destroyed) return;
-        destroyed=true; for(Slot slot:new ArrayList<>(slots.values())) cancel(slot); deadlines.shutdownNow();
+        destroyed=true; reset(); deadlines.shutdownNow();
         // Activity destruction runs on Android's main thread. Evicting pooled
         // TLS connections may send close_notify; do it after the bounded body
         // cleanup queue, never on the UI thread (NetworkOnMainThreadException).

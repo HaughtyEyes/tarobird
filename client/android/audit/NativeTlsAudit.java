@@ -111,6 +111,17 @@ public final class NativeTlsAudit {
                 }
             }
             check(lookup.authority(lan,sha).equals(ca),"compactCodeNextPageCanRead");
+            try (java.net.ServerSocket silent=new java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))) {
+                silent.setSoTimeout(3000);
+                FutureTask<String> pending=new FutureTask<>(()->code(()->lookup.authority("https://127.0.0.1:"+silent.getLocalPort(),sha)));
+                new Thread(pending).start();
+                try (java.net.Socket accepted=silent.accept()) {
+                    accepted.setSoTimeout(3000);
+                    check(accepted.getInputStream().read()>=0,"compactCodeStartedHandshakeBeforeClose");
+                    lookup.close();
+                    check(!pending.get(3,TimeUnit.SECONDS).equals("ok"),"compactCodeLookupEndsWithTransport");
+                }
+            }
         } finally { host.destroy(); }
     }
     static String command(BufferedWriter input,BufferedReader output,String text) throws Exception { input.write(text+"\n"); input.flush(); return output.readLine(); }
