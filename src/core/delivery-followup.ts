@@ -10,6 +10,7 @@ import {
 } from "./shared/delivery-tags.js";
 import {
   extractCoreToolTagMatches,
+  isMalformedCoreAttachmentDirective,
   parseCoreToolTagPayload,
   stripCoreToolTags,
 } from "./shared/tool-tags.js";
@@ -45,7 +46,7 @@ export interface CoreDeliveryDirectivePreflight {
   sawDirective: boolean;
   artifactCount: number;
   issues: CoreDeliveryDirectiveIssue[];
-  acceptedArtifacts: CoreSendArtifact[];
+  acceptedArtifacts: Array<CoreSendArtifact & { fileIdentity?: string }>;
   deliveryMessages: string[];
 }
 
@@ -146,9 +147,9 @@ export async function preflightCoreResponseDeliveryDirectives(
   const deliveryMessages: string[] = [];
   let sawDeliveryDirective = artifacts.length > 0;
 
-  for (const match of extractInvalidDeliveryPseudoTagMatches(text)) {
+  for (const _match of extractInvalidDeliveryPseudoTagMatches(text)) {
     sawDeliveryDirective = true;
-    issues.push({ path: match.tag, reason: "invalid-directive" });
+    issues.push({ path: "send.*", reason: "invalid-directive" });
   }
 
   for (const match of extractCoreToolTagMatches(text)) {
@@ -175,7 +176,7 @@ export async function preflightCoreResponseDeliveryDirectives(
       // The real sender emits a parse error for malformed tool JSON. If it was
       // intended as a send tool, it cannot prove delivery even when another tag
       // in the same response is valid.
-      if (/send\.(?:file|image|audio|video|batch)/u.test(match.payload)) {
+      if (isMalformedCoreAttachmentDirective(match.payload)) {
         sawDeliveryDirective = true;
         issues.push({ path: "send.*", reason: "invalid-directive" });
       }
@@ -196,7 +197,7 @@ export async function preflightCoreResponseDeliveryDirectives(
     ? { explicitAllowedRoots: [context] }
     : context ?? {};
   const roots = await resolveCoreDeliveryRoots(preflightInput);
-  const acceptedArtifacts: CoreSendArtifact[] = [];
+  const acceptedArtifacts: CoreDeliveryDirectivePreflight["acceptedArtifacts"] = [];
   const acceptedArtifactIdentities = new Set<string>();
   for (const artifact of artifacts) {
     const filePath = await resolveReplyArtifactPath(artifact.path);
@@ -220,7 +221,7 @@ export async function preflightCoreResponseDeliveryDirectives(
       continue;
     }
     acceptedArtifactIdentities.add(checked.fileIdentity);
-    acceptedArtifacts.push({ ...artifact, path: filePath });
+    acceptedArtifacts.push({ ...artifact, path: filePath, fileIdentity: checked.fileIdentity });
   }
   return {
     sawDirective: sawDeliveryDirective,
@@ -244,7 +245,7 @@ export function buildCoreDeliveryRepairBase(
     try {
       return isCoreSendToolName(parseCoreToolTagPayload(match.payload).name);
     } catch {
-      return /send\.(?:file|image|audio|video|batch)/u.test(match.payload);
+      return isMalformedCoreAttachmentDirective(match.payload);
     }
   });
   const strippedText = stripInvalidDeliveryPseudoTags(
@@ -254,6 +255,19 @@ export function buildCoreDeliveryRepairBase(
     ? stripUnverifiedDeliveryClaimLines(strippedText)
     : strippedText;
   return preservedText.trim();
+}
+
+export function excludeAlreadyAcceptedCoreDeliveryRepairs(
+  initial: CoreDeliveryDirectivePreflight,
+  repaired: CoreDeliveryDirectivePreflight,
+): CoreDeliveryDirectivePreflight {
+  const paths = new Set(initial.acceptedArtifacts.map(artifact => artifact.path));
+  const identities = new Set(initial.acceptedArtifacts.map(artifact => artifact.fileIdentity));
+  return {
+    ...repaired,
+    acceptedArtifacts: repaired.acceptedArtifacts.filter(artifact =>
+      !paths.has(artifact.path) && (!artifact.fileIdentity || !identities.has(artifact.fileIdentity))),
+  };
 }
 
 export function renderCoreMergedDeliveryRepairDirectives(
@@ -394,7 +408,7 @@ export function coreDeliveryPreflightRepairPrompt(
     .join("\n");
   const hasOversizeArtifact = issues.some((issue) => issue.reason === "too-large");
   return [
-    "Delivery preflight retry: your previous response referenced artifact paths that cannot be delivered.",
+    "Delivery preflight retry: your previous response included attachment instructions that could not be executed.",
     rejected ? `Rejected artifacts:\n${rejected}` : "No executable artifact directive was found.",
     workspaceRoot ? `Allowed workspace: ${JSON.stringify(workspaceRoot)}` : undefined,
     hasOversizeArtifact
@@ -405,21 +419,68 @@ export function coreDeliveryPreflightRepairPrompt(
   ].filter((line): line is string => Boolean(line)).join("\n");
 }
 
+export type CoreDeliveryRepairFailure = "invalid-directive" | "missing-replacement" | "incomplete-replacement" | "rejected-replacement" | "interrupted";
+
+export function coreDeliveryRepairFailure(
+  repaired: CoreDeliveryDirectivePreflight,
+  replacementCount: number,
+): CoreDeliveryRepairFailure {
+  if (repaired.issues.some(issue => issue.reason === "invalid-directive")) return "invalid-directive";
+  if (repaired.issues.length) return "rejected-replacement";
+  return replacementCount === 0 ? "missing-replacement" : "incomplete-replacement";
+}
+
 export function renderCoreDeliveryPreflightFailure(
   locale: Locale,
   preflight: CoreDeliveryDirectivePreflight,
-  originalPreflight?: CoreDeliveryDirectivePreflight,
+  originalPreflight: CoreDeliveryDirectivePreflight,
+  failure: CoreDeliveryRepairFailure,
+  confirmedAttachments: number,
 ): string {
-  const issue = preflight.issues[0] ?? originalPreflight?.issues[0];
-  if (!issue) {
-    return hostT(locale, "交付失败：自动修复没有生成可执行的文件或图片发送指令。请重新生成后再试。");
+  const confirmed = confirmedAttachments > 0 ? hostT(locale, "已发送 {0} 个附件。", confirmedAttachments) : "";
+  const issue = preflight.issues.find(item => item.reason !== "invalid-directive") ?? originalPreflight.issues[0];
+  // Names come only from successfully parsed file directives, never from
+  // truncated JSON or a field guessed from an unrecognized tool payload.
+  const identifiable = originalPreflight.issues.length === 1 && originalPreflight.issues[0]?.reason !== "invalid-directive"
+    ? originalPreflight.issues[0] : undefined;
+  const fileName = identifiable?.kind ? path.win32.basename(path.posix.basename(identifiable.path)) : "";
+  const safeName = fileName && /^[\p{L}\p{N} ._()-]{1,160}$/u.test(fileName) ? fileName : "";
+  const preserveExistingPathNotice = failure === "rejected-replacement" && issue && (
+    issue.reason === "outside-workspace" || issue.reason === "too-large"
+  ) && preflight.issues.includes(issue) && originalPreflight.issues.every(item => item.reason !== "invalid-directive");
+  const missing = safeName ? hostT(locale, "{0} 没发出来。", safeName) : hostT(locale, "有附件没发出来。");
+  const retry = hostT(locale, "请让 Bot 只补发缺少的附件。");
+  if (!preserveExistingPathNotice) {
+    let reason: string;
+    switch (failure) {
+      case "invalid-directive":
+        reason = hostT(locale, "Bot 自动修复后返回的发送指令仍然有误。");
+        break;
+      case "missing-replacement":
+        reason = originalPreflight.issues.some(item => item.reason === "invalid-directive")
+          ? hostT(locale, "Bot 的发送指令有误，自动修复没有返回可用的替代指令。")
+          : hostT(locale, "自动修复没有返回可用的替代附件。");
+        break;
+      case "incomplete-replacement":
+        reason = hostT(locale, "自动修复只找到了部分可发送的替代附件。");
+        break;
+      case "rejected-replacement":
+        reason = issue?.reason === "not-found"
+          ? hostT(locale, "自动修复引用的文件没有找到。")
+          : hostT(locale, "自动修复没有生成可发送的附件。");
+        break;
+      case "interrupted":
+        reason = hostT(locale, "自动修复中断，未能补齐附件。");
+        break;
+    }
+    return [confirmed, missing, reason, retry].filter(Boolean).join(locale === "en" ? " " : "");
   }
-  const fileName = path.basename(issue.path) || issue.path;
+  const name = safeName || hostT(locale, "该文件");
   if (issue.reason === "outside-workspace") {
     const workspace = issue.workspaceRoot
       ? hostT(locale, "允许发送目录：{0}。", issue.workspaceRoot)
       : "";
-    return hostT(locale, "交付失败：{0} 仍不在允许发送的目录内，自动修复没有成功。{1}", fileName, workspace).trim();
+    return hostT(locale, "交付失败：{0} 仍不在允许发送的目录内，自动修复没有成功。{1}", name, workspace).trim();
   }
   if (issue.reason === "too-large") {
     const uploadLimitMiB = Math.floor(CORE_FILE_UPLOAD_MAX_BYTES / (1024 * 1024));
@@ -427,10 +488,10 @@ export function renderCoreDeliveryPreflightFailure(
       ? undefined
       : Math.ceil(issue.fileBytes / (1024 * 1024));
     return fileSizeMiB === undefined
-      ? hostT(locale, "交付失败：{0} 仍超过当前接口实测安全上限 {1}MB，自动压缩或拆分没有成功。", fileName, uploadLimitMiB)
-      : hostT(locale, "交付失败：{0} 有 {1}MB，仍超过当前接口实测安全上限 {2}MB，自动压缩或拆分没有成功。", fileName, fileSizeMiB, uploadLimitMiB);
+      ? hostT(locale, "交付失败：{0} 仍超过当前接口实测安全上限 {1}MB，自动压缩或拆分没有成功。", name, uploadLimitMiB)
+      : hostT(locale, "交付失败：{0} 有 {1}MB，仍超过当前接口实测安全上限 {2}MB，自动压缩或拆分没有成功。", name, fileSizeMiB, uploadLimitMiB);
   }
-  return hostT(locale, "交付失败：{0} 仍未通过发送前检查（{1}），自动修复没有成功。", fileName, issue.reason);
+  return [confirmed, missing, retry].filter(Boolean).join(locale === "en" ? " " : "");
 }
 
 export function renderUnverifiedCoreDeliveryClaim(locale: Locale): string {

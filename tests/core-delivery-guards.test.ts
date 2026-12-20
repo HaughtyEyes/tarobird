@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -11,7 +11,9 @@ import {
 } from "../src/core/shared/delivery-tags.js";
 import { deliverCoreResponse } from "../src/core/delivery.js";
 import {
+  coreDeliveryRepairFailure,
   preflightCoreResponseDeliveryDirectives,
+  renderCoreDeliveryPreflightFailure,
   renderCoreMergedDeliveryRepairDirectives,
 } from "../src/core/delivery-followup.js";
 import { createCoreServiceRuntime } from "../src/core/runtime.js";
@@ -114,6 +116,25 @@ describe("Core delivery protocol guards", () => {
     }
   });
 
+  it("reports the known missing attachment and only the confirmed delivery count", async () => {
+    const stateDir = await mkdtemp(path.join(os.tmpdir(), "attachment-receipt-copy-"));
+    try {
+      const original = await preflightCoreResponseDeliveryDirectives(tool("send.file", {
+        path: path.join(stateDir, "original.txt"),
+      }), { stateDir });
+      const repair = await preflightCoreResponseDeliveryDirectives(tool("send.file", {
+        path: path.join(stateDir, "replacement.txt"),
+      }), { stateDir });
+      expect(repair.issues).toEqual([expect.objectContaining({ reason: "not-found" })]);
+      const notice = renderCoreDeliveryPreflightFailure("zh", repair, original, coreDeliveryRepairFailure(repair, 0), 2);
+      expect(notice).toBe("已发送 2 个附件。original.txt 没发出来。自动修复引用的文件没有找到。请让 Bot 只补发缺少的附件。");
+      expect(notice).not.toContain(stateDir);
+      expect(notice).not.toContain("replacement.txt");
+    } finally {
+      await rm(stateDir, { recursive: true, force: true });
+    }
+  });
+
   it("never exposes a pseudo send tag as visible reply text", async () => {
     const stateDir = await mkdtemp(path.join(os.tmpdir(), "cctb-lark-pseudo-tag-"));
     const channel = fakeChannel();
@@ -130,6 +151,42 @@ describe("Core delivery protocol guards", () => {
       expect(sent).toContain("Here it is");
       expect(sent).toContain("无法执行的发送指令");
       expect(sent).not.toContain("send.batch=");
+    } finally {
+      await rm(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["zh", "交互组件没发出来。"],
+    ["en", "The interactive widget was not sent."],
+    ["ja", "インタラクティブウィジェットを送信できませんでした。"],
+  ])("keeps prose and valid siblings when a %s widget directive is malformed", async (locale, warning) => {
+    const stateDir = await mkdtemp(path.join(os.tmpdir(), "widget-delivery-copy-"));
+    const channel = Object.assign(fakeChannel(), { profile: "gateway" as const });
+    await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ locale }));
+    const valid = JSON.stringify({ name: "send.widget", payload: { title: "Valid example", html: "<p>Synthetic widget</p>" } });
+    const malformed = JSON.stringify({ name: "send.widget", payload: { title: "Fixture-only malformed content", html: "<p>Quoted send.file example</p>" } }).slice(0, -1);
+    const fenced = (raw: string) => ["```tool-call", raw, "```"].join("\n");
+    try {
+      expect((await preflightCoreResponseDeliveryDirectives(fenced(malformed))).issues).toEqual([]);
+      const result = await deliverCoreResponse({
+        channel, runtime: createCoreServiceRuntime(), chatId: "chat",
+        text: ["Readable answer", fenced(malformed), "More prose", fenced(valid)].join("\n"),
+        stateDir,
+      });
+      const calls = (channel.send as ReturnType<typeof vi.fn>).mock.calls;
+      expect(calls.filter(([, content]) => content.widget)).toEqual([
+        ["chat", { widget: JSON.parse(valid).payload }, undefined],
+      ]);
+      expect(result).toMatchObject({ ok: false, textDelivered: true });
+      const chat = JSON.stringify(calls);
+      expect(chat).toContain("Readable answer");
+      expect(chat).toContain("More prose");
+      expect(chat).toContain(warning);
+      expect(chat).not.toMatch(/tool-call|Fixture-only malformed content|invalid-directive|send\.widget/);
+      const timeline = await readFile(path.join(stateDir, "timeline.log.jsonl"), "utf8");
+      expect(timeline).toContain("invalid-directive");
+      expect(timeline).not.toContain("Fixture-only malformed content");
     } finally {
       await rm(stateDir, { recursive: true, force: true });
     }
