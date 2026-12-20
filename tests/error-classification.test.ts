@@ -233,6 +233,30 @@ describe("classifyFailure auth detection", () => {
     ))).toBe("auth");
   });
 
+  it("does not attribute a shared five-hour limit to Kimi without evidence", () => {
+    for (const detail of ["5-hour usage limit reached", "Antigravity: 5-hour usage limit reached"]) {
+      const error = new Error(detail);
+      expect(classifyFailure(error)).toBe("engine-quota");
+      for (const locale of ["en", "zh", "ja"] as const) {
+        expect(renderCoreUserFacingError(error, "engine", locale)).not.toMatch(/kimi/i);
+      }
+    }
+  });
+
+  it("recognizes missing AGY sessions without treating generic RPC failures as session loss", () => {
+    const id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    for (const error of [
+      new Error(`conversation "${id}" not found`),
+      new Error(`Antigravity: conversation "${id}" not found`),
+      Object.assign(new Error(`Session not found: ${id}`), { code: -32002 }),
+    ]) {
+      expect(classifyFailure(error)).toBe("session-state");
+      expect(renderCoreUserFacingError(error, "engine", "zh")).not.toContain(id);
+    }
+    expect(classifyFailure(Object.assign(new Error("Server busy"), { code: -32002 }))).not.toBe("session-state");
+    expect(classifyFailure(new Error('File in conversation "notes.md" not found'))).not.toBe("session-state");
+  });
+
   it("classifies Kimi's auth-prefixed 5-hour quota error as quota, not auth", () => {
     const error = new Error(
       "Authentication required: 403 You've reached your 5-hour usage limit. " +
