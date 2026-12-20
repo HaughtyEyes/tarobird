@@ -27,3 +27,15 @@
 .first-chat-setup .first-chat-cards footer>.first-chat-alt:hover{color:var(--text)}
 /* On its own row the download may use the whole width rather than break its label. */
 .first-chat-cards footer.first-chat-pair>.primary{margin-left:auto;max-width:100%}
+/* With the phone card there are three peers. They share one row only while each
+   keeps a readable width. Otherwise stack all three together. */
+.first-chat-setup:has(>.first-chat-trio){container:first-chat / inline-size}
+.first-chat-cards.first-chat-trio{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@container first-chat (max-width:671.98px){
+  .first-chat-cards.first-chat-trio{grid-template-columns:minmax(0,1fr)}
+}
+.first-chat-trio>article{padding:12px 14px}
+/* A third of the row is too narrow for a note beside its button: the note
+   takes its own line and the button keeps to the bottom right, whole. */
+.first-chat-trio footer{flex-wrap:wrap;gap:6px 10px}
+.first-chat-trio footer>.primary{margin-left:auto;max-width:100%}

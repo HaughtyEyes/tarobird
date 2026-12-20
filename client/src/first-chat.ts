@@ -11,11 +11,21 @@ const write = (value: string | null) => {
   try { if (value === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, value); } catch { return; }
   for (const listener of listeners) listener();
 };
-const recordOf = (hostKey: string, conversationId: string) => JSON.stringify({ hostKey, conversationId });
+// Older installations keep their existing two suggestions. Only a newly
+// created first chat opts into the extra card. Dismissal restores the old
+// record without touching the other suggestions or creating a device ID.
+const recordOf = (hostKey: string, conversationId: string, offerPhone?: true) =>
+  JSON.stringify({ hostKey, conversationId, offerPhone });
 
-export const rememberFirstChat = (hostKey: string | undefined, conversationId: string) => { if (hostKey) write(recordOf(hostKey, conversationId)); };
+export const rememberFirstChat = (hostKey: string | undefined, conversationId: string) => { if (hostKey) write(recordOf(hostKey, conversationId, true)); };
 export const forgetFirstChat = () => write(null);
-export function useIsFirstChat(hostKey: string | undefined, conversationId: string | undefined) {
+export function useFirstChat(hostKey: string | undefined, conversationId: string | undefined) {
   const saved = useSyncExternalStore(subscribe, read);
-  return !!hostKey && !!conversationId && saved === recordOf(hostKey, conversationId);
+  if (!saved || !hostKey || !conversationId) return { isFirstChat: false };
+  const original = recordOf(hostKey, conversationId);
+  if (saved !== recordOf(hostKey, conversationId, true)) return { isFirstChat: saved === original };
+  return { isFirstChat: true, dismissPhone: () => {
+    // A stale handler must never recreate the marker after a message or overwrite another chat.
+    if (read() === saved) write(original);
+  } };
 }

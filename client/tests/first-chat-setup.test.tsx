@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FirstChatSetup } from "../src/FirstChatSetup.js";
-import { forgetFirstChat, rememberFirstChat, useIsFirstChat } from "../src/first-chat.js";
+import { forgetFirstChat, rememberFirstChat, useFirstChat } from "../src/first-chat.js";
 import { setLocale } from "../src/i18n.js";
 
 let root: Root, container: HTMLElement;
@@ -97,7 +97,7 @@ it("keeps the earlier card when the host's system is unknown, and translates the
 
 it("matches exactly one chat on one host until it is forgotten", async () => {
   const shown: string[] = [];
-  const Probe = ({ host, chat }: { host?: string; chat?: string }) => { if (useIsFirstChat(host, chat)) shown.push(`${host}/${chat}`); return null; };
+  const Probe = ({ host, chat }: { host?: string; chat?: string }) => { if (useFirstChat(host, chat).isFirstChat) shown.push(`${host}/${chat}`); return null; };
   const view = <><Probe host="host_a" chat="chat_1"/><Probe host="host_b" chat="chat_1"/><Probe host="host_a" chat="chat_2"/><Probe host="host_a"/><Probe chat="chat_1"/></>;
   await act(async () => root.render(view));
   expect(shown).toEqual([]);
@@ -109,4 +109,40 @@ it("matches exactly one chat on one host until it is forgotten", async () => {
   await act(async () => forgetFirstChat());
   expect(shown).toEqual([]);
   expect(saved.size).toBe(0);
+});
+
+it("only opens the device dialog on request and keeps the three actions independent", async () => {
+  const run = actions(), phonePairing = { open: vi.fn(), dismiss: vi.fn() };
+  await act(async () => root.render(<FirstChatSetup {...run} platform="darwin" phonePairing={phonePairing}/>));
+  expect(container.querySelectorAll("article")).toHaveLength(3);
+  expect(phonePairing.open).not.toHaveBeenCalled();
+  await press("连接手机");
+  expect(phonePairing.open).toHaveBeenCalledOnce();
+  expect(phonePairing.dismiss).not.toHaveBeenCalled();
+  await press("稍后再说");
+  expect(phonePairing.dismiss).toHaveBeenCalledOnce();
+  for (const action of Object.values(run)) expect(action).not.toHaveBeenCalled();
+});
+
+it("keeps legacy suggestions and never recreates a used or replaced first-chat marker", async () => {
+  const key = "tarobird:first-chat:v1";
+  const legacy = JSON.stringify({ hostKey: "host", conversationId: "one" });
+  saved.set(key, legacy);
+  let state!: ReturnType<typeof useFirstChat>;
+  const Probe = () => { state = useFirstChat("host", "one"); return null; };
+  await act(async () => root.render(<Probe/>));
+  expect(state).toEqual({ isFirstChat: true });
+  await act(async () => rememberFirstChat("host", "one"));
+  const defer = state.dismissPhone!;
+  await act(async () => defer());
+  expect(saved.get(key)).toEqual(legacy);
+  expect(state).toEqual({ isFirstChat: true });
+  await act(async () => forgetFirstChat());
+  await act(async () => defer());
+  expect(saved.size).toBe(0);
+  await act(async () => rememberFirstChat("other", "two"));
+  const other = saved.get(key);
+  await act(async () => defer());
+  expect(saved.get(key)).toEqual(other);
+  expect(state.isFirstChat).toBe(false);
 });

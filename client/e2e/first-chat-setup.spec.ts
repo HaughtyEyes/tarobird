@@ -1,3 +1,5 @@
+import { parsePairingLink } from "../src/pairing-link.js";
+import { invitedPairing, pairingRequestId, testDevice } from "../../tests/helpers/pairing-invite.js";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { colorPalettes, monoAccents } from "../src/palettes.js";
@@ -50,6 +52,93 @@ async function withFirstChat(page: Page, run: (local: Awaited<ReturnType<typeof 
   } finally { await page.close(); await fixture.close(); }
 }
 
+test("the three first-chat options are peers and only the phone option is deferred", async ({ page }, info) => {
+  test.setTimeout(100_000);
+  await withFirstChat(page, async local => {
+    const setup = cards(page), trio = setup.locator("article"), phone = setup.getByRole("button", { name: "连接手机", exact: true });
+    await expect(phone).toBeVisible();
+    await expect(composer(page)).toBeFocused();
+    await expect(trio).toHaveCount(3);
+    await expect(page.getByRole("img", { name: "连接二维码" })).toHaveCount(0);
+    const boxes = await trio.evaluateAll(items => items.map(item => {
+      const r = item.getBoundingClientRect(), action = item.querySelector(".primary")!.getBoundingClientRect();
+      return [r.y, Math.round(r.width), r.height, action.bottom, action.height];
+    }));
+    expect(boxes[0]).toEqual(boxes[1]);
+    expect(boxes[1]).toEqual(boxes[2]);
+    await page.screenshot({ path: info.outputPath("peer-cards.png"), animations: "disabled" });
+    await composer(page).fill("还没有发送");
+    await phone.click();
+    const dialog = page.getByRole("dialog", { name: "添加设备", exact: true });
+    await expect(dialog.getByRole("button", { name: "手机或平板" })).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByRole("button", { name: "关闭添加设备", exact: true }).click();
+    await expect(composer(page)).toHaveValue("还没有发送");
+    await expect(phone).toBeVisible();
+    await setup.getByRole("button", { name: "稍后再说" }).click();
+    await expect(composer(page)).toBeFocused();
+    await expect(trio).toHaveCount(2);
+    await expect(phone).toHaveCount(0);
+    await expect(setup.getByRole("button", { name: "配置搜索" })).toBeVisible();
+    await expect(setup.getByRole("button", { name: "下载清语" })).toBeVisible();
+    await page.reload(); await waitForClientOnline(page);
+    await expect(trio).toHaveCount(2);
+    await expect(phone).toHaveCount(0);
+    expect(await local.store.conversations("owner")).toHaveLength(1);
+  });
+});
+
+test("reopening an unused chat keeps three slots while the signed device list refreshes", async ({ page }) => {
+  test.setTimeout(100_000);
+  await withFirstChat(page, async () => {
+    const setup = cards(page);
+    await expect(setup.getByRole("button", { name: "连接手机", exact: true })).toBeEnabled();
+    let release!: () => void;
+    const refresh = new Promise<void>(resolve => { release = resolve; });
+    await page.route(/\/__novice\/proxy\/[12]\/api\/network(\?.*)?$/, async route => {
+      await refresh; await route.continue().catch(() => undefined);
+    });
+    try {
+      await page.reload(); await waitForClientOnline(page);
+      await expect(setup.getByRole("button", { name: "配置搜索" })).toBeEnabled();
+      await expect(setup.locator("article")).toHaveCount(3);
+      await expect(setup.getByRole("button", { name: "正在同步…", exact: true })).toBeDisabled();
+    } finally { release(); }
+    await expect(setup.getByRole("button", { name: "连接手机", exact: true })).toBeEnabled();
+    await expect(setup.locator("article")).toHaveCount(3);
+  });
+});
+
+test("phone setup uses the real invitation and waits for approval before hiding", async ({ page }) => {
+  test.setTimeout(110_000);
+  await withFirstChat(page, async local => {
+    const setup = cards(page), phone = setup.getByRole("button", { name: "连接手机", exact: true });
+    const wizard = page.getByRole("dialog", { name: "添加设备", exact: true });
+    await expect(phone).toBeVisible();
+    await phone.click();
+    await expect(wizard.getByRole("button", { name: "手机或平板" })).toHaveAttribute("aria-pressed", "true");
+    await wizard.getByRole("button", { name: "同一 Wi-Fi", exact: true }).click();
+    await wizard.getByRole("button", { name: "生成局域网二维码", exact: true }).click();
+    await expect(wizard.getByRole("img", { name: "连接二维码", exact: true })).toBeVisible();
+    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true,
+      value: { writeText: async (text: string) => { Object.assign(window, { firstInvitation: text }); } } }));
+    await wizard.getByRole("button", { name: "复制连接信息", exact: true }).click();
+    const invitation = parsePairingLink(await page.evaluate(() => (window as unknown as { firstInvitation: string }).firstInvitation));
+    if (invitation.kind !== "connect" || !invitation.invite) throw new Error("Missing invite");
+    const device = testDevice("first_phone", "测试手机"); device.platform = "ios";
+    const pending = await local.auth.pairInvited(invitedPairing(device, invitation.invite, pairingRequestId()), "127.0.0.1");
+    await expect(page.locator(".first-chat-trio")).toHaveCount(1);
+    await wizard.getByLabel("新设备配对码", { exact: true }).fill(pending.code);
+    await wizard.getByRole("button", { name: "确认配对", exact: true }).click();
+    await expect(wizard).toHaveCount(0);
+    await expect.poll(async () => (await local.store.devices("owner")).some(d => d.id === device.deviceId && !d.revoked)).toBe(true);
+    await expect(setup.locator("article")).toHaveCount(2, { timeout: 20_000 });
+    await expect(phone).toHaveCount(0);
+    await page.reload(); await waitForClientOnline(page);
+    await expect(setup.locator("article")).toHaveCount(2);
+    await expect(phone).toHaveCount(0);
+  });
+});
+
 test("the first chat offers voice and search once, through their existing entries", async ({ page }, info) => {
   test.setTimeout(120_000);
   const asrReads: string[] = []; page.on("request", request => { if (request.url().includes("/api/integrations/asr")) asrReads.push(request.url()); });
@@ -72,7 +161,7 @@ test("the first chat offers voice and search once, through their existing entrie
       };
       Object.assign(window, { openedLinks: opened, restoreInvoke: () => { internals.invoke = invoke; } });
     });
-    const voice = cards(page).locator("article").first();
+    const voice = cards(page).locator("article").filter({ has: page.locator("h4[id$='-voice']") });
     await expect(voice).toContainText("推荐清语 · Apple 芯片 Mac");
     await expect(voice).toContainText("模型需另行配置；已有本机千问可直接共用");
     await voice.getByRole("button", { name: "下载清语", exact: true }).click();
@@ -124,7 +213,7 @@ test("the voice card follows the local host's system and never reads its speech 
   const asrReads: string[] = []; page.on("request", request => { if (request.url().includes("/api/integrations/asr")) asrReads.push(request.url()); });
   await withFirstChat(page, async local => {
     // Located by structure: the region's name changes with the language below.
-    const section = page.locator(".first-chat-setup"), voice = section.locator("article").first();
+    const section = page.locator(".first-chat-setup"), voice = section.locator("article").filter({ has: page.locator("h4[id$='-voice']") });
     const download = voice.getByRole("button", { name: "下载清语", exact: true });
     // QingYu has no Linux build: the earlier card stays, with no download.
     await expect(voice).toContainText("千问 Qwen3-ASR 0.6B");
