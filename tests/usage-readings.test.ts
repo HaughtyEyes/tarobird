@@ -44,6 +44,15 @@ const scope = (engine: QuotaScope["engine"], pools: Array<{ label: string; model
   id: "bot", revision: "r", engine, label: engine, botIds: ["bot"], sharing: "unverified", authMode: "subscription", capability: { mode: "active" }, state: "ready", availability: "unknown",
   observedAt: iso(-1), constraints: [], pools: pools.map((pool, index) => ({ id: `p${index}`, label: pool.label, ...(pool.models ? { models: pool.models } : {}), sharing: pool.models ? "model" : "shared", availability: "unknown", windows: pool.windows, balances: [], constraints: pool.constraints ?? [] })), ...extra });
 
+it("keeps Windows Unified AGY quota live-only on the device", () => {
+  const live = scope("antigravity", [{ label: "Gemini", windows: [window("weekly", 24)] }], { revision: "agy-unified:confirmed" });
+  const noAnswer = scope("antigravity", [], { revision: "offline", reason: "offline", state: "offline", observedAt: undefined });
+  expect(nextHeldQuota(undefined, live)).toBe(live);
+  expect(nextHeldQuota(live, noAnswer)).toBeUndefined();
+  expect(saveQuota(null, "host-a", new Map([[live.id, live]]), now)).toBe("{}");
+  expect(loadSavedQuota(JSON.stringify({ "host-a": { [live.id]: live } }), "host-a", now).size).toBe(0);
+});
+
 describe("context left", () => {
   it("is the share of the window not in use, with the engine's compaction point", () => {
     expect(contextView({ supported: true, usedTokens: 76_000, windowTokens: 200_000, autoCompactTokens: 167_000 })).toEqual({ left: 62, usedTokens: 76_000, windowTokens: 200_000, compactAt: 84 });

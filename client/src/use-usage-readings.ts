@@ -12,6 +12,7 @@ import {
 import {
   contextView,
   hasUnresetQuotaData,
+  isUnifiedAntigravityQuota,
   mayAskEngine,
   QUOTA_MAX_STALE_MS,
   QUOTA_SHOWN_FOR_MS,
@@ -190,7 +191,8 @@ export function useUsageReadings(connection: HubConnection, input: {
 
   const now = Date.now();
   const stored = canShowQuota && botId ? readStoredQuota(connection, botId, now) : undefined;
-  const quotaReading = stored ? quotaView(stored.scope, model, now, { fromCache: stored.fromCache }) : undefined;
+  const quotaReading = stored && (quotaLive || !isUnifiedAntigravityQuota(stored.scope))
+    ? quotaView(stored.scope, model, now, { fromCache: stored.fromCache }) : undefined;
 
   // Keep trying in the background with exponential backoff while online and this conversation stays open.
   const failState = botId ? failureCounts.get(connection)?.get(botId) : undefined;

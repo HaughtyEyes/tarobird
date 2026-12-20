@@ -132,7 +132,7 @@ export function hubEngineQuotas(options: {
       const includeCurrency = readOptions?.includeCurrencyBalances === true;
       const bots = await list(), scopes: QuotaScope[] = [], deadline = Date.now() + 5_000;
       const localProofs = new Map<string, HubQuotaProofEntry>();
-      // Bound concurrent worker reads. These are cache-only; none launches a CLI.
+      // Bound concurrent cache reads. Workers may revalidate identity before returning a reading.
       for (let i = 0; i < Math.min(bots.length, 256); i += 4) scopes.push(...await Promise.all(bots.slice(i, Math.min(i + 4, 256)).map(bot => read(bot, false, undefined, deadline, localProofs))));
       const visible = new Map((await list()).map(bot => [bot.id, bot]));
       pruneProofStore(visible);

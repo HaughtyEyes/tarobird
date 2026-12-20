@@ -3,6 +3,7 @@ import type { HubConnection } from "./connection.js";
 import {
   forgetSavedQuotaHost,
   hasUnresetQuotaData,
+  isUnifiedAntigravityQuota,
   loadSavedQuota,
   nextHeldQuota,
   QUOTA_CLEARING_REASONS,
@@ -149,7 +150,7 @@ function projectQuotaScope(scope: QuotaScope, stored: StoredQuota | undefined, n
 
   // Hub no-answer fallback (offline, timeout, invalid_response, host_upgrade_required).
   if (!workerAnswered(scope)) {
-    if (scope.observedAt || !hasUnresetQuotaData(stored.scope, now)) return { scope, fromCache: false };
+    if (scope.observedAt || isUnifiedAntigravityQuota(stored.scope) || !hasUnresetQuotaData(stored.scope, now)) return { scope, fromCache: false };
     // Never overwrite "offline" or "host_upgrade_required" state so Refresh stays disabled for offline/old workers.
     const preserveState = scope.state === "offline" || scope.reason === "host_upgrade_required";
     return {
@@ -275,11 +276,13 @@ export function ingestQuotaDirectory(connection: HubConnection, directory: Quota
 
 /** Builds a fallback cached directory from persisted readings while loading or offline. */
 export function cachedQuotaDirectory(connection: HubConnection, now = Date.now()): QuotaDirectory | undefined {
-  const all = readAllStoredQuotas(connection, now);
-  if (!all.size) return undefined;
+  const scopes = [...readAllStoredQuotas(connection, now).values()]
+    .map(({ scope }) => scope)
+    .filter(scope => !isUnifiedAntigravityQuota(scope));
+  if (!scopes.length) return undefined;
   return {
     generatedAt: new Date(now).toISOString(),
-    scopes: [...all.values()].map(({ scope }) => ({ ...scope, state: "stale" as const })),
+    scopes: scopes.map(scope => ({ ...scope, state: "stale" as const })),
     truncated: false,
   };
 }

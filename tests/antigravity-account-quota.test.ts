@@ -155,6 +155,132 @@ it("uses Windows legacy sign-in file metadata without opening its contents", asy
   expect(cache.response(cleared, options)?.snapshot).toMatchObject({ state: "login_required", pools: [] });
 });
 
+async function unifiedWindowsFixture() {
+  const f = await agyFixture({ withState: false });
+  await writeFile(path.join(f.cacheDir, "onboarding.json"), JSON.stringify({
+    onboardingComplete: false, consumerOnboardingComplete: false, enterpriseOnboardingComplete: false,
+  }));
+  const marker = path.join(f.home, ".gemini", "antigravity-unified-session");
+  await writeFile(marker, "");
+  const env = { UserProfile: f.home, HOME: f.root };
+  const cache = new AdapterQuotaCache("antigravity", "agy", env, undefined, undefined, "win32");
+  const captureScope = () => cache.capture("process");
+  return { ...f, env, marker, cache, captureScope };
+}
+
+it("reads agy 1.6.0 quota on Windows with only the Unified OAuth marker", async () => {
+  const f = await unifiedWindowsFixture();
+  const options = { refresh: true };
+  const scope = f.captureScope();
+  const spawn = vi.fn((_executable: string, args: string[]) => {
+    const child = new MockChild();
+    if (args[0] === "--version") child.finish(0, "1.6.0\n");
+    else if (args[0] === "login") child.finish(0, "Signed in as first@example.test (Google OAuth).\r\n");
+    else child.finish(0, JSON.stringify(currentUsagePayload()));
+    return child;
+  });
+  expect(f.cache.response(scope, options)).toBeUndefined();
+  const result = await readOwnedAntigravityQuota({
+    executable: "agy", cwd: f.root, env: f.env, cache: f.cache, scope, spawn, options, captureScope: f.captureScope,
+  });
+  expect(result.snapshot).toMatchObject({ state: "ready", authMode: "subscription", pools: [{ label: "Gemini Models" }, { label: "Claude and GPT models" }, { label: "Gemini 4 Argon" }] });
+  expect(JSON.stringify(result)).not.toContain("first@example.test");
+  expect(spawn.mock.calls.map(([, args]) => args)).toEqual([["--version"], ["login", "--status"], ["usage", "--json"], ["login", "--status"]]);
+});
+
+function unifiedQuotaReader(f: Awaited<ReturnType<typeof unifiedWindowsFixture>>, spawn: Parameters<typeof readOwnedAntigravityQuota>[0]["spawn"]) {
+  return (options: { refresh: boolean; expectedRevision?: string }) => readOwnedAntigravityQuota({
+    executable: "agy", cwd: f.root, env: f.env, spawn, options,
+    cache: f.cache, scope: f.captureScope(), captureScope: f.captureScope,
+  });
+}
+
+it("revalidates Windows Unified OAuth before returning a cached Gateway quota", async () => {
+  const f = await unifiedWindowsFixture();
+  await writeFile(path.join(f.cacheDir, "onboarding.json"), "{incomplete");
+  let account = "first@example.test";
+  const spawn = vi.fn((_executable: string, args: string[]) => {
+    const child = new MockChild();
+    if (args[0] === "--version") child.finish(0, "1.6.1\n");
+    else if (args[0] === "login") child.finish(0, `Signed in as ${account} (Google OAuth).\r\n`);
+    else child.finish(0, JSON.stringify(currentUsagePayload()));
+    return child;
+  });
+  const gateway = gatewayEngineQuota({ botId: "bot-agy", engine: "antigravity", read: unifiedQuotaReader(f, spawn) });
+  const read = (refresh = false, expectedRevision?: string) => gateway({ scopeId: "bot-agy", refresh, expectedRevision });
+  const initial = await read();
+  expect(initial.value).toMatchObject({ state: "unknown", reason: "not_loaded" });
+  expect(spawn).not.toHaveBeenCalled();
+  const first = await read(true, initial.revision);
+  expect(first.value).toMatchObject({ state: "ready", sharing: "unverified" });
+  expect(first.value.pools).toHaveLength(3);
+  expect((await read()).value.pools).toEqual(first.value.pools);
+  expect(spawn.mock.calls.map(([, args]) => args)).toEqual([
+    ["--version"], ["login", "--status"], ["usage", "--json"], ["login", "--status"], ["--version"], ["login", "--status"],
+  ]);
+
+  // Only the credential manager account changes. No public revision relies on the marker being rewritten.
+  account = "second@example.test";
+  const changed = await read();
+  expect(changed.revision).not.toBe(first.revision);
+  expect(changed.value).toMatchObject({ reason: "auth_changed", pools: [] });
+  expect((await read(true, first.revision)).value).toMatchObject({ reason: "auth_changed", pools: [] });
+  expect(spawn.mock.calls.filter(([, args]) => args[0] === "usage")).toHaveLength(1);
+  expect((await read(true, changed.revision)).value.state).toBe("ready");
+
+  await writeFile(path.join(f.cacheDir, "onboarding.json"), "{}");
+  await rm(f.marker);
+  const signedOut = await read();
+  expect(signedOut.revision).not.toBe(changed.revision);
+  expect(signedOut.value).toMatchObject({ reason: "login_required", pools: [] });
+  expect(spawn.mock.calls.filter(([, args]) => args[0] === "usage")).toHaveLength(2);
+});
+
+it.each([
+  { version: "1.5.14", statusCode: 0, statusText: "", reason: "native_unverified", calls: [["--version"]] },
+  { version: "1.5.30-rc.1", statusCode: 0, statusText: "", reason: "native_unverified", calls: [["--version"]] },
+  { version: "unknown agy (launcher 1.6.1)", statusCode: 0, statusText: "", reason: "native_unverified", calls: [["--version"]] },
+  { version: "1.6.0", statusCode: 1, statusText: "Not signed in.", reason: "login_required", calls: [["--version"], ["login", "--status"]] },
+  { version: "1.6.1", statusCode: 0, statusText: "Signed in as [hidden] (Google OAuth).", reason: "scope_unverifiable", calls: [["--version"], ["login", "--status"]] },
+])("refuses Windows Unified quota when $version reports $reason", async ({ version, statusCode, statusText, reason, calls }) => {
+  const f = await unifiedWindowsFixture();
+  // A legacy hint left by the previous install must not reactivate the print fallback.
+  await writeFile(path.join(f.home, ".gemini", "oauth_creds.json"), "synthetic legacy marker");
+  const spawn = vi.fn((_executable: string, args: string[]) => {
+    const child = new MockChild();
+    if (args[0] === "--version") child.finish(0, version);
+    else child.finish(statusCode, statusText);
+    return child;
+  });
+  const result = await unifiedQuotaReader(f, spawn)({ refresh: true });
+  expect(result.snapshot).toMatchObject({ reason, pools: [] });
+  expect(spawn.mock.calls.map(([, args]) => args)).toEqual(calls);
+});
+
+it("drops an in-flight Unified quota if either the native account or marker changed", async () => {
+  const f = await unifiedWindowsFixture();
+  let account = "first@example.test";
+  let replaceMarker = false;
+  const spawn = vi.fn((_executable: string, args: string[]) => {
+    const child = new MockChild();
+    if (args[0] === "--version") child.finish(0, "1.6.1");
+    else if (args[0] === "login") child.finish(0, `Signed in as ${account} (Google OAuth).`);
+    else {
+      account = "second@example.test";
+      const replacement = replaceMarker ? writeFile(f.marker, "new marker") : Promise.resolve();
+      void replacement.then(() => child.finish(0, JSON.stringify(currentUsagePayload())));
+    }
+    return child;
+  });
+  const read = unifiedQuotaReader(f, spawn);
+  expect((await read({ refresh: true })).snapshot).toMatchObject({ reason: "auth_changed", pools: [] });
+  expect(spawn.mock.calls.map(([, args]) => args)).toEqual([["--version"], ["login", "--status"], ["usage", "--json"], ["login", "--status"]]);
+  spawn.mockClear();
+  replaceMarker = true;
+  expect((await read({ refresh: true })).snapshot).toMatchObject({ reason: "auth_changed", pools: [] });
+  expect(spawn.mock.calls.map(([, args]) => args)).toEqual([["--version"], ["login", "--status"], ["usage", "--json"]]);
+});
+
 it.each([
   { timeoutMs: 15_000, usageMs: 5_000, reads: 1, mapped: true },
   { timeoutMs: 6_000, usageMs: 5_000, reads: 1, mapped: false },

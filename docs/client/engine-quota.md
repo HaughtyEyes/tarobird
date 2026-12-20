@@ -61,8 +61,12 @@ login) stays hidden.
 
 ## Read and refresh behavior
 
-Opening the page and refreshing the directory reads worker caches only. A
-per-card refresh is explicit, coalesced and limited to once per minute for the
+Opening the page and refreshing the directory reads worker caches. Windows
+Unified OAuth readings require a current `agy login --status` check before the
+Host returns one from memory. For a fresh reading, the Host checks the CLI
+version and verifies the same OAuth account before and after `agy usage --json`.
+The account status stays inside the Host and the App does not save those readings
+on the device. A per-card refresh is explicit, coalesced and limited to once per minute for the
 same identity revision. Expired values
 are marked stale; reaching a reset time does not manufacture a full allowance.
 One shared rule (`quotaReadingExpired`) decides this for the Gateway, CLI output

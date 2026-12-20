@@ -1291,8 +1291,6 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     const captureScope = () => this.quotaCache.capture("process");
     const scope = captureScope();
     if (this.destroyed || this.destroyPromise) return this.quotaCache.failure(scope, "cancelled");
-    const cached = this.quotaCache.response(scope, options);
-    if (cached) return cached;
     const eligible = (worker: Worker) => !worker.removed && !worker.closing && !worker.exited
       && worker.child.exitCode == null && worker.child.signalCode == null
       && worker.quotaCredentialAtSpawn === scope.credentialRevision;
