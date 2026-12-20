@@ -2780,8 +2780,9 @@ export class OmpRpcAdapter implements CodexAdapter {
       if (turn) { turn.compactionId = undefined; turn.compactionStartedAt = undefined; }
       worker.compactionId = undefined;
       worker.compactionStartedAt = undefined;
-      const skipped = event.type === "manual_compaction_end" && !event.aborted && event.skipped === true
-        && typeof event.errorMessage === "string" && OMP_COMPACTION_NOOP.has(event.errorMessage);
+      // Automatic methods can skip with an explanation in errorMessage before OMP tries the next method.
+      const skipped = !event.aborted && event.skipped === true && (event.type === "auto_compaction_end"
+        || (typeof event.errorMessage === "string" && OMP_COMPACTION_NOOP.has(event.errorMessage)));
       const failed = Boolean(event.aborted || (typeof event.errorMessage === "string" && event.errorMessage.trim()));
       void emit?.({
         type: "context_compaction",

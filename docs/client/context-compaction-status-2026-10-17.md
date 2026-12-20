@@ -15,8 +15,8 @@ time or the engine's reported duration. Maintenance does not add a tool action.
 | Claude Code 2.1.301 | `system/status` with `status: compacting` | `system/compact_boundary` | Active foreground prompt only; child/review streams cannot change its state. `status: null` is not a successful completion receipt. |
 | DeepSeek Harness 0.2.0-rc.2 | `compaction/start` | `compaction/end`, including its error field | Exact session and established native turn claim; arbitrary/old turn numbers cannot adopt the current request. |
 | Pi 1.10.0 | `compaction_start` | `compaction_end` | Automatic compaction can still take steering after a final reply and before `agent_settled`. Return any unconsumed input to the owner. |
-| OMP 19.8.x | `auto_compaction_start` or `manual_compaction_start` | Corresponding end event | Steering requires an active prompt. A standalone manual compact has no prompt to steer. |
-| Kimi Code 2.2.0 | `PreCompact` hook | Paired `PostCompact` hook | Existing authenticated local relay, plugin version 3. Active foreground native session/turn only; unpaired completion and task-origin hooks are ignored. |
+| OMP 19.8.x | `auto_compaction_start` or `manual_compaction_start` | Corresponding end event | Steering requires an active prompt. A standalone manual compact has no prompt to steer. Honor skipped automatic methods even when they include a reason. |
+| Kimi Code 2.10.1 | `PreCompact` hook | Paired `PostCompact` hook | Existing authenticated local relay, plugin version 4. Active foreground native session/turn only; unpaired completion and task-origin hooks are ignored. |
 | AGY 1.4.0 | `checkpoint` step in `ACTIVE`, if provided | `DONE` / `ERROR`, native `duration_seconds` | Persistent and one-shot paths. Checkpoints are labeled **整理上下文摘要**: summarization alone does not prove that history was pruned. |
 
 These are the production adapters selected by the shared engine factory; legacy
