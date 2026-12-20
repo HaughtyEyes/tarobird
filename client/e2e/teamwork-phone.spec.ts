@@ -362,3 +362,40 @@ for (const kind of ["goal", "answer"] as const) {
     await expect(page.locator("body")).not.toHaveAttribute("data-submit");
   });
 }
+
+test("phone workflow follows Safari pan even when innerHeight already excludes the keyboard", async ({ page }) => {
+  await page.goto(url + "liveRun=1");
+  const field = page.getByLabel("Team work 总任务目标");
+  await field.focus();
+  const shell = page.locator(".teamwork-shell.teamwork-phone");
+  await page.evaluate(() => {
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 425 });
+    Object.defineProperties(window.visualViewport!, {
+      height: { configurable: true, value: 425 },
+      offsetTop: { configurable: true, value: 350 },
+    });
+    window.visualViewport!.dispatchEvent(new Event("resize"));
+  });
+  await expect(shell).toHaveCSS("height", "425px");
+  await expect(shell).toHaveCSS("top", "350px");
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport!, "offsetTop", { configurable: true, value: 0 });
+    window.visualViewport!.dispatchEvent(new Event("scroll"));
+  });
+  await expect(shell).toHaveCSS("top", "0px");
+});
+
+test("browser keyboard resize reveals the focused reply inside its scrollable card", async ({ page }) => {
+  await page.goto(url + "inlineQuestions=1&showcase=1&textReply=1");
+  await page.locator(".teamwork-waiting-pill").tap();
+  const input = page.getByTestId("teamwork-focus-card").locator("textarea");
+  await input.fill("reply\n".repeat(10));
+  await page.setViewportSize({ width: 390, height: 362 });
+  await expect(page.locator(".teamwork-phone")).toHaveCSS("height", "362px");
+  await expect.poll(() => input.evaluate(field => {
+    const box = field.closest(".teamwork-focus-body")!.getBoundingClientRect();
+    const r = field.getBoundingClientRect();
+    return r.top >= box.top && r.bottom <= box.bottom + 1 && r.bottom <= 362;
+  })).toBe(true);
+  await expect(input).toHaveValue("reply\n".repeat(10));
+});

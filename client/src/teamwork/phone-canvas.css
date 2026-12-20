@@ -1,7 +1,7 @@
 /* The graph and command controls share the desktop components. Only the plane
    consumes gestures, so the sheets, history and input can scroll normally. */
 .teamwork-shell.teamwork-phone {
-  inset: var(--app-top, 0px) 0 auto;
+  inset: var(--app-visual-top, var(--app-top, 0px)) 0 auto;
   height: var(--app-height, 100dvh);
   box-sizing: border-box;
   padding: var(--app-safe-top, 0px) var(--app-safe-right, 0px) var(--app-safe-bottom, 0px) var(--app-safe-left, 0px);
@@ -97,6 +97,7 @@
   box-shadow: 0 4px 12px #00000008;
 }
 .teamwork-phone .teamwork-command-bar.is-focus-open { display: none; }
+.teamwork-phone .teamwork-command-bar:focus-within,
 :root[data-keyboard-open=true] .teamwork-phone .teamwork-command-bar { max-height: calc(100% - 13px); }
 .teamwork-phone-policy-label {
   display: flex;
@@ -146,6 +147,7 @@
   max-height: 78%;
 }
 .teamwork-phone .teamwork-focus-card { max-height: 100%; }
+.teamwork-phone .teamwork-focus-anchor:focus-within,
 :root[data-keyboard-open=true] .teamwork-phone .teamwork-focus-anchor { max-height: 100%; }
 .teamwork-phone .teamwork-focus-card textarea { font-size: 16px; }
 @media (max-height: 540px) {
