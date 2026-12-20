@@ -136,6 +136,16 @@
 [data-image-window] .image-preview-scroll[data-movable]:active { cursor: grabbing; }
 [data-image-window] > .image-preview-controls { position: relative; inset: auto; padding: 4px 8px 6px; flex-wrap: wrap; gap: 8px; }
 [data-image-window] .image-preview-controls button { width: 36px; height: 36px; }
+/* Reserve the trailing width-fit action outside the pill while a regular
+   photo (or a pending decode) is selected. Both sets of hit targets stay put. */
+[data-image-window]:not([data-long]) .image-preview-navigation + .image-preview-magnification { margin-inline-end: 38px; }
+[data-image-window] .image-preview-navigation > span { white-space: nowrap; }
+[data-image-window] .image-preview-notices { position: absolute; right: 12px; top: 100%; max-width: calc(100% - 24px); }
+[data-image-window] .image-preview-notices .image-export-status { margin-inline-start: auto; }
+[data-image-window][data-controls=visible] > :is(.image-preview-toolbar, .image-preview-controls) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  [data-image-window] > :is(.image-preview-toolbar, .image-preview-controls) { transition: none; }
+}
 [data-image-window] .image-preview-controls .image-window-scale {
   width: 56px;
   font-size: 12px;
