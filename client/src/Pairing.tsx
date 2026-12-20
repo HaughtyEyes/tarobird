@@ -24,6 +24,7 @@ import { inspectBrowserPairingHash, stripBrowserPairingHash, type ConnectPayload
 import { PairingCandidateRaceError, racePairingCandidates, type PairingProbeSuccess } from "./pairing-candidate-race.js";
 import { requestPhoneCamera, type CameraRequest } from "./camera-stream.js";
 import { PairingLog } from "./pairing-log.js";
+import { MAX_PAIRING_LINK_LENGTH, parsePairingLink, type PairingPayload } from "./pairing-link.js";
 import { PairingTroubleshooting, type ImportMode } from "./PairingTroubleshooting.js";
 import { routeFacts } from "./route-facts.js";
 import { CloudAccountEntry } from "./CloudMembershipSettings.js";
@@ -43,12 +44,20 @@ class PairingRequestError extends Error { constructor(readonly code: string, mes
 class PairingDiagnosticError extends Error { constructor(message: string, readonly diagnostic?: string) { super(message); } }
 const idle = { status: "offline" as const, error: undefined as string | undefined, route: undefined as Route | undefined, routeDiagnosis: undefined as RouteDiagnosis | undefined, awaitingApproval: false };
 const noopSubscribe = () => () => undefined;
-export function Pairing({ connected, save, beforePair, discard, cancel, pendingConnection, manage, manageHost, existingHostStatus, existingHost, pendingHostName, browserImport, consumeBrowserImport, localHostReady = false, localHost, localHostSetup, firstUse = false, changeLocale }: PairingProps) {
+function requireConnectInvite(payload: PairingPayload): ConnectPayload {
+  if (payload.kind !== "connect") throw new Error(t("这是确认新设备用的配对码，不是连接二维码。要批准另一台设备，请在已配对的手机或电脑上打开「设备与网络 → 输入配对码确认」再扫描。"));
+  if (!payload.invite) throw new Error(pairingInviteError("invite_required"));
+  return payload;
+}
+
+export function Pairing({ connected, save, beforePair, discard, cancel, pendingConnection, manage, manageHost, existingHostStatus, existingHost, pendingHostName, browserImport, consumeBrowserImport, localHostReady = false, localHost, localHostSetup, firstUse = false, directConnect = false, changeLocale }: PairingProps) {
   useLocale();
   const [preparedLocal, setPreparedLocal] = useState<Identity>();
   const saveLocal = async (identity: Identity, name: string) => { if (save) await save(identity, name); else await cache.saveIdentity(identity); setPreparedLocal(identity); setName(name); };
   const platform = nativePlatform(), desktop = platform === "macos" || platform === "windows" || platform === "linux", phone = platform === "ios" || platform === "android";
-  const [remote, setRemote] = useState(!!pendingConnection?.identity.pendingPairing), [manual, setManual] = useState(platform === "web");
+  const [remoteSelected, setRemote] = useState(!!pendingConnection?.identity.pendingPairing), [manual, setManual] = useState(platform === "web");
+  const directlyConnecting = desktop && directConnect && !firstUse;
+  const remote = remoteSelected || directlyConnecting;
   const [hostName, setHostName] = useState(t("我的主机"));
   const [scan, setScan] = useState(false), [inputMode, setInputMode] = useState<ImportMode>("scan"), [optionsOpen, setOptionsOpen] = useState(false), [expectedKey, setExpectedKey] = useState<string>();
   const [invite, setInvite] = useState<string>();
@@ -65,12 +74,26 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
   const [offered, setOffered] = useState<ConnectPayload>();
   const sentInvite = useRef<string | undefined>(undefined);
   const pairButton = useRef<HTMLButtonElement>(null), imported = useRef(false), failure = useRef<HTMLParagraphElement>(null);
+  const [pasteText, setPasteText] = useState<string>();
+  const [pasteError, setPasteError] = useState("");
+  const pasteInput = useRef<HTMLTextAreaElement>(null), pasteButton = useRef<HTMLButtonElement>(null);
+  const pasteOpen = pasteText !== undefined;
   const handledBrowserImport = useRef(0);
   // Asked for inside the tap: the scanner itself still has to load.
   const camera = useRef<CameraRequest>(undefined);
   useEffect(() => () => camera.current?.release(), []);
   const openScanner = () => { setInputMode("scan"); camera.current = requestPhoneCamera(); setScan(true); };
-  const openImport = (mode: ImportMode) => { if (mode === "scan") openScanner(); else { setInputMode(mode); setScan(true); } };
+  const openDialogImport = (mode: ImportMode) => { if (mode === "scan") openScanner(); else { setInputMode(mode); setScan(true); } };
+  const openPaste = () => {
+    setInputMode("text");
+    if (pasteOpen) pasteInput.current?.focus();
+    else {
+      if (expectedKey) changeConnectionDetails();
+      setPasteText("");
+    }
+  };
+  const closePaste = () => { setPasteText(undefined); setPasteError(""); };
+  useEffect(() => { if (pasteOpen && remote && !scan) pasteInput.current?.focus(); }, [pasteOpen, remote, scan]);
   // In memory only, for this page: see PairingLog for what it may hold.
   const [log] = useState(() => new PairingLog());
   useEffect(() => {
@@ -180,6 +203,56 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
       .finally(() => { admission.current = false; setBusy(false); });
   };
   const readCode = (payload: ConnectPayload) => log.imported(payload.v, payload.routes.length);
+  const applyConnectionDetails = (payload: ConnectPayload) => {
+    const directRoutes = payload.routes.filter(isDirectRoute);
+    setInvite(payload.invite);
+    setAuthorities(new ScannedAuthorities(scannedFingerprints(payload)));
+    setDeployment(payload.deployment);
+    setImportedRoutes(payload.routes);
+    setImportedDirects(directRoutes);
+    setLegacyDirect(directRoutes[0]);
+    setAddress(directRoutes[0]?.url ?? "");
+    setRelays(payload.routes.filter(isRelayRoute));
+    setExpectedKey(payload.hubPublicKey);
+    setManual(false);
+    setOptionsOpen(false);
+    clearError();
+    setRouteFailure(undefined);
+  };
+  const resetConnectionDetails = () => {
+    setInvite(undefined); setExpectedKey(undefined); setManualKey("");
+    setDeployment(undefined); setLegacyDirect(undefined); setImportedDirects([]); setImportedRoutes([]); setRelays([]);
+    setAddress(platform === "web" && location.origin.startsWith("http") ? location.origin : "");
+    setManual(platform === "web"); setOptionsOpen(false);
+  };
+  const changeConnectionDetails = () => {
+    setFromBrowserLink(false); setFromDeepLink(false);
+    resetConnectionDetails();
+    setAuthorities(new ScannedAuthorities());
+    clearError();
+    setRouteFailure(undefined);
+  };
+  const chooseAnotherImport = () => {
+    changeConnectionDetails();
+    requestAnimationFrame(() => pasteButton.current?.focus());
+  };
+  const readPastedConnection = (text: string) => {
+    if (admission.current) return;
+    setPasteText(text);
+    try {
+      if (text.trim()) {
+        const payload = requireConnectInvite(parsePairingLink(text));
+        readCode(payload);
+        imported.current = true;
+        applyConnectionDetails(payload);
+        closePaste();
+        return;
+      }
+      setPasteError("");
+    } catch (error) {
+      setPasteError(error instanceof Error ? error.message : t("配对二维码无效"));
+    }
+  };
   const applyBrowserImport = (item: BrowserPairingImport) => {
     if (item.error) {
       if (desktop) setRemote(true);
@@ -188,6 +261,7 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
     }
     const payload = item.payload;
     if (!payload) return;
+    if (desktop) closePaste();
     readCode(payload);
     const fromBrowser = item.source !== "deep-link";
     if (desktop) setRemote(true);
@@ -206,22 +280,9 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
     imported.current = true;
     setFromBrowserLink(fromBrowser);
     setFromDeepLink(!fromBrowser);
-    setInvite(payload.invite);
-    setAuthorities(new ScannedAuthorities(scannedFingerprints(payload)));
-    setDeployment(payload.deployment);
     // Same bookkeeping as a scanned code: the candidate list always belongs to
     // the details shown, never to an earlier scan of another host.
-    const directRoutes = payload.routes.filter(isDirectRoute);
-    setImportedRoutes(payload.routes);
-    setImportedDirects(directRoutes);
-    setLegacyDirect(directRoutes[0]);
-    setAddress(directRoutes[0]?.url ?? "");
-    setRelays(payload.routes.filter(isRelayRoute));
-    setExpectedKey(payload.hubPublicKey);
-    setManual(false);
-    setOptionsOpen(false);
-    clearError();
-    setRouteFailure(undefined);
+    applyConnectionDetails(payload);
   };
   const applyBrowserImportRef = useRef(applyBrowserImport);
   applyBrowserImportRef.current = applyBrowserImport;
@@ -434,8 +495,7 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
   const startAnother = () => {
     setAnother(true); setIdentity(undefined); clearError(); setRouteFailure(undefined); setRequestError(undefined);
     setFromBrowserLink(false); setFromDeepLink(false);
-    setInvite(undefined); setExpectedKey(undefined); setManualKey(""); setDeployment(undefined); setLegacyDirect(undefined); setImportedDirects([]); setImportedRoutes([]); setRelays([]);
-    setAddress(nativePlatform() === "web" && location.origin.startsWith("http") ? location.origin : ""); setManual(platform === "web"); setOptionsOpen(false); setHostName(t("我的主机"));
+    closePaste(); resetConnectionDetails(); setHostName(t("我的主机"));
   };
   // Returned from the form of another host, or approved since: nothing to offer.
   const offer = pending && connection && status.status !== "online" && offered?.hubPublicKey === identity?.hubPublicKey ? offered : undefined;
@@ -447,19 +507,24 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
     catch (e) { showError(e instanceof Error ? e.message : t("连接失败")); }
   };
   const facts = status.route && routeFacts(status.route);
+  const showImportActions = !reviewing && !fromBrowserLink && !(desktop && expectedKey);
   const routeHint = expectedKey && (tailscaleRoute || lanRoute) && <p className="pairing-route-hint">{tailscaleRoute ? t("此连接使用 Tailscale。这台设备也需连接同一 Tailscale 网络，并允许访问目标主机；仅复制地址不会自动建立连接。") : t("此连接包含局域网地址。人在外面时需有可用的 Tailscale 或 VPS 线路；家里的 Wi-Fi 地址通常无法从外部直接访问。")}</p>;
   if (desktop && !remote) return <Suspense fallback={<div className="loading-screen"><BrandMark/><LoaderCircle className="spin" size={16}/></div>}><DesktopWelcome localHostReady={localHostReady || !!preparedLocal} localHost={localHost} localHostSetup={localHostSetup} firstUse={firstUse} changeLocale={changeLocale} connected={connected} save={saveLocal} beforePair={beforePair} discard={discard} cancel={cancel ?? (preparedLocal && !firstUse ? () => { void Promise.resolve(connected(preparedLocal)).catch(e => showError(String(e))); } : undefined)} pending={!!pending} remote={() => setRemote(true)}/></Suspense>;
-  return <main className="pairing-page"><div className="pairing-layout"><div className={`pairing-card${!pending && phone ? " pairing-phone-welcome" : ""}`}>
-    {(desktop || cancel || another && !createdIdentity && !!pendingConnection?.identity.pendingPairing) && <nav className="pairing-navigation">
-      {desktop && <button type="button" className="pairing-host-cancel" disabled={busy} onClick={() => { setRemote(false); clearError(); setRouteFailure(undefined); }}><ChevronLeft size={16}/>{t("返回开始")}</button>}
+  return <main className="pairing-page"><div className={`pairing-layout${desktop ? " pairing-desktop-connect" : ""}`}><div className={`pairing-card${!pending && phone ? " pairing-phone-welcome" : ""}`}>
+    {(desktop && !directlyConnecting || cancel || another && !createdIdentity && !!pendingConnection?.identity.pendingPairing) && <nav className="pairing-navigation">
+      {desktop && !directlyConnecting && <button type="button" className="pairing-host-cancel" disabled={busy} onClick={() => { setRemote(false); clearError(); setRouteFailure(undefined); }}><ChevronLeft size={16}/>{t("返回开始")}</button>}
       {another && !createdIdentity && pendingConnection?.identity.pendingPairing && <button type="button" className="pairing-host-cancel" disabled={busy} onClick={() => { setAnother(false); clearError(); setRouteFailure(undefined); }}><ChevronLeft size={16}/>{t("返回配对申请")}</button>}
-      {cancel && <button type="button" className="pairing-host-cancel pairing-return-conversations" disabled={busy} onClick={cancel}><ArrowLeft size={16} aria-hidden="true"/>{t("返回会话")}</button>}
+      {cancel && <button type="button" className="pairing-host-cancel pairing-return-conversations" disabled={busy} onClick={cancel}><ArrowLeft size={16} aria-hidden="true"/>{directlyConnecting ? t("返回设备与网络") : t("返回会话")}</button>}
     </nav>}
-    <BrandMark/>{joiningDesktop && <ol className="pairing-journey" aria-label={t("加入步骤")}><li>{t("准备电脑")}</li><li aria-current="step">{t("手机确认连接")}</li><li>{t("确认加入网络")}</li></ol>}<h1>{pending ? t("用已配对设备确认") : phone ? t("连接你的电脑") : t("连接你的 TaroBird")}</h1>
+    <BrandMark/>{joiningDesktop && <ol className="pairing-journey" aria-label={t("加入步骤")}>
+      <li aria-current={!pending ? "step" : undefined}>{t("获取连接信息")}</li>
+      <li aria-current={pending && status.status !== "online" ? "step" : undefined}>{t("核对配对码")}</li>
+      <li aria-current={pending && status.status === "online" ? "step" : undefined}>{t("完成配对")}</li>
+    </ol>}<h1>{pending ? t("用已配对设备确认") : phone ? t("连接你的电脑") : t("连接你的 TaroBird")}</h1>
     {phone && !pending && !reviewing && <p className="pairing-lede">{t("无需注册账号，每台设备有独立密钥。")}</p>}
     {pending ? <section className="pairing-waiting">
-      <p>{!pending.code ? t("正在核对这台设备的配对申请。回执丢失时会复用原申请，设备身份不会重新生成。") : joiningDesktop ? t("打开已配对手机的「设备与网络 › 输入配对码确认」，输入下方 8 位配对码。手机确认后，这里会继续设置本机线路并确认加入网络。") : t("打开已配对手机或电脑的「设备与网络」，选择「输入配对码确认」，输入下方 8 位配对码。无需回到主机旁，确认后这里会自动进入聊天。")}</p>
-      <div className="pairing-state"><div role="status" className="pairing-connection-status">{remaining > 0 && <LoaderCircle className="spin" size={16}/>}<span>{status.status === "online" ? joiningDesktop ? t("已连接，正在继续加入网络…") : t("已连接，正在打开聊天…") : !pending.code ? busy ? t("正在核对申请…") : ["pairing_invite_invalid", "pairing_invite_expired", "pairing_invite_used", "pairing_invite_required"].includes(requestError ?? "") ? t("连接码无效或已过期，请重新获取。") : t("配对申请结果待确认，请核对上次申请。") : !remaining ? t("配对码已过期，请扫描新的限时连接码。") : reached ? t("等待已配对设备确认…") : t("正在连接主机…")}</span></div>
+      <p>{!pending.code ? t("正在核对这台设备的配对申请。回执丢失时会复用原申请，设备身份不会重新生成。") : desktop ? t("在原来的电脑上输入下方 8 位配对码。邀请页已关闭？打开「设备与网络 → 输入配对码确认」。也可用有管理权限的已配对手机确认。") : t("打开已配对手机或电脑的「设备与网络」，选择「输入配对码确认」，输入下方 8 位配对码。无需回到主机旁，确认后这里会自动进入聊天。")}</p>
+      <div className="pairing-state"><div role="status" className="pairing-connection-status">{remaining > 0 && <LoaderCircle className="spin" size={16}/>}<span>{status.status === "online" ? desktop ? t("已连接") : t("已连接，正在打开聊天…") : !pending.code ? busy ? t("正在核对申请…") : ["pairing_invite_invalid", "pairing_invite_expired", "pairing_invite_used", "pairing_invite_required"].includes(requestError ?? "") ? t("连接码无效或已过期，请重新获取。") : t("配对申请结果待确认，请核对上次申请。") : !remaining ? t("配对码已过期，请扫描新的限时连接码。") : reached ? t("等待已配对设备确认…") : t("正在连接主机…")}</span></div>
         {/* Outside the live region: it changes every second. */}
         {pending.code && remaining > 0 && <span className="pairing-countdown">{t("剩余 {0}", `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`)}</span>}</div>
       {offer && <div ref={offerCard} className="pairing-offer" role="status">
@@ -505,10 +570,10 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
       </PairingTroubleshooting></details>}
     </section> : <>
       {/* New users look for the QR code here; say where it comes from in the eye line, not only in the side guide. */}
-      {!reviewing && !fromBrowserLink && <div className="pairing-qr-source" role="note">
-        <strong>{t("打开连接二维码的位置")}</strong>
+      {showImportActions && <div className="pairing-qr-source" role="note">
+        <strong>{desktop ? t("打开连接信息的位置") : t("打开连接二维码的位置")}</strong>
         <dl>
-          <div><dt>{t("电脑端")}</dt><dd>{t("设置 → 设备与网络 → 添加设备")}</dd></div>
+          <div><dt>{t("电脑端")}</dt><dd>{desktop ? <>{t("设置 → 设备与网络 → 添加电脑 → 邀请另一台电脑")}<small>{t("旧版本可从「设备与网络 → 添加设备 → 另一台电脑」打开。")}</small></> : t("设置 → 设备与网络 → 添加设备")}</dd></div>
           <div><dt>{t("已连手机")}</dt><dd>{t("我的 → 设备与网络 → 添加设备")}</dd></div>
         </dl>
       </div>}
@@ -517,14 +582,18 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
       <form className={reviewing ? "pairing-review" : undefined} onSubmit={(e) => { void pair(e).then(revealFailure); }}>
         {/* Phone review step: the entry points give way to the summary below;
             "Change connection details" reopens the same scanner dialog. */}
-        {!reviewing && !fromBrowserLink && <div className="pairing-import-actions">
+        {showImportActions && <div className="pairing-import-actions">
         {/* A phone has its camera at hand, a computer its clipboard. */}
         {phone && <button type="button" className="primary full" disabled={busy} onClick={(event) => { event.currentTarget.focus(); openScanner(); }}><ScanLine size={20} aria-hidden="true"/>{t("扫描连接二维码")}</button>}
-        <button type="button" className={phone ? "pairing-scan full" : "primary full"} disabled={busy} onClick={() => { setInputMode("text"); setScan(true); }}>{!phone && <ClipboardPaste size={18}/>}{t("粘贴连接信息")}</button>
+        <button ref={desktop ? pasteButton : undefined} type="button" className={phone ? "pairing-scan full" : "primary full"} disabled={busy} aria-expanded={desktop ? pasteOpen : undefined} onClick={desktop ? openPaste : () => openDialogImport("text")}>{!phone && <ClipboardPaste size={18}/>}{t("粘贴连接信息")}</button>
         <button type="button" className="pairing-scan full" disabled={busy} onClick={() => { setInputMode("image"); setScan(true); }}>{!phone && <ImagePlus size={18}/>}{t("导入二维码图片")}</button>
         {!phone && <button type="button" className="pairing-scan full" disabled={busy} onClick={(event) => { event.currentTarget.focus(); openScanner(); }}><QrCode size={20} aria-hidden="true"/>{t("扫描连接二维码")}</button>}
         </div>}
-        {expectedKey && <div className="pairing-import" role="status"><Monitor size={18}/><div><strong>{fromBrowserLink ? t("已读取浏览器配对链接") : t("已读取主机信息")}</strong>{fromDeepLink ? linkedHost([...(matchedLegacyDirect ? importedDirects : address ? [{ url: address }] : []), ...relays], expectedKey) : <p className="muted">{importedDirects.length > 1 ? t("{0} 等 {1} 个候选地址{2}", directHost || address, importedDirects.length, relays.length ? t(" + 中转") : "") : routeSummary}</p>}{(reviewing || fromBrowserLink || fromDeepLink || (!fromBrowserLink && !!routeFailure)) && <p className="pairing-import-state">{fromBrowserLink ? t("点击下方「配对此设备」，再在已配对设备上确认 8 位配对码。") : routeFailure ? t("主机信息已读取，连接或校验失败；请按下方具体提示处理。") : fromDeepLink ? t("这份连接信息来自 App 外的链接。请先确认这是你自己的电脑，再继续。") : t("尚未连接，请继续完成下方配对。")}</p>}</div><button type="button" disabled={busy} onClick={() => { if (phone) openScanner(); else { setInputMode("text"); setScan(true); } }}>{t("更换连接信息")}</button></div>}
+        {desktop && pasteOpen && <>
+          <label>{t("配对信息")}<textarea aria-label={t("配对信息")} ref={pasteInput} className="pairing-paste-input" value={pasteText} disabled={busy} maxLength={MAX_PAIRING_LINK_LENGTH} rows={3} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-invalid={!!pasteError || undefined} aria-describedby={pasteError ? "pairing-paste-error" : undefined} placeholder={t("在此粘贴完整的配对信息")} onChange={event => readPastedConnection(event.target.value)}/></label>
+          {pasteError && <p id="pairing-paste-error" className="error-text" role="alert">{pasteError}</p>}
+        </>}
+        {expectedKey && <div className="pairing-import" role="status"><Monitor size={18}/><div><strong>{fromBrowserLink ? t("已读取浏览器配对链接") : t("已读取主机信息")}</strong>{fromDeepLink ? linkedHost([...(matchedLegacyDirect ? importedDirects : address ? [{ url: address }] : []), ...relays], expectedKey) : <p className="muted">{importedDirects.length > 1 ? t("{0} 等 {1} 个候选地址{2}", directHost || address, importedDirects.length, relays.length ? t(" + 中转") : "") : routeSummary}</p>}{(reviewing || fromBrowserLink || fromDeepLink || (!fromBrowserLink && !!routeFailure)) && <p className="pairing-import-state">{fromBrowserLink ? t("点击下方「配对此设备」，再在已配对设备上确认 8 位配对码。") : routeFailure ? t("主机信息已读取，连接或校验失败；请按下方具体提示处理。") : fromDeepLink ? t("这份连接信息来自 App 外的链接。请先确认这是你自己的电脑，再继续。") : t("尚未连接，请继续完成下方配对。")}</p>}</div><button type="button" disabled={busy} onClick={phone ? openScanner : desktop ? chooseAnotherImport : () => openDialogImport("text")}>{t("更换连接信息")}</button></div>}
         {existingHostNotice && <div className="pairing-existing-host" role="status"><p>{existingHostNotice}</p>{knownHost && <button type="button" className="primary" disabled={busy} onClick={knownHost.open}>{t("切换到「{0}」", knownHost.name)}</button>}{manageHost && <button type="button" className="secondary" disabled={busy} onClick={() => manageHost(trustedKey!)}>{t("打开「设备与网络」")}</button>}</div>}
         {!reviewing && routeHint}
         {/* First pairing needs an invitation, which no field below can hold: on a
@@ -547,15 +616,14 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
     {!pending && displayedError && <p ref={failure} role="alert" className="error-text">{displayedError}</p>}
     {!pending && displayedError && diagnostic && <details className="pairing-options pairing-diagnostic"><summary>{t("技术诊断")}</summary><p className="muted">{t("诊断码：{0}", diagnostic)}</p></details>}
     {!pending && routeFailure && <details className="pairing-options" open><summary>{t("连不上？按常见原因排查")}</summary>
-      <PairingTroubleshooting routes={routeFailure.configuredRoutes} log={log} lastMode={inputMode} busy={busy} retry={fromBrowserLink ? undefined : openImport}/></details>}
+      <PairingTroubleshooting routes={routeFailure.configuredRoutes} log={log} lastMode={inputMode} busy={busy} retry={fromBrowserLink ? undefined : mode => desktop && mode === "text" ? openPaste() : openDialogImport(mode)}/></details>}
     {!pending && reviewing && !displayedError && routeHint}
     {!pending && !reviewing && !fromBrowserLink && <CloudAccountEntry/>}
     {!pending && phone && !reviewing && <details className="pairing-help"><summary>{t("如何连接与安全说明")}</summary><PairingIntro/></details>}
     <footer><ShieldCheck size={13} aria-hidden="true"/>{phone && !pending ? t("每台设备独立密钥 · 随时可单独撤销") : t("只有经过你确认的设备才能访问 Bot。")}</footer>
-  </div>{!pending && !phone && <PairingIntro/>}</div>
-  {scan && <Suspense fallback={null}><PairingScanner initialMode={inputMode} camera={inputMode === "scan" ? camera.current : undefined} close={() => setScan(false)} receive={(payload) => {
-    if (payload.kind !== "connect") throw new Error(t("这是确认新设备用的配对码，不是连接二维码。要批准另一台设备，请在已配对的手机或电脑上打开「设备与网络 → 输入配对码确认」再扫描。"));
-    if (!payload.invite) throw new Error(pairingInviteError("invite_required"));
+  </div>{!pending && !phone && !desktop && <PairingIntro/>}</div>
+  {scan && <Suspense fallback={null}><PairingScanner initialMode={inputMode} desktopConnect={desktop && !pending} pasteInline={desktop && !pending ? () => { setScan(false); openPaste(); } : undefined} camera={inputMode === "scan" ? camera.current : undefined} close={() => setScan(false)} receive={(result) => {
+    const payload = requireConnectInvite(result);
     readCode(payload);
     const pendingConnection = connection;
     if (pending && identity && pendingConnection) {
@@ -563,10 +631,8 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
       return;
     }
     imported.current = true;
+    if (desktop) closePaste();
     setFromBrowserLink(false); setFromDeepLink(false);
-    const directRoutes = payload.routes.filter(isDirectRoute);
-    setInvite(payload.invite);
-    setAuthorities(new ScannedAuthorities(scannedFingerprints(payload)));
-    setDeployment(payload.deployment); setImportedRoutes(payload.routes); setImportedDirects(directRoutes); setLegacyDirect(directRoutes[0]); setAddress(directRoutes[0]?.url ?? ""); setRelays(payload.routes.filter(isRelayRoute)); setExpectedKey(payload.hubPublicKey); setManual(false); setOptionsOpen(false); clearError(); setRouteFailure(undefined);
+    applyConnectionDetails(payload);
   }}/></Suspense>}</main>;
 }

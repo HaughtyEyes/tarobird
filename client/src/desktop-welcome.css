@@ -29,7 +29,8 @@
 .desktop-welcome-service{margin-top:14px;padding:5px 14px;border-radius:999px;font-weight:550}
 .desktop-welcome-service svg{flex:none;color:#2e8b57}
 .desktop-welcome-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:18px}
-.desktop-welcome-actions>button{min-height:46px;padding:8px 24px;border-radius:12px;font-size:15px;font-weight:650}
+.desktop-welcome-actions>button{min-height:46px;max-width:100%;padding:8px 24px;border-radius:12px;font-size:15px;font-weight:650;white-space:normal;overflow-wrap:anywhere}
+.desktop-welcome-actions>button svg{flex:none}
 .desktop-welcome-actions>.primary{min-width:148px}
 .desktop-welcome .secondary:not(:disabled){background:var(--bg);color:var(--text)}
 .desktop-welcome .secondary:hover:not(:disabled){background:var(--hover)}

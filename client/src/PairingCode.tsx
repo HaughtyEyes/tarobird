@@ -141,7 +141,7 @@ const SLOW_SCAN_HINT_MS = 6000;
 const FOUND_HOLD_MS = 160;
 
 export type PairingInputMode = "scan" | "text" | "image";
-export function PairingScanner({ receive, close, initialMode = "scan", purpose = "connect", camera: prepared }: { receive: (payload: PairingPayload) => void; close: () => void; initialMode?: PairingInputMode; purpose?: "connect" | "approve"; /** Asked for in the tap that opened this dialog; scanning starts with it at once. */ camera?: CameraRequest }) {
+export function PairingScanner({ receive, close, initialMode = "scan", purpose = "connect", camera: prepared, desktopConnect = false, pasteInline }: { receive: (payload: PairingPayload) => void; close: () => void; initialMode?: PairingInputMode; purpose?: "connect" | "approve"; /** Asked for in the tap that opened this dialog; scanning starts with it at once. */ camera?: CameraRequest; desktopConnect?: boolean; pasteInline?: () => void }) {
   useLocale();
   const phone = isPhone();
   const video = useRef<HTMLVideoElement>(null), imageInput = useRef<HTMLInputElement>(null);
@@ -274,14 +274,28 @@ export function PairingScanner({ receive, close, initialMode = "scan", purpose =
     } catch (e) { if (active()) setError(e instanceof Error ? e.message : t("无法识别二维码")); }
     finally { if (url) URL.revokeObjectURL(url); if (active()) setPhase("idle"); }
   };
-  const toggleText = () => { ++operation.current; stopCamera(); setPhase("idle"); setError(""); setMode(textMode ? "scan" : "text"); if (textMode && phone) void scan(); };
+  const toggleText = () => {
+    ++operation.current; stopCamera();
+    if (pasteInline && !textMode) { pasteInline(); return; }
+    setPhase("idle"); setError(""); setMode(textMode ? "scan" : "text");
+    if (textMode && phone) void scan();
+  };
+  const describeInput = () => {
+    if (mode === "image") return t("选择、拖入或粘贴包含二维码的图片。整张截图也可以，无需先裁剪。");
+    if (textMode) return purpose === "approve"
+      ? t("在新设备的 8 位配对码页面展开「其他确认方式」，复制配对信息并粘贴到这里。")
+      : t("复制已连接设备「添加设备」页面中的连接信息，并粘贴到这里。");
+    if (purpose === "approve") return t("在新设备的 8 位配对码页面展开「其他确认方式」，扫描其中的确认二维码。");
+    if (desktopConnect) return t("在原来的电脑上打开「{0}」，扫描其中的连接二维码。", t("设置 → 设备与网络 → 添加电脑 → 邀请另一台电脑"));
+    return t("扫描已连接设备上「添加设备」页面的二维码。电脑：设置 → 设备与网络 → 添加设备；手机：我的 → 设备与网络 → 添加设备。");
+  };
   const fromText = () => {
     setError("");
     try { found(text); }
     catch (e) { setError(e instanceof Error ? e.message : t("配对二维码无效")); }
   };
   return <CreationDialog title={textMode ? t("粘贴配对信息") : mode === "image" ? t("导入二维码图片") : immersive && purpose === "connect" ? t("扫描连接二维码") : t("扫描配对二维码")} className={`pairing-scanner${immersive ? " is-immersive" : ""}`} close={close} closeLabel={t("关闭")} onPaste={event => { const file = [...event.clipboardData?.files ?? []].find(item => item.type.startsWith("image/")); if (file) { event.preventDefault(); setMode("image"); void fromImage(file); } }} onDragOver={event => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }} onDrop={event => { event.preventDefault(); const file = [...event.dataTransfer.files].find(item => item.type.startsWith("image/")); if (file) { setMode("image"); void fromImage(file); } }}>
-    {!immersive && <p className="scanner-description">{textMode ? purpose === "approve" ? t("在新设备的 8 位配对码页面展开「其他确认方式」，复制配对信息并粘贴到这里。") : t("复制已连接设备「添加设备」页面中的连接信息，并粘贴到这里。") : mode === "image" ? t("选择、拖入或粘贴包含二维码的图片。整张截图也可以，无需先裁剪。") : purpose === "approve" ? t("在新设备的 8 位配对码页面展开「其他确认方式」，扫描其中的确认二维码。") : t("扫描已连接设备上「添加设备」页面的二维码。电脑：设置 → 设备与网络 → 添加设备；手机：我的 → 设备与网络 → 添加设备。")}</p>}
+    {!immersive && <p className="scanner-description">{describeInput()}</p>}
     {textMode ? <div className="scanner-text-label"><label htmlFor={textId}>{t("配对信息")}</label><textarea id={textId} className="scanner-text-input" value={text} maxLength={MAX_PAIRING_LINK_LENGTH} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder={t("在此粘贴完整的配对信息")} onChange={event => setText(event.target.value)}/></div> : <div className={`scanner-viewfinder${phase === "live" ? " is-live" : ""}`}>
       <video ref={video} className="scanner-video" aria-hidden="true" autoPlay muted playsInline disablePictureInPicture onPlaying={() => { if (!done.current && cameraBusy.current && stream.current && video.current?.srcObject === stream.current) setPhase("live"); }}/>
       {immersive && <canvas ref={frame} className="scanner-frame" aria-hidden="true" hidden={phase !== "found"}/>}
@@ -305,7 +319,7 @@ export function PairingScanner({ receive, close, initialMode = "scan", purpose =
       <input ref={imageInput} className="scanner-file-input" type="file" accept="image/*" aria-label={t("二维码图片")} tabIndex={-1} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; if (immersive) setMode("image"); void fromImage(file); }}/>
       </>}
       {mode === "image" && <button type="button" className="scanner-text-button full" onClick={() => { ++operation.current; stopCamera(); setPhase("idle"); setError(""); setMode("scan"); if (phone) void scan(); }}>{t("改用摄像头扫描")}</button>}
-      <button type="button" className="scanner-text-button full" onClick={toggleText}>{immersive && <ClipboardPaste size={18}/>}{textMode ? t("返回扫码") : immersive && purpose === "connect" ? t("粘贴连接信息") : t("粘贴配对信息")}</button>
+      <button type="button" className="scanner-text-button full" onClick={toggleText}>{immersive && <ClipboardPaste size={18}/>}{textMode ? t("返回扫码") : pasteInline || immersive && purpose === "connect" ? t("粘贴连接信息") : t("粘贴配对信息")}</button>
     </div>
   </CreationDialog>;
 }

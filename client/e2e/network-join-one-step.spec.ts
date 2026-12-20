@@ -20,10 +20,11 @@ const routes = async (fixture: Fixture) => (await fixture.hubs[1]!.network.view(
 async function open(page: Page) {
   const fixture = await noviceNetworkFixture();
   await page.goto(fixture.origin + "__novice");
-  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
+  await page.getByRole("button", { name: "我已有一台使用 TaroBird 的电脑", exact: true }).click();
   await preparePairing(page, fixture.hubs[0]!);
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await fixture.hubs[0]!.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
+  await page.getByRole("dialog", { name: /^已连接/ }).getByRole("button", { name: "加入网络", exact: true }).click({ timeout: 20_000 });
   await expect(dialog(page)).toBeVisible({ timeout: 20_000 });
   await expect(go(page)).toBeDisabled();
   const network = (await fixture.hubs[0]!.network.view()).membership!.manifest.id;

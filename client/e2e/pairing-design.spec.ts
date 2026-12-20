@@ -23,7 +23,7 @@ for (const locale of ["zh", "en"]) test(`first-run choices and phone scanner fit
   try {
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.goto(`${base}?lang=${locale}`);
-    const host = page.getByRole("button", { name: locale === "zh" ? "开始使用" : "Get started", exact: true });
+    const host = page.getByRole("button", { name: locale === "zh" ? "第一次使用 TaroBird" : "I'm new to TaroBird", exact: true });
     await expect(host).toBeVisible();
     expect((await page.locator(".desktop-welcome").boundingBox())!.width).toBeGreaterThan(500);
     await fits();

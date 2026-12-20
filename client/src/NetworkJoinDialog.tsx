@@ -17,6 +17,7 @@ import type { Route } from "./storage.js";
 import { useDesktopHostAccess } from "./useDesktopHostAccess.js";
 import { WindowsFirewallNotice, windowsFirewallNeedsAttention } from "./WindowsFirewallNotice.js";
 import { t } from "./i18n.js";
+import "./network-join-choice.css";
 
 export type JoinHost = { publicKey: string; name: string; routes: Route[]; manageable: boolean; connection?: HubConnection };
 
@@ -28,7 +29,7 @@ export function joinReviewMembers(manifest: NetworkManifest, sourceKey: string, 
   return { hosts: manifest.hosts.filter(host => !host.revoked && host.publicKey !== sourceKey), devices: [...devices.values()] };
 }
 
-export function NetworkJoinDialog({ attempt, network, source, authority, localHostKey, pairedWith, hostNote, ownDevice, fingerprint, leavesOwnNetwork, recoveryLead, recoveryBlocker, authorityNotice, consent, setConsent, busy, preparing, error, changes, setPreparing, close, decline, cancel, openRoutes, confirm }: {
+export function NetworkJoinDialog({ attempt, network, source, authority, localHostKey, pairedWith, chooseAfterPair, hostNote, ownDevice, fingerprint, leavesOwnNetwork, recoveryLead, recoveryBlocker, authorityNotice, consent, setConsent, busy, preparing, error, changes, setPreparing, close, decline, cancel, openRoutes, confirm }: {
   attempt: NetworkJoinAttempt;
   network?: NetworkManifest;
   source: JoinHost;
@@ -36,6 +37,8 @@ export function NetworkJoinDialog({ attempt, network, source, authority, localHo
   localHostKey: string;
   /** Opened right after this computer was paired with that host. */
   pairedWith?: string;
+  /** A fresh desktop pairing can finish with a connection instead of joining. */
+  chooseAfterPair?: boolean;
   hostNote: (host: NetworkHost) => string;
   /** This App's own device entries, wherever it is paired. */
   ownDevice: (device: NetworkDevice) => boolean;
@@ -75,6 +78,13 @@ export function NetworkJoinDialog({ attempt, network, source, authority, localHo
   // opening it and joining. Opening the other host's would change the very
   // member list under review, so that case keeps its two steps.
   const [opening, setOpening] = useState(false);
+  const afterPair = !!(chooseAfterPair && pairedWith && isLocal && !attempt.recover);
+  // Keep any pending request, changed review or route setup in the detailed flow.
+  const canChoose = afterPair && !attempt.proposal && !attempt.membership && !changes && !error
+    && !recoveryBlocker && !access.routes.length && !access.error;
+  const [choosing, setChoosing] = useState(canChoose);
+  const choiceLocked = locked || opening || access.operationBusy || !!access.blocked;
+  const returnToChoice = () => { setConsent(false); setChoosing(true); };
   const oneStep = prepareHere && (opening || isLocal && !attempt.recover && !attempt.proposal && source.manageable && !!authority?.routes.length && authority.manageable);
   const claim = useRef<{ release: () => void } | undefined>(undefined);
   const releaseClaim = () => { claim.current?.release(); claim.current = undefined; };
@@ -111,6 +121,21 @@ export function NetworkJoinDialog({ attempt, network, source, authority, localHo
   useEffect(() => { if (chooseAddress) prepareArea.current?.scrollIntoView({ block: "center" }); }, [chooseAddress]);
   const methodName = (value: "network" | "tailscale") => value === "network" ? t("同一 Wi-Fi") : t("Tailscale 异地连接");
 
+  if (choosing && canChoose) {
+    return <CreationDialog mobilePage title={t("已连接「{0}」", pairedWith)} close={close} closeLabel={t("返回设备与网络")} back showHost={false} busy={choiceLocked} className="network-subpage network-join-dialog">
+      <div className="network-join-choices">
+        <button type="button" aria-labelledby={`${hintId}-connect`} aria-describedby={`${hintId}-connect-detail`} disabled={choiceLocked} onClick={decline}>
+          <strong id={`${hintId}-connect`}>{t("仅连接")}</strong>
+          <span id={`${hintId}-connect-detail`}>{t("在这台电脑使用「{0}」的 Bot，本机只向原有授权设备开放。", pairedWith)}</span>
+        </button>
+        <button type="button" aria-labelledby={`${hintId}-join`} aria-describedby={`${hintId}-join-detail`} disabled={choiceLocked} onClick={() => setChoosing(false)}>
+          <strong id={`${hintId}-join`}>{t("加入网络")}</strong>
+          <span id={`${hintId}-join-detail`}>{t("双方已授权的手机和电脑都可访问网络内的主机。")}</span>
+        </button>
+      </div>
+    </CreationDialog>;
+  }
+
   const prepareBox = local && <div ref={prepareArea} className="network-join-prepare">
     <div className="network-join-method" role="group" aria-label={t("选择连接方式")}>{(["network", "tailscale"] as const).map(value =>
       <button key={value} type="button" aria-pressed={access.method === value} disabled={locked} onClick={() => access.chooseMethod(value)}>{methodName(value)}</button>)}</div>
@@ -126,9 +151,11 @@ export function NetworkJoinDialog({ attempt, network, source, authority, localHo
   </div>;
 
   return <CreationDialog mobilePage title={title} close={close} closeLabel={t("返回设备与网络")} back showHost={false} busy={locked} className="network-subpage network-join-dialog">
-    {pairedWith && <ol className="network-join-steps" aria-label={t("加入进度")}>{[t("准备本机"), t("已有设备确认"), t("加入网络")].map((label, index) =>
+    {pairedWith && !afterPair && <ol className="network-join-steps" aria-label={t("加入进度")}>{[t("准备本机"), t("已有设备确认"), t("加入网络")].map((label, index) =>
       <li key={label} data-state={index < 2 ? "done" : "current"} aria-current={index === 2 ? "step" : undefined}><span className="network-join-step-mark" aria-hidden="true">{index < 2 ? <Check size={12}/> : index + 1}</span>{label}</li>)}</ol>}
-    {attempt.recover ? recoveryLead : <p className="network-join-intro">{t("请确认下面都是你自己的设备。各台电脑彼此平等，数据各自留在本地；加入后，两边的已授权手机和电脑都能访问网络内的主机。新设置的电脑默认开启「全网 Bot 互通」，可随时在「Bot 消息授权」中关闭。")}</p>}
+    {attempt.recover ? recoveryLead : <p className="network-join-intro">{afterPair
+      ? t("请确认下面都是你自己的设备。新设置的电脑默认开启「全网 Bot 互通」，可在「Bot 消息授权」中关闭。")
+      : t("请确认下面都是你自己的设备。各台电脑彼此平等，数据各自留在本地；加入后，两边的已授权手机和电脑都能访问网络内的主机。新设置的电脑默认开启「全网 Bot 互通」，可随时在「Bot 消息授权」中关闭。")}</p>}
     {leavesOwnNetwork && <p className="network-note network-caution">{t("「{0}」现在单独在自己的网络里，加入后会离开它。Bot、对话和文件不受影响。", source.name)}</p>}
 
     {members && <section className="network-review-members" aria-label={t("网络成员")}>
@@ -178,6 +205,7 @@ export function NetworkJoinDialog({ attempt, network, source, authority, localHo
       </div></div> : error && error !== recoveryBlocker && <p role="alert" className="error-text">{error}</p>}
       <div className="network-join-actions">
         {attempt.proposal ? <button type="button" disabled={locked || !source.manageable} onClick={cancel}>{t("取消这次加入")}</button>
+          : canChoose ? <button type="button" disabled={choiceLocked} onClick={returnToChoice}>{t("返回选择")}</button>
           : <button type="button" disabled={locked} onClick={decline}>{pairedWith ? t("暂不加入（仅连接 {0}）", pairedWith) : t("暂不加入")}</button>}
         {oneStep && !chooseAddress ? <button type="button" className="primary" disabled={locked || !consent || !!recoveryBlocker} aria-describedby={hintId} onClick={connectAndJoin}>{access.operationBusy ? <LoaderCircle className="spin" size={16} aria-hidden="true"/> : <ShieldCheck size={16} aria-hidden="true"/>}<span>{access.operationBusy ? t("正在开启连接…") : t("开启连接并加入")}</span></button>
           : prepareHere ? <button type="button" className="primary" disabled={locked || chooseAddress} aria-describedby={hintId} onClick={() => void access.prepare()}>{access.operationBusy ? <LoaderCircle className="spin" size={16} aria-hidden="true"/> : <Link size={16} aria-hidden="true"/>}<span>{access.operationBusy ? t("正在准备连接…") : chooseAddress ? t("请先选择上方的连接地址") : access.routes.length ? t("重新准备线路") : t("准备本机连接线路")}</span></button>

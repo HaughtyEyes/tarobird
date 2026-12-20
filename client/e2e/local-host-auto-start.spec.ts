@@ -6,12 +6,12 @@ import { preparePairing } from "./fixtures/pairing-invite.js";
 import { createServer } from "./fixtures/vite.js";
 
 // A fresh installation prepares its bundled host behind the welcome page. The
-// host's network is created only by 「开始使用」 or 「添加设备」.
+// host's network is created only by 「第一次使用 TaroBird」 or 「添加设备」.
 test.use({ serviceWorkers: "block", viewport: { width: 1200, height: 820 } });
 
 type Fixture = Awaited<ReturnType<typeof noviceNetworkFixture>>;
 const bots = { entrypoint: path.resolve("../tests/fixtures/managed-bot-worker.mjs"), env: { ...process.env, CODEX_EXECUTABLE: process.execPath } };
-const begin = (page: Page) => page.getByRole("button", { name: "开始使用", exact: true });
+const begin = (page: Page) => page.getByRole("button", { name: "第一次使用 TaroBird", exact: true });
 const welcome = (page: Page) => page.locator(".desktop-welcome-page");
 const service = (page: Page) => page.locator(".desktop-welcome-service");
 const membership = async (fixture: Fixture) => (await fixture.hubs[1]!.network.view()).membership?.manifest;
@@ -26,7 +26,7 @@ async function open(page: Page, options: { failStart?: boolean } = {}) {
 /** Anything that could wake an automatic retry. */
 const wake = (page: Page) => page.evaluate(() => { for (const type of ["focus", "online", "pageshow"]) window.dispatchEvent(new Event(type)); document.dispatchEvent(new Event("visibilitychange")); });
 
-test("the host is prepared once; its network waits for 「开始使用」, also across a restart", async ({ page }, info) => {
+test("the host is prepared once; its network waits for 「第一次使用 TaroBird」, also across a restart", async ({ page }, info) => {
   const { fixture, errors, close } = await open(page);
   try {
     await expect(service(page)).toContainText("本机服务已启动", { timeout: 20_000 });
@@ -117,11 +117,12 @@ test("connecting to another computer first joins its network, with none of its o
   page.on("request", request => { if (/\/api\/network\/manage/.test(request.url())) created.push(request.postDataJSON()?.command?.operation); });
   try {
     await expect.poll(() => onboarding(page), { timeout: 20_000 }).toBe("welcome");
-    await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
+    await page.getByRole("button", { name: "我已有一台使用 TaroBird 的电脑", exact: true }).click();
     await preparePairing(page, fixture.hubs[0]!);
     await page.getByRole("button", { name: "配对此设备", exact: true }).click();
     await fixture.hubs[0]!.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
     const join = page.getByRole("dialog", { name: /加入同一网络$/ });
+    await page.getByRole("dialog", { name: /^已连接/ }).getByRole("button", { name: "加入网络", exact: true }).click({ timeout: 20_000 });
     await expect(join).toBeVisible({ timeout: 20_000 });
     expect(await onboarding(page)).toBe("later");
     // The offered join is enough to hold back a network of its own.
@@ -169,7 +170,7 @@ test("「添加设备」 creates the missing network, but not while a join is wa
   } finally { await close(); }
 });
 
-test("until 「开始使用」 the App tells Quit that its new host is unused", async ({ page }) => {
+test("until 「第一次使用 TaroBird」 the App tells Quit that its new host is unused", async ({ page }) => {
   const html = `<!doctype html><html lang="zh"><body><div id="root"></div><script type="module">
 const key=n=>btoa(String.fromCharCode(...[48,42,48,5,6,3,43,101,112,3,33,0,...Array(32).fill(n)]));
 const held=new Promise(resolve=>{window.release=resolve;});let running=false;
@@ -190,7 +191,7 @@ window.unused=()=>{const detail={pending:[],unused:false};window.dispatchEvent(n
 const [{createElement},{createRoot},{HostApp},{Pairing},{HubConnection}]=await Promise.all([import('react'),import('react-dom/client'),import('/src/HostApp.tsx'),import('/src/Pairing.tsx'),import('/src/connection.ts')]);
 import '/src/styles.css';
 HubConnection.prototype.start=async function(){window.connection=this;};
-// The host's network now exists, as after a completed 「开始使用」.
+// The host's network now exists, as after a completed 「第一次使用 TaroBird」.
 window.joinOwnNetwork=()=>window.connection.update({network:{sync:'synced',membership:{manifest:{id:'net_fixture',name:'macmini',revision:1,hosts:[{id:'hub_fixture',name:'macmini',publicKey:key(1),state:'active',revoked:false}]}}}});
 createRoot(document.getElementById('root')).render(createElement(HostApp,{Workspace:()=>createElement('p',null,'WORKSPACE'),Pairing}));
 </script></body></html>`;

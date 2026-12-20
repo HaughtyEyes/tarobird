@@ -27,14 +27,13 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     const invitation = await phone.evaluate(() => (window as any).invitation as string);
 
     await page.goto(fixture.origin + "__novice");
-    await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
+    await page.getByRole("button", { name: "我已有一台使用 TaroBird 的电脑", exact: true }).click();
     await expect(page.getByLabel("加入步骤")).toBeVisible();
     await page.getByRole("button", { name: "粘贴连接信息", exact: true }).click();
     await page.getByLabel("配对信息", { exact: true }).fill(invitation);
-    await page.getByRole("button", { name: "使用配对信息", exact: true }).click();
     await page.getByRole("button", { name: "配对此设备", exact: true }).click();
     const code = await page.getByLabel("配对码", { exact: true }).innerText();
-    await expect(page.getByText(/手机确认后，这里会继续/)).toBeVisible();
+    await expect(page.getByText(/在原来的电脑上输入下方 8 位配对码.*设备与网络 → 输入配对码确认.*已配对手机确认/)).toBeVisible();
     // The new desktop was previously lost behind its local workspace on restart.
     await page.reload();
     await expect(page.getByLabel("配对码", { exact: true })).toHaveText(code, { timeout: 20000 });
@@ -57,6 +56,7 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
       await expect(join).toHaveCount(0);
       await page.getByRole("button", { name: "继续加入网络", exact: true }).click();
     }
+    if (approvalView !== "background") await page.getByRole("dialog", { name: /^已连接/ }).getByRole("button", { name: "加入网络", exact: true }).click({ timeout: 20_000 });
     await expect(join).toBeVisible({ timeout: 20000 });
     expect((await fixture.hubs[1]!.network.view()).host.routes).toHaveLength(0);
     expect((await fixture.hubs[1]!.network.view()).membership).toBeUndefined();
