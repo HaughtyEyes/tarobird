@@ -6,6 +6,7 @@ export const HOST_EN = {
   "请先在当前对话发送一条消息，再使用 OMP Fast Mode。": "Send a message in this conversation before using OMP Fast Mode.",
   "当前 OMP 会话未提供 Fast Mode 命令。": "Fast Mode is not available in this OMP session.",
   "当前会话已经压缩，没有新的内容可压缩。": "This session is already compacted. There is nothing new to compact.",
+  "Kimi 已开始在后台压缩上下文。完成前发送新消息可能会取消这次压缩。": "Kimi started compacting in the background. Sending a message before it finishes may cancel compaction.",
   "当前会话没有足够的内容可压缩。": "There is nothing to compact in this session yet.",
   "用法：{0}": "Usage: {0}",
   // src/core/locale.ts

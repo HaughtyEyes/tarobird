@@ -267,11 +267,17 @@ export async function handleLocalEngineCoreCommand(input: {
         abortSignal: context.abortSignal,
       });
 
-      // DSH returns a successful command receipt even when it skipped compaction.
-      // Match only its native no-op. An empty ACP response can be a real success.
-      const compactMsg = cfg.engine === "deepseek" && result.text.trim() === "No compactable history yet."
-        ? hostT(locale, "当前会话没有足够的内容可压缩。")
-        : [hostT(locale, "上下文已压缩。"), result.text.trim() ? result.text : ""].filter(Boolean).join("\n\n");
+      // Some native commands acknowledge a background start or a no-op.
+      // Neither proves compression finished. Keep other engines' receipts intact.
+      const receipt = result.text.trim();
+      let compactMsg: string;
+      if (cfg.engine === "deepseek" && receipt === "No compactable history yet.") {
+        compactMsg = hostT(locale, "当前会话没有足够的内容可压缩。");
+      } else if (cfg.engine === "kimi" && /^Context compaction started(?:[.\s…]|$)/u.test(receipt)) {
+        compactMsg = hostT(locale, "Kimi 已开始在后台压缩上下文。完成前发送新消息可能会取消这次压缩。");
+      } else {
+        compactMsg = [hostT(locale, "上下文已压缩。"), receipt ? result.text : ""].filter(Boolean).join("\n\n");
+      }
       compactAuditText = compactMsg;
       const chunks = chunkReplyMessage(compactMsg);
       await context.api.sendMessage(normalized.chatId, chunks[0]!);

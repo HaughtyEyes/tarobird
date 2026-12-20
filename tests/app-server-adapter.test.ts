@@ -824,6 +824,28 @@ describe("CodexAppServerAdapter", () => {
       } finally { await f.adapter.destroy(); }
     });
 
+    it("preserves buffered goal progress when a new start acknowledges the stopped turn", async () => {
+      const f = await goalFixture(), stop = new AbortController();
+      try {
+        const foreground = f.adapter.sendUserMessage(f.goal.threadId, { text: "first", files: [], abortSignal: stop.signal });
+        const stopped = expect(foreground).rejects.toThrow(/aborted/);
+        await f.respond("turn/start", { turn: { id: "old" } });
+        await new Promise(resolve => setImmediate(resolve));
+        stop.abort();
+        await stopped;
+        await f.respond("turn/interrupt", {});
+        const next = f.adapter.sendUserMessage(f.goal.threadId, { text: "second", files: [] });
+        const uncertain = expect(next).rejects.toMatchObject({ reason: "merged" });
+        await f.respond("thread/resume", { thread: { id: f.goal.threadId } });
+        await waitFor(() => f.frames().filter(frame => frame.method === "turn/start").length === 2);
+        f.emit("turn/started", { turn: { id: "pursuit" } });
+        f.emit("item/agentMessage/delta", { turnId: "pursuit", delta: "preserved" });
+        await f.respond("turn/start", { turn: { id: "old" } }, 2);
+        await uncertain;
+        await waitFor(() => f.events.some(e => (e as { text?: string }).text === "preserved"));
+      } finally { f.abort.abort(); await f.adapter.destroy(); }
+    });
+
     it("ends without replay if the new start response names a retired turn", async () => {
       const stop = new AbortController();
       const f = await start(91000, stop.signal);

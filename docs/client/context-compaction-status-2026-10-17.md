@@ -65,6 +65,11 @@ receipt does not complete the turn. A failed turn must not silently switch to
 an empty thread or replay input. Late receipts from an interrupted turn cannot
 claim the next turn while it waits for its ID.
 
+Kimi Code 2.10.1 acknowledges manual `/compact` with “Context compaction
+started” and performs the work in the background. A new input can cancel
+that work. Report the start without claiming success or delaying the queue.
+Older synchronous completion receipts retain their original treatment.
+
 ## CLI and compatibility
 
 The same adapters and run recorder serve desktop, mobile and headless hosts.

@@ -4466,7 +4466,10 @@ export class CodexAppServerAdapter implements CodexAdapter {
               const error = new EngineCancellationUnconfirmedError(undefined, "merged");
               this.pendingTurns.delete(threadId);
               this.loadedThreads.delete(threadId);
-              this.drainUnidentifiedTurnLines(pendingTurn, error.message);
+              // The response identifies the stopped turn. Unrelated buffered
+              // notifications may still belong to a live goal on this thread.
+              pendingTurn.turnId = startedTurnId;
+              this.flushUnidentifiedTurnLines(pendingTurn);
               pendingTurn.reject(error);
               this.notifyIdleWaitersIfIdle();
               return;
