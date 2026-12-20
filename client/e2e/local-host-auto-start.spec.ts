@@ -233,8 +233,15 @@ test("welcome offers one optional star without blocking setup or asking again in
     for (const locale of ["en", "ja", "zh"]) {
       await language.selectOption(locale);
       await expect(language).toHaveValue(locale);
-      for (const [width, height] of [[1120, 624], [960, 640], [880, 560], [800, 544], [600, 480], [390, 720]] as const) {
+      for (const [width, height] of [[1600, 700], [1120, 624], [960, 640], [880, 600], [880, 560], [800, 544], [780, 600], [600, 480], [390, 720]] as const) {
         await page.setViewportSize({ width, height });
+        // The star stays on the sill of the illustration even if a short window
+        // needs to scroll. The uncovered gap beside it remains a window handle.
+        await page.evaluate(() => window.scrollTo(0, 0));
+        expect(await invite.evaluate(node => {
+          const page = document.querySelector(".desktop-welcome-page")!;
+          return Math.abs(page.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom - 20) < 1;
+        })).toBe(true);
         await invite.scrollIntoViewIfNeeded();
         const fits = await invite.evaluate(node => {
           const box = node.getBoundingClientRect();
@@ -254,6 +261,7 @@ test("welcome offers one optional star without blocking setup or asking again in
     }
     await page.setViewportSize({ width: 1200, height: 820 });
     await expect(invite).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => page.evaluate(() => document.elementFromPoint(340, 780)?.classList.contains("desktop-welcome-page"))).toBe(true);
     await page.screenshot({ path: info.outputPath("welcome-invitation.png"), animations: "disabled" });
     await invite.locator(".project-dismiss").click();
     await expect(invite).toHaveCount(0);

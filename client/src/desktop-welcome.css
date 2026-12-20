@@ -39,12 +39,8 @@
 .desktop-welcome-error .error-text{overflow-wrap:anywhere}
 .desktop-welcome-error .muted{font-size:12px}
 .desktop-welcome .cloud-membership-entry{max-width:100%;margin-top:12px}
-/* At the bottom of the window, also while a low window scrolls. The strip is
-   the one sticky box and lays its controls out itself: language on the left,
-   privacy on the right, and nothing in it can slide over anything else. */
-.desktop-welcome-foot{grid-column:1/-1;grid-row:2;align-self:end;position:sticky;bottom:20px;min-width:0;margin-bottom:20px;
-  display:grid;grid-template-columns:minmax(0,auto) minmax(0,auto);justify-content:space-between;align-items:end;gap:10px 16px}
-.desktop-welcome-language,.desktop-welcome-privacy{min-width:0;padding:5px 12px;border-radius:10px}
+/* At the bottom of the window, also while a low window scrolls. */
+.desktop-welcome-language,.desktop-welcome-privacy{grid-row:2;align-self:end;position:sticky;bottom:20px;min-width:0;margin-bottom:20px;padding:5px 12px;border-radius:10px}
 .desktop-welcome-language{justify-self:start;padding-right:2px;min-height:34px;font-weight:550;white-space:nowrap}
 .desktop-welcome-language:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 .desktop-welcome-language select{min-height:24px;padding:0 30px 0 0;border:0;border-radius:0;background-color:transparent;color:var(--text);font-size:12.5px;font-weight:650;outline:0}
@@ -57,36 +53,33 @@
   .desktop-welcome-privacy{font-size:11.5px}
 }
 
-/* The optional star invitation: one gold capsule in the same strip, centred
-   under the bird and below its feet. Without it the strip is exactly the two
-   controls above. The language column never gets narrower than its control;
-   the privacy note wraps instead. */
-.desktop-welcome-foot:has(.is-welcome .project-star){grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(0,1fr);justify-content:normal}
-.desktop-welcome-foot:has(.is-welcome .project-star)>.desktop-welcome-language{grid-area:1/1}
-.desktop-welcome-foot:has(.is-welcome .project-star)>.desktop-welcome-privacy{grid-area:1/3}
-.desktop-welcome-foot>.project-invite.is-welcome{
-  grid-area:1/2;justify-self:center;gap:0;min-height:34px;
+/* The optional star invitation: one gold capsule at the bottom of the painting,
+   centred on the cloth below the bird's feet. It belongs to the painting and
+   does not follow a scrolling window, so it never floats over the bird; the
+   language and privacy controls keep following the window in their own
+   columns, where the capsule cannot meet them. Without it nothing above changes. */
+:root .pairing-page.desktop-welcome-page:has(>.is-welcome .project-star){grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,1fr)}
+.desktop-welcome-page:has(>.is-welcome .project-star)>.desktop-welcome-language{grid-column:1}
+.desktop-welcome-page:has(>.is-welcome .project-star)>.desktop-welcome-privacy{grid-column:3}
+.desktop-welcome-page>.project-invite.is-welcome{
+  grid-area:2/2;place-self:end center;gap:0;min-height:34px;margin-bottom:20px;
   border:1px solid var(--star-border);border-radius:999px;background:linear-gradient(#fffbf1,#fdf1d4);
   box-shadow:inset 0 1px 0 #fffc,0 1px 2px #5a3a0a1a,0 8px 18px -10px #5a3a0a59;
   -webkit-app-region:no-drag;app-region:no-drag;
 }
 /* Two targets in one capsule: the star action, a hairline, then the close mark. */
-.desktop-welcome-foot .is-welcome .project-star{min-height:32px;padding:4px 11px 4px 13px;border:0;border-radius:999px 0 0 999px;background:none}
-.desktop-welcome-foot .is-welcome .project-star:disabled{background:none}
-.desktop-welcome-foot .is-welcome .project-dismiss{position:relative;width:34px;min-height:32px;padding:0 2px 0 0;border-radius:0 999px 999px 0;color:#86642a}
-.desktop-welcome-foot .is-welcome .project-dismiss::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:1px;background:var(--star-line)}
-.desktop-welcome-foot .is-welcome .project-dismiss:hover{background:#96681824;color:var(--star-ink)}
-/* A narrower window gives the capsule its own line above the two controls. It
-   starts at the left edge, beside the bird instead of across its feet. */
-@media(max-width:779px){
-  .desktop-welcome-foot:has(.is-welcome .project-star){grid-template-columns:minmax(0,auto) minmax(0,auto);justify-content:space-between}
-  .desktop-welcome-foot:has(.is-welcome .project-star)>.desktop-welcome-language{grid-area:2/1}
-  .desktop-welcome-foot:has(.is-welcome .project-star)>.desktop-welcome-privacy{grid-area:2/2}
-  .desktop-welcome-foot>.project-invite.is-welcome{grid-area:1/1/2/-1;justify-self:start}
-}
-/* The language and privacy controls stay at the window edges. Where the setup
-   actions need more than one line, scroll the footer below them as a unit. */
-.desktop-welcome-foot{justify-self:stretch}
-@media(max-width:779px),(max-height:560px){
-  .desktop-welcome-foot:has(.is-welcome .project-star){position:static}
+.desktop-welcome-page .is-welcome .project-star{min-height:32px;padding:4px 11px 4px 13px;border:0;border-radius:999px 0 0 999px;background:none}
+.desktop-welcome-page .is-welcome .project-star:disabled{background:none}
+/* Always one line, so the controls above know its height in a narrow window. */
+.desktop-welcome-page .is-welcome .project-star>span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.desktop-welcome-page .is-welcome .project-dismiss{position:relative;width:34px;min-height:32px;padding:0 2px 0 0;border-radius:0 999px 999px 0;color:#86642a}
+.desktop-welcome-page .is-welcome .project-dismiss::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:1px;background:var(--star-line)}
+.desktop-welcome-page .is-welcome .project-dismiss:hover{background:#96681824;color:var(--star-ink)}
+/* Too narrow for three in a row: the capsule keeps the bottom line to itself
+   and the two controls rest one line higher, so they still cannot meet it. */
+@media(max-width:879px){
+  :root .pairing-page.desktop-welcome-page:has(>.is-welcome .project-star){grid-template-columns:minmax(0,auto) minmax(0,auto)}
+  .desktop-welcome-page:has(>.is-welcome .project-star)>.desktop-welcome-privacy{grid-column:2}
+  .desktop-welcome-page:has(>.is-welcome .project-star)>:is(.desktop-welcome-language,.desktop-welcome-privacy){margin-bottom:64px}
+  .desktop-welcome-page>.project-invite.is-welcome{grid-column:1/-1}
 }

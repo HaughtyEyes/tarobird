@@ -98,13 +98,9 @@ export function DesktopWelcome({ remote, connected, save, beforePair, discard, c
       {error && <div className="desktop-welcome-error"><p role="alert" className="error-text">{error}</p><button type="button" className="secondary" disabled={busy} onClick={remote}>{t("先连接另一台电脑")}</button><p className="muted">{t("此方式先使用远程 Bot，本机尚未加入网络；准备好本机后可继续加入。")}</p></div>}
       <CloudAccountEntry/>
     </section>
-    {/* One strip at the bottom of the window: its three controls share a grid,
-        so none of them can slide over another while a low window scrolls. */}
-    <div className="desktop-welcome-foot">
-      <label className="desktop-welcome-language"><Globe size={14} aria-hidden="true"/><span>Language ·</span>
-        <select value={locale} onChange={event => changeLocale(event.target.value as Locale)}>{(Object.keys(LANGUAGES) as Locale[]).map(id => <option key={id} value={id}>{LANGUAGES[id]}</option>)}</select></label>
-      {firstUse && localHost && <WelcomeInvitation connection={localHost}/>}
-      <footer className="desktop-welcome-privacy"><ShieldCheck size={14} aria-hidden="true"/><span>{nativePlatform() === "macos" ? t("仅你确认的设备可访问 · 首次启动 macOS 可能询问钥匙串") : t("仅你确认的设备可访问")}</span></footer>
-    </div>
+    <label className="desktop-welcome-language"><Globe size={14} aria-hidden="true"/><span>Language ·</span>
+      <select value={locale} onChange={event => changeLocale(event.target.value as Locale)}>{(Object.keys(LANGUAGES) as Locale[]).map(id => <option key={id} value={id}>{LANGUAGES[id]}</option>)}</select></label>
+    {firstUse && localHost && <WelcomeInvitation connection={localHost}/>}
+    <footer className="desktop-welcome-privacy"><ShieldCheck size={14} aria-hidden="true"/><span>{nativePlatform() === "macos" ? t("仅你确认的设备可访问 · 首次启动 macOS 可能询问钥匙串") : t("仅你确认的设备可访问")}</span></footer>
   </main>;
 }
