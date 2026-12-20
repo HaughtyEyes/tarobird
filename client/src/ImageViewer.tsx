@@ -6,6 +6,7 @@ import { useBackAction } from "./back-navigation.js";
 import { t, useLocale } from "./i18n.js";
 import { acquireDarkNativeStatusBar } from "./appearance.js";
 import { useFloatingImage } from "./use-floating-image.js";
+import { useImageControls } from "./use-image-controls.js";
 import { useImageView } from "./use-image-view.js";
 import { acquireImageViewerImmersive, useImageFullscreen } from "./image-viewer-fullscreen.js";
 import { DesktopMenu } from "./DesktopMenu.js";
@@ -43,6 +44,7 @@ export function ImageViewer({ windowed = false, imageKey, name, url, blob, error
     if (closed.current) return; closed.current = true; view.stop(); panel.current?.close(); close();
   };
   const menuOpen = menu?.key === sourceKey;
+  useImageControls(panel, reader, floating.floating, controls, setControls, menuOpen || saving || copyBusy);
   const closeMenu = () => {
     // A resize can remove the focused menu item without a pointer action.
     // Restore shortcuts inside this preview only if the menu still owns focus.
@@ -88,6 +90,12 @@ export function ImageViewer({ windowed = false, imageKey, name, url, blob, error
   const canMovePicture = !!floating.style && view.width <= view.viewport.width + .01 && view.height <= view.viewport.height + .01;
   const percentage = loaded ? `${Math.round(view.ratio * view.zoom * 100)}%` : "—";
   const failure = error || !!url && decodeError === sourceKey;
+  const step = (offset: number) => {
+    // When Next becomes disabled at the last photo, the browser would drop
+    // focus on the document and the arrow keys would no longer reach us.
+    if (floating.floating && (index + offset === 0 || index + offset === count - 1)) reader.current?.focus({ preventScroll: true });
+    change?.(offset);
+  };
   return createPortal(<dialog ref={panel} style={floating.style}
     data-image-window={floating.floating || undefined} data-floating={floating.style ? "true" : undefined}
     aria-label={t("图片预览")} className="lightbox image-preview-lightbox" data-long={view.long || undefined} data-controls={controls ? "visible" : "hidden"}
@@ -124,7 +132,7 @@ export function ImageViewer({ windowed = false, imageKey, name, url, blob, error
       if (event.altKey || (event.ctrlKey || event.metaKey) && !["+", "=", "-", "0"].includes(event.key)) return;
       if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
         event.preventDefault(); event.stopPropagation(); view.stop();
-        if (view.zoom === 1 || (floating.floating && count > 1)) change?.(event.key === "ArrowRight" ? 1 : -1);
+        if (view.zoom === 1 || (floating.floating && count > 1)) step(event.key === "ArrowRight" ? 1 : -1);
         else reader.current!.scrollLeft += event.key === "ArrowRight" ? 80 : -80;
       } else if (["+", "=", "-", "0", "f", "F", "h", "H"].includes(event.key)) {
         event.preventDefault(); event.stopPropagation(); view.stop();
@@ -150,9 +158,11 @@ export function ImageViewer({ windowed = false, imageKey, name, url, blob, error
         {canOpenAttachmentExternally() && <button type="button" disabled={saving || !blob} aria-label={t("分享图片")} title={t("分享图片")} onClick={() => save("share")}><Share2 size={20}/><span>{t("分享")}</span></button>}
         {fullscreen.supported && <button type="button" aria-label={fullscreen.active ? t("退出全屏") : t("全屏")} title={fullscreen.active ? t("退出全屏") : t("全屏")} onClick={fullscreen.toggle}>{fullscreen.active ? <Minimize size={20}/> : <Maximize size={20}/>}</button>}
       </div>
-      {feedback && <div className="image-export-status">{feedback}</div>}
-      {fullscreen.error && <p className="image-export-status" role="alert">{fullscreen.error}</p>}
-      {copyStatus?.key === sourceKey && <p className="image-export-status" role={copyStatus.error ? "alert" : "status"}>{copyStatus.text}</p>}
+      <div className="image-preview-notices">
+        {feedback && <div className="image-export-status">{feedback}</div>}
+        {fullscreen.error && <p className="image-export-status" role="alert">{fullscreen.error}</p>}
+        {copyStatus?.key === sourceKey && <p className="image-export-status" role={copyStatus.error ? "alert" : "status"}>{copyStatus.text}</p>}
+      </div>
     </header>
     <div ref={reader} className="image-preview-scroll" tabIndex={0} aria-label={t("完整图片")} aria-describedby={details} data-zoomed={view.zoom > 1 || view.fit === "width" || undefined}
       data-movable={canMovePicture || undefined} {...view.handlers}
@@ -184,18 +194,18 @@ export function ImageViewer({ windowed = false, imageKey, name, url, blob, error
       : t("触屏轻点图片或空白处隐藏／显示工具栏；鼠标点击图片外空白处关闭。双击图片放大或还原，放大后可拖动。点击关闭按钮、使用系统返回或按 Esc 关闭。")}</p>
     <footer className="image-preview-controls" aria-hidden={!controls} inert={!controls}>
       {count > 1 && <div className="image-preview-navigation">
-        <button type="button" aria-label={t("上一张")} title={t("上一张")} disabled={index === 0} onClick={() => change?.(-1)}><ChevronLeft size={20}/></button>
-        <span aria-label={t("图片位置")} aria-live="polite">{index + 1} / {count}</span>
-        <button type="button" aria-label={t("下一张")} title={t("下一张")} disabled={index === count - 1} onClick={() => change?.(1)}><ChevronRight size={20}/></button>
+        <button type="button" aria-label={t("上一张")} title={t("上一张")} disabled={index === 0} onClick={() => step(-1)}><ChevronLeft size={20}/></button>
+        <span aria-label={t("图片位置")} aria-live="polite" style={floating.floating ? { width: `${String(count).length * 2 + 3}ch` } : undefined}>{index + 1} / {count}</span>
+        <button type="button" aria-label={t("下一张")} title={t("下一张")} disabled={index === count - 1} onClick={() => step(1)}><ChevronRight size={20}/></button>
       </div>}
       <div className="image-preview-magnification">
         <button type="button" className="image-preview-zoom-out" aria-label={t("缩小图片")} title={t("缩小图片")} disabled={!loaded || view.zoom <= view.minZoom} onClick={() => view.zoomBy(1 / 1.4)}><ZoomOut size={20}/></button>
-        {view.long && floating.floating && <button type="button" aria-label={t("适应宽度")} title={t("适应宽度")} disabled={!loaded} onClick={view.fitWidth}><MoveHorizontal size={19}/></button>}
         {view.long && !floating.floating && <button type="button" aria-label={view.fit === "width" ? t("适应窗口") : t("适应宽度")} title={view.fit === "width" ? t("适应窗口") : t("适应宽度")} disabled={!loaded} onClick={view.toggleFit}>{view.fit === "width" ? <Expand size={19}/> : <MoveHorizontal size={19}/>}</button>}
         {floating.floating ? <>
           <button type="button" className="image-window-scale" title={t("原始尺寸")} aria-label={t("原始尺寸")} disabled={!loaded} onClick={() => view.actualSize()}>{percentage}</button>
           <button type="button" aria-label={t("放大图片")} title={t("放大图片")} disabled={!loaded || view.zoom >= view.maxZoom} onClick={() => view.zoomBy(1.4)}><ZoomIn size={20}/></button>
           <button type="button" aria-label={t("适应窗口")} title={t("适应窗口")} disabled={!loaded} onClick={view.reset}><Expand size={19}/></button>
+          {view.long && <button type="button" aria-label={t("适应宽度")} title={t("适应宽度")} disabled={!loaded} onClick={view.fitWidth}><MoveHorizontal size={19}/></button>}
         </> : <>
           <span aria-label={t("缩放比例")}>{percentage}</span>
           <button type="button" className="image-preview-zoom" aria-label={view.zoom > 1 ? t("还原图片") : t("放大图片")} title={view.zoom > 1 ? t("还原图片") : t("放大图片")} disabled={!loaded} onClick={() => view.toggleZoom()}>{view.zoom > 1 ? <ZoomOut size={20}/> : <ZoomIn size={20}/>}</button>
