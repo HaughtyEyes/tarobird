@@ -91,7 +91,7 @@ function tabKind(tab: WorkbenchTab) {
 
 function tabIcon(tab: WorkbenchTab) {
   return tab.kind === "design" ? tab.designFormat === "slides" ? <Presentation size={14}/> : <LayoutGrid size={14}/>
-    : tab.kind === "browser" ? <Globe size={14}/> : tab.kind === "whiteboard" ? <SquarePen size={14}/> : tab.kind === "markdown" ? <FileText size={14}/>
+    : tab.kind === "browser" ? <Globe size={14}/> : tab.kind === "whiteboard" ? <SquarePen size={14}/> : (tab.kind === "markdown" || tab.kind === "file-preview") ? <FileText size={14}/>
     : tab.kind === "plugin" ? <Puzzle size={14}/> : <Columns2 size={14}/>;
 }
 
@@ -146,7 +146,7 @@ export function SidePanelTabRow({ chrome, controller, visible, openWorkbenchTab,
     reveal();
     return () => observer.disconnect();
   }, [visible, selected, pages.length, chrome.extraTabs.length]);
-  return <div ref={row} className="workbench-tabrow side-panel-tabrow">
+  return <div ref={row} className="workbench-tabrow side-panel-tabrow" data-workbench-file-drop={visible ? "" : undefined}>
     <div className="workbench-tab-strip">
       <div className="workbench-tabs" role="tablist" onKeyDown={navigatePanelTabs} aria-label={t("侧边栏标签")}>
         {chrome.files && <SidePanelFilesTab {...chrome.files}/>}

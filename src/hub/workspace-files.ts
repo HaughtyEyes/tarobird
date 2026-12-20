@@ -10,6 +10,7 @@ import {
   WORKSPACE_FILES_MAX_ENTRIES,
   WORKSPACE_FILES_MAX_IMAGE_BYTES,
   WORKSPACE_FILES_MAX_PDF_BYTES,
+  WORKSPACE_FILES_MAX_OFFICE_BYTES,
   WORKSPACE_FILES_MAX_TEXT_BYTES,
   workspaceFilePathSchema,
   workspacePreviewResponseSchema,
@@ -678,6 +679,7 @@ export class HubWorkspaceFiles {
     revealSensitive: boolean,
     signal: AbortSignal,
     authorize: () => Promise<void>,
+    options?: { passive?: boolean },
   ): Promise<WorkspacePreviewResponse> {
     await authorize();
     const cleanPath = workspaceRequiredPathSchema.parse(relPath);
@@ -695,7 +697,7 @@ export class HubWorkspaceFiles {
     }
 
     const ext = path.extname(name).toLowerCase();
-    const imageMime = IMAGE_MIME[ext];
+    const imageMime = options?.passive && ext === ".svg" ? undefined : IMAGE_MIME[ext];
     if (imageMime) {
       if (identity.leaf.size > BigInt(WORKSPACE_FILES_MAX_IMAGE_BYTES)) {
         return workspacePreviewResponseSchema.parse({ kind: "too_large", path: cleanPath, name, size, mtimeMs });
@@ -734,6 +736,18 @@ export class HubWorkspaceFiles {
         mime: "application/pdf",
         base64: bytes.toString("base64"),
       });
+    }
+
+    if (options?.passive && /^\.(docx|xlsx|xls|xlsm)$/.test(ext)) {
+      if (identity.leaf.size > BigInt(WORKSPACE_FILES_MAX_OFFICE_BYTES)) {
+        return workspacePreviewResponseSchema.parse({ kind: "too_large", path: cleanPath, name, size, mtimeMs });
+      }
+      const { bytes } = await readBoundedFile(identity, WORKSPACE_FILES_MAX_OFFICE_BYTES, signal);
+      await authorize();
+      if (bytes.length === 0) {
+        return workspacePreviewResponseSchema.parse({ kind: "binary", path: cleanPath, name, size, mtimeMs });
+      }
+      return workspacePreviewResponseSchema.parse({ kind: "office", path: cleanPath, name, size, mtimeMs, base64: bytes.toString("base64") });
     }
 
     const { bytes, truncated } = await readBoundedFile(identity, WORKSPACE_FILES_MAX_TEXT_BYTES, signal);

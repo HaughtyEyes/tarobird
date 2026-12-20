@@ -12,6 +12,8 @@ import { isMobileScreenApp } from "./mobile-screen-viewer-transport.js";
 import { annotationDraft, resolveWorkbenchDraft, bindWorkbenchDraft, mergeDesignCommentDraft, workbenchDraftStatus, workbenchDraftTarget, type WorkbenchDraftStatus } from "./workbench-draft.js";
 import { workbenchScope } from "./workbench-model.js";
 import { designCommentVersions } from "./design-comment-delivery.js";
+import { WorkbenchFileEntryContext, type WorkbenchFile } from "./workbench-file.js";
+import { useWorkbenchFileEntry } from "./use-workbench-file-entry.js";
 import { useWorkbench } from "./use-workbench.js";
 import { useWorkbenchDesignOpener } from "./use-workbench-design-opener.js";
 import { openWorkbenchDesign, waitForDesignSurface } from "./workbench-open-design.js";
@@ -804,6 +806,23 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     if (current.connection === connection && current.selected === selected && connection.state.user?.id === state.user?.id)
       setError(workbenchErrorText(cause instanceof Error ? cause.message : "workbench_unavailable", locale));
   }, [connection, selected, state.user?.id, locale]);
+  const openFilePreview = useCallback((file: WorkbenchFile) => {
+    const userId = state.user?.id;
+    const check = () => {
+      const current = libraryNavigation.current;
+      if (current.connection !== connection || current.selected !== selected || !current.visible || connection.state.user?.id !== userId)
+        throw new Error("workbench_cancelled");
+    };
+    void (async () => {
+      check();
+      const controller = await openWorkbench();
+      await controller.openFilePreview(file, check);
+    })().catch(cause => {
+      if (cause instanceof Error && cause.message === "workbench_cancelled") return;
+      reportWorkbenchOpenError(cause);
+    });
+  }, [connection, selected, state.user?.id, openWorkbench, reportWorkbenchOpenError]);
+  const filePreviewEntry = useWorkbenchFileEntry(visible && desktopDevice && !phone && !!workbenchEligible, rightModeScope, connection, openFilePreview);
   // ADHD panes are manual-only: a Bot must not expand a card or replace the
   // multi-conversation layout. Existing visible content targets remain usable.
   const designOpener = useWorkbenchDesignOpener(connection, selected,
@@ -2829,7 +2848,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     else if (side.shown) { setDetails(false); closeSearch(); setRightMode("side"); }
     else if (activePluginRecord?.enabled) { setDetails(false); closeSearch(); setRightMode("plugin"); }
   };
-  const sidePanelButton = sidePanelLayout && (workbenchEligible || filesEligible || side.shown || activePluginRecord?.enabled) && <button ref={workbenchTrigger} type="button" className="icon-button side-panel-trigger"
+  const sidePanelButton = sidePanelLayout && (workbenchEligible || filesEligible || side.shown || activePluginRecord?.enabled) && <button ref={workbenchTrigger} type="button" className="icon-button side-panel-trigger" data-workbench-file-drop={filePreviewEntry.entry ? "" : undefined}
     aria-label={t("侧边栏")} title={t("侧边栏")} aria-expanded={sidePanelVisible} onClick={() => { if (sidePanelVisible) closeSidePanel(); else openSidePanel(); }}><PanelRight size={18}/></button>;
   const sideTab: SidePanelExtraTab | undefined = sidePanelLayout && side.shown && sideEligible ? {
     key: "side", icon: <PanelRight size={14} aria-hidden="true"/>, title: t("侧边对话"), closeLabel: t("关闭侧边对话"), selected: sideVisible,
@@ -3240,7 +3259,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     {discussionPaused && <span>{discussionSendHint}</span>}
     {groupSending ? <Hourglass size={sendIconSize} aria-hidden="true"/> : composerQueues ? <ListOrdered size={sendIconSize} aria-hidden="true"/> : preferences.palette === "cli" ? <CornerDownLeft size={sendIconSize} aria-hidden="true"/> : <ArrowUp size={sendIconSize} aria-hidden="true"/>}
   </button>;
-  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} data-side-window={sideWindowLayout} data-dock-mode={dockMode} data-widget-owner={widgetOwner} className={`app-shell ${desktopDock || rightPanelVisible ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <DesktopConversationShortcutsContext.Provider value={railShortcutActions}><Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
+  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><WorkbenchFileEntryContext.Provider value={filePreviewEntry.entry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} {...filePreviewEntry.dropHandlers} data-side-window={sideWindowLayout} data-dock-mode={dockMode} data-widget-owner={widgetOwner} className={`app-shell ${desktopDock || rightPanelVisible ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <DesktopConversationShortcutsContext.Provider value={railShortcutActions}><Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
     <DesktopNavRail
       collapsed={railCollapsed}
       onCollapse={event => setRailCollapsed(true, event)}
@@ -3601,7 +3620,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       ? <MobileResourcesDialog hosts={resourceHosts} activeHostId={shell?.host.id ?? "local"} visible={visible} onClose={() => setResourcesOpen(false)}/>
       : <ResourcesManagerDialog id={resourcesDialogId} hosts={resourceHosts} activeHostId={shell?.host.id ?? "local"} visible={visible} onClose={() => setResourcesOpen(false)} returnFocus={resourcesReturnFocus}/>
   )}
-  <MessageContextMenu historyActions={history.messageActions} opened={(message) => {
+  <MessageContextMenu previewFile={filePreviewEntry.entry?.open} historyActions={history.messageActions} opened={(message) => {
     history.inspect(message);
     readHistory(true);
     // Retire a pending follow-to-end target at the reader's current position.
@@ -3664,5 +3683,5 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   {scheduledTasks && visible && <ScheduledTasks connection={connection} bots={state.bots} conversations={listedChats} initialBot={activeBot?.id} startCreating={scheduledTasks === "create"} close={() => setScheduledTasks(undefined)} newBot={() => { setScheduledTasks(undefined); if (shell) shell.create("bot"); else setNewBot(true); }} openConversation={id => { setScheduledTasks(undefined); shell?.conversationOpened(); selectChat(id); }}/> }
   {newChat && <NewConversation hostName={shell?.host.name} connection={connection} bots={state.bots} request={newChat} close={() => setNewChat(undefined)} newBot={() => { setNewChat(undefined); if (shell) shell.create("bot"); else setNewBot(true); }} created={(conversation) => { setConversations((old) => [...old.filter((c) => c.id !== conversation.id), conversation]); selectCreatedConversation(conversation); setNewChat(undefined); setSidebar(false); closeSearch(); setFocusTarget(undefined); if (!phone) pendingComposerFocus.current = conversation.id; }}/>}
   {!shell && !pane && <DesktopUpdateNotice hasSidebarFooter={updateFooterVisible} onOpenSettings={() => { setSettingsFromMenu(false); setSettingsSection("general"); setSettings(true); }}/>}
-  </div></BotReferences></AvatarProvider></RuntimeHostContext.Provider></RuntimeHostActiveContext.Provider></DesktopMenuPortalContext.Provider></NativeInputContext.Provider></WorkbenchEntryContext.Provider></RunChangesEntryContext.Provider></GroupMentionLabelsContext.Provider></GroupSessionNavigationContext.Provider>;
+  </div></BotReferences></AvatarProvider></RuntimeHostContext.Provider></RuntimeHostActiveContext.Provider></DesktopMenuPortalContext.Provider></NativeInputContext.Provider></WorkbenchFileEntryContext.Provider></WorkbenchEntryContext.Provider></RunChangesEntryContext.Provider></GroupMentionLabelsContext.Provider></GroupSessionNavigationContext.Provider>;
 }

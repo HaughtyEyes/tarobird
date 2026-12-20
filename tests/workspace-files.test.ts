@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HubWorkspaceFiles, homeRelativePath } from "../src/hub/workspace-files.js";
 import { HubWorkspaceDiff } from "../src/hub/workspace-diff.js";
-import { WORKSPACE_FILES_CAPABILITY, WORKSPACE_FILES_DISPLAY_PATH_CAPABILITY, WORKSPACE_FILES_MAX_ENTRIES } from "../src/client-protocol/workspace-files.js";
+import { WORKSPACE_FILES_CAPABILITY, WORKSPACE_FILES_DISPLAY_PATH_CAPABILITY, WORKSPACE_FILES_MAX_ENTRIES, WORKSPACE_FILES_MAX_OFFICE_BYTES, WORKSPACE_FILES_PASSIVE_PREVIEW_CAPABILITY } from "../src/client-protocol/workspace-files.js";
 import { SERVER_CAPABILITIES } from "../src/client-protocol/index.js";
 import { HubServer } from "../src/hub/server.js";
 import { HubError } from "../src/hub/store.js";
@@ -401,6 +401,26 @@ describe("Workspace read-only file tree and preview (#99)", () => {
       const xlsxBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xde, 0xad, 0xbe, 0xef, 0x21]);
       await writeFile(path.join(workspace, "budget.xlsx"), xlsxBytes);
       await writeFile(path.join(workspace, ".env"), "SECRET_EXAMPLE=placeholder\n");
+
+      // Passive preview opts in without changing the strict legacy response.
+      expect(SERVER_CAPABILITIES).toContain(WORKSPACE_FILES_PASSIVE_PREVIEW_CAPABILITY);
+      const previewFile = (file: string, options = "") => fetch(`${hub.url}/api/conversations/${conv.id}/workspace-files/preview?botId=bot1&path=${file}${options}`, { headers });
+      const svgMarkup = '<svg xmlns="http://www.w3.org/2000/svg"><text>Sample</text></svg>';
+      await writeFile(path.join(workspace, "drawing.svg"), svgMarkup);
+      await writeFile(path.join(workspace, "large.docx"), Buffer.alloc(WORKSPACE_FILES_MAX_OFFICE_BYTES + 1));
+      await writeFile(path.join(workspace, ".env.sheet.xlsx"), xlsxBytes);
+      expect(await (await previewFile("budget.xlsx")).json()).toMatchObject({ kind: "binary" });
+      expect(await (await previewFile("budget.xlsx", "&passive=1")).json()).toMatchObject({ kind: "office", size: xlsxBytes.length, base64: xlsxBytes.toString("base64") });
+      expect(await (await previewFile("drawing.svg")).json()).toMatchObject({ kind: "image", mime: "image/svg+xml" });
+      expect(await (await previewFile("drawing.svg", "&passive=1")).json()).toMatchObject({ kind: "text", content: svgMarkup });
+      expect(await (await previewFile("large.docx", "&passive=1")).json()).toMatchObject({ kind: "too_large" });
+      const privateFile = await (await previewFile(".env.sheet.xlsx", "&passive=1")).json();
+      expect(privateFile).toMatchObject({ kind: "sensitive" });
+      expect(privateFile).not.toHaveProperty("base64");
+      expect(await (await previewFile(".env.sheet.xlsx", "&passive=1&reveal=1")).json()).toMatchObject({ kind: "office", base64: xlsxBytes.toString("base64") });
+      expect((await previewFile("..%2Fbudget.xlsx", "&passive=1")).status).toBe(400);
+      expect((await previewFile("budget.xlsx", "&passive=1&passive=1")).status).toBe(400);
+      expect((await fetch(`${hub.url}/api/conversations/${conv.id}/workspace-files/preview?botId=other&path=budget.xlsx&passive=1`, { headers })).status).toBe(410);
 
       const dlXlsx = await fetch(`${hub.url}/api/conversations/${conv.id}/workspace-files/download?botId=bot1&path=budget.xlsx`, { headers });
       expect(dlXlsx.status).toBe(200);
