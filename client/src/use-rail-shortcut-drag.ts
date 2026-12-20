@@ -12,7 +12,7 @@ export function useRailShortcutDrag({ viewport, keys, enabled, onMove, onStart }
   const [insertion, setInsertion] = useState<Insertion>();
   const drag = useRef<Drag>(undefined);
   const frame = useRef<number>(undefined);
-  const suppressClick = useRef(false);
+  const suppressClickKey = useRef<string>(undefined);
   const currentKeys = useRef(keys);
   currentKeys.current = keys;
 
@@ -78,7 +78,7 @@ export function useRailShortcutDrag({ viewport, keys, enabled, onMove, onStart }
     active, insertion,
     onPointerDown: (event: PointerEvent<HTMLButtonElement>, key: string) => {
       if (!enabled || event.button !== 0 || event.pointerType === "touch") return;
-      suppressClick.current = false;
+      suppressClickKey.current = undefined;
       drag.current = { button: event.currentTarget, key, pointer: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, active: false };
       event.currentTarget.setPointerCapture(event.pointerId);
     },
@@ -88,7 +88,8 @@ export function useRailShortcutDrag({ viewport, keys, enabled, onMove, onStart }
       current.x = event.clientX;
       current.y = event.clientY;
       if (current.active || Math.hypot(current.startX - current.x, current.startY - current.y) < 5) return;
-      current.active = suppressClick.current = true;
+      current.active = true;
+      suppressClickKey.current = current.key;
       onStart();
       setActive(true);
       tick();
@@ -104,9 +105,9 @@ export function useRailShortcutDrag({ viewport, keys, enabled, onMove, onStart }
       }
     },
     onPointerCancel: (event: PointerEvent) => { if (drag.current?.pointer === event.pointerId) stop(); },
-    suppressClick: (detail: number) => {
-      const suppress = detail > 0 && suppressClick.current;
-      suppressClick.current = false;
+    suppressClick: (key: string, detail: number) => {
+      const suppress = detail > 0 && suppressClickKey.current === key;
+      suppressClickKey.current = undefined;
       return suppress;
     },
   };
