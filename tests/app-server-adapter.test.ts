@@ -824,6 +824,69 @@ describe("CodexAppServerAdapter", () => {
       } finally { await f.adapter.destroy(); }
     });
 
+    it("ends without replay if the new start response names a retired turn", async () => {
+      const stop = new AbortController();
+      const f = await start(91000, stop.signal);
+      try {
+        const cancelled = expect(f.send()).rejects.toThrow(/aborted/);
+        await f.answer(3, "turn/start", { turn: { id: "second" } });
+        f.compact("started");
+        stop.abort();
+        await f.answer(4, "turn/interrupt", {});
+        await cancelled;
+        const next = f.adapter.sendUserMessage(f.threadId, { text: "new input", files: [] });
+        const uncertain = expect(next).rejects.toMatchObject({ name: "EngineCancellationUnconfirmedError", reason: "merged" });
+        await f.answer(5, "thread/resume", { thread: { id: f.threadId } });
+        await f.answer(6, "turn/start", { turn: { id: "second" } });
+        await uncertain;
+        f.finish("second", "ambiguous");
+        expect(Reflect.get(f.adapter, "isIdle").call(f.adapter)).toBe(true);
+        expect(f.frames()).toHaveLength(7);
+      } finally { await f.adapter.destroy(); }
+    });
+
+    it("ignores late compression after an inactivity timeout on the same thread", async () => {
+      const f = await start(96000);
+      try {
+        Reflect.set(f.adapter, "turnInactivityTimeoutMs", 25);
+        const inactive = expect(f.send()).rejects.toThrow(/became inactive/);
+        await f.answer(3, "turn/start", { turn: { id: "second" } });
+        f.compact("started");
+        await inactive;
+        await f.answer(4, "turn/interrupt", {});
+        Reflect.set(f.adapter, "turnInactivityTimeoutMs", null);
+        const next = f.send();
+        await f.answer(5, "thread/resume", { thread: { id: f.threadId } });
+        await f.next(6, "turn/start");
+        f.compact("completed");
+        f.finish("second", "lost owner");
+        await f.answer(6, "turn/start", { turn: { id: "fresh" } });
+        f.finish("fresh", "new answer");
+        await expect(next).resolves.toMatchObject({ text: "new answer" });
+        expect(f.progress()).toEqual(["started"]);
+      } finally { await f.adapter.destroy(); }
+    });
+
+    it("does not leak a stopped foreground turn to the goal watching that thread", async () => {
+      const f = await goalFixture(), stop = new AbortController();
+      try {
+        const turn = f.adapter.sendUserMessage(f.goal.threadId, { text: "temporary", files: [], abortSignal: stop.signal });
+        const cancelled = expect(turn).rejects.toThrow(/aborted/);
+        await f.respond("turn/start", { turn: { id: "foreground" } });
+        await new Promise(resolve => setImmediate(resolve));
+        f.emit("turn/started", { turn: { id: "foreground" } });
+        stop.abort();
+        await cancelled;
+        f.emit("item/agentMessage/delta", { turnId: "foreground", delta: "late" });
+        f.emit("turn/completed", { turn: { id: "foreground", status: "interrupted", items: [] } });
+        f.emit("turn/started", { turn: { id: "goal" } });
+        f.emit("item/agentMessage/delta", { turnId: "goal", delta: "goal only" });
+        await waitFor(() => f.events.some(e => (e as { text?: string }).text === "goal only"));
+        expect(f.events).not.toContainEqual(expect.objectContaining({ text: "late" }));
+        expect(f.frames().filter(frame => frame.method === "turn/interrupt").map(frame => frame.params.turnId)).toEqual(["foreground"]);
+      } finally { f.abort.abort(); await f.adapter.destroy(); }
+    });
+
     it("interrupts the owned turn during compaction and ignores its late completion", async () => {
       const controller = new AbortController();
       const f = await start(95000, controller.signal);

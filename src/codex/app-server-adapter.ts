@@ -4459,6 +4459,18 @@ export class CodexAppServerAdapter implements CodexAdapter {
         const startedTurnId = turn && typeof turn.id === "string" ? turn.id : undefined;
         if (this.isPendingTurnTracked(threadId, pendingTurn) && !pendingTurn.turnId) {
           if (startedTurnId) {
+            // An interrupt is best-effort. The server may have attached this
+            // input to a turn we already stopped tracking. Its events are
+            // fenced, so registering it would wait forever. Never replay it.
+            if (this.retiredTurnIds.has(`${threadId}:${startedTurnId}`)) {
+              const error = new EngineCancellationUnconfirmedError(undefined, "merged");
+              this.pendingTurns.delete(threadId);
+              this.loadedThreads.delete(threadId);
+              this.drainUnidentifiedTurnLines(pendingTurn, error.message);
+              pendingTurn.reject(error);
+              this.notifyIdleWaitersIfIdle();
+              return;
+            }
             // A wake can start in the gap between sending turn/start and its
             // response. Codex may append the input to that native review.
             // Settle the accepted input exactly once; calls on a mixed turn
