@@ -189,6 +189,7 @@ import { DEFERRED_DELIVERY_CAPABILITY, EXTERNAL_ROUTE_ALERT_UNCONFIGURED, botPub
 import { HubAttachments } from "./attachments.js";
 import { HubAuth, hashSecret, parsePublicKey, type AuthSession } from "./auth.js";
 import { assertSafeBind, isLocalNetworkAddress, isLoopback, isTailscaleAddress, NATIVE_ORIGINS, type ListenerExposure } from "./network.js";
+import { ConversationTitles } from "./conversation-titles.js";
 import { HubError, HubStore, newId } from "./store.js";
 import { NOTIFICATION_OPTION_KEYS, notificationBotMuteSchema, notificationPreferencesSchema, notificationShowsPreview, pushSubscriptionSchema, pushRotationSchema, quietNow, type PushPayload } from "../client-protocol/push.js";
 import { genericNotificationBody } from "../client-protocol/notification-content.js";
@@ -298,6 +299,7 @@ export class HubServer {
   private workspaceOperations = new Map<string, Promise<void>>();
   private pendingRpc = new Map<string, Rpc>();
   private actionDispatch = new Set<string>();
+  private readonly titles: ConversationTitles;
   private stopping = false;
   private readonly workbench: WorkbenchBroker;
   private readonly designSharing: DesignShareBroker;
@@ -904,6 +906,9 @@ export class HubServer {
     this.edgeHttp = createServer();
     this.attachListener(this.edgeHttp, "127.0.0.1", options.edgePort ?? 0, false, false, "private", false, undefined, true);
     for (const listener of options.tlsListeners ?? []) this.attachListener(createTlsServer(listener.tls), listener.host, listener.port, true, false, listener.exposure, listener.managed, listener.managed ? certificateAuthorityFromChain(listener.tls.cert) : undefined);
+    this.titles = new ConversationTitles(store,
+      (id, input) => this.callBot(id, "conversation.summarizeTitle", input, 20_000),
+      conversation => this.broadcastConversation(conversation, c => c.conversationIds.has(conversation.id)));
     this.disposers.push(store.subscribe((event) => {
       this.trackTask(this.broadcast(event).catch(() => options.onWarning?.("broadcast_failed")));
       // The input is already committed. App projection/read latency or failure
@@ -2891,7 +2896,10 @@ export class HubServer {
       const input = botPublishSchema.parse(params);
       const message = await this.store.publishBotMessage(botId, input, (blocks, previous) => { if (blocks.some(block => block.type === "card" && block.extra?.widget !== undefined && !previous.some(old => JSON.stringify(old) === JSON.stringify(block)))) this.widgetSettings.assertEnabled(); });
       if (input.runPlanRefresh) return message;
-      // A receipt may precede the final run-card publication; settle again here.
+      // A receipt may precede the final run-card publication. Title generation
+      // checks both records and atomically claims an attempt in either order.
+      if (!this.stopping && message.status === "complete" && message.replyTo)
+        this.trackTask(this.titles.onCompletedTurn(botId, message.replyTo).catch(() => undefined));
       await this.settleDiscussion(() => this.groupDiscussions.published(botId, message));
       this.trackTask(this.crossHostGroups.onBotMessagePublished(botId, message).catch(() => this.options.onWarning?.("cross_host_reply_forward_failed")));
       return message;
@@ -2940,7 +2948,10 @@ export class HubServer {
       await this.settleDiscussion(() => this.groupDiscussions.settleInput(botId, messageId));
       this.trackTask(this.crossHostGroups.onBotTurnSettled(botId, messageId).catch(() => this.options.onWarning?.("cross_host_reply_forward_failed")));
       this.trackTask(this.groupHandoffs.localTurnSettled(botId, messageId, turnOutcome).catch(() => this.options.onWarning?.("group_handoff_failed")));
-      this.scheduleDispatch(botId); return null;
+      this.scheduleDispatch(botId);
+      if (turnOutcome?.outcome === "completed" && !this.stopping)
+        this.trackTask(this.titles.onCompletedTurn(botId, messageId).catch(() => undefined));
+      return null;
     }
     if (method === "delivery.fail") { const p = z.object({ messageId: idSchema, reason: z.enum(["interrupted", "failed"]) }).parse(params); await this.store.failDelivery(botId, p.messageId, p.reason); this.bots.get(botId)?.deferredDeliveries?.delete(p.messageId); await new HubPromptQueue(this.store).settled(botId, p.messageId); await this.agentBuses.settleDelivery(botId, p.messageId); await this.settleDiscussion(() => this.groupDiscussions.settleInput(botId, p.messageId, p.reason)); this.trackTask(this.crossHostGroups.onBotTurnSettled(botId, p.messageId).catch(() => this.options.onWarning?.("cross_host_reply_forward_failed"))); this.trackTask(this.groupHandoffs.localTurnFailed(botId, p.messageId, p.reason).catch(() => this.options.onWarning?.("group_handoff_failed"))); this.scheduleDispatch(botId); return null; }
     if (method === "agentBus.event") { await this.agentBuses.event(botId, params); return null; }
@@ -4008,6 +4019,20 @@ export class HubServer {
           }
         }
         return;
+      }
+      const saveTitle = route.match(/^\/api\/conversations\/([A-Za-z0-9_-]+)\/title$/);
+      if (saveTitle && req.method === "PUT") {
+        const { title } = z.object({ title: z.string().trim().min(1).max(256) }).strict().parse(await this.jsonBody(req, 4096));
+        const conversation = await this.store.updateConversation(userId, saveTitle[1]!, { title }, validateInQueue);
+        await this.broadcastConversation(conversation, c => c.conversationIds.has(conversation.id));
+        await reply(200, { conversation }); return;
+      }
+      const titleRoute = route.match(/^\/api\/conversations\/([A-Za-z0-9_-]+)\/regenerate-title$/);
+      if (titleRoute && req.method === "POST") {
+        await requireOwner();
+        z.object({}).strict().parse(await this.jsonBody(req, 4096));
+        const conversation = await this.titles.summarize(titleRoute[1]!, { userId, validate: validateInQueue });
+        await reply(200, { conversation }); return;
       }
       const sideRoute = route.match(/^\/api\/conversations\/([A-Za-z0-9_-]+)\/side(?:\/([A-Za-z0-9_-]+)(\/stop)?)?$/);
       if (sideRoute && ["GET", "POST", "DELETE"].includes(req.method ?? "")) {

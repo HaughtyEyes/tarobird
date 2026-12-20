@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ConversationTitles } from "../src/hub/conversation-titles.js";
 import { HubServer } from "../src/hub/server.js";
 import { LocalHostClient } from "../src/host-cli/client.js";
 import { runConversationsCommand } from "../src/host-cli/conversations.js";
@@ -34,6 +36,15 @@ const create = async (id: string, fields: Record<string, unknown> = {}) =>
 const title = async (id: string) => (await hub.store.conversations("owner")).find(chat => chat.id === id)?.title;
 const send = (conversationId: string, clientMsgId: string, text: string) =>
   hub.store.sendMessage("owner", { conversationId, clientMsgId, text, attachments: [] });
+
+async function completeExchange(conversationId: string, key: string, prompt: string, reply: string) {
+  const { message } = await send(conversationId, key, prompt);
+  const answer = await hub.store.publishBotMessage("bot", {
+    conversationId, replyTo: message.id, status: "complete", blocks: [{ type: "text", text: reply }],
+  });
+  await hub.store.acknowledgeDelivery("bot", message.id, { outcome: "completed" });
+  return { message, answer };
+}
 
 it("seeds a CLI-created chat once and keeps the durable title after create and send retries", async () => {
   const flags = { bot: "bot", requestId: "cli_unnamed" };
@@ -140,4 +151,237 @@ it.each([
   ["e\u0301".repeat(41), "e\u0301".repeat(40)],
 ])("derives a bounded title from %s", (prompt, expected) => {
   expect(firstPromptTitle(prompt)).toBe(expected);
+});
+
+it("waits for a topic, generates once on the responding Bot, and only regenerates explicitly", async () => {
+  const chat = await create("new_topic", { titleFromFirstPrompt: true });
+  const requests: { prompt: string; reply: string }[] = [];
+  const api = hub as unknown as { callBot: (id:string, method:string, params:{prompt:string;reply:string})=>Promise<unknown>; instanceRequest:(botId:string, method:string, params:unknown)=>Promise<unknown> };
+  api.callBot = async (botId, method, params) => {
+    if (method !== "conversation.summarizeTitle") return null;
+    expect(botId).toBe("bot"); requests.push(params);
+    return { title: requests.length === 1 ? "外接盘备份失败" : "云端备份" };
+  };
+  const exchange = async (key: string, text: string, response: string) => {
+    const { message } = await send(chat.id, key, text);
+    await api.instanceRequest("bot","publish",{conversationId:chat.id,replyTo:message.id,status:"complete",blocks:[{type:"text",text:response}]});
+    await api.instanceRequest("bot","ack",{messageId:message.id,turnOutcome:{outcome:"completed"}});
+  };
+  await exchange("one","Hi!","你好！");
+  expect(await title(chat.id)).toEqual("Hi");
+  expect(requests).toHaveLength(0);
+  await exchange("two","为什么我的外接盘断开后备份失败？","因为目标盘不在线。");
+  await expect.poll(() => title(chat.id)).toEqual("外接盘备份失败");
+  expect(requests[0]).toMatchObject({prompt:"为什么我的外接盘断开后备份失败？",reply:"因为目标盘不在线。"});
+  await exchange("three","用云存储呢？","检查云端空间。");
+  expect(await title(chat.id)).toEqual("外接盘备份失败");
+  expect(requests).toHaveLength(1);
+  const result = await client.request<{conversation:{title:string}}>(`/api/conversations/${chat.id}/regenerate-title`,"POST",{});
+  expect(result.conversation.title).toEqual("云端备份");
+  expect(requests[1]?.reply).toContain("检查云端空间");
+  expect(await hub.store.db.get("SELECT count(*) n FROM messages WHERE conversation_id=?",[chat.id])).toMatchObject({n:6});
+});
+
+it("rejects late titles after an identical rename and never reclaims on restart",async()=>{
+  const chat=await create("claim",{titleFromFirstPrompt:true});
+  const {message}=await send(chat.id,"a","排查备份失败");
+  await hub.store.publishBotMessage("bot",{conversationId:chat.id,replyTo:message.id,blocks:[{type:"text",text:"外接盘已断开"}],status:"complete"});
+  let release!: (v:unknown)=>void;
+  let calls=0;
+  const titles=new ConversationTitles(hub.store,async()=>{calls++; return new Promise(r=>{release=r})},async()=>{});
+  await hub.store.acknowledgeDelivery("bot",message.id,{outcome:"completed"});
+  const job=titles.onCompletedTurn("bot",message.id);
+  await expect.poll(()=>calls).toBe(1);
+  await expect(titles.summarize(chat.id,{userId:"owner",validate:async()=>{}})).rejects.toThrow("conversation_title_busy");
+  await client.request(`/api/conversations/${chat.id}/title`,"PUT",{title:"排查备份失败"});
+  release({title:"不允许覆盖"});
+  await expect(job).rejects.toThrow("conversation_title_stale");
+  expect(await title(chat.id)).toBe("排查备份失败");
+  await hub.close();
+  hub=await HubServer.start({stateDir:root});
+  const again=new ConversationTitles(hub.store,async()=>{calls++;return {title:"late"}},async()=>{});
+  await again.onCompletedTurn("bot",message.id);
+  expect(calls).toBe(1);
+});
+
+it("leaves named and group conversations alone and consumes an unsuccessful attempt",async()=>{
+  let calls=0;
+  const titles=new ConversationTitles(hub.store,async()=>{calls++;throw new Error("offline")},async()=>{});
+  for(const [i,opts] of [{},{titleFromFirstPrompt:true,conversationType:"group"},{titleFromFirstPrompt:true}].entries()){
+    const chat=await create("failure_"+i,opts);
+    const {message}=await send(chat.id,"msg_"+i,"排查备份失败");
+    await hub.store.publishBotMessage("bot",{conversationId:chat.id,replyTo:message.id,blocks:[{type:"text",text:"外接盘已断开"}],status:"complete"});
+    await hub.store.acknowledgeDelivery("bot",message.id,{outcome:"completed"});
+    if(i===2)await expect(titles.onCompletedTurn("bot",message.id)).rejects.toThrow("conversation_title_unavailable");
+    await titles.onCompletedTurn("bot",message.id);
+    expect(await title(chat.id)).toBe(i===2?"排查备份失败":placeholder);
+  }
+  expect(calls).toBe(1);
+});
+
+it("waits for a completed exchange and excludes standalone file captions and intermediate replies", async () => {
+  const chat = await create("artifact_caption", { titleFromFirstPrompt: true });
+  const { message } = await send(chat.id, "artifact_request", "排查每日备份失败");
+  const bytes = Buffer.from("backup history");
+  const name = "backup.txt", mime = "text/plain";
+  const attachmentId = await hub.attachments.importForBot("bot", {
+    conversationId: chat.id, name, mime, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
+  }, bytes);
+  await hub.store.publishBotMessage("bot", {
+    conversationId: chat.id, replyTo: message.id, status: "complete", blocks: [
+      { type: "text", text: "已附上日志" }, { type: "file", attachmentId, name, mime, size: bytes.length },
+    ],
+  });
+  await hub.store.publishBotMessage("bot", {
+    conversationId: chat.id, replyTo: message.id, status: "streaming", blocks: [{ type: "text", text: "正在分析日志" }],
+  });
+  const generate = vi.fn(async () => ({ title: "备份目标卷离线" }));
+  const titles = new ConversationTitles(hub.store, generate, async () => {});
+  await titles.onCompletedTurn("bot", message.id);
+  expect(generate).not.toHaveBeenCalled();
+
+  await hub.store.acknowledgeDelivery("bot", message.id, { outcome: "completed" });
+  await titles.onCompletedTurn("bot", message.id);
+  expect(generate).not.toHaveBeenCalled();
+  expect(await title(chat.id)).toBe("排查每日备份失败");
+
+  const { message: next } = await completeExchange(chat.id, "diagnosis", "备份程序为什么退出？", "目标卷已经卸载。");
+  await titles.onCompletedTurn("bot", next.id);
+  expect(generate).toHaveBeenCalledExactlyOnceWith("bot", {
+    conversationId: chat.id, userId: "owner", prompt: "备份程序为什么退出？", reply: "目标卷已经卸载。",
+  });
+  expect(await title(chat.id)).toBe("备份目标卷离线");
+});
+
+it.each(["message", "answer"] as const)("discards a late title when the source %s is deleted", async source => {
+  const chat = await create(`deleted_${source}`, { titleFromFirstPrompt: true });
+  const exchange = await completeExchange(chat.id, "delete_source", "排查备份失败", "目标卷已经卸载。");
+  const result = Promise.withResolvers<{ title: string }>();
+  const generate = vi.fn(() => result.promise);
+  const updated = vi.fn(async () => {});
+  const titles = new ConversationTitles(hub.store, generate, updated);
+  const job = titles.onCompletedTurn("bot", exchange.message.id);
+  await expect.poll(() => generate.mock.calls.length).toBe(1);
+  const messageId = exchange[source].id;
+  await expect(hub.store.deleteMessages("owner", chat.id, { messageIds: [messageId] })).resolves.toEqual({ deletedIds: [messageId] });
+  result.resolve({ title: "备份目标卷离线" });
+  await expect(job).rejects.toThrow("conversation_title_stale");
+  expect(await title(chat.id)).toBe("排查备份失败");
+  expect(updated).not.toHaveBeenCalled();
+});
+
+it("preserves the title through metadata updates during and after generation", async () => {
+  const chat = await create("title_metadata", { titleFromFirstPrompt: true });
+  const { message } = await completeExchange(chat.id, "metadata_prompt", "排查备份失败", "目标卷已经卸载。");
+  const result = Promise.withResolvers<{ title: string }>();
+  const generate = vi.fn(() => result.promise);
+  const titles = new ConversationTitles(hub.store, generate, async () => {});
+  const job = titles.onCompletedTurn("bot", message.id);
+  await expect.poll(() => generate.mock.calls.length).toBe(1);
+  await expect(hub.store.updateConversation("owner", chat.id, { archived: false })).resolves.toMatchObject({ title: "排查备份失败" });
+  result.resolve({ title: "备份目标卷离线" });
+  await expect(job).resolves.toBeUndefined();
+  expect(await title(chat.id)).toBe("备份目标卷离线");
+  for (const archived of [true, false]) {
+    await expect(hub.store.updateConversation("owner", chat.id, { archived })).resolves.toMatchObject({
+      archived, title: "备份目标卷离线",
+    });
+  }
+  expect(await title(chat.id)).toBe("备份目标卷离线");
+});
+
+it("permits another completed exchange after generation defers before invoking the model", async () => {
+  const chat = await create("title_deferred", { titleFromFirstPrompt: true });
+  const first = await completeExchange(chat.id, "deferred_prompt", "排查备份失败", "正在检查目标卷。");
+  const result = Promise.withResolvers<{ title: null; deferred: true }>();
+  const generate = vi.fn<() => Promise<{ title: string } | { title: null; deferred: true }>>()
+    .mockImplementationOnce(() => result.promise)
+    .mockResolvedValueOnce({ title: "备份目标卷离线" });
+  const titles = new ConversationTitles(hub.store, generate, async () => {});
+  const job = titles.onCompletedTurn("bot", first.message.id);
+  await expect.poll(() => generate.mock.calls.length).toBe(1);
+  await expect(titles.summarize(chat.id, { userId: "owner", validate: async () => {} })).rejects.toThrow("conversation_title_busy");
+  result.resolve({ title: null, deferred: true });
+  await job;
+  expect(await title(chat.id)).toBe("排查备份失败");
+
+  const next = await completeExchange(chat.id, "retry_after_defer", "目标卷是什么状态？", "目标卷已经卸载。");
+  await titles.onCompletedTurn("bot", next.message.id);
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(generate).toHaveBeenLastCalledWith("bot", {
+    conversationId: chat.id, userId: "owner", prompt: "目标卷是什么状态？", reply: "目标卷已经卸载。",
+  });
+  expect(await title(chat.id)).toBe("备份目标卷离线");
+});
+
+it.each(["teamworkBackground", "teamworkHandoff"] as const)("excludes %s from automatic title generation", async marker => {
+  const chat = await create(marker, { titleFromFirstPrompt: true });
+  const { message } = await hub.store.sendMessage("owner", {
+    conversationId: chat.id, clientMsgId: "teamwork", text: "整理团队发布计划", attachments: [], [marker]: true,
+  });
+  const saved = await hub.store.db.get("SELECT teamwork_background,teamwork_handoff FROM messages WHERE id=?", [message.id]);
+  expect(saved).toHaveProperty(marker === "teamworkBackground" ? "teamwork_background" : "teamwork_handoff", 1);
+  await hub.store.publishBotMessage("bot", {
+    conversationId: chat.id, replyTo: message.id, status: "complete", blocks: [{ type: "text", text: "计划已发给团队。" }],
+  });
+  await hub.store.acknowledgeDelivery("bot", message.id, { outcome: "completed" });
+
+  const generate = vi.fn(async () => ({ title: "备份目标卷离线" }));
+  const titles = new ConversationTitles(hub.store, generate, async () => {});
+  await titles.onCompletedTurn("bot", message.id);
+  expect(generate).not.toHaveBeenCalled();
+
+  const { message: next } = await completeExchange(chat.id, "ordinary", "排查每日备份失败", "目标卷已经卸载。");
+  await titles.onCompletedTurn("bot", next.id);
+  expect(generate).toHaveBeenCalledExactlyOnceWith("bot", {
+    conversationId: chat.id, userId: "owner", prompt: "排查每日备份失败", reply: "目标卷已经卸载。",
+  });
+  expect(await title(chat.id)).toBe("备份目标卷离线");
+});
+
+it("summarizes only successful exchanges on explicit regeneration", async () => {
+  const chat = await create("manual_completed_only");
+  await completeExchange(chat.id, "successful", "排查每日备份失败", "目标卷已经卸载。");
+  const { message: failed } = await send(chat.id, "failed", "对比压缩算法");
+  await hub.store.publishBotMessage("bot", {
+    conversationId: chat.id, replyTo: failed.id, status: "complete", blocks: [{ type: "text", text: "写出了部分结果。" }],
+  });
+  await hub.store.acknowledgeDelivery("bot", failed.id, { outcome: "failed" });
+  const { message: pending } = await send(chat.id, "pending", "检查网络连接");
+  await hub.store.publishBotMessage("bot", {
+    conversationId: chat.id, replyTo: pending.id, status: "complete", blocks: [{ type: "text", text: "探测已开始。" }],
+  });
+
+  const api = hub as unknown as { callBot: (botId: string, method: string, input: unknown, timeout: number) => Promise<unknown> };
+  const generate = vi.spyOn(api, "callBot").mockResolvedValue({ title: "备份目标卷离线" });
+  const result = await client.request<{ conversation: { title: string } }>(`/api/conversations/${chat.id}/regenerate-title`, "POST", {});
+  expect(generate).toHaveBeenCalledExactlyOnceWith("bot", "conversation.summarizeTitle", {
+    conversationId: chat.id, userId: "owner", prompt: "排查每日备份失败", reply: "目标卷已经卸载。",
+  }, expect.any(Number));
+  expect(result.conversation.title).toBe("备份目标卷离线");
+});
+
+it("accepts the final reply after its completion receipt and ignores duplicate notifications", async () => {
+  const chat = await create("late_card", { titleFromFirstPrompt: true });
+  const { message } = await send(chat.id, "late_answer", "Identify the backup failure");
+  const api = hub as unknown as {
+    callBot: (id: string, method: string, params: unknown) => Promise<unknown>;
+    instanceRequest: (id: string, method: string, params: unknown) => Promise<unknown>;
+    titles: ConversationTitles;
+  };
+  const attempts: unknown[] = [];
+  api.callBot = async (_id, method, params) => {
+    if (method !== "conversation.summarizeTitle") return null;
+    attempts.push(params);
+    return { title: "Backup volume offline" };
+  };
+  const settled = vi.spyOn(api.titles, "onCompletedTurn");
+  await api.instanceRequest("bot", "ack", { messageId: message.id, turnOutcome: { outcome: "completed" } });
+  await settled.mock.results[0]!.value;
+  expect(attempts).toHaveLength(0);
+  await api.instanceRequest("bot", "publish", { conversationId: chat.id, replyTo: message.id,
+    status: "complete", blocks: [{ type: "text", text: "The drive was ejected." }] });
+  await expect.poll(() => title(chat.id), { timeout: 1750 }).toBe("Backup volume offline");
+  await api.titles.onCompletedTurn("bot", message.id);
+  expect(attempts).toHaveLength(1);
 });

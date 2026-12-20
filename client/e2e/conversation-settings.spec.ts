@@ -27,6 +27,10 @@ if(route==='/api/notifications') {
  if(f.readMode==='hold') return new Promise(resolve=>f.reads.push(()=>resolve(result)));
  return result;
 }
+if(route==='/api/conversations/chat/title') {
+ const body=JSON.parse(init.body); f.titleWrite={method:init.method,body};
+ return new Promise(resolve=>f.releaseTitle=conversation=>resolve({conversation}));
+}
 if(route==='/api/conversations/mute') {
  const body=JSON.parse(init.body); f.writes.push(body); f.muted=body.muted;
  if(f.writeMode==='unknown') throw Error('response_lost');
@@ -91,6 +95,37 @@ await page.getByLabel('对话名称',{exact:true}).fill('第二次  ');await pag
 await page.getByLabel('对话名称',{exact:true}).fill('继续编辑');await page.evaluate(()=>(window as any).settingsFixture.releaseSend());
 await expect(page.getByLabel('对话名称',{exact:true})).toHaveValue('继续编辑');await page.getByRole('button',{name:'关闭对话设置',exact:true}).click();
 await expect(page.getByRole('dialog',{name:'放弃尚未保存的对话名称？',exact:true})).toBeVisible();
+});
+
+test("same-title settings save is available to the conversation creator and waits for its own receipt", async ({ page }) => {
+  await page.evaluate(() => {
+    const fixture = (window as any).settingsFixture;
+    fixture.connection.update({ user: { id: "owner", role: "member" }, hostCapabilities: ["conversations.title-regeneration.v1"] });
+  });
+  const save = page.getByRole("button", { name: "保存名称", exact: true });
+  await save.click();
+  await expect.poll(() => page.evaluate(() => (window as any).settingsFixture.titleWrite))
+    .toEqual({ method: "PUT", body: { title: "原名称" } });
+  await page.evaluate(() => {
+    const fixture = (window as any).settingsFixture;
+    fixture.conv = { ...fixture.conv, bindingId: "external-binding" };
+    fixture.connection.update({});
+  });
+  await expect(save).toBeDisabled();
+  await expect(page.getByText("对话名称已保存", { exact: true })).toHaveCount(0);
+  await page.evaluate(() => {
+    const fixture = (window as any).settingsFixture;
+    fixture.releaseTitle({ ...fixture.conv, id: "other-chat" });
+  });
+  await expect(page.getByRole("alert")).toContainText("未能确认操作结果");
+  await expect(save).toBeEnabled();
+  await save.click();
+  await page.evaluate(() => {
+    const fixture = (window as any).settingsFixture;
+    fixture.releaseTitle(fixture.conv);
+  });
+  await expect(page.getByText("对话名称已保存", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).settingsFixture.frames)).toEqual([]);
 });
 
 test('native back and Escape preserve unsaved names behind confirmation',async({page})=>{

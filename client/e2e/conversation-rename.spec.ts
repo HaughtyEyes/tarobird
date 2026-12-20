@@ -102,3 +102,149 @@ test("context rename uses the clicked host even when another host has the same c
     await page.setViewportSize({ width: 1000, height: 740 }); await expect(menu).toHaveCount(0);
   } finally { await b.close(); await a.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+test("regenerate title respects Host capability, keeps the draft and follows ordered title updates", async ({ page, browser }, info) => {
+  const hub = await HubServer.start({ stateDir: info.outputPath("hub"), clientDir: path.resolve("dist") });
+  const peerContext = await browser.newContext(), peer = await peerContext.newPage();
+  const titleCapability = "conversations.title-regeneration.v1";
+  type Conversation = Awaited<ReturnType<typeof hub.store.updateConversation>>;
+  type Reply = { status: number; json: { conversation: Conversation } | { error: string } };
+  type FixtureHub = { broadcastConversation(conversation: Conversation, recipients: (client: { conversationIds: Set<string> }) => boolean): Promise<void> };
+  const setTitle = async (title: string) => {
+    const conversation = await hub.store.updateConversation("owner", "same_chat", { title });
+    await (hub as unknown as FixtureHub).broadcastConversation(conversation, client => client.conversationIds.has(conversation.id));
+    return conversation;
+  };
+  const capability = (view: Page, available: boolean) => view.routeWebSocket("**/ws", socket => {
+    const server = socket.connectToServer();
+    server.onMessage(message => {
+      try {
+        const frame = JSON.parse(String(message));
+        if (frame.type === "ready") {
+          frame.serverCapabilities = (frame.serverCapabilities ?? []).filter((entry: string) => entry !== titleCapability);
+          if (available) frame.serverCapabilities.push(titleCapability);
+          socket.send(JSON.stringify(frame));
+          return;
+        }
+      } catch { /* Pass through protocol frames that are not plain JSON. */ }
+      socket.send(message);
+    });
+  });
+  let resolveReply: ((reply: Reply) => void) | undefined;
+  let releaseTitleWrite: (() => void) | undefined;
+  const requests: unknown[] = [], titleWrites: unknown[] = [];
+  try {
+    await seed(hub);
+    await hub.store.createConversation("owner", ["bot"], "当前会话", "title-draft");
+    await hub.store.createConversation("owner", ["bot"], "保持群名", "title-group", { type: "group" });
+    await capability(page, true);
+    await capability(peer, false);
+    await page.route("**/api/conversations/same_chat/regenerate-title", async route => {
+      requests.push([route.request().method(), route.request().postDataJSON()]);
+      const reply = await new Promise<Reply>(resolve => { resolveReply = resolve; });
+      resolveReply = undefined;
+      await route.fulfill(reply);
+    });
+    await page.route("**/api/conversations/same_chat/title", async route => {
+      titleWrites.push([route.request().method(), route.request().postDataJSON()]);
+      await new Promise<void>(resolve => { releaseTitleWrite = resolve; });
+      await route.continue();
+    });
+    await pair(page, hub); await pair(peer, hub);
+    const menu = page.getByRole("menu", { name: "对话操作", exact: true });
+    const regenerate = menu.getByRole("menuitem", { name: "重新生成标题", exact: true });
+    const start = async (title: string) => {
+      await row(page, title).click({ button: "right" });
+      const names = await menu.getByRole("menuitem").allTextContents();
+      const renameIndex = names.findIndex(name => name.includes("重命名"));
+      expect(renameIndex).toBeGreaterThanOrEqual(0);
+      expect(names[renameIndex + 1]).toBe("重新生成标题");
+      await regenerate.click();
+      await expect.poll(() => typeof resolveReply).toBe("function");
+    };
+
+    await row(peer, "原名称").press("Shift+F10");
+    await expect(peer.getByRole("menuitem", { name: /^重命名/ })).toBeVisible();
+    await expect(peer.getByRole("menuitem", { name: "重新生成标题", exact: true })).toHaveCount(0);
+    await peer.keyboard.press("Escape");
+    await row(page, "保持群名").press("Shift+F10");
+    await expect(page.getByRole("menuitem", { name: /^重命名群组/ })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "重新生成标题", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await row(page, "当前会话").click();
+    const draft = workspace(page).getByRole("textbox", { name: "消息", exact: true });
+    await draft.fill("保留正在编辑的草稿");
+    await start("原名称");
+    await expect(page.getByRole("status").filter({ hasText: /^正在生成标题…$/ })).toBeVisible();
+    await expect(row(page, "原名称")).toBeVisible();
+    await row(page, "原名称").press("Shift+F10");
+    await expect(regenerate).toBeDisabled();
+    await expect(menu.getByRole("menuitem", { name: /^重命名/ })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    expect(requests).toEqual([["POST", {}]]);
+
+    const generated = await setTitle("更新后的项目标题");
+    resolveReply!({ status: 200, json: { conversation: generated } });
+    await expect(row(page, "更新后的项目标题")).toBeVisible();
+    await expect(row(peer, "更新后的项目标题")).toBeVisible();
+    await expect(row(page, "当前会话")).toHaveAttribute("aria-current", "page");
+    await expect(draft).toHaveValue("保留正在编辑的草稿");
+
+    for (const [code, status, message] of [
+      ["conversation_title_busy", 409, "Bot 或标题生成操作正在忙，请稍后重试。"],
+      ["conversation_title_unavailable", 503, "当前主机或 Bot 暂时无法生成标题。"],
+    ] as const) {
+      await start("更新后的项目标题");
+      resolveReply!({ status, json: { error: code } });
+      await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
+      await expect(row(page, "更新后的项目标题")).toBeVisible();
+    }
+
+    await start("更新后的项目标题");
+    await hub.store.db.run("UPDATE conversations SET title_generation='fixture-pending' WHERE id='same_chat'");
+    await row(page, "更新后的项目标题").press("F2");
+    const sameTitle = page.getByLabel("对话名称", { exact: true });
+    await expect(sameTitle).toHaveValue("更新后的项目标题");
+    await sameTitle.press("Enter");
+    await expect.poll(() => titleWrites).toEqual([["PUT", { title: "更新后的项目标题" }]]);
+    const fixtureHub = hub as unknown as FixtureHub;
+    await fixtureHub.broadcastConversation(generated, client => client.conversationIds.has(generated.id));
+    const currentChat = (await hub.store.conversations("owner")).find(chat => chat.title === "当前会话")!;
+    const syncMarker = await hub.store.updateConversation("owner", currentChat.id, { title: "当前会话已同步" });
+    await fixtureHub.broadcastConversation(syncMarker, client => client.conversationIds.has(syncMarker.id));
+    await expect(row(page, "当前会话已同步")).toBeVisible();
+    const renameDialog = page.getByRole("dialog", { name: "重命名对话", exact: true });
+    await expect(renameDialog.getByRole("button", { name: "正在保存…", exact: true })).toBeDisabled();
+    releaseTitleWrite!();
+    await expect(renameDialog).toHaveCount(0);
+    expect(await hub.store.db.get("SELECT title_generation FROM conversations WHERE id='same_chat'")).toEqual({ title_generation: null });
+    resolveReply!({ status: 409, json: { error: "conversation_title_stale" } });
+    await expect(page.getByRole("alert").filter({ hasText: "对话已更新，请核对当前标题后重试。" })).toBeVisible();
+    await expect(row(page, "更新后的项目标题")).toBeVisible();
+
+    await start("更新后的项目标题");
+    const earlier = await setTitle("先保存的摘要");
+    await expect(row(page, "先保存的摘要")).toBeVisible();
+    await row(peer, "先保存的摘要").press("F2");
+    const rename = peer.getByLabel("对话名称", { exact: true });
+    await rename.fill("另一个设备保存的标题");
+    await rename.press("Enter");
+    await expect(row(page, "另一个设备保存的标题")).toBeVisible();
+    resolveReply!({ status: 200, json: { conversation: earlier } });
+    await expect(page.getByText("正在生成标题…", { exact: true })).toHaveCount(0);
+    await expect(row(page, "另一个设备保存的标题")).toBeVisible();
+    expect(requests).toHaveLength(5);
+    expect((await hub.store.conversations("owner")).find(chat => chat.id === "same_chat")).toMatchObject({
+      title: "另一个设备保存的标题", sessionId: "existing_session", bindingId: "existing_binding",
+    });
+    await expect(draft).toHaveValue("保留正在编辑的草稿");
+    await page.reload();
+    await expect(row(page, "另一个设备保存的标题")).toBeVisible();
+    expect(requests).toHaveLength(5);
+  } finally {
+    releaseTitleWrite?.();
+    resolveReply?.({ status: 503, json: { error: "conversation_title_unavailable" } });
+    await page.close(); await peerContext.close(); await hub.close();
+  }
+});

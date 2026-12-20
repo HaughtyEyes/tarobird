@@ -324,6 +324,47 @@ export class HubConnection {
     this.update({}, true);
     return conversation;
   }
+  private titleRegenerations: ReadonlySet<string> = new Set();
+  get conversationTitleRegenerationAvailable(): boolean {
+    return !!this.state.hostCapabilities?.includes("conversations.title-regeneration.v1");
+  }
+  canConfirmConversationTitle(conversation: Conversation): boolean {
+    return this.conversationTitleRegenerationAvailable && !this.isReadOnly
+      && conversation.type === "direct" && !conversation.parentId && !conversation.hidden && !conversation.ticket
+      && conversation.botIds.length === 1 && this.state.user?.id === conversation.ownerId;
+  }
+  async confirmConversationTitle(id: string, title: string): Promise<void> {
+    // A same-title cache value or a concurrent metadata event cannot confirm
+    // this manual decision. Wait for the Host's authenticated write receipt.
+    const result = z.object({ conversation: conversationSchema }).parse(await this.http(
+      `/api/conversations/${encodeURIComponent(id)}/title`,
+      { method: "PUT", body: JSON.stringify({ title }), signal: timeoutSignal(20_000) },
+    ));
+    if (result.conversation.id !== id || result.conversation.title !== title || result.conversation.titleFromFirstPrompt) {
+      throw new Error(t("未能确认操作结果，请核对最新状态后再试。"));
+    }
+  }
+  get pendingTitleRegenerations(): ReadonlySet<string> { return this.titleRegenerations; }
+  async regenerateConversationTitle(id: string): Promise<Conversation> {
+    if (this.titleRegenerations.has(id)) throw new HubHttpError(409, "conversation_title_busy");
+    this.titleRegenerations = new Set([...this.titleRegenerations, id]);
+    this.update();
+    try {
+      const result = z.object({ conversation: conversationSchema }).parse(await this.http(
+        `/api/conversations/${encodeURIComponent(id)}/regenerate-title`,
+        { method: "POST", body: "{}", signal: timeoutSignal(60_000) },
+      ));
+      if (result.conversation.id !== id) throw new Error("conversation_title_receipt_mismatch");
+      // The ordered conversation.updated stream owns title changes. A later
+      // rename may arrive before this HTTP response and must remain visible.
+      return result.conversation;
+    } finally {
+      const current = new Set(this.titleRegenerations);
+      current.delete(id);
+      this.titleRegenerations = current;
+      this.update();
+    }
+  }
   async pinConversation(id: string, pinned: boolean, scope: PinScope = "group"): Promise<void> {
     const synced = await this.cache.conversationPins?.();
     const isOnline = this.state.status === "online" && !!this.state.pinsAvailable && !this.closed;

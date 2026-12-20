@@ -28,19 +28,15 @@ const HISTORY_READ_LOG_AFTER_MS = 1_000;
 const reservationSchema = z.object({ identity: z.string(), workspaceOverride: z.string().optional(), workspaceUnreadable: z.literal(true).optional() }).strict();
 const toolsSchema = z.object({ sourceSessionId: z.string().min(1).max(4096), toolVersion: z.string().min(1).max(256).nullable() }).strict();
 
-export function gatewayConversationHistory(bridge: HistoryBridge, channel: GatewayChannel, runtime: CoreServiceRuntime, stateDir: string, botId: string, sideBusy: (conversationId: string) => boolean = () => false) {
+type HistoryInput = z.infer<typeof readSchema> | z.infer<typeof applySchema> | z.infer<typeof finalizeSchema>;
+type PrioritizeHistory = (work: () => Promise<Json>, blocked: () => Json, options: { snapshot: boolean }) => Promise<Json>;
+
+export function gatewayConversationHistory(bridge: HistoryBridge, channel: GatewayChannel, runtime: CoreServiceRuntime, stateDir: string, botId: string,
+  sideBusy: (conversationId: string) => boolean = () => false, prioritize?: PrioritizeHistory) {
   const receipts = new GatewayReceipts(stateDir);
   const idleReads = new Map<string, Promise<z.infer<typeof snapshotReadSchema>>>();
   const readConfig = () => readValidatedConfigFile(path.join(stateDir, "config.json"), { forExecution: true });
-  return async (method: string, raw: unknown): Promise<Json> => {
-    const p = method === "history.snapshot" ? readSchema.parse(raw) : method === "history.finalize" ? finalizeSchema.parse(raw) : applySchema.parse(raw);
-    const operationId = "operationId" in p ? p.operationId : undefined;
-    const authorized = async () => {
-      if (p.botId !== botId || !channel.transport.capabilities.includes(CONVERSATION_HISTORY_CAPABILITY)) return false;
-      try { return z.object({ allowed: z.boolean() }).strict().parse(await channel.transport.requestLive("history.authorize", { userId: p.userId, conversationId: p.conversationId, ...(operationId ? { operationId } : {}) })).allowed; }
-      catch { return false; }
-    };
-    if (!await authorized()) throw new Error("history_forbidden");
+  const runAuthorized = async (method: string, p: HistoryInput, authorized: () => Promise<boolean>): Promise<Json> => {
     const conversationKey = buildCoreConversationKey(p.conversationId);
     const scope: Scope = { chatId: stableCoreNumericId(conversationKey), conversationKey, isCurrentSession: authorized };
     const busy = () => runtime.chatQueue.isBusy(conversationKey) || runtime.activeRuns.has(conversationKey)
@@ -180,5 +176,21 @@ export function gatewayConversationHistory(bridge: HistoryBridge, channel: Gatew
     const publication = channel.transport.enqueue("history.result", { operationId: command.operationId, result });
     void publication.response.catch(() => undefined); await publication.persisted;
     return z.json().parse(result);
+  };
+  return async (method: string, raw: unknown): Promise<Json> => {
+    const p = method === "history.snapshot" ? readSchema.parse(raw) : method === "history.finalize" ? finalizeSchema.parse(raw) : applySchema.parse(raw);
+    const operationId = "operationId" in p ? p.operationId : undefined;
+    const authorized = async () => {
+      if (p.botId !== botId || !channel.transport.capabilities.includes(CONVERSATION_HISTORY_CAPABILITY)) return false;
+      try { return z.object({ allowed: z.boolean() }).strict().parse(await channel.transport.requestLive("history.authorize", { userId: p.userId, conversationId: p.conversationId, ...(operationId ? { operationId } : {}) })).allowed; }
+      catch { return false; }
+    };
+    if (!await authorized()) throw new Error("history_forbidden");
+    if (!prioritize || method === "history.receipt") return runAuthorized(method, p, authorized);
+    return prioritize(() => runAuthorized(method, p, authorized), (): Json => {
+      if (method === "history.snapshot") return { supported: true, blocked: "side_session" };
+      if (method === "history.apply") return { outcome: "rejected", reason: "side_session" };
+      throw new Error("history_side_session");
+    }, { snapshot: method === "history.snapshot" });
   };
 }
