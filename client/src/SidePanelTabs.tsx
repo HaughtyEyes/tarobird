@@ -3,6 +3,7 @@ import { Columns2, FileText, Folder, Globe, LayoutGrid, Plus, Presentation, Puzz
 import type { WorkbenchController } from "./workbench-controller.js";
 import type { WorkbenchTab } from "./workbench-model.js";
 import { t } from "./i18n.js";
+import type { ToolPinBindings } from "./DesktopToolShortcuts.js";
 import "./workbench.css";
 
 /** A tab that is not a Workbench page: the side conversation or a plugin's side panel. */
@@ -11,7 +12,7 @@ export type SidePanelExtraTab = { key: string; icon: ReactNode; title: string; c
 /** What the side panel's tab row shows besides the Workbench's own pages (desktop only). */
 export type SidePanelChrome = {
   /** The Files tab, pinned first. Absent when this conversation has no readable workspace. */
-  files?: { selected: boolean; select(): void };
+  files?: { selected: boolean; select(): void; pin?: ToolPinBindings };
   extraTabs: SidePanelExtraTab[];
   /** Close the whole side panel; open tabs stay as they are. */
   close(): void;
@@ -22,6 +23,7 @@ export type SidePanelPluginItem = { key: string; icon?: string; fallbackIcon?: s
 
 /** What the start page needs from outside the Workbench. */
 export type SidePanelStart = {
+  pinTools?: ToolPinBindings;
   openSide?: { open(): void; disabled: boolean };
   sidePlugins: SidePanelPluginItem[];
   /** Open the Files tab and focus its search field. */
@@ -44,10 +46,10 @@ export function navigatePanelTabs(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 /** Keep the pinned Files tab identifiable from every side panel page. */
-export function SidePanelFilesTab({ selected, select, controls }: { selected: boolean; select(): void; controls?: string }) {
+export function SidePanelFilesTab({ selected, select, controls, pin }: { selected: boolean; select(): void; controls?: string; pin?: ToolPinBindings }) {
   return <>
     <button type="button" role="tab" className="side-panel-files-tab" aria-selected={selected} aria-controls={controls} tabIndex={selected ? 0 : -1}
-      aria-label={t("文件")} title={t("文件")} onClick={select}><Folder size={16} aria-hidden="true"/><span>{t("文件")}</span></button>
+      aria-label={t("文件")} title={t("文件")} onClick={select} {...pin?.("files")}><Folder size={16} aria-hidden="true"/><span>{t("文件")}</span></button>
     <span className="side-panel-tab-separator" aria-hidden="true"/>
   </>;
 }

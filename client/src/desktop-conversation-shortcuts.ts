@@ -1,4 +1,5 @@
 import { createContext, useEffect, useRef, useState } from "react";
+import { applyRailOrder, desktopRailStorage } from "./use-desktop-rail-order.js";
 import type { Conversation } from "../../src/client-protocol/index.js";
 import type { Bot, HubConnection } from "./connection.js";
 import type { InboxHost } from "./conversation-inbox.js";
@@ -25,6 +26,10 @@ export const DesktopConversationShortcutsContext = createContext<ShortcutActions
 function hostKey(connection: HubConnection): string {
   return JSON.stringify([connection.cache.databaseName, connection.identity.deviceId, connection.identity.hubPublicKey]);
 }
+const railOrder = desktopRailStorage("tarobird.desktopRailShortcutOrder");
+export const shortcutKey = ({ host, kind, id, addedAt }: ConversationShortcut) =>
+  JSON.stringify([host.id, host.connection.cache.databaseName, kind, id, addedAt]);
+
 function usableHost({ connection }: ConversationShortcutHost): boolean {
   return !connection.isClosed && !connection.isReadOnly && !connection.identity.pendingPairing;
 }
@@ -87,7 +92,8 @@ export function useDesktopConversationShortcuts(
     byId: new Map(host.conversations.map(conversation => [conversation.id, conversation])),
     saved: saved.get(hostKey(host.connection)),
   })) : [];
-  const shortcuts = available.flatMap(({ host, byId, saved }): ConversationShortcut[] => (saved ?? []).flatMap<ConversationShortcut>(item => {
+  const order = railOrder.useOrder();
+  const byTime = available.flatMap(({ host, byId, saved }): ConversationShortcut[] => (saved ?? []).flatMap<ConversationShortcut>(item => {
     if (item.kind === "bot") {
       const bot = availableBot(host, item.id);
       return bot ? [{ host, bot, id: item.id, kind: "bot", addedAt: item.addedAt }] : [];
@@ -98,6 +104,15 @@ export function useDesktopConversationShortcuts(
       : [];
   })).sort((a, b) => a.addedAt - b.addedAt || a.host.id.localeCompare(b.host.id) || a.id.localeCompare(b.id) || a.kind.localeCompare(b.kind));
 
+  const keys = byTime.map(shortcutKey);
+  const byKey = new Map(byTime.map(item => [shortcutKey(item), item]));
+  const shortcuts = applyRailOrder(keys, order).map(key => byKey.get(key)!);
+  const reorder = (visibleOrder: string[]) => railOrder.update(previous => {
+    // Retain pins from a temporarily unavailable Host and replace only the visible slots.
+    const known = new Set(previous);
+    return applyRailOrder([...previous, ...keys.filter(key => !known.has(key))], visibleOrder);
+  });
+
   const pinState = (connection: HubConnection, id: string, kind: ShortcutKind = "conversation"): boolean | undefined => {
     const entry = available.find(({ host }) => host.connection === connection);
     if (!entry?.saved || !validTarget(entry.host, id, kind, entry.byId)) return undefined;
@@ -107,7 +122,11 @@ export function useDesktopConversationShortcuts(
     const host = latest.current.find(host => host.connection === connection && usableHost(host));
     if (!host || !validTarget(host, id, kind) || !saved.has(hostKey(connection))) return;
     await connection.cache.setDesktopConversationShortcut(connection.identity, id, pinned, kind);
+    if (!pinned) {
+      const removed = shortcuts.find(item => item.host.connection === connection && item.id === id && item.kind === kind);
+      if (removed && order.includes(shortcutKey(removed))) railOrder.update(current => current.filter(key => key !== shortcutKey(removed)));
+    }
   };
 
-  return { shortcuts, pinState, setPinned };
+  return { shortcuts, pinState, setPinned, reorder };
 }

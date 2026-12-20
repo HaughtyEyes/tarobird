@@ -733,3 +733,77 @@ test("desktop rail Bot shortcuts locate the right live directory without opening
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("desktop rail moves pinned avatars to exact gaps and scrolls to offscreen positions", async ({ page }, info) => {
+  const hub = await HubServer.start({ stateDir: info.outputPath("hub"), clientDir: path.resolve("dist") });
+  try {
+    await bot(hub, "bot", "Rail Helper");
+    for (const [index, id] of ["a", "b", "c", "d", "e", "f", "g", "h", "i"].entries())
+      await direct(hub, id, `Fixture ${id.toUpperCase()}`, index);
+    await pair(page, hub, "Rail fixture");
+    await mode(page, "按对话").click();
+    await desktopRow(page, hub, "b").click();
+    const rail = sidebar(page).locator(".desktop-rail-shortcuts");
+    const rows = sidebar(page).locator(".conversation-row[data-conversation-id]");
+    const listOrder = await rows.evaluateAll(elements => elements.map(node => node.getAttribute("data-conversation-id")));
+    const pinned = rail.locator("[data-shortcut-conversation-id]");
+    const order = () => pinned.evaluateAll(elements => elements.map(node => node.getAttribute("data-shortcut-conversation-id")));
+    const item = (id: string) => pinned.and(rail.locator(`[data-shortcut-conversation-id="${id}"]`));
+    const startDrag = async (id: string) => {
+      const avatar = item(id).locator(".profile-avatar");
+      await avatar.scrollIntoViewIfNeeded();
+      const box = (await avatar.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+    };
+    const moveBefore = async (id: string) => {
+      const box = (await item(id).boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + 3, { steps: 4 });
+      await expect(item(id)).toHaveAttribute("data-insert", "before");
+    };
+    for (const id of ["a", "b", "c"]) await desktopAction(page, desktopRow(page, hub, id), "固定到侧边栏");
+    await expect.poll(order).toEqual(["a", "b", "c"]);
+    await startDrag("c");
+    await moveBefore("b");
+    await page.mouse.up();
+    await expect.poll(order).toEqual(["a", "c", "b"]);
+    await expect(item("b")).toHaveAttribute("aria-current", "page");
+
+    await startDrag("c");
+    await moveBefore("a");
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect(rail.locator("[data-insert]")).toHaveCount(0);
+    await expect.poll(order).toEqual(["a", "c", "b"]);
+    await expect(item("b")).toHaveAttribute("aria-current", "page");
+
+    for (const id of ["d", "e", "f", "g", "h", "i"]) await desktopAction(page, desktopRow(page, hub, id), "固定到侧边栏");
+    await page.setViewportSize({ width: 1120, height: 580 });
+    await expect(item("a")).toBeInViewport();
+    await expect(item("i")).not.toBeInViewport();
+    await startDrag("a");
+    const viewport = rail.locator(".desktop-rail-shortcut-viewport");
+    const bounds = (await viewport.boundingBox())!;
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height - 2);
+    await expect(rail).not.toHaveAttribute("data-scroll-down", "true");
+    await expect(item("i")).toHaveAttribute("data-insert", "after");
+    await page.mouse.up();
+    await expect.poll(order).toEqual(["c", "b", "d", "e", "f", "g", "h", "i", "a"]);
+    await expect(item("b")).toHaveAttribute("aria-current", "page");
+    expect(await rows.evaluateAll(elements => elements.map(node => node.getAttribute("data-conversation-id")))).toEqual(listOrder);
+
+    await startDrag("a");
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 2);
+    await expect(rail).not.toHaveAttribute("data-scroll-up", "true");
+    await expect(item("c")).toHaveAttribute("data-insert", "before");
+    await page.mouse.up();
+    await expect.poll(order).toEqual(["a", "c", "b", "d", "e", "f", "g", "h", "i"]);
+
+    await mode(page, "收起左侧导航栏").click();
+    await mode(page, "展开左侧导航栏").click();
+    await page.reload();
+    await expect.poll(order).toEqual(["a", "c", "b", "d", "e", "f", "g", "h", "i"]);
+    await item("a").click();
+    await expect(workspace(page).getByRole("heading", { name: "Fixture A", level: 1, exact: true })).toBeVisible();
+  } finally { await page.close(); await hub.close(); }
+});

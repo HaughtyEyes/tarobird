@@ -152,7 +152,8 @@
 .side-panel-import-menu{top:calc(100% + 2px);right:0}
 .side-panel-create{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .workbench .side-panel-create-tile{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:7px;min-width:0;padding:5px 5px 8px;border:1px solid var(--border,#dedbd6);border-radius:10px;background:var(--bg,#fff);box-shadow:none;color:var(--text,#242321);text-align:left}
-.workbench .side-panel-create-tile:hover:not(:disabled){background:var(--hover,rgba(110,104,96,.09))}
+.workbench .side-panel-create-tile:hover:not(:disabled,[aria-disabled=true]){background:var(--hover,rgba(110,104,96,.09))}
+.workbench .side-panel-create-tile[aria-disabled=true]{opacity:.55}
 .side-panel-create-art{display:block;height:54px;overflow:hidden;border-radius:7px;background:color-mix(in srgb,var(--kind) 11%,var(--bg,#fff));color:var(--kind)}
 .side-panel-create-art svg{display:block;width:100%;height:100%}
 .side-panel-create-name{display:flex;align-items:center;justify-content:center;gap:5px;overflow:hidden;font-size:12.5px;font-weight:500;white-space:nowrap}

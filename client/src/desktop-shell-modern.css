@@ -488,6 +488,24 @@
     cursor: pointer;
   }
 
+  .desktop-rail-tool-shortcut[aria-disabled=true] { opacity: 0.55; }
+  .desktop-rail-tool-shortcut[aria-disabled=true]:hover { background: transparent; }
+  .desktop-rail-shortcuts[data-reordering] > .desktop-rail-shortcut-viewport { mask-image: none; }
+  .desktop-rail-shortcuts[data-reordering] > .desktop-rail-shortcut-scroll { opacity: 0; pointer-events: none; }
+
+  .desktop-rail-shortcut[data-insert]::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset-inline: 4px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--mono-signal, var(--accent, var(--blue)));
+    pointer-events: none;
+  }
+  .desktop-rail-shortcut[data-insert=before]::after { top: -3px; }
+  .desktop-rail-shortcut[data-insert=after]::after { bottom: -3px; }
+
   .desktop-rail-shortcut:hover,
   .desktop-rail-shortcut[aria-expanded=true] { background: var(--modern-rail-hover); }
 
@@ -1332,6 +1350,7 @@
 }
 
 @media (forced-colors: active) {
+  .desktop-rail-shortcut[data-insert]::after { background: Highlight; forced-color-adjust: none; }
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .desktop-rail-item[aria-pressed=true] {
     outline: 1px solid Highlight;
     outline-offset: -1px;

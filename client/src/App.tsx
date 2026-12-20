@@ -54,6 +54,7 @@ import { TeamworkEntryBadge, TeamworkFlowGlyph } from "./teamwork/TeamworkEntryI
 import { useDesktopRail } from "./use-desktop-rail.js";
 import { DesktopNavRail } from "./DesktopNavRail.js";
 import { DesktopConversationShortcutList } from "./DesktopConversationShortcutList.js";
+import { builtInToolShortcuts, createWorkbenchShortcut, toolPluginKey, useDesktopToolPins, type WorkbenchCreation } from "./DesktopToolShortcuts.js";
 import { DesktopConversationShortcutsContext, useDesktopConversationShortcuts, botConversationsPassFilter, type BotShortcutReveal, type BotShortcutTarget } from "./desktop-conversation-shortcuts.js";
 import { DesktopViewTitleMenu } from "./DesktopViewTitleMenu.js";
 import { DesktopUpdateSidebarStatus } from "./DesktopUpdates.js";
@@ -2851,14 +2852,22 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       focusSidePanelToggle();
     },
   } : undefined;
+  const modernDesktop = desktopDevice && sidePanelLayout && normalizeDesktopLayout(preferences.desktopLayout) === "modern";
+  const desktopToolPins = useDesktopToolPins(modernDesktop && visible);
+  const selectFilesTab = filesEligible ? () => { setFilesFocus(undefined); openFiles(); } : undefined;
+  const openSideTile = sideCanOpen ? {
+    open: () => { leaveWorkbench(); setDetails(false); closeSearch(); setRightMode("side"); void side.open(); },
+    disabled: !side.shown && (state.status !== "online" || !activeBot?.online),
+  } : undefined;
   const sidePanelChrome: SidePanelChrome | undefined = sidePanelLayout ? {
-    files: filesEligible ? { selected: filesVisible, select: () => { setFilesFocus(undefined); openFiles(); } } : undefined,
+    files: selectFilesTab ? { selected: filesVisible, select: selectFilesTab, pin: desktopToolPins.bindings } : undefined,
     extraTabs: [sideTab, pluginTab].filter((tab): tab is SidePanelExtraTab => !!tab),
     close: closeSidePanel,
   } : undefined;
   const sidePanelStartPage = sidePanelChrome && {
     ...sidePanelChrome,
-    openSide: sideCanOpen ? { open: () => { leaveWorkbench(); setDetails(false); closeSearch(); setRightMode("side"); void side.open(); }, disabled: !side.shown && (state.status !== "online" || !activeBot?.online) } : undefined,
+    pinTools: desktopToolPins.bindings,
+    openSide: openSideTile,
     sidePlugins: sidePanelPlugins.map(({ plugin, contribution }) => {
       const label = pluginLabel(contribution);
       return { key: pluginEntryKey(plugin.manifest.id, contribution.id), icon: contribution.icon, fallbackIcon: plugin.manifest.icon, label, open: () => openPluginContribution(plugin.manifest.id, contribution.id, "side-panel", label) };
@@ -3016,13 +3025,29 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const sidebarEffectivelyCollapsed = wideSidebarCollapsed || detailsHideSidebar || panelHidesSidebar;
   // Keep the multi-host label available to assistive technology while the desktop list shows the source.
   const hostInSidebar = groupedActions && desktopDevice && !sidebarEffectivelyCollapsed;
-  const modernDesktop = desktopDevice && !pane && !phone && normalizeDesktopLayout(preferences.desktopLayout) === "modern";
   const railCollapsed = modernDesktop && preferences.desktopRailCollapsed === true;
   const railShortcutDropTarget = useRef<HTMLDivElement>(null);
   const railShortcutEnabled = modernDesktop && visible && !sidebarEffectivelyCollapsed;
   const shortcutHosts = !railShortcutEnabled ? [] : shell?.desktopShortcutHosts?.({ conversations, activity, pins, globalPins, bots: navigationBots })
     ?? [{ id: "local", name: hostName, connection, conversations, activity, bots: navigationBots, globalPins, open: selectStandaloneChat }];
   const railShortcuts = useDesktopConversationShortcuts(railShortcutEnabled, shortcutHosts);
+  const createRailTool = (kind: WorkbenchCreation) => workbenchEligible ? () => {
+    void openWorkbench().then(controller => createWorkbenchShortcut(controller, kind)).catch(reportWorkbenchOpenError);
+  } : undefined;
+  const railTools = desktopToolPins.order.length ? [
+    ...builtInToolShortcuts({ files: selectFilesTab, side: openSideTile?.disabled ? undefined : openSideTile?.open,
+      slides: createRailTool("slides"), board: createRailTool("board"), note: createRailTool("note") }),
+    ...activePluginRegistry.installedForPlatform("desktop").flatMap(plugin => plugin.manifest.contributions.flatMap(contribution => {
+      const kind = contribution.kind;
+      if (kind !== "workbench-item" && kind !== "side-panel") return [];
+      const id = toolPluginKey(pluginEntryKey(plugin.manifest.id, contribution.id));
+      const label = pluginLabel(contribution);
+      const available = pluginRuntimeAvailable && plugin.enabled && (kind === "workbench-item" ? workbenchEligible : canRetainPanel);
+      return [{ id, label, icon: <InstalledPluginGlyph plugin={plugin} contributionId={contribution.id}/>,
+        run: available ? () => openPluginContribution(plugin.manifest.id, contribution.id, kind, label) : undefined }];
+    })),
+  ] : [];
+  const pinnedRailTools = desktopToolPins.order.flatMap(id => railTools.filter(tool => tool.id === id));
   const [standaloneBotReveal, setStandaloneBotReveal] = useState<BotShortcutReveal>();
   const [standaloneRevealedBot, setStandaloneRevealedBot] = useState<BotShortcutTarget>();
   const desktopBotReveal = shell ? shell.desktopBotReveal : standaloneBotReveal;
@@ -3218,6 +3243,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
         currentConversationId={usageOverviewOpen ? "" : selected} showHostName={!!shell?.multiHost}
         dropTarget={railShortcutDropTarget} collapsed={railCollapsed}
         revealBot={revealDesktopBot}
+        reorder={railShortcuts.reorder}
+        tools={pinnedRailTools} unpinTool={id => desktopToolPins.setPinned(id, false)}
         unpin={item => railShortcuts.setPinned(item.host.connection, item.id, false, item.kind).catch(err => {
           setError(t("无法保存固定对话，请重试。"));
           throw err;
@@ -3525,6 +3552,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     </div>
   </CreationDialog>}
   {pluginsOpen && <PluginsModal platform={phone ? "phone" : "desktop"} registry={activePluginRegistry} connection={connection} initialInstallId={pluginInstallId} close={() => { setPluginsOpen(false); setPluginInstallId(undefined); }} onOpenContribution={openPluginContribution}/>}
+  {desktopToolPins.menu}
   {side.shown && sideEligible && <SideConversation key={side.scope} tabRow={sidePanelTabRow(sideVisible)} side={side} appearance={`${preferences.palette}:${preferences.fontSize}`} mainRecording={recording} recordingChanged={setSideRecording} online={state.status === "online" && !!activeBot?.online} visible={sideVisible && sideWindowLayout !== "pending"} trigger={sideTrigger} close={() => { void side.close(); }} returnToComposer={() => composer.current?.focus({ preventScroll: true })} insert={text => { changeDraft(`${draft}${draft ? "\n\n" : ""}${text.split("\n").map(line => `> ${line}`).join("\n")}`); composer.current?.focus({ preventScroll: true }); }}/>}
   {workspaceVisible && current && <ConversationWorkspace id={workspaceId} resizeDock={desktopDock && sideWindowLayout !== "pending"} connection={connection} conversation={current} group={group} bots={state.bots} botLabels={labels} hostName={hostName} connectionSummary={connectionSummary} contextUsage={current.type === "direct" && current.botIds.length === 1 ? usage.context : undefined} quotaUsage={current.type === "direct" && current.botIds.length === 1 ? usage.quota : undefined} streamingBots={streamingBots} messages={messages} messagesReady={messagesReady} comms={workspaceComms.data} commsLoading={workspaceComms.loading} commsError={workspaceComms.error} onRefreshComms={() => { void workspaceComms.refresh(); }} returnFocus={workspaceRailTrigger} takeFocus={workspaceTakesFocus} onClose={closeWorkspace} onJumpConversation={(conversationId, messageId) => {
     // The rail can be a little behind: the other conversation may have been deleted or left since it was read.
