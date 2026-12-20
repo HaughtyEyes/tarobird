@@ -233,6 +233,15 @@ export function parseCoreToolTagPayload(raw: string): { name: string; payload: u
   };
 }
 
+/** Failure attribution only. It never repairs or evaluates malformed JSON. */
+export function isMalformedCoreWidgetDirective(raw: string): boolean {
+  return /^\s*\{\s*"(?:name|tool)"\s*:\s*"send\.widget"\s*(?:,|\}|$)/u.test(raw);
+}
+
+export function isMalformedCoreAttachmentDirective(raw: string): boolean {
+  return !isMalformedCoreWidgetDirective(raw) && /send\.(?:file|image|audio|video|batch)/u.test(raw);
+}
+
 function payloadObject(payload: unknown): Record<string, unknown> | null {
   try {
     const parsed = typeof payload === "string" ? JSON.parse(payload) : payload;

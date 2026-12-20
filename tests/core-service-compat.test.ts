@@ -10301,11 +10301,99 @@ describe("core service compatibility profile", () => {
         { replyTo: "om_partial_repair" },
       );
       expectLarkFinalAnswer(channel, "报告如下");
-      expectLarkFinalAnswer(channel, "交付失败");
+      expectLarkFinalAnswer(channel, "自动修复没有返回可用的替代附件。");
       expect(JSON.stringify(channel.send.mock.calls)).not.toContain("outside artifact");
     } finally {
       await rm(stateDir, { recursive: true, force: true });
       await rm(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    { locale: "zh", stops: "自动修复没有返回可用的替代指令。", invalid: "自动修复后返回的发送指令仍然有误。", help: "请让 Bot 只补发缺少的附件。" },
+    { locale: "en", stops: "Automatic repair returned no usable replacement instruction.", invalid: "automatic repair returned another invalid send instruction.", help: "Ask the Bot to resend only the missing attachments." },
+    { locale: "ja", stops: "自動修復では使える代替の送信指示が返りませんでした。", invalid: "自動修復後に Bot が返した送信指示にも誤りがありました。", help: "届いていない添付ファイルだけ再送するよう Bot に依頼してください。" },
+  ])("renders attachment parse and replacement outcomes separately in $locale", async ({ locale, stops, invalid, help }) => {
+    for (const [retry, expected, failure] of [
+      ["No replacement generated", stops, "missing-replacement"],
+      ["unrecognized", invalid, "invalid-directive"],
+    ] as const) {
+      const stateDir = await mkdtemp(path.join(os.tmpdir(), "attachment-delivery-copy-"));
+      const channel = fakeChannel();
+      const workspace = path.join(stateDir, "workspace");
+      const sibling = path.join(workspace, "verified-sibling.txt");
+      await mkdir(workspace);
+      await writeFile(sibling, "existing sibling");
+      await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ locale }));
+      const invalidPath = path.join(workspace, "fixture-only-unreadable.txt");
+      const raw = JSON.stringify({ name: "send.batch", payload: { files: [invalidPath] } }).slice(0, -1);
+      const fence = (value: string) => ["```tool-call", value, "```"].join("\n");
+      const bridge = {
+        handleAuthorizedMessage: vi.fn()
+          .mockResolvedValueOnce({
+            text: ["Readable answer.", fence(raw), `[send-file:${sibling}]`].join("\n"),
+          })
+          .mockResolvedValueOnce({ text: retry === "unrecognized"
+            ? fence(JSON.stringify({ unrecognized: "send.batch", payload: { path: invalidPath } }))
+            : retry }),
+      };
+      try {
+        await handleCoreMessage({
+          channel, bridge, runtime: createCoreServiceRuntime(), stateDir,
+          message: fakeLarkMessage({ messageId: "om_attachment_copy", content: "Send an attachment" }),
+        });
+        expect(bridge.handleAuthorizedMessage).toHaveBeenCalledTimes(2);
+        expect(bridge.handleAuthorizedMessage.mock.calls[1]?.[0]?.text).not.toContain(invalidPath);
+        expectLarkFinalAnswer(channel, "Readable answer.");
+        expectLarkFinalAnswer(channel, expected);
+        expectLarkFinalAnswer(channel, help);
+        const chat = JSON.stringify(channel.send.mock.calls) + JSON.stringify(channel.updateCard.mock.calls);
+        expect(chat).not.toMatch(/fixture-only-unreadable|invalid-directive|send\.\*/);
+        const sentFiles = channel.send.mock.calls.flatMap(([, content]) => (content as { file?: { fileName: string } }).file?.fileName ?? []);
+        expect(sentFiles).toEqual(["verified-sibling.txt"]);
+        const timeline = parseTimelineEvents(await readFile(path.join(stateDir, "timeline.log.jsonl"), "utf8"));
+        expect(timeline).toContainEqual(expect.objectContaining({
+          detail: "delivery_preflight_retry_rejected",
+          metadata: expect.objectContaining({ repairFailure: failure, confirmedAttachments: 0 }),
+        }));
+      } finally {
+        await rm(stateDir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it.each(["new", "repeated", "interrupted"])("keeps valid siblings after an attachment repair (%s)", async mode => {
+    const stateDir = await mkdtemp(path.join(os.tmpdir(), "attachment-repair-sibling-"));
+    const workspace = path.join(stateDir, "workspace");
+    await mkdir(workspace);
+    const sibling = path.join(workspace, "sibling.txt");
+    const replacement = path.join(workspace, "replacement.txt");
+    await writeFile(sibling, "accepted");
+    await writeFile(replacement, "corrected");
+    const channel = fakeChannel();
+    const first = ["Readable answer.", "```tool-call", '{"name":"send.batch","payload":{"files":[]}', "```", `[send-file:${sibling}]`].join("\n");
+    const bridge = {
+      handleAuthorizedMessage: vi.fn().mockResolvedValueOnce({ text: first })
+        .mockImplementationOnce(async () => {
+          if (mode === "interrupted") throw new Error("Fixture-only repair error");
+          return { text: mode === "new" ? `[send-file:${sibling}] [send-file:${replacement}]` : `[send-file:${sibling}]` };
+        }),
+    };
+    try {
+      await handleCoreMessage({
+        channel, bridge, runtime: createCoreServiceRuntime(), stateDir,
+        message: fakeLarkMessage({ messageId: "om_attachment_repair", content: "Send two reports" }),
+      });
+      expect(bridge.handleAuthorizedMessage).toHaveBeenCalledTimes(2);
+      expectLarkFinalAnswer(channel, "Readable answer.");
+      const files = channel.send.mock.calls.flatMap(([, content]) => (content as { file?: { fileName: string } }).file?.fileName ?? []);
+      expect(files).toEqual(mode === "new" ? ["sibling.txt", "replacement.txt"] : ["sibling.txt"]);
+      const chat = JSON.stringify(channel.send.mock.calls) + JSON.stringify(channel.updateCard.mock.calls);
+      if (mode === "new") expect(chat).not.toContain("有附件没发出来。");
+      else expectLarkFinalAnswer(channel, mode === "interrupted" ? "自动修复中断，未能补齐附件。" : "自动修复没有返回可用的替代指令。");
+      expect(chat).not.toContain("Fixture-only repair error");
+    } finally {
+      await rm(stateDir, { recursive: true, force: true });
     }
   });
 

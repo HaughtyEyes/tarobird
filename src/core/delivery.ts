@@ -18,6 +18,8 @@ import {
 } from "./shared/cron-tags.js";
 import {
   extractCoreToolTagMatches,
+  isMalformedCoreAttachmentDirective,
+  isMalformedCoreWidgetDirective,
   parseCoreToolTagPayload,
   stripCoreToolTags,
 } from "./shared/tool-tags.js";
@@ -392,14 +394,19 @@ export async function deliverCoreResponse(input: {
       ok = toolOk && ok;
     } catch (error) {
       ok = false;
-      // Widget script validation can throw SyntaxError after valid JSON parsed.
+      // Widget validation can throw SyntaxError after valid tool JSON. A
+      // malformed invocation earns widget copy only when its tool name is clear.
       const invalidJson = !payloadParsed && error instanceof SyntaxError;
-      if (!invalidJson) {
+      const malformedWidget = !payloadParsed && input.channel.profile === "gateway" && isMalformedCoreWidgetDirective(match.payload);
+      const malformedAttachment = !payloadParsed && isMalformedCoreAttachmentDirective(match.payload);
+      if (malformedWidget || malformedAttachment) {
+        await appendCoreToolErrorTimeline(input, malformedWidget ? "send.widget" : "send.*", new Error("invalid-directive"));
+      } else if (!invalidJson) {
         await appendCoreToolErrorTimeline(input, toolName, error);
       }
       // A Feishu-native tool (lark.doc / lark.card / …) that failed because the app lacks a
       // permission scope becomes an actionable "go authorize" card instead of a raw error.
-      const handledAsScope = !invalidJson && await maybeSendLarkScopeAuthCard({
+      const handledAsScope = !invalidJson && !malformedWidget && !malformedAttachment && await maybeSendLarkScopeAuthCard({
         channel: input.channel,
         chatId: input.chatId,
         appId: input.runtime.appInfo?.appId,
@@ -409,7 +416,10 @@ export async function deliverCoreResponse(input: {
       }, error);
       if (!handledAsScope) {
         await input.channel.send(input.chatId, {
-          text: invalidJson ? renderCoreToolTagParseError(error, locale)
+          text: malformedWidget
+            ? hostT(locale, "交互组件没发出来。Bot 的发送指令无法读取。请让 Bot 只补发这个组件。")
+            : malformedAttachment ? hostT(locale, "有附件没发出来。Bot 的发送指令无法读取。请让 Bot 只补发缺少的附件。")
+            : invalidJson ? renderCoreToolTagParseError(error, locale)
             : input.channel.profile === "gateway" && toolName === "send.widget"
               ? hostT(locale, "图形未能确认发布。请让 Bot 检查图形内容和交付状态后再处理，详细原因已记录到日志。")
               : renderCoreUserFacingError(error, "tool", locale),

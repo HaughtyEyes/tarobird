@@ -109,6 +109,8 @@ import {
   coreDeliveryFollowupRepairPrompt,
   coreDeliveryPreflightRepairPrompt,
   preflightCoreResponseDeliveryDirectives,
+  excludeAlreadyAcceptedCoreDeliveryRepairs,
+  coreDeliveryRepairFailure,
   renderCoreMergedDeliveryRepairDirectives,
   renderCoreDeliveryPreflightFailure,
   renderUnverifiedCoreDeliveryClaim,
@@ -2939,24 +2941,37 @@ async function runNormalizedCoreMessage(
           const previouslyDelivered = new Set(appDeliveries.keys());
           const previousVersions = new Set([...appDeliveries.values()].map((receipt) => `${receipt.path}:${receipt.sha256}`));
           runCard?.beginAnswerAttempt();
-          const repaired = await runBridgeTurn({
-            ...bridgeTurnInput,
-            allowPreEngineDefer: false,
-            text: coreDeliveryPreflightRepairPrompt(initialDeliveryDirectivePreflight),
-            reviewAdmission: undefined, nativeInput: undefined,
-            replyContext: undefined,
-            onEngineEvent: handleEngineEvent,
-          });
-          const repairedText = await resolveFinalText(repaired.text, repaired.finalTextScope);
-          const repairedDeliveryDirectivePreflight = await preflightCoreResponseDeliveryDirectives(
-            repairedText,
-            deliveryPreflight,
+          let repaired: Awaited<ReturnType<typeof runBridgeTurn>> | undefined;
+          let repairedText = "";
+          let repairInterrupted = false;
+          try {
+            repaired = await runBridgeTurn({
+              ...bridgeTurnInput,
+              allowPreEngineDefer: false,
+              text: coreDeliveryPreflightRepairPrompt(initialDeliveryDirectivePreflight),
+              reviewAdmission: undefined, nativeInput: undefined,
+              replyContext: undefined,
+              onEngineEvent: handleEngineEvent,
+            });
+            repairedText = await resolveFinalText(repaired.text, repaired.finalTextScope);
+          } catch (error) {
+            if (runController.signal.aborted || normalized.teamworkController?.signal.aborted ||
+                !isCoreRunActive(input.runtime, normalized.conversationKey, runController)) throw error;
+            // Keep the first answer and its valid deliveries even if the
+            // attachment-only repair turn fails before returning a replacement.
+            repairInterrupted = true;
+          }
+          const repairedDeliveryDirectivePreflight = excludeAlreadyAcceptedCoreDeliveryRepairs(
+            initialDeliveryDirectivePreflight,
+            await preflightCoreResponseDeliveryDirectives(repairedText, deliveryPreflight),
           );
           const nativeRepairs = new Set([...appDeliveries.entries()]
             .filter(([key, receipt]) => !previouslyDelivered.has(key) && !previousVersions.has(`${receipt.path}:${receipt.sha256}`))
             .map(([, receipt]) => `${receipt.path}:${receipt.sha256}`));
-          const repairSucceeded = repairedDeliveryDirectivePreflight.acceptedArtifacts.length + nativeRepairs.size >= deliveryIssues.length
-            && repairedDeliveryDirectivePreflight.issues.length === 0;
+          const replacementCount = repairedDeliveryDirectivePreflight.acceptedArtifacts.length + nativeRepairs.size;
+          const repairSucceeded = replacementCount >= deliveryIssues.length && repairedDeliveryDirectivePreflight.issues.length === 0;
+          const repairFailure = repairInterrupted ? "interrupted" : coreDeliveryRepairFailure(repairedDeliveryDirectivePreflight, replacementCount);
+          const confirmedAttachments = appDeliveries.size;
           const verifiedDirectives = renderCoreMergedDeliveryRepairDirectives(
             initialDeliveryDirectivePreflight,
             repairedDeliveryDirectivePreflight,
@@ -2969,12 +2984,14 @@ async function runNormalizedCoreMessage(
                   locale,
                   repairedDeliveryDirectivePreflight,
                   initialDeliveryDirectivePreflight,
+                  repairFailure,
+                  confirmedAttachments,
                 ),
               ].filter((part) => part.trim()).join("\n\n");
           result = {
-            ...repaired,
+            ...(repaired ?? result),
             text: await cleanAppDeliveryText([repairBase, repairResult].filter((part) => part.trim()).join("\n\n")),
-            usage: mergeCoreTurnUsage(firstUsage, repaired.usage),
+            usage: mergeCoreTurnUsage(firstUsage, repaired?.usage),
           };
           if (!repairSucceeded) {
             deliveryPreflightFailed = true;
@@ -2987,6 +3004,9 @@ async function runNormalizedCoreMessage(
                 sawDirective: repairedDeliveryDirectivePreflight.sawDirective,
                 artifactCount: repairedDeliveryDirectivePreflight.artifactCount,
                 rejectedPaths: repairedDeliveryDirectivePreflight.issues.length,
+                repairFailure,
+                replacementCount,
+                confirmedAttachments,
               },
             });
           }
