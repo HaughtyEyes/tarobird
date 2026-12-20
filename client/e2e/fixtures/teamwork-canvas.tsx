@@ -1636,7 +1636,11 @@ function makeConnection(kind: "mac" | "win" | "srv", online: boolean): HubConnec
         if (init?.method === "PATCH") {
           if (!phoneDraftHost) throw new HubHttpError(404, "fixture_draft_route_unavailable");
           const patch = teamworkCommandDraftSchema.parse(JSON.parse(init.body ?? "{}"));
+          const holdReply = query.has("holdPolicySave") && patch.questionPolicy !== undefined
+            ? new Promise<void>(resolve => window.addEventListener("teamwork-fixture-release-save", () => resolve(), { once: true }))
+            : undefined;
           window.dispatchEvent(new CustomEvent("teamwork-fixture-patch", { detail: patch }));
+          await holdReply;
           const existing = workflowStore.find(w => w.id === id);
           if (!existing) throw new HubHttpError(404, "teamwork_not_found");
           if (query.has("draftConflict") || existing.revision !== patch.revision) {

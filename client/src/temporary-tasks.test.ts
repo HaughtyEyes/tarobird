@@ -4,7 +4,7 @@ import { matchTemporaryTasks, type TemporaryDirectory } from "../../src/client-p
 import type { HubConnection } from "./connection.js";
 import {
   inferTemporaryTaskModel, temporaryMentionQuery, temporaryMentionSelected, temporaryNetworkHosts, temporaryTaskModels, temporaryTaskPrompt,
-  verifyTemporaryDestination, type TemporaryHost,
+  verifyTemporaryDestination, temporaryRecoveryHost, readTemporaryDirectory, type TemporaryHost,
 } from "./temporary-tasks.js";
 
 function host(id: string, networkId?: string, role = "owner", supported = true): TemporaryHost {
@@ -38,6 +38,9 @@ describe("private network temporary task selection", () => {
     const a = directory("a", "high", 2), b = directory("b", "high", 1), c = directory("c", "low", 0);
     const choice = a.bots[0]!.choices[0]!;
     expect(matchTemporaryTasks([a, b, c], choice, 100).map(item => item.hostId)).toEqual(["b", "a"]);
+    b.resources.cpuPercent = 100;
+    expect(matchTemporaryTasks([b], choice, 100)[0]?.reason).toBe("overloaded");
+    b.resources.cpuPercent = 20;
     b.resources.activeTurns = 4;
     expect(matchTemporaryTasks([a, b, c], choice, 100).map(item => item.hostId)).toEqual(["a", "b"]);
     a.bots[0]!.enabled = false;
@@ -56,5 +59,33 @@ describe("private network temporary task selection", () => {
     expect(temporaryMentionQuery.test("引用 @自动")).toBe(false);
     expect(temporaryMentionSelected("@自动化讨论")).toBe(false);
     expect(temporaryTaskPrompt("@自动 用 fixture-model effort 选 high，写摘要")).toEqual({ text: "用 fixture-model effort 选 high，写摘要", effort: "high" });
+  });
+});
+
+describe("temporary task recovery", () => {
+  it("accepts a new connection only for the original paired Host, owner and network", () => {
+    const origin = host("a", "network"), replacement = host("b", "network");
+    const record = { destinationKey: "b", destinationOwner: "owner", networkId: "network" };
+    expect(temporaryRecoveryHost(origin, [replacement], record)).toBe(replacement);
+    expect(temporaryRecoveryHost(origin, [host("b", "other")], record)).toBeUndefined();
+    expect(temporaryRecoveryHost(origin, [replacement], { ...record, destinationOwner: "other" })).toBeUndefined();
+    expect(temporaryRecoveryHost(origin, [host("c", "network")], record)).toBeUndefined();
+  });
+
+  it("normalizes clock skew without reviving stale samples or counting two efforts twice", async () => {
+    for (const skew of [-45000, 45000]) for (const age of [500, 45000]) {
+      const peer = host("a", "same-network");
+      const raw = directory("a", "high", 0);
+      raw.serverTime = Date.now() + skew;
+      raw.resources.capturedAt = raw.serverTime - age;
+      const choice = raw.bots[0]!.choices[0]!;
+      raw.bots[0]!.choices.push({ ...choice, effort: "low" });
+      Object.assign(peer.connection, { http: async () => raw });
+      const result = await readTemporaryDirectory(peer);
+      expect(matchTemporaryTasks([result.directory], choice)[0]?.reason).toBe(age > 30000 ? "offline" : undefined);
+      const entry = [...temporaryTaskModels([result]).values()][0]!;
+      expect(entry.eligible.size).toBe(1);
+      expect(entry.idle.size).toBe(age > 30000 ? 0 : 1);
+    }
   });
 });

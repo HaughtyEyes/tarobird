@@ -7,7 +7,7 @@ import { modelValueSchema } from "./model.js";
 
 export const TEMPORARY_TASKS_PATH = "/api/temporary-tasks";
 const identifier = z.string().min(1).max(128).regex(/^[\w-]+$/);
-export const temporaryOptInSchema = z.object({ botId: identifier, enabled: z.boolean() }).strict();
+export const temporaryOptInSchema = z.object({ botId: identifier, enabled: z.boolean(), revision: z.number().int().nonnegative().safe().optional() }).strict();
 const combination = z.object({
   engine: z.string().min(1).max(48), provider: z.string().max(256),
   model: modelValueSchema.refine(Boolean), effort: effortValueSchema,
@@ -15,6 +15,7 @@ const combination = z.object({
 export type TemporaryCombination = z.infer<typeof combination>;
 export const temporaryDirectorySchema = z.object({
   hostId: identifier, networkId: z.string().min(1).max(256), resources: hostBalanceResourcesSchema,
+  serverTime: z.number().int().nonnegative().safe().optional(),
   preference: hostBalancePreferenceSchema, availableSlots: z.number().int().nonnegative(),
   bots: z.array(z.object({
     botId: identifier, name: z.string(), enabled: z.boolean(), busy: z.boolean(),
@@ -35,18 +36,23 @@ export const temporaryReceiptSchema = combination.extend({
 });
 export type TemporaryReceipt = z.infer<typeof temporaryReceiptSchema>;
 
+export function temporaryCandidate(dir: TemporaryDirectory, bot: TemporaryDirectory["bots"][number],
+  choice: TemporaryDirectory["bots"][number]["choices"][number], now: number) {
+  const rank = selectBalancedHost([{
+    hostId: dir.hostId, hostName: dir.hostId, preference: dir.preference, engineAvailable: true,
+    quotaExhausted: choice.exhausted, resources: dir.resources, online: Math.abs(now - dir.resources.capturedAt) < 30000,
+  }], { requireResources: true });
+  const reason = bot.reason ?? (!bot.enabled ? "disabled" : rank.excluded.at(0)?.reason) ??
+    (bot.busy || !dir.availableSlots ? "busy" : undefined);
+  return { hostId: dir.hostId, botId: bot.botId, choice, reason, score: rank.ranked[0]?.score ?? Infinity };
+}
+
 export function matchTemporaryTasks(directories: TemporaryDirectory[], target: TemporaryCombination, now = Date.now()) {
   return directories.flatMap(dir => dir.bots.flatMap(bot => {
     const choice = bot.choices.find(c => c.engine === target.engine && c.provider === target.provider
       && c.model === target.model && c.effort === target.effort);
     if (!choice) return [];
-    const rank = selectBalancedHost([{
-      hostId: dir.hostId, hostName: dir.hostId, preference: dir.preference, engineAvailable: true,
-      quotaExhausted: choice.exhausted, resources: dir.resources, online: Math.abs(now - dir.resources.capturedAt) < 30000,
-    }], { requireResources: true });
-    const reason = bot.reason ?? (!bot.enabled ? "disabled" : rank.excluded.at(0)?.reason) ??
-      (bot.busy || !dir.availableSlots ? "busy" : undefined);
-    return [{ hostId: dir.hostId, botId: bot.botId, choice, reason, score: rank.ranked[0]?.score ?? Infinity }];
+    return [temporaryCandidate(dir, bot, choice, now)];
   })).sort((a, b) => Number(!!a.reason) - Number(!!b.reason) || Number(b.choice.isDefault) - Number(a.choice.isDefault)
     || a.score - b.score || a.hostId.localeCompare(b.hostId) || a.botId.localeCompare(b.botId));
 }

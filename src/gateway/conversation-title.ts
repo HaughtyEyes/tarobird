@@ -226,7 +226,7 @@ export function gatewayConversationTitleSummary(options: {
       if (!parsed.success || meta?.signal?.aborted) return unavailable;
       // A different chat on the same Bot may be summarizing. Never run
       // concurrently or burn the other chat's automatic attempt on contention.
-      if (active) return active.controller.signal.aborted ? unavailable : deferred;
+      if (active) return deferred;
       const remaining = Math.min(SUMMARY_TIMEOUT_MS, meta?.deadlineAt === undefined ? SUMMARY_TIMEOUT_MS : meta.deadlineAt - Date.now());
       if (remaining <= 0) return unavailable;
       const operation: TitleOperation = {

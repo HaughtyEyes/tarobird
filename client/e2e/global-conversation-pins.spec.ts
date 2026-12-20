@@ -675,7 +675,17 @@ test("desktop rail Bot shortcuts locate the right live directory without opening
     const search = sidebar(page).getByRole("textbox", { name: "查找会话或搜索消息" });
     await hostFilter.selectOption(hostKey(a));
     await search.fill("同名助手");
+    const avatar = pinned(a, "conversation", "shared").locator(".profile-avatar");
+    await avatar.scrollIntoViewIfNeeded();
+    const bounds = (await avatar.boundingBox())!;
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width + 200, bounds.y + bounds.height / 2, { steps: 5 });
+    await expect(rail).toHaveAttribute("data-reordering", "true");
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
     await pinned(a, "bot", "shared").click();
+    await expect(mode(page, "按 Bot")).toHaveAttribute("aria-pressed", "true");
     await expect(hostFilter).toHaveValue(hostKey(a));
     await expect(search).toHaveValue("同名助手");
     await search.fill("不会匹配");

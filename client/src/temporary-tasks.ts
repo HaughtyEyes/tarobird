@@ -1,7 +1,7 @@
 import { TEMPORARY_TASKS_CAPABILITY } from "../../src/client-protocol/index.js";
 import { effortValueSchema, type EffortValue } from "../../src/client-protocol/effort.js";
 import {
-  TEMPORARY_TASKS_PATH, temporaryDirectorySchema, temporaryReceiptSchema, temporaryRequestSchema,
+  TEMPORARY_TASKS_PATH, temporaryCandidate, temporaryDirectorySchema, temporaryReceiptSchema, temporaryRequestSchema,
   type TemporaryCombination, type TemporaryDirectory, type TemporaryReceipt, type TemporaryRequest,
 } from "../../src/client-protocol/temporary-tasks.js";
 import { timeoutSignal } from "./abort-signals.js";
@@ -26,12 +26,17 @@ export function combinationModelKey(choice: Pick<TemporaryCombination, "engine" 
   return JSON.stringify([choice.engine, choice.provider, choice.model]);
 }
 
-export function temporaryTaskModels(directories: readonly TemporaryHostDirectory[]) {
-  const choices = new Map<string, { choice: TemporaryCombination; efforts: Set<EffortValue> }>();
+export function temporaryTaskModels(directories: readonly TemporaryHostDirectory[], now = Date.now()) {
+  const choices = new Map<string, { choice: TemporaryCombination; efforts: Set<EffortValue>; eligible: Set<string>; idle: Set<string> }>();
   for (const { directory } of directories) for (const bot of directory.bots) for (const choice of bot.choices) {
     const key = combinationModelKey(choice);
-    const model = choices.get(key) ?? { choice, efforts: new Set<EffortValue>() };
+    const model = choices.get(key) ?? { choice, efforts: new Set<EffortValue>(), eligible: new Set<string>(), idle: new Set<string>() };
     model.efforts.add(choice.effort);
+    if (bot.enabled) {
+      const id = JSON.stringify([directory.hostId, bot.botId]);
+      model.eligible.add(id);
+      if (!model.idle.has(id) && !temporaryCandidate(directory, bot, choice, now).reason) model.idle.add(id);
+    }
     choices.set(key, model);
   }
   return choices;
@@ -67,10 +72,27 @@ export function temporaryNetworkHosts(source: TemporaryHost, hosts: readonly Tem
   return [...unique.values()];
 }
 
+/** Connections can be recreated. Match the original paired identity, never its display name. */
+export function temporaryRecoveryHost(source: TemporaryHost, hosts: readonly TemporaryHost[],
+  record: Pick<TemporaryTaskRecord, "destinationKey" | "destinationOwner" | "networkId">) {
+  return temporaryNetworkHosts(source, hosts, false).find(host =>
+    !!record.destinationKey && host.connection.identity.hubPublicKey === record.destinationKey
+    && host.connection.state.user?.id === record.destinationOwner
+    && (host.connection === source.connection && !temporaryNetwork(source.connection)
+      || temporaryNetwork(host.connection) === record.networkId));
+}
+
 export async function readTemporaryDirectory(host: TemporaryHost, signal?: AbortSignal) {
   const ownerId = host.connection.state.user?.id;
+  const started = performance.now();
   const directory = temporaryDirectorySchema.parse(await host.connection.http(TEMPORARY_TASKS_PATH, { signal }));
   if (!ownerId || !temporaryOwner(host.connection) || host.connection.state.user?.id !== ownerId) throw new Error("temporary_task_access_changed");
+  // Normalize the Host sample into local time without making an old sample
+  // fresh. Older Hosts supply their clock offset in the handshake only.
+  const now = Date.now();
+  const offset = directory.serverTime === undefined ? host.connection.state.serverTimeOffset ?? 0
+    : directory.serverTime - now + Math.ceil(performance.now() - started);
+  directory.resources.capturedAt -= offset;
   return { host, directory, ownerId };
 }
 
@@ -101,6 +123,15 @@ export async function readTemporaryReceipt(target: HubConnection, requestId: str
     if (error instanceof HubHttpError && error.status === 404) return undefined;
     throw error;
   }
+}
+
+export async function abandonTemporaryTask(target: HubConnection, requestId: string, signal: AbortSignal) {
+  const result = await target.http<{ abandoned: boolean; requestId?: string; receipt?: unknown }>(
+    `${TEMPORARY_TASKS_PATH}/${encodeURIComponent(requestId)}/abandon`, { method: "POST", signal });
+  if (result.abandoned === true && result.requestId === requestId) return undefined;
+  const receipt = temporaryReceiptSchema.parse(result.receipt);
+  if (result.abandoned !== false || receipt.requestId !== requestId || !receipt.messageId) throw new Error("temporary_task_receipt_mismatch");
+  return receipt;
 }
 
 export function assertTemporaryReceipt(receipt: TemporaryReceipt, request: TemporaryRequest): void {

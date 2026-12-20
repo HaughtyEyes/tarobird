@@ -10947,7 +10947,8 @@ describe("core service compatibility profile", () => {
         2,
         expect.objectContaining({ text: expect.stringContaining("Delivery preflight retry") }),
       );
-      expectLarkFinalAnswer(channel, "invalid-directive");
+      expectLarkFinalAnswer(channel, "Bot 自动修复后返回的发送指令仍然有误。");
+      expect(rendered + JSON.stringify(channel.updateCard.mock.calls)).not.toContain("invalid-directive");
     } finally {
       await rm(stateDir, { recursive: true, force: true });
     }
@@ -10981,8 +10982,9 @@ describe("core service compatibility profile", () => {
       expect(rendered).not.toContain("Done.");
       expect(rendered).not.toContain("错误：");
       expect(bridge.handleAuthorizedMessage).toHaveBeenCalledTimes(2);
-      expectLarkFinalAnswer(channel, "Delivery failed");
-      expectLarkFinalAnswer(channel, "invalid-directive");
+      expectLarkFinalAnswer(channel, "Some attachments were not sent.");
+      expectLarkFinalAnswer(channel, "The Bot's automatic repair returned another invalid send instruction.");
+      expect(rendered + JSON.stringify(channel.updateCard.mock.calls)).not.toContain("invalid-directive");
     } finally {
       await rm(stateDir, { recursive: true, force: true });
     }
@@ -11012,7 +11014,8 @@ describe("core service compatibility profile", () => {
       const rendered = JSON.stringify(channel.send.mock.calls);
       expect(rendered).not.toContain("Batch ready.");
       expect(bridge.handleAuthorizedMessage).toHaveBeenCalledTimes(2);
-      expectLarkFinalAnswer(channel, "invalid-directive");
+      expectLarkFinalAnswer(channel, "Bot 自动修复后返回的发送指令仍然有误。");
+      expect(rendered + JSON.stringify(channel.updateCard.mock.calls)).not.toContain("invalid-directive");
     } finally {
       await rm(stateDir, { recursive: true, force: true });
     }
@@ -11042,7 +11045,8 @@ describe("core service compatibility profile", () => {
       const rendered = JSON.stringify(channel.send.mock.calls);
       expect(rendered).not.toContain("Media ready.");
       expect(bridge.handleAuthorizedMessage).toHaveBeenCalledTimes(2);
-      expectLarkFinalAnswer(channel, "invalid-directive");
+      expectLarkFinalAnswer(channel, "Bot 自动修复后返回的发送指令仍然有误。");
+      expect(rendered + JSON.stringify(channel.updateCard.mock.calls)).not.toContain("invalid-directive");
     } finally {
       await rm(stateDir, { recursive: true, force: true });
     }
@@ -11072,7 +11076,8 @@ describe("core service compatibility profile", () => {
       const rendered = JSON.stringify(channel.send.mock.calls);
       expect(rendered).not.toContain("都已发出");
       expect(bridge.handleAuthorizedMessage).toHaveBeenCalledTimes(2);
-      expectLarkFinalAnswer(channel, "invalid-directive");
+      expectLarkFinalAnswer(channel, "Bot 自动修复后返回的发送指令仍然有误。");
+      expect(rendered + JSON.stringify(channel.updateCard.mock.calls)).not.toContain("invalid-directive");
     } finally {
       await rm(stateDir, { recursive: true, force: true });
     }

@@ -223,7 +223,7 @@ test("Teamwork directory includes other hosts even while the chat list is filter
     await expect(rows.first()).toContainText("Fixture Bravo");
     await sidebar(page).getByRole("button", { name: "按对话", exact: true }).click();
     await expectScope(page, "Fixture Alpha", chat.id);
-    await a.teamworks.create("owner", { config: { name, nodes: [], edges: [] } });
+    const alphaWorkflow = await a.teamworks.create("owner", { config: { name, nodes: [], edges: [] } });
     await browse();
     await expect(rows).toHaveCount(2);
     await rows.filter({ hasText: "Fixture Bravo" }).click();
@@ -244,6 +244,37 @@ test("Teamwork directory includes other hosts even while the chat list is filter
     await expect(guard).toBeVisible();
     await guard.getByRole("button", { name: "放弃修改" }).click();
     await expect(title).toHaveValue("Only Bravo");
+
+    // The selected row can be deleted on its own host while the editor's
+    // leave confirmation is open. The other workflow must never open instead.
+    await a.teamworks.create("owner", { config: { name: "Other Alpha", nodes: [], edges: [] } });
+    await a.teamworks.create("owner", { config: { name: "Keep Alpha", nodes: [], edges: [] } });
+    const removedLater = await a.teamworks.create("owner", { config: { name: "Remove Alpha", nodes: [], edges: [] } });
+    await title.fill("Another unsaved edit");
+    await menu.click();
+    await page.getByRole("button", { name: "Check layout · Fixture Alpha", exact: true }).click();
+    await expect(guard).toBeVisible();
+    await a.teamworks.remove("owner", alphaWorkflow.id, { revision: alphaWorkflow.revision });
+    await guard.getByRole("button", { name: "放弃修改" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "工作流已变化，请返回列表重新打开。" })).toBeVisible();
+    await expect(title).toHaveValue("未命名工作流");
+
+    await menu.click();
+    await page.getByRole("button", { name: "Other Alpha · Fixture Alpha", exact: true }).click();
+    await expect(title).toHaveValue("Other Alpha");
+    await title.fill("Alpha changes still on screen");
+    await menu.click();
+    await page.getByRole("button", { name: "Remove Alpha · Fixture Alpha", exact: true }).click();
+    await expect(guard).toBeVisible();
+    await a.teamworks.remove("owner", removedLater.id, { revision: removedLater.revision });
+    await guard.getByRole("button", { name: "放弃修改" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "工作流已变化，请返回列表重新打开。" })).toBeVisible();
+    await expect(title).toHaveValue("Alpha changes still on screen");
+    await expect(page.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
+
+    await menu.click();
+    await page.getByRole("button", { name: "删除工作流", exact: true }).click();
+    await expect(title).toHaveValue("Keep Alpha");
     await page.getByRole("button", { name: "返回聊天", exact: true }).click();
     await expect(heading).toBeVisible();
   } finally {

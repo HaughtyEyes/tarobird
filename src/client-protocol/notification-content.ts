@@ -93,6 +93,11 @@ const COPY: Record<string, Copy> = {
 };
 
 type Digest = { summary: string; files: string[]; images: number; audio: number };
+/** A text-only answer excerpt for in-app cards, without run headers or tool logs. */
+export function messageAnswerExcerpt(message: Message, locale: NotificationLocale): string {
+  return digest(message, COPY[normalizeLocale(locale, "en")] ?? COPY.en).summary;
+}
+
 /** Only user-facing answer elements: no run journal, thinking, tool output,
  * action values or collapsed process panels, even when a panel is expanded. */
 function digest(message: Message, copy: Copy): Digest {

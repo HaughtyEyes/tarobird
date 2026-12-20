@@ -105,7 +105,7 @@ export function DesktopConversationShortcutList({ shortcuts, currentHostId, curr
             onPointerCancel={drag.onPointerCancel} onLostPointerCapture={drag.onPointerCancel}
             onDragStart={event => { if (kind === "conversation") event.preventDefault(); }}
             onClick={event => {
-              if (drag.suppressClick(event.detail)) return;
+              if (drag.suppressClick(key, event.detail)) return;
               setMenu(undefined);
               if (kind === "bot") revealBot({ connection: host.connection, id });
               else host.open(id);

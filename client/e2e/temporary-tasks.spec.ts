@@ -105,14 +105,17 @@ for (const width of [1360, 390]) test(`submits an exact temporary task from the 
   await page.setViewportSize({ width, height: 844 });
   const { hub, origin, reported, configs, close } = await fixture(page);
   try {
+    if (width === 390) await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 45000; });
     const dialog = await openTemporaryFromHome(page);
     await expect(dialog).toBeVisible();
     await dialog.getByRole("textbox", { name: "任务内容", exact: true }).fill("整理合成任务正文");
     await dialog.getByRole("textbox", { name: "任务名称（选填）", exact: true }).fill("合成临时任务");
-    await dialog.getByRole("combobox", { name: "模型", exact: true }).selectOption({ label: model });
+    await dialog.getByRole("combobox", { name: "模型", exact: true }).selectOption({ value: JSON.stringify(["codex", "", model]) });
     const efforts = dialog.getByRole("combobox", { name: "思考强度", exact: true });
     await efforts.selectOption({ label: "low" });
-    await expect(dialog.getByText(`${model} · low · 1 个匹配 · 0 个空闲`, { exact: true })).toBeVisible();
+    await expect(dialog.getByText(`${model} · low · 0 个匹配 · 0 个空闲`, { exact: true })).toBeVisible();
+    await expect(dialog.getByText("尚未开启自动接单", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/手动指定/)).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "提交临时任务", exact: true })).toBeDisabled();
     await efforts.selectOption({ label: "high" });
     await expect(dialog.getByText(`${model} · high · 1 个匹配 · 1 个空闲`, { exact: true })).toBeVisible();
@@ -166,6 +169,8 @@ test("requires selecting @自动 and recovers an unconfirmed receipt on the same
     await expect(page.getByRole("heading", { name: originalTitle, exact: true, level: 1 })).toBeVisible();
     const card = page.getByRole("region", { name: "指派的临时任务" }).getByRole("article").filter({ hasText: "回执验收任务" });
     await expect(card.getByText("已完成", { exact: true })).toBeVisible();
+    await expect(card.locator(".temporary-task-result")).toContainText("合成结果");
+    await expect(card.locator(".temporary-task-result")).not.toContainText("**已完成**");
     await card.getByRole("button", { name: "补充要求", exact: true }).click();
     await card.getByRole("textbox", { name: "补充要求", exact: true }).fill("只追加给原任务");
     await card.getByRole("button", { name: "发送补充", exact: true }).click();
@@ -223,7 +228,7 @@ test("sends a high-effort task only to the eligible Host in the same private net
     const dialog = await openTemporaryFromHome(page);
     await expect(dialog.getByText("当前私有网络 · 2 台主机", { exact: true })).toBeVisible({ timeout: 20_000 });
     await dialog.getByRole("textbox", { name: "任务内容", exact: true }).fill("网络隔离验收正文");
-    await dialog.getByRole("combobox", { name: "模型", exact: true }).selectOption({ label: model });
+    await dialog.getByRole("combobox", { name: "模型", exact: true }).selectOption({ value: JSON.stringify(["codex", "", model]) });
     await dialog.getByRole("combobox", { name: "思考强度", exact: true }).selectOption({ label: "high" });
     await expect(dialog.getByText("预计接单：任务主机 B / 高强度接单方", { exact: true })).toBeVisible();
     const posted: string[] = [];
@@ -256,7 +261,7 @@ test("can cancel a busy queue before any dispatch and wait again for the matchin
     });
     const dialog = await openTemporaryFromHome(page);
     await dialog.getByRole("textbox", { name: "任务内容", exact: true }).fill("空位释放后执行");
-    await dialog.getByRole("combobox", { name: "模型", exact: true }).selectOption({ label: model });
+    await dialog.getByRole("combobox", { name: "模型", exact: true }).selectOption({ value: JSON.stringify(["codex", "", model]) });
     await dialog.getByRole("combobox", { name: "思考强度", exact: true }).selectOption({ label: "high" });
     await dialog.getByRole("button", { name: "排队等候" }).click();
     await dialog.getByRole("button", { name: "取消排队" }).click();
@@ -275,5 +280,104 @@ test("can cancel a busy queue before any dispatch and wait again for the matchin
     await expect.poll(() => reported.length).toBe(1);
     expect(submitted).toHaveLength(1);
     expect(await hub.store.db.all("SELECT id FROM conversations WHERE title=?", ["空位释放后执行"])).toHaveLength(1);
+  } finally { await page.close(); await close(); }
+});
+
+test("reopening with draft B shows only task A and retrying preserves B", async ({ page }) => {
+  const { hub, reported, close } = await fixture(page);
+  try {
+    const composer = page.getByRole("textbox", { name: "消息", exact: true });
+    const dialog = page.getByRole("dialog", { name: "自动匹配", exact: true });
+    const assignment = async (suffix: string) => {
+      await composer.fill("@");
+      await page.getByRole("group", { name: "临时任务", exact: true }).getByRole("button", { name: /^@自动 按模型/ }).click();
+      await composer.fill(`@自动 用 ${model} effort 选 high，${suffix}`);
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
+      await expect(dialog).toBeVisible();
+    };
+    await assignment("原始任务 A");
+    await dialog.getByRole("textbox", { name: "任务名称（选填）" }).fill("只发 A");
+    await page.route("**/api/temporary-tasks", route => route.request().method() === "POST" ? route.abort("connectionfailed") : route.continue());
+    await dialog.getByRole("button", { name: "提交临时任务" }).click();
+    const retry = dialog.getByRole("button", { name: "核对并重试" });
+    await expect(retry).toBeVisible();
+    await page.unroute("**/api/temporary-tasks");
+    await dialog.getByRole("button", { name: "关闭临时任务" }).click();
+    await assignment("新的任务 B");
+    const original = dialog.getByRole("textbox", { name: "任务内容", exact: true });
+    await expect(original).toHaveValue(`用 ${model} effort 选 high，原始任务 A`);
+    await expect(original).not.toBeEditable();
+    await expect(dialog.getByText("只发 A", { exact: true })).toBeVisible();
+    await retry.click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => reported.map(r => r.text)).toEqual([`用 ${model} effort 选 high，原始任务 A`]);
+    await expect(composer).toHaveValue(`@自动 用 ${model} effort 选 high，新的任务 B`);
+    expect(await hub.store.db.all("SELECT id FROM conversations WHERE title=?", ["只发 A"])).toHaveLength(1);
+  } finally { await page.close(); await close(); }
+});
+
+for (const phase of ["missing", "prepared", "committed"]) test(`reload after a lost ${phase} receipt`, async ({ page }) => {
+  const { hub, reported, close } = await fixture(page);
+  try {
+    const dialog = await openTemporaryFromHome(page);
+    const text = dialog.getByRole("textbox", { name: "任务内容", exact: true });
+    await text.fill("恢复验证" + phase);
+    await dialog.getByRole("combobox", { name: "模型", exact: true }).selectOption({ index: 1 });
+    await dialog.getByRole("combobox", { name: "思考强度", exact: true }).selectOption({ label: "high" });
+    if (phase === "prepared") await dialog.locator('input[type="file"]').setInputFiles({ name: "demo.txt", mimeType: "text/plain", buffer: Buffer.from("sample") });
+    await page.route("**/api/temporary-tasks", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (phase !== "missing") expect((await route.fetch()).ok()).toBe(true);
+      await route.abort("connectionfailed");
+    });
+    await dialog.getByRole("button", { name: "提交临时任务" }).click();
+    await expect(dialog.getByRole("button", { name: "核对并重试" })).toBeVisible();
+    await page.unroute("**/api/temporary-tasks");
+    await page.reload();
+    await waitForClientOnline(page);
+    await openTemporaryFromHome(page);
+    await expect(dialog.getByText("上一个任务尚未确认")).toBeVisible();
+    await expect(dialog.getByText(/没有可读的模型组合/)).toHaveCount(0);
+    if (phase === "missing") {
+      await dialog.getByRole("button", { name: "核对任务", exact: true }).click();
+      await expect(dialog.getByRole("alert")).toHaveText("任务尚未确认");
+      await page.route("**/api/temporary-tasks/*/abandon", route => route.abort("connectionfailed"), { times: 1 });
+      await dialog.getByRole("button", { name: "放弃未发送的任务" }).click();
+      await expect(dialog.getByRole("alert")).toContainText("未能确认作废");
+      await expect(text).toHaveCount(0);
+    }
+    await dialog.getByRole("button", { name: "放弃未发送的任务" }).click();
+    if (phase === "committed") {
+      await expect(dialog).toBeHidden();
+      await expect.poll(() => reported.length).toBe(1);
+      await expect(page.getByRole("heading", { name: "恢复验证committed", exact: true, level: 1 })).toBeVisible();
+    } else {
+      await expect(text).toBeEditable();
+      const rows = await hub.store.db.all("SELECT archived FROM conversations WHERE title=?", ["恢复验证" + phase]);
+      expect(rows).toEqual(phase === "prepared" ? [{ archived: 0 }] : []);
+      expect(reported).toEqual([]);
+      await text.fill("另一项任务");
+      await dialog.getByRole("combobox", { name: "模型", exact: true }).selectOption({ index: 1 });
+      await dialog.getByRole("combobox", { name: "思考强度", exact: true }).selectOption({ label: "high" });
+      await dialog.getByRole("button", { name: "提交临时任务" }).click();
+      await expect.poll(() => reported.map(r => r.text)).toEqual(["另一项任务"]);
+    }
+  } finally { await page.close(); await close(); }
+});
+
+test("a failed opt-in read stays visible and retries without a model scan", async ({ page }) => {
+  const { close } = await fixture(page);
+  try {
+    const settings = page.getByRole("button", { name: "Bot 设置", exact: true });
+    if (!await settings.isVisible()) await page.getByRole("button", { name: "查看对话详情", exact: true }).click();
+    let scans = 0;
+    await page.route("**/api/temporary-tasks", route => { scans++; return route.abort(); });
+    await page.route("**/api/temporary-tasks/settings/*", route => route.fulfill({ status: 503, json: { error: "busy" } }), { times: 1 });
+    await settings.click();
+    const control = page.getByRole("switch", { name: "允许自动接单", exact: true });
+    await expect(control).toBeDisabled();
+    await page.locator(".temporary-task-opt-in").getByRole("button", { name: "重试" }).click();
+    await expect(control).toBeChecked();
+    expect(scans).toBe(0);
   } finally { await page.close(); await close(); }
 });
