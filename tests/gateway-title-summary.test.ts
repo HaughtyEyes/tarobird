@@ -168,7 +168,7 @@ it("cancels promptly at the RPC deadline and disposes a late native handle witho
   const action = f.service.call(input, { deadlineAt: Date.now() + 250 });
   await vi.waitFor(() => expect(f.openSideSession).toHaveBeenCalledOnce(), { interval: 5 });
   await expect(action).resolves.toEqual({ title: null });
-  await expect(f.service.call(input)).resolves.toEqual({ title: null });
+  await expect(f.service.call({ ...input, conversationId: "another_chat" })).resolves.toEqual({ title: null, deferred: true });
   expect(f.openSideSession).toHaveBeenCalledOnce();
   release(f.side);
   await vi.waitFor(() => expect(f.dispose).toHaveBeenCalledOnce());
@@ -297,7 +297,7 @@ it("does not enter a maintenance action after its bounded wait or start another 
   expect(foreground).not.toHaveBeenCalled();
   await expect(title).resolves.toEqual({ title: null, deferred: true });
   expect(f.service.hasReader()).toBe(true);
-  await expect(f.service.call(input)).resolves.toEqual({ title: null });
+  await expect(f.service.call({ ...input, conversationId: "another_chat" })).resolves.toEqual({ title: null, deferred: true });
   resolveOpen(f.side);
   await vi.waitFor(() => expect(f.service.hasReader()).toBe(false));
   expect(f.dispose).toHaveBeenCalledOnce();

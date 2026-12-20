@@ -314,6 +314,35 @@ it("permits another completed exchange after generation defers before invoking t
   expect(await title(chat.id)).toBe("备份目标卷离线");
 });
 
+it("keeps a newer completion that arrives while the previous title attempt defers", async () => {
+  const chat = await create("overlapping_titles", { titleFromFirstPrompt: true });
+  const first = await completeExchange(chat.id, "first_backup_prompt", "排查备份失败", "正在检查目标卷。");
+  const result = Promise.withResolvers<{ title: null; deferred: true }>();
+  const generate = vi.fn<(botId: string, input: unknown) => Promise<unknown>>()
+    .mockImplementationOnce(() => result.promise)
+    .mockResolvedValueOnce({ title: "备份目标卷离线" });
+  const titles = new ConversationTitles(hub.store, generate, async () => {});
+  const original = titles.onCompletedTurn("bot", first.message.id);
+  await vi.waitFor(() => expect(generate).toHaveBeenCalledOnce());
+
+  const next = await completeExchange(chat.id, "next_backup_prompt", "目标卷是什么状态？", "目标卷已经卸载。");
+  const overlapping = [
+    titles.onCompletedTurn("bot", first.message.id),
+    titles.onCompletedTurn("bot", next.message.id),
+  ];
+  // Drain both notification lookups before releasing the first title call.
+  await hub.store.db.serial(async () => {});
+  expect(generate).toHaveBeenCalledOnce();
+
+  result.resolve({ title: null, deferred: true });
+  await Promise.all([original, ...overlapping]);
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(generate).toHaveBeenLastCalledWith("bot", {
+    conversationId: chat.id, userId: "owner", prompt: "目标卷是什么状态？", reply: "目标卷已经卸载。",
+  });
+  expect(await title(chat.id)).toBe("备份目标卷离线");
+});
+
 it.each(["teamworkBackground", "teamworkHandoff"] as const)("excludes %s from automatic title generation", async marker => {
   const chat = await create(marker, { titleFromFirstPrompt: true });
   const { message } = await hub.store.sendMessage("owner", {

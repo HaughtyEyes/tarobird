@@ -42,8 +42,10 @@ const pairs = `SELECT a.blocks_json AS answer, q.blocks_json AS request,
    AND d.status='accepted' AND json_extract(d.outcome_json,'$.outcome')='completed')
  AND q.teamwork_context_json IS NULL AND q.history_json IS NULL AND a.history_json IS NULL`;
 
+type TitleJob = { requestId?: string; claimed: boolean; finished: Promise<void> };
+
 export class ConversationTitles {
-  private busy = new Set<string>();
+  private busy = new Map<string, TitleJob>();
   constructor(private store: HubStore,
     private generate: (botId: string, input: Inputs) => Promise<unknown>,
     private updated: (conversation: Conversation) => Promise<void>) {}
@@ -51,20 +53,29 @@ export class ConversationTitles {
   // Only a successful foreground acknowledgement may start generation. A
   // standalone file caption or an intermediate tool publication cannot win.
   async onCompletedTurn(botId: string, requestId: string) {
-    const source = await this.store.db.serial(() => this.store.db.get<{ id: string }>(
-      `SELECT c.id FROM messages m JOIN conversations c ON c.id=m.conversation_id
-       JOIN deliveries d ON d.message_id=m.id WHERE m.id=? AND d.bot_id=? AND d.status='accepted'
-       AND json_extract(d.outcome_json,'$.outcome')='completed' AND c.title_generation='pending'`, [requestId, botId]));
-    if (source) await this.summarize(source.id, { requestId, botId });
+    const source = await this.store.db.serial(async () => {
+      const chat = await this.store.db.get<{ id: string; title_generation: string }>(
+        `SELECT c.id, c.title_generation FROM messages m JOIN conversations c ON c.id=m.conversation_id
+         JOIN deliveries d ON d.message_id=m.id WHERE m.id=? AND d.bot_id=? AND d.status='accepted'
+         AND json_extract(d.outcome_json,'$.outcome')='completed' AND c.title_generation IS NOT NULL`, [requestId, botId]);
+      return chat && (chat.title_generation === "pending" || this.busy.has(chat.id)) ? chat.id : undefined;
+    });
+    if (source) await this.summarize(source, { requestId, botId });
   }
 
   async summarize(id: string, action: { userId: string; validate: TransactionGuard } | { requestId: string; botId: string }) {
     const manual = "userId" in action;
-    if (this.busy.has(id)) {
+    for (let active = this.busy.get(id); active; active = this.busy.get(id)) {
       if (manual) throw new HubError("conversation_title_busy", 409);
-      return;
+      await active.finished;
+      // The same turn can notify through both publication and acknowledgement.
+      // Rescan only if its earlier notification found nothing to claim.
+      if (active.claimed && active.requestId === action.requestId) return;
     }
-    this.busy.add(id);
+    let finish!: () => void;
+    const finished = new Promise<void>(resolve => { finish = resolve; });
+    const job: TitleJob = { requestId: manual ? undefined : action.requestId, claimed: false, finished };
+    this.busy.set(id, job);
     const db = this.store.db;
     try {
       const claim = await db.transaction(async () => {
@@ -95,6 +106,7 @@ export class ConversationTitles {
         if (manual) throw new HubError("conversation_title_unavailable", 409);
         return;
       }
+      job.claimed = true;
       const { chat, token, input, turns } = claim;
       const result = await this.generate(chat.bot, input).catch(() => null);
       if (!manual && result && typeof result === "object" && "deferred" in result && result.deferred === true) {
@@ -125,6 +137,6 @@ export class ConversationTitles {
       const conversation = await this.store.conversation(chat.owner_id, id);
       await this.updated(conversation);
       return conversation;
-    } finally { this.busy.delete(id); }
+    } finally { this.busy.delete(id); finish(); }
   }
 }
