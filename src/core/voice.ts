@@ -397,10 +397,12 @@ export function createDefaultTranscribeVoice(options: {
     duration: number | null,
     abortSignal?: AbortSignal,
     allowCliChunking = true,
+    httpOnlyDeadline?: number,
   ): Promise<string> {
     abortSignal?.throwIfAborted();
     if (httpUrl) {
-      const retryDeadline = Date.now() + Math.max(0, httpRetryWindowMs);
+      const retryDeadline = httpOnlyDeadline ?? Date.now() + Math.max(0, httpRetryWindowMs);
+      const hasCli = !!cliPython && !!cliScript;
       let failureRecorded = false;
       while (true) {
         let failure: Error;
@@ -443,8 +445,11 @@ export function createDefaultTranscribeVoice(options: {
         const remainingMs = Date.now() < httpRetryCooldownUntil
           ? 0
           : retryDeadline - Date.now();
-        if (!cliPython || !cliScript) throw failure;
-        if (!retryable || remainingMs <= 0 || httpRetryWindowMs <= 0) break;
+        if (!hasCli && httpOnlyDeadline === undefined) throw failure;
+        if (!retryable || remainingMs <= 0 || httpRetryWindowMs <= 0) {
+          if (!hasCli) throw failure;
+          break;
+        }
         await waitBeforeHttpRetry(Math.min(httpRetryDelayMs, remainingMs), abortSignal);
       }
       httpRetryCooldownUntil = Date.now() + Math.max(0, httpRetryWindowMs);
@@ -464,7 +469,7 @@ export function createDefaultTranscribeVoice(options: {
   async function transcribeLocally(
     audioPath: string,
     duration: number | null,
-    shared: SharedLocalAsr | undefined,
+    { shared, httpOnlyWindowMs }: { shared?: SharedLocalAsr; httpOnlyWindowMs?: number },
     abortSignal?: AbortSignal,
   ): Promise<string> {
     abortSignal?.throwIfAborted();
@@ -483,6 +488,8 @@ export function createDefaultTranscribeVoice(options: {
     }
     // Even short phone recordings can be AAC, WebM or Ogg. The shared
     // engines only receive disposable mono PCM WAVs, never the original path.
+    // Only discovery consumes the initial retry window, not media conversion.
+    const initialDeadline = () => httpOnlyWindowMs === undefined ? undefined : Date.now() + httpOnlyWindowMs;
     const shouldExtractOrChunk = !!shared || unknownDurationNeedsChunking
       || isLikelyVideoFile(audioPath)
       || (duration !== null && duration > chunkAfterSeconds);
@@ -494,19 +501,21 @@ export function createDefaultTranscribeVoice(options: {
         ...(abortSignal ? { abortSignal } : {}),
       });
       try {
-        return await transcribeChunkFiles(
-          chunks,
-          async (chunk) => shared
-            ? transcribeSharedWav(shared, chunk, httpTimeoutMs, abortSignal)
-            : transcribeSingleFile(chunk, chunkSeconds, abortSignal, false),
-          abortSignal,
-        );
+        let deadline = initialDeadline();
+        return await transcribeChunkFiles(chunks, async (chunk) => {
+          if (shared) return transcribeSharedWav(shared, chunk, httpTimeoutMs, abortSignal);
+          const text = await transcribeSingleFile(chunk, chunkSeconds, abortSignal, false, deadline);
+          // Give the next chunk its normal retry window only after success.
+          // An absent service must not cost another full wait per chunk.
+          if (deadline !== undefined) deadline = Date.now() + httpRetryWindowMs;
+          return text;
+        }, abortSignal);
       } finally {
         await cleanup();
       }
     }
 
-    return transcribeSingleFile(audioPath, duration, abortSignal);
+    return transcribeSingleFile(audioPath, duration, abortSignal, true, initialDeadline());
   }
 
   return async function defaultTranscribeVoice(audioPath: string, callOptions?: TranscribeMediaOptions): Promise<string> {
@@ -525,10 +534,16 @@ export function createDefaultTranscribeVoice(options: {
       (override === "cloud" || (duration !== null && duration >= cloudConfig.thresholdSeconds))));
     // Resolve once per recording before cache lookup. A cloud request must
     // not contact local services unless auto mode actually needs fallback.
-    const discover = () => shareLocal
-      ? findSharedLocalAsr({ signal: abortSignal, waitMs: httpRetryWindowMs, retryMs: httpRetryDelayMs })
-      : undefined;
-    const shared = shouldUseCloud ? undefined : await discover();
+    const discover = async () => {
+      if (!shareLocal) return { shared: undefined };
+      // A manually installed HTTP service can recover without a CLI. Give
+      // discovery and the first HTTP attempt a single retry window.
+      const httpOnlyDeadline = asrHome && !cliScript ? Date.now() + httpRetryWindowMs : undefined;
+      const shared = await findSharedLocalAsr({ signal: abortSignal, waitMs: httpRetryWindowMs, retryMs: httpRetryDelayMs });
+      const httpOnlyWindowMs = httpOnlyDeadline === undefined ? undefined : Math.max(0, httpOnlyDeadline - Date.now());
+      return { shared, httpOnlyWindowMs };
+    };
+    const local = shouldUseCloud ? undefined : await discover();
     const transcribe = async () => {
       if (shouldUseCloud && cloudConfig !== null) {
         const jobStateDir = callOptions?.stateDir ?? factoryStateDir;
@@ -585,7 +600,7 @@ export function createDefaultTranscribeVoice(options: {
         } finally { if (audioDirectory) await rm(audioDirectory, { recursive: true, force: true }).catch(() => undefined); }
       }
 
-      return transcribeLocally(audioPath, duration, shouldUseCloud ? await discover() : shared, abortSignal);
+      return transcribeLocally(audioPath, duration, local ?? await discover(), abortSignal);
     };
     // Resolve routing before cache lookup: disabling cloud or changing its
     // adapter must not reuse a result from a different transcription policy.
@@ -593,7 +608,7 @@ export function createDefaultTranscribeVoice(options: {
     if (!hostDir || !callOptions?.reuse) return transcribe();
     return reuseMediaTranscript({ hostDir, ...callOptions.reuse, file: audioPath, signal: abortSignal,
       policy: { cloud: shouldUseCloud ? cloudConfig : null, mediaKind: callOptions.mediaKind ?? "unknown",
-        local: { httpUrl, shared, cliPython, cliScript, chunkAfterSeconds, chunkSeconds, cliChunkSeconds, unknownDurationDirectMaxBytes, maxAudioSeconds } },
+        local: { httpUrl, shared: local?.shared, cliPython, cliScript, chunkAfterSeconds, chunkSeconds, cliChunkSeconds, unknownDurationDirectMaxBytes, maxAudioSeconds } },
       waitTimeoutMs: Math.max(20 * 60_000, (cloudConfig?.processWallClockSeconds ?? 0) * 1000 + 90_000),
     }, transcribe);
   };
