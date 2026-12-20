@@ -438,7 +438,7 @@ test("the sidebar ＋ menu lists 新建 Team work after 新建群组 and opens a
     const menu = page.getByRole("group", { name: "新建", exact: true });
     const item = menu.getByRole("button", { name: "新建 Team work", exact: true });
     await expect(item).toHaveAccessibleDescription("多个 Bot 按流程接力完成任务");
-    await expect(menu.getByRole("button")).toHaveText([/新建对话/, /新建 Bot/, /新建群组/, /新建 Team work/, /新建定时任务/]);
+    await expect(menu.getByRole("button")).toHaveText([/新建对话/, /临时任务/, /新建 Bot/, /新建群组/, /新建 Team work/, /新建定时任务/]);
     await item.click();
     await expect(canvas).toBeVisible();
     await expect(title).toHaveValue("新建 Team work");

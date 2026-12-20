@@ -44,6 +44,7 @@ import { runSteeringCommand, steeringReceiptHint, steeringCommandFailure, steeri
 import { runSideCommand } from "./side.js";
 import { runChangesCommand } from "./changes.js";
 import { runAgentBusCommand } from "./agent-bus.js";
+import { runTemporaryCommand } from "./temporary-tasks.js";
 import { runTeamworkCommand } from "./teamwork.js";
 import { runGroupsCommand } from "./groups.js";
 import { runGroupAssignCommand } from "./group-assign.js";
@@ -289,6 +290,9 @@ export const HOST_CLI_HELP = `TaroBird — 同一台主机，桌面与命令行�
     新版主机上 pause / end 可省略 --revision（按讨论 ID 精确匹配）
     讨论进行中不能 @ Bot；轮流 / 独立评议群 @ 多个 Bot 需用 groups start --participants
     普通群只投递被 @ 的 Bot；不 @ 时仅保存发言。断线或超时不会自动重发，请保留请求编号核对
+  temporary list | show REQUEST_ID
+  temporary submit --from FILE
+    在当前主机按模型和思考强度匹配已允许接单的 Bot，重试须沿用同一 requestId。
   teamwork list | show ID
   teamwork create --from FILE [--request-id ID]
   teamwork update ID --from FILE --revision REV
@@ -418,7 +422,7 @@ export async function runHostCli(argv: string[]): Promise<void> {
   if (command === "network" && !v.help && !["local", "select-lan", "status", "inspect", "recover", "create", "offer", "routes", "propose", "admit", "join", "reinstate", "leave", "remove"].includes(sub ?? "")) throw new Error("未知 network 命令。请执行 tarobot network --help。");
   if (v.help || !command || command === "help") { console.log(HOST_CLI_HELP); return; }
   if (extra.length) throw new Error("多余的位置参数。请执行 tarobot --help。");
-  const commands = ["managed-relay", "history", "attachments", "screens", "cloudflare", "workbench", "init", "run", "start", "stop", "restart", "status", "logs", "doctor", "enroll", "name", "drain", "drain-cancel", "service", "bots", "queue", "side", "tasks", "steer", "changes", "bus", "teamwork", "groups", "messages", "tickets", "widgets", "engines", "folders", "conversations", "devices", "pair", "network", "update", "backups", "backup", "restore", "directory", "integrations"];
+  const commands = ["managed-relay", "history", "attachments", "screens", "cloudflare", "workbench", "init", "run", "start", "stop", "restart", "status", "logs", "doctor", "enroll", "name", "drain", "drain-cancel", "service", "bots", "queue", "side", "tasks", "steer", "changes", "bus", "temporary", "teamwork", "groups", "messages", "tickets", "widgets", "engines", "folders", "conversations", "devices", "pair", "network", "update", "backups", "backup", "restore", "directory", "integrations"];
   if (!commands.includes(command)) throw new Error(`未知命令：${command}。请执行 tarobot --help。`);
   const allowed: Record<string, string[]> = {
     "managed-relay": ["config", "apply", "verify-replacement", "watch", "stop-watch"],
@@ -443,6 +447,7 @@ export async function runHostCli(argv: string[]): Promise<void> {
     side: ["bot", "text", "text-file", "file", "timeout", "request-id"],
     changes: ["bot", "path", "preview", "message", "operation"],
     bus: ["from", "revision", "text-file", "request-id", "run", "yes", "coordinator", "members", "abandon"],
+    temporary: ["from"],
     teamwork: ["from", "revision", "text-file", "request-id", "run", "yes"],
     groups: ["from", "revision", "text-file", "file", "run", "request-id", "reply-to", "participants", "supersedes", "then", "if-running", "host", "bot", "session", "member", "history", "new-session", "title", "to", "text", "context-message", "needs-you"],
   };
@@ -469,7 +474,7 @@ export async function runHostCli(argv: string[]): Promise<void> {
     }
     if (sub !== "pin" && (v.enabled !== undefined || v.global !== undefined)) throw new Error("--enabled 与 --global 仅支持 conversations pin。");
   }
-  const positionalLimit: Record<string, number> = { history: 3, screens: 3, cloudflare: 3, workbench: 3, engines: 2, backups: 2, integrations: 3, directory: 2, name: 2, bots: 3, queue: 3, tasks: 3, steer: 3, side: 3, changes: 3, bus: 3, teamwork: 3, groups: 3, messages: 3, tickets: 3, widgets: 3, folders: 3, conversations: 2, devices: 3, service: 2, network: 3, update: 3, backup: 2, restore: 2 };
+  const positionalLimit: Record<string, number> = { history: 3, screens: 3, cloudflare: 3, workbench: 3, engines: 2, backups: 2, integrations: 3, directory: 2, name: 2, bots: 3, queue: 3, tasks: 3, steer: 3, side: 3, changes: 3, bus: 3, temporary: 3, teamwork: 3, groups: 3, messages: 3, tickets: 3, widgets: 3, folders: 3, conversations: 2, devices: 3, service: 2, network: 3, update: 3, backup: 2, restore: 2 };
   if (command === "conversations" && (sub === "pi-session" || sub === "pin")) positionalLimit.conversations = 3;
   if (command === "bus" && ["list", "create", "prepare"].includes(sub ?? "")) positionalLimit.bus = 2;
   if (command === "teamwork" && ["list", "create"].includes(sub ?? "")) positionalLimit.teamwork = 2;
@@ -1091,6 +1096,10 @@ export async function runHostCli(argv: string[]): Promise<void> {
   }
   await withHostManagement(directory, async management => {
     if (command === "changes") { await output(await runChangesCommand(management.client, sub, argument, { bot: v.bot, path: v.path, preview: v.preview, message: v.message, operation: v.operation })); return; }
+    if (command === "temporary") {
+      await output(await runTemporaryCommand(management.client, sub, argument, v.from));
+      return;
+    }
     if (command === "teamwork") {
       await output(await runTeamworkCommand(management.client, sub, argument, {
         from: v.from, revision: v.revision, "text-file": v["text-file"], "request-id": v["request-id"], run: v.run, attempt: v.attempt, yes: v.yes,
