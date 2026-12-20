@@ -13,7 +13,8 @@ export type CapabilityHelpRequest = { botId: string; kind: "skill" | "mcp"; name
 function initialMessage(request: CapabilityHelpRequest, bot: Bot): string {
   if (request.kind === "integrations") return [
     t("请协助配置当前主机上这个 Bot 的可选增强能力。先检查已有配置，只补齐缺项。当前引擎：{0}。", bot.engine),
-    ...(request.features.includes("asr") ? [t("本地语音：Qwen3-ASR 0.6B（Qwen/Qwen3-ASR-0.6B）。先检查现有 ASR、Python、ffmpeg 和模型文件；复用可用配置。下载前说明依赖、所需空间和保存位置，默认优先使用内置硬盘；空间不足或用户已指定外置存储时，再使用已挂载的外置磁盘。按当前操作系统选择兼容方式，不能直接在 Windows 上运行仅适用于 macOS/Linux 的安装脚本。缺少支持时明确说明。官方模型：https://huggingface.co/Qwen/Qwen3-ASR-0.6B")]: []),
+    ...(request.features.includes("asr") ? [t("本地语音：Qwen3-ASR 0.6B（Qwen/Qwen3-ASR-0.6B）。先检查现有 ASR、Python、ffmpeg 和模型文件；复用可用配置。下载前说明依赖、所需空间和保存位置，默认优先使用内置硬盘；空间不足或用户已指定外置存储时，再使用已挂载的外置磁盘。按当前操作系统选择兼容方式，不能直接在 Windows 上运行仅适用于 macOS/Linux 的安装脚本。缺少支持时明确说明。官方模型：https://huggingface.co/Qwen/Qwen3-ASR-0.6B"),
+      t("安装前先核对这台主机的语音状态：是否已有清语（TaroVoice）或其他本机语音服务在运行，可查看 127.0.0.1 的 8412、18412、18413 端口的 /health。已有就绪的服务时直接共用，不要再装一份千问，也不要停止或改动原服务。清语只供它所在的这台主机使用。")]: []),
     ...(request.features.includes("cloud-asr") ? [t("长语音：复用 TaroBird 随包 integrations/tingwu-asr 的通义听悟适配器。先检查已有安装与私有配置，已有可用目录不要重复创建。缺少时按 docs/integrations.md 准备依赖；凭据只在 Bot 工作区之外的主机私有目录填写，不要让我把密钥发到聊天里，不读取或展示 .env.local 内容。先说明 OSS 上传、云端费用和清理机制，实际上传前确认。完成准备后引导我在「设置 → 语音转写」选择配置、设置时长并启用；仅检测到文件不能称为云端验证成功。")]: []),
     ...(request.features.includes("search") ? [t("联网搜索：Tavily + Brave。先检查现有密钥和搜索接入；缺少密钥时，引导我到 https://app.tavily.com 和 https://api-dashboard.search.brave.com 获取，并在主机私有配置中填写 TAVILY_API_KEY / BRAVE_API_KEY。不要让我把密钥发到聊天里，也不要在聊天、日志或命令输出中展示密钥。按当前引擎使用内置搜索接入或配置随包 search-mcp.mjs，避免重复注册。")]: []),
     t("请先阅读 TaroBird 随包的 docs/integrations.md，按其中的检查工具和接入方式操作。不要覆盖其他集成配置或重启正在处理任务的 Bot。完成后实际验证，并区分已配置、已验证和仍待处理的项目；仅检测到配置不能视为可用。"),

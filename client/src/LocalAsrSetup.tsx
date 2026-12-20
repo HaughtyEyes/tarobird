@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AudioLines, CheckCircle2, LoaderCircle, RefreshCw } from "lucide-react";
 import type { HubConnection } from "./connection.js";
-import { asrJobSchema, asrStateSchema, type AsrState } from "../../src/client-protocol/asr-setup.js";
+import { z } from "zod";
+import { asrJobSchema, asrStateSchema } from "../../src/client-protocol/asr-setup.js";
 import { HubHttpError } from "./http-error.js";
 import { t, useLocale } from "./i18n.js";
 import "./local-asr-setup.css";
 
+/** `sharedLocal`: a ready compatible service of another app on the same host,
+ * such as QingYu. The host reports it only while that service can transcribe.
+ * An unknown future kind still reads as a shared service, never as "not installed". */
+const viewSchema = asrStateSchema.extend({ sharedLocal: z.string().min(1).max(64).optional().catch(undefined), ffmpegPresent: z.boolean().optional().catch(undefined) });
+type AsrState = z.infer<typeof viewSchema>;
+const sharedName = (kind: string) => kind === "qingyu-qwen" ? t("清语 · Qwen3-ASR 0.6B") : kind === "qingyu-sensevoice" ? t("SenseVoice · 轻量") : t("本机兼容服务");
 const phaseName = (phase?: string) => ({ checking: t("检查环境"), dependencies: t("安装语音依赖"), model: t("准备语音模型"), installing: t("安装转写服务"), service: t("启动语音服务"), completed: t("安装已完成") }[phase ?? ""] ?? t("正在准备"));
 const errorName = (error?: string) => ({
   python_312_required: t("主机需要 Python 3.12，请先安装后重试。"), ffmpeg_required: t("主机需要 ffmpeg 和 ffprobe，请先安装后重试。"),
@@ -39,8 +46,8 @@ export function LocalAsrSetup({ connection }: { connection: HubConnection }) {
     const epoch = generation.current; reading.current = true; const abort = new AbortController(); controller.current = abort;
     const timer = setTimeout(() => abort.abort(), 15_000);
     try {
-      const fresh = asrStateSchema.parse(await connection.http(force ? "/api/integrations/asr?refresh=1" : "/api/integrations/asr", { signal: abort.signal }));
-      if (mounted.current && generation.current === epoch) { viewRef.current = fresh; setView(fresh); if (pendingRef.current && fresh.job?.requestId === pendingRef.current) savePending(""); setError(fresh.supported && fresh.error ? t("暂时无法核对语音服务状态，请刷新重试。") : ""); }
+      const fresh = viewSchema.parse(await connection.http(force ? "/api/integrations/asr?refresh=1" : "/api/integrations/asr", { signal: abort.signal }));
+      if (mounted.current && generation.current === epoch) { viewRef.current = fresh; setView(fresh); if (pendingRef.current && fresh.job?.requestId === pendingRef.current) savePending(""); setError(fresh.supported && fresh.error && !fresh.sharedLocal ? t("暂时无法核对语音服务状态，请刷新重试。") : ""); }
     } catch (failure) { if (mounted.current && generation.current === epoch) setError(failure instanceof HubHttpError && failure.status === 404 ? t("请更新主机后使用本地语音安装。") : t("暂时无法核对语音服务状态，请刷新重试。")); }
     finally { clearTimeout(timer); if (generation.current === epoch) reading.current = false; }
   };
@@ -68,21 +75,31 @@ export function LocalAsrSetup({ connection }: { connection: HubConnection }) {
     } catch { if (mounted.current && generation.current === epoch) setError(t("尚未确认安装请求的结果，请刷新查看；不会自动重复安装。")); }
     finally { clearTimeout(timer); writing.current = false; if (mounted.current) setSending(false); }
   };
-  if (!owner) return null;
   const running = view?.job?.status === "running", ready = view?.running && view.managed;
   const registered = view?.autostart === "login" && !view.running;
+  // TaroBird's own or an earlier service on the default port stays first; a
+  // shared one is shown only when it is what a voice message would use.
+  const shared = view && !ready && !view.legacyService ? view.sharedLocal : undefined;
+  // A confirmation describes one situation. Withdraw it when that changes.
+  useEffect(() => { setConfirm(false); }, [shared]);
+  if (!owner) return null;
   return <section className="local-asr-setup" aria-label={t("本地语音转写")}>
     <header><AudioLines size={18}/><strong>{t("本地语音转写")}</strong><button type="button" className="icon" aria-label={t("刷新语音服务状态")} onClick={() => void refresh(true)} disabled={!online || !supported}><RefreshCw size={16}/></button></header>
     {!supported ? <p>{t("请更新主机后使用本地语音安装。")}</p> : !online ? <p>{t("连接恢复后即可操作")}</p> : <>
       {!view && !error && <p>{t("正在检查语音服务…")}</p>}
       {view && <>
-        <div className="asr-status-line">{ready ? <CheckCircle2 size={16}/> : running ? <LoaderCircle size={16} className="spin"/> : null}<span>{ready ? t("本地语音已启用") : view.legacyService ? t("检测到现有语音服务") : registered ? t("后台服务已注册，正在启动或暂时不可用") : running ? phaseName(view.job?.phase) : t("尚未启用本地语音")}</span></div>
-        <dl><div><dt>{t("语音模型")}</dt><dd>{view.modelPresent ? t("已就绪") : t("未安装")}</dd></div><div><dt>{t("内存回收")}</dt><dd>{view.watchdog ? !view.watchdog.available ? t("看门狗不可用") : view.watchdog.enabled ? t("已开启") : t("已关闭") : t("待确认")}</dd></div>{view.watchdog?.memoryBytes != null && <div><dt>{t("当前内存")}</dt><dd>{(view.watchdog.memoryBytes / 1024 ** 3).toFixed(1)} GB</dd></div>}</dl>
+        <div className="asr-status-line">{ready || shared ? <CheckCircle2 size={16}/> : running ? <LoaderCircle size={16} className="spin"/> : null}<span>{ready ? t("本地语音已启用") : view.legacyService ? t("检测到现有语音服务") : shared ? t("已检测到本机语音服务") : registered ? t("后台服务已注册，正在启动或暂时不可用") : running ? phaseName(view.job?.phase) : t("尚未启用本地语音")}</span></div>
+        {shared ? <>
+          <dl><div><dt>{t("识别服务")}</dt><dd>{sharedName(shared)}</dd></div></dl>
+          <p>{t("TaroBird 会共用这台主机上已就绪的服务，无需再装一份。该服务仍由原应用管理。")}</p>
+          {view.ffmpegPresent === false && <p role="alert">{t("主机未检测到 ffmpeg，语音可能无法转写。请在 Bot 所在主机安装 ffmpeg 后刷新。")}</p>}
+          {registered ? <p>{t("后台服务已注册，正在启动或暂时不可用")}</p> : running && <p role="status">{phaseName(view.job?.phase)}</p>}
+        </> : <dl><div><dt>{t("语音模型")}</dt><dd>{view.modelPresent ? t("已就绪") : t("未安装")}</dd></div><div><dt>{t("内存回收")}</dt><dd>{view.watchdog ? !view.watchdog.available ? t("看门狗不可用") : view.watchdog.enabled ? t("已开启") : t("已关闭") : t("待确认")}</dd></div>{view.watchdog?.memoryBytes != null && <div><dt>{t("当前内存")}</dt><dd>{(view.watchdog.memoryBytes / 1024 ** 3).toFixed(1)} GB</dd></div>}</dl>}
         {view.job?.status === "running" && ready && <p role="status">{phaseName(view.job.phase)}</p>}
         {!ready && view.job && ["failed", "interrupted"].includes(view.job.status) && <p role="alert">{errorName(view.job.error)}</p>}
         {view.legacyService && <p>{t("现有语音服务可继续使用。如需交由 TaroBird 管理，请让 Bot 协助迁移。")}</p>}
-        {!view.supported ? <p>{t("Windows 暂不支持一键安装此服务，可让 Bot 协助检查兼容环境。")}</p> : !registered && !view.legacyService && !ready && !running && !sending && !pending && !error && !confirm && <button type="button" onClick={() => setConfirm(true)}>{t("安装并启用本地语音")}</button>}
-        {confirm && <div className="asr-confirm"><p>{view.modelPresent ? t("已检测到模型，将复用现有模型并启用当前用户后台服务。") : t("将在当前主机下载依赖和约 2 GB 模型，并启用当前用户后台服务。已有完整模型会复用，安装前会检查空间。")}</p><div><button type="button" className="primary" onClick={() => void install()}>{t("确认安装")}</button><button type="button" onClick={() => setConfirm(false)}>{t("取消")}</button></div></div>}
+        {!view.supported ? !shared && <p>{t("Windows 暂不支持一键安装此服务，可让 Bot 协助检查兼容环境。")}</p> : !view.error && !registered && !view.legacyService && !ready && !running && !sending && !pending && !error && !confirm && <button type="button" className={shared ? "asr-own-install" : undefined} onClick={() => setConfirm(true)}>{shared ? t("改为安装 TaroBird 自带服务") : t("安装并启用本地语音")}</button>}
+        {confirm && <div className="asr-confirm">{shared && <p>{t("这台主机已有可用的本机语音服务，通常无需再装。继续后 TaroBird 会优先使用自带服务。")}</p>}<p>{view.modelPresent ? t("已检测到模型，将复用现有模型并启用当前用户后台服务。") : t("将在当前主机下载依赖和约 2 GB 模型，并启用当前用户后台服务。已有完整模型会复用，安装前会检查空间。")}</p><div><button type="button" className="primary" onClick={() => void install()}>{t("确认安装")}</button><button type="button" onClick={() => setConfirm(false)}>{t("取消")}</button></div></div>}
       </>}
     </>}
     {pending && !sending && online && supported && <div role="status"><p>{t("安装请求尚待确认，可刷新查看或用同一请求编号重试。")}</p><button type="button" onClick={() => void install()}>{t("确认上次安装请求")}</button></div>}

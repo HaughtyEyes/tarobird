@@ -1,3 +1,6 @@
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+import path from "node:path";
 import { parseEnvValue } from "../core/env-parser.js";
 
 /** Private, operator-owned settings accepted by both the Bot and shared config.
@@ -23,4 +26,21 @@ export function parseIntegrationEnvironment(content: string): Record<string, str
     result[key] = parseEnvValue(line.slice(split + 1).trim());
   }
   return result;
+}
+
+/** Host-side status and the local CLI must respect explicit integration overrides. */
+export async function readIntegrationEnvironment(home: string, env: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
+  let file;
+  try {
+    file = await open(path.join(home, ".tarobot", "integrations.env"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const info = await file.stat();
+    if (!info.isFile() || info.size > 131072) throw new Error("invalid_file");
+    const buffer = Buffer.alloc(131073);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > 131072) throw new Error("invalid_file");
+    return { ...parseIntegrationEnvironment(buffer.subarray(0, bytesRead).toString("utf8")), ...env };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ...env };
+    throw error;
+  } finally { await file?.close(); }
 }

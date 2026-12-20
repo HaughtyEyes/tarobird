@@ -1,3 +1,4 @@
+import { NoLocalSpeechError, canShareLocalAsr, defaultAsrUrl, findSharedLocalAsr, transcribeSharedWav, type SharedLocalAsr } from "../runtime/shared-local-asr.js";
 import { standardAsrReady } from "../runtime/qwen-asr-paths.js";
 import { reuseMediaTranscript } from "../runtime/media-transcript-cache.js";
 import { existsSync } from "node:fs";
@@ -47,6 +48,10 @@ type ExecFileImpl = (
   callback: ExecFileCallback,
 ) => void;
 
+export class MissingSpeechConverterError extends Error {
+  constructor() { super("Local voice transcription requires ffmpeg on this host"); }
+}
+
 function parsePositiveNumber(value: string | undefined, fallback: number): number {
   if (value === undefined || value.trim() === "") {
     return fallback;
@@ -81,7 +86,7 @@ function execFileText(
     execFileImpl(file, args, { windowsHide: true, ...options }, (error, stdout, stderr) => {
       const stderrText = Buffer.isBuffer(stderr) ? stderr.toString("utf8") : stderr;
       if (error) {
-        reject(new Error(stderrText.trim() || error.message));
+        reject(new Error(stderrText.trim() || error.message, { cause: error }));
         return;
       }
       resolve({
@@ -138,12 +143,15 @@ async function splitAudioIntoChunks(inputPath: string, options: {
 
   try {
     await execFileText(options.execFileImpl, options.ffmpegPath, [
+      "-nostdin",
       "-hide_banner",
       "-loglevel",
       "error",
       "-i",
       inputPath,
       "-vn",
+      "-map_metadata", "-1",
+      "-c:a", "pcm_s16le",
       "-ac",
       "1",
       "-ar",
@@ -175,6 +183,9 @@ async function splitAudioIntoChunks(inputPath: string, options: {
     };
   } catch (error) {
     await rm(chunkDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+    if (error instanceof Error && (error.cause as NodeJS.ErrnoException)?.code === "ENOENT") {
+      throw new MissingSpeechConverterError();
+    }
     throw error;
   }
 }
@@ -210,7 +221,7 @@ export function createDefaultTranscribeVoice(options: {
   const legacyAsr = asrHome ? path.join(asrHome, "projects/qwen3-asr") : undefined;
   const standardReady = !!installedAsr && standardAsrReady(installedAsr);
   const useLegacy = !!legacyAsr && !!installedAsr && !standardReady && existsSync(path.join(legacyAsr, "transcribe.py"));
-  const ASR_HTTP_URL = env.ASR_HTTP_URL ?? "http://127.0.0.1:8412/transcribe";
+  const ASR_HTTP_URL = env.ASR_HTTP_URL ?? defaultAsrUrl;
   const ASR_CLI_PYTHON = env.ASR_CLI_PYTHON
     ?? (useLegacy ? path.join(legacyAsr!, "venv/bin/python3") : installedAsr ? path.join(installedAsr, ".venv/bin/python") : undefined);
   const ASR_CLI_SCRIPT = env.ASR_CLI_SCRIPT
@@ -227,8 +238,12 @@ export function createDefaultTranscribeVoice(options: {
   );
   const ASR_MAX_AUDIO_SECONDS = parsePositiveNumber(env.ASR_MAX_AUDIO_SECONDS, 300);
   const httpUrl = options.httpUrl ?? ASR_HTTP_URL;
+  const shareLocal = options.httpUrl === undefined && options.cliPython === undefined && options.cliScript === undefined
+    && canShareLocalAsr(env);
   const cliPython = options.cliPython ?? ASR_CLI_PYTHON;
-  const cliScript = options.cliScript ?? ASR_CLI_SCRIPT;
+  // A default home directory alone is not a cold CLI installation. In
+  // particular, don't spend a second retry window after QingYu cold starts.
+  const cliScript = options.cliScript ?? (shareLocal && !standardReady && !useLegacy ? undefined : ASR_CLI_SCRIPT);
   const fetchImpl = options.fetchImpl ?? fetch;
   const watchdog = options.watchdog ?? createAsrWatchdogFromEnv(env);
   const execFileImpl = options.execFileImpl ?? (execFile as ExecFileImpl);
@@ -329,6 +344,7 @@ export function createDefaultTranscribeVoice(options: {
   ): Promise<string> {
     const transcripts: string[] = [];
     const failedChunkNumbers: number[] = [];
+    let silentChunks = 0;
     for (const [index, chunk] of chunks.entries()) {
       abortSignal?.throwIfAborted();
       try {
@@ -341,11 +357,13 @@ export function createDefaultTranscribeVoice(options: {
         }
       } catch (error) {
         if (abortSignal?.aborted) throw error;
+        if (error instanceof NoLocalSpeechError) { silentChunks++; continue; }
         failedChunkNumbers.push(index + 1);
         console.warn(`ASR chunk ${index + 1}/${chunks.length} transcription failed: ${summarizeError(error)}`);
       }
     }
 
+    if (silentChunks && silentChunks === chunks.length) throw new NoLocalSpeechError();
     const mergedTranscript = transcripts.join("\n").trim();
     if (!mergedTranscript) {
       throw new Error("ASR chunk transcription failed or returned empty for all chunks");
@@ -391,6 +409,7 @@ export function createDefaultTranscribeVoice(options: {
         try {
           const timeoutSignal = AbortSignal.timeout(httpTimeoutMs);
           const response = await fetchImpl(httpUrl, {
+            ...(shareLocal ? { redirect: "error" as const } : {}),
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ path: audioPath }),
@@ -445,6 +464,7 @@ export function createDefaultTranscribeVoice(options: {
   async function transcribeLocally(
     audioPath: string,
     duration: number | null,
+    shared: SharedLocalAsr | undefined,
     abortSignal?: AbortSignal,
   ): Promise<string> {
     abortSignal?.throwIfAborted();
@@ -461,7 +481,9 @@ export function createDefaultTranscribeVoice(options: {
         // Let the configured ASR backend report an unreadable/missing input.
       }
     }
-    const shouldExtractOrChunk = unknownDurationNeedsChunking
+    // Even short phone recordings can be AAC, WebM or Ogg. The shared
+    // engines only receive disposable mono PCM WAVs, never the original path.
+    const shouldExtractOrChunk = !!shared || unknownDurationNeedsChunking
       || isLikelyVideoFile(audioPath)
       || (duration !== null && duration > chunkAfterSeconds);
     if (shouldExtractOrChunk) {
@@ -474,7 +496,9 @@ export function createDefaultTranscribeVoice(options: {
       try {
         return await transcribeChunkFiles(
           chunks,
-          async (chunk) => await transcribeSingleFile(chunk, chunkSeconds, abortSignal, false),
+          async (chunk) => shared
+            ? transcribeSharedWav(shared, chunk, httpTimeoutMs, abortSignal)
+            : transcribeSingleFile(chunk, chunkSeconds, abortSignal, false),
           abortSignal,
         );
       } finally {
@@ -499,6 +523,12 @@ export function createDefaultTranscribeVoice(options: {
     const shouldUseCloud = cloudConfig !== null &&
       (cloudConfig.mode === "cloud" || (override !== "local" &&
       (override === "cloud" || (duration !== null && duration >= cloudConfig.thresholdSeconds))));
+    // Resolve once per recording before cache lookup. A cloud request must
+    // not contact local services unless auto mode actually needs fallback.
+    const discover = () => shareLocal
+      ? findSharedLocalAsr({ signal: abortSignal, waitMs: httpRetryWindowMs, retryMs: httpRetryDelayMs })
+      : undefined;
+    const shared = shouldUseCloud ? undefined : await discover();
     const transcribe = async () => {
       if (shouldUseCloud && cloudConfig !== null) {
         const jobStateDir = callOptions?.stateDir ?? factoryStateDir;
@@ -555,7 +585,7 @@ export function createDefaultTranscribeVoice(options: {
         } finally { if (audioDirectory) await rm(audioDirectory, { recursive: true, force: true }).catch(() => undefined); }
       }
 
-      return transcribeLocally(audioPath, duration, abortSignal);
+      return transcribeLocally(audioPath, duration, shouldUseCloud ? await discover() : shared, abortSignal);
     };
     // Resolve routing before cache lookup: disabling cloud or changing its
     // adapter must not reuse a result from a different transcription policy.
@@ -563,7 +593,7 @@ export function createDefaultTranscribeVoice(options: {
     if (!hostDir || !callOptions?.reuse) return transcribe();
     return reuseMediaTranscript({ hostDir, ...callOptions.reuse, file: audioPath, signal: abortSignal,
       policy: { cloud: shouldUseCloud ? cloudConfig : null, mediaKind: callOptions.mediaKind ?? "unknown",
-        local: { httpUrl, cliPython, cliScript, chunkAfterSeconds, chunkSeconds, cliChunkSeconds, unknownDurationDirectMaxBytes, maxAudioSeconds } },
+        local: { httpUrl, shared, cliPython, cliScript, chunkAfterSeconds, chunkSeconds, cliChunkSeconds, unknownDurationDirectMaxBytes, maxAudioSeconds } },
       waitTimeoutMs: Math.max(20 * 60_000, (cloudConfig?.processWallClockSeconds ?? 0) * 1000 + 90_000),
     }, transcribe);
   };

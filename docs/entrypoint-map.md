@@ -5244,10 +5244,13 @@ mix separate operations' annotations, or clear drafts before authenticated ACK.
 `scripts/install-qwen-asr.sh` delegates to the packaged Python installer for
 cross-process locking, dependency/model readiness, launchd/systemd registration,
 private configuration and guarded repair. `qwen-asr-paths.ts` keeps diagnostic and
-voice fallback selection consistent. `LocalAsrSetup.tsx` lives in the existing
+voice fallback selection consistent. `src/runtime/shared-local-asr.ts` discovers
+compatible QingYu speech workers on loopback for unconfigured local ASR.
+`src/core/voice.ts` resolves the route once per recording on the Bot host.
+`LocalAsrSetup.tsx` lives in the existing
 integration recommendations, polling acknowledged host state and retaining
 uncertain request IDs. Capability: `integrations.asr.v1`.
-Tests: `qwen-asr`, `asr-setup`, `asr-watchdog`, `integration-assets`, `voice`,
+Tests: `shared-local-asr`, `qwen-asr`, `asr-setup`, `asr-watchdog`, `integration-assets`, `voice`,
 `core-voice`, `gateway-voice`, `asr-cloud-routing`, `gateway-environment`;
 browser `local-asr-setup`, `integration-recommendations`.
 See [integration setup](../integrations/qwen3-asr/README.md).

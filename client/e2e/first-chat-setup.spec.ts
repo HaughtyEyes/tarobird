@@ -12,11 +12,31 @@ test.use({ serviceWorkers: "block", viewport: { width: 1240, height: 816 } });
 const composer = (page: Page) => page.getByRole("textbox", { name: "消息", exact: true });
 const cards = (page: Page) => page.getByRole("region", { name: "推荐顺手开启", exact: true });
 
-async function withFirstChat(page: Page, run: (local: Awaited<ReturnType<typeof noviceNetworkFixture>>["hubs"][number]) => Promise<void>) {
+type HostSystem = "darwin" | "win32" | "linux";
+/** The fixture Hub reports the system the tests run on. The voice card depends
+ * on it, so the page reads a chosen system instead. Source-only: nothing ships. */
+async function pinHostSystem(page: Page, system: HostSystem) {
+  await page.evaluate(async chosen => {
+    const source = "/src/connection.ts", { HubConnection } = await import(source);
+    const update = HubConnection.prototype.update, fixture = { system: chosen, connections: new Set<any>() };
+    HubConnection.prototype.update = function(changes: Record<string, unknown> = {}, ...rest: unknown[]) {
+      fixture.connections.add(this);
+      return update.call(this, "hostPlatform" in changes ? { ...changes, hostPlatform: fixture.system } : changes, ...rest);
+    };
+    Object.assign(window, { hostSystemFixture: fixture });
+  }, system);
+}
+const setHostSystem = (page: Page, system: HostSystem) => page.evaluate(chosen => {
+  const fixture = (window as any).hostSystemFixture; fixture.system = chosen;
+  for (const connection of fixture.connections) connection.update({ hostPlatform: chosen });
+}, system);
+
+async function withFirstChat(page: Page, run: (local: Awaited<ReturnType<typeof noviceNetworkFixture>>["hubs"][number]) => Promise<void>, system: HostSystem = "darwin") {
   const fixture = await noviceNetworkFixture({ entrypoint: path.resolve("../tests/fixtures/managed-bot-worker.mjs"), env: { ...process.env, CODEX_EXECUTABLE: process.execPath } });
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   try {
     await page.goto(fixture.origin + "__novice");
+    await pinHostSystem(page, system);
     await page.getByRole("button", { name: "第一次使用 TaroBird", exact: true }).click();
     await waitForClientOnline(page);
     await passCliCheck(page);
@@ -42,7 +62,28 @@ test("the first chat offers voice and search once, through their existing entrie
     expect(asrReads).toEqual([]);
     await page.screenshot({ path: info.outputPath("first-chat.png"), animations: "disabled" });
 
-    await cards(page).getByRole("button", { name: "前往部署", exact: true }).click();
+    // The download is the official release page, opened by the system browser.
+    // It leaves the chat as it was and reads nothing from the host.
+    await page.evaluate(() => {
+      const internals = (window as any).__TAURI_INTERNALS__, invoke = internals.invoke, opened: string[] = [];
+      internals.invoke = (command: string, args: any, options: unknown) => {
+        if (command !== "plugin:opener|open_url") return invoke(command, args, options);
+        opened.push(args.url); return Promise.resolve(null);
+      };
+      Object.assign(window, { openedLinks: opened, restoreInvoke: () => { internals.invoke = invoke; } });
+    });
+    const voice = cards(page).locator("article").first();
+    await expect(voice).toContainText("推荐清语 · Apple 芯片 Mac");
+    await expect(voice).toContainText("模型需另行配置；已有本机千问可直接共用");
+    await voice.getByRole("button", { name: "下载清语", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).openedLinks)).toEqual(["https://github.com/cloveric/tarovoice/releases/latest"]);
+    await page.evaluate(() => (window as any).restoreInvoke());
+    await expect(cards(page)).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(asrReads).toEqual([]);
+    expect(await local.store.conversations("owner")).toHaveLength(1);
+
+    await voice.getByRole("button", { name: "打开语音设置", exact: true }).click();
     await expect(page.locator('[data-section="voice"]')).toHaveAttribute("aria-current", "page");
     await expect(page.locator(".local-asr-setup")).toBeVisible();
     await page.getByRole("button", { name: "关闭设置", exact: true }).click();
@@ -76,6 +117,55 @@ test("the first chat offers voice and search once, through their existing entrie
     await expect(cards(page)).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => localStorage.getItem("tarobird:first-chat:v1"))).toBeNull();
   });
+});
+
+test("the voice card follows the local host's system and never reads its speech state", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const asrReads: string[] = []; page.on("request", request => { if (request.url().includes("/api/integrations/asr")) asrReads.push(request.url()); });
+  await withFirstChat(page, async local => {
+    // Located by structure: the region's name changes with the language below.
+    const section = page.locator(".first-chat-setup"), voice = section.locator("article").first();
+    const download = voice.getByRole("button", { name: "下载清语", exact: true });
+    // QingYu has no Linux build: the earlier card stays, with no download.
+    await expect(voice).toContainText("千问 Qwen3-ASR 0.6B");
+    await expect(voice.getByRole("button", { name: "前往部署", exact: true })).toBeVisible();
+    await expect(download).toHaveCount(0);
+    await expect(voice).not.toContainText("清语");
+
+    await setHostSystem(page, "darwin");
+    await expect(voice).toContainText("推荐清语 · Apple 芯片 Mac");
+    await expect(download).toBeVisible();
+    await expect(voice.getByRole("button", { name: "打开语音设置", exact: true })).toBeVisible();
+
+    // Windows has no one-click installer: its earlier entry stays the Bot draft.
+    await setHostSystem(page, "win32");
+    await expect(voice).toContainText("推荐清语 · Windows x64");
+    await expect(download).toBeVisible();
+    await expect(voice.getByRole("button", { name: "打开语音设置", exact: true })).toHaveCount(0);
+    for (const locale of ["ja", "en", "zh"]) {
+      await page.evaluate(async value => { const modulePath = "/src/i18n.ts"; (await import(modulePath)).setLocale(value); }, locale);
+      for (const width of [1240, 640]) {
+        await page.setViewportSize({ width, height: 816 });
+        await expect(voice.getByRole("button")).toHaveCount(2);
+        expect(await section.evaluate(node => node.scrollWidth <= node.clientWidth), `${locale}/${width}`).toBe(true);
+        expect(await voice.evaluate(node => [...node.querySelectorAll("button")].every(button => {
+          const box = button.getBoundingClientRect(), card = node.getBoundingClientRect();
+          return box.left >= card.left - 0.5 && box.right <= card.right + 0.5;
+        })), `${locale}/${width}`).toBe(true);
+        await page.screenshot({ path: info.outputPath(`first-chat-windows-${locale}-${width}.png`), animations: "disabled" });
+      }
+    }
+    await voice.getByRole("button", { name: "让 Bot 协助配置", exact: true }).click();
+    const preview = page.getByRole("textbox", { name: "配置消息", exact: true });
+    await expect(preview).toHaveValue(/Qwen3-ASR-0\.6B/);
+    // The draft asks for the host's existing speech services before any install.
+    await expect(preview).toHaveValue(/是否已有清语（TaroVoice）或其他本机语音服务在运行/);
+    await expect(preview).toHaveValue(/8412、18412、18413/);
+    await expect(preview).not.toHaveValue(/Tavily/);
+    await page.getByRole("button", { name: "关闭配置消息", exact: true }).click();
+    expect(await local.store.conversations("owner")).toHaveLength(1);
+    expect(asrReads).toEqual([]);
+  }, "linux");
 });
 
 test("dismissing the cards is final and later Bots never bring them back", async ({ page }) => {

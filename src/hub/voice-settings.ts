@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { withFileMutex } from "../state/file-mutex.js";
 import { readHostVoicePolicy, voicePolicyFile, legacyVoiceMode, VoicePolicyReadError, type HostVoicePolicy } from "../runtime/voice-policy.js";
-import { parseIntegrationEnvironment } from "../runtime/integration-environment.js";
+import { readIntegrationEnvironment } from "../runtime/integration-environment.js";
 import { voiceSettingsUpdateSchema, type VoiceSettingsState, type VoiceSettingsUpdate } from "../client-protocol/voice-settings.js";
 
 export class VoiceSettingsError extends Error {
@@ -20,19 +20,8 @@ const insideWorkspace = (directory: string) => /\/(?:bots|\.cctb)\/[^/]+\/worksp
 export class HubVoiceSettings {
   constructor(readonly hostDir: string, readonly home = os.homedir(), readonly env: NodeJS.ProcessEnv = process.env) {}
   private async legacyEnvironment(): Promise<NodeJS.ProcessEnv> {
-    let file;
-    try {
-      file = await open(path.join(this.home, ".tarobot", "integrations.env"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-      const info = await file.stat();
-      if (!info.isFile() || info.size > 131072) throw new Error("invalid_file");
-      const buffer = Buffer.alloc(131073);
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
-      if (bytesRead > 131072) throw new Error("invalid_file");
-      return { ...parseIntegrationEnvironment(buffer.subarray(0, bytesRead).toString("utf8")), ...this.env };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ...this.env };
-      throw new VoiceSettingsError("voice_settings_unavailable", 503);
-    } finally { await file?.close(); }
+    try { return await readIntegrationEnvironment(this.home, this.env); }
+    catch { throw new VoiceSettingsError("voice_settings_unavailable", 503); }
   }
   private async adapter(directory: string, source: VoiceSettingsState["adapters"][number]["source"]): Promise<VoiceSettingsState["adapters"][number]> {
     let privateDirectory = false, script = false, python = false, credentials = false;

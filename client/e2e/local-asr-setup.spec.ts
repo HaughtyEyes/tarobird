@@ -29,6 +29,99 @@ async function fixture(page:Page,fail:boolean|string=false,initial:Record<string
   if(showRecommendations) await open(); else await openWorkspacePage(page,'Skills 与 MCP');
   return{setup,hub,release,open,setState:(value:Record<string,unknown>)=>{state={...state,...value};},runs:()=>runs,close:async()=>{release();await page.close();await hub.close();await rm(root,{recursive:true,force:true});}};
 }
+/** Adds the host's shared-service fields to its real status reply, so these
+ * cases do not depend on what happens to listen on the machine running them. */
+async function shareLocal(page:Page,initial:Record<string,unknown>){
+  let extra=initial;
+  await page.route(url=>url.pathname==='/api/integrations/asr',async route=>{
+    if(route.request().method()!=='GET')return route.fallback();
+    const response=await route.fetch();
+    if(!response.ok())return route.fulfill({response});
+    await route.fulfill({response,json:{...await response.json(),sharedLocal:undefined,ffmpegPresent:undefined,...extra}});
+  });
+  return(next:Record<string,unknown>)=>{extra=next;};
+}
+const noShared={sharedLocal:undefined,ffmpegPresent:undefined};
+for(const width of [1360,390])test(`a ready shared local service is shown without an install prompt at ${width}px`,async({page},info)=>{
+  await page.setViewportSize({width,height:900});
+  const share=await shareLocal(page,{sharedLocal:'qingyu-qwen',ffmpegPresent:true});
+  const f=await fixture(page),p=page.locator('.local-asr-setup');
+  try{
+    await expect(p.getByText('已检测到本机语音服务',{exact:true})).toBeVisible();
+    await expect(p).toContainText('清语 · Qwen3-ASR 0.6B');
+    await expect(p).toContainText('无需再装一份');
+    // Not TaroBird's own service, and not a missing one either.
+    for(const text of ['未安装','尚未启用本地语音','本地语音已启用','内存回收','检测到现有语音服务'])await expect(p).not.toContainText(text);
+    await expect(p.getByRole('button',{name:'安装并启用本地语音',exact:true})).toHaveCount(0);
+    await expect(p.getByRole('alert')).toHaveCount(0);
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+    await p.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath(`asr-shared-${width}.png`)});
+    // The earlier installation stays reachable, as a stated second choice.
+    await p.getByRole('button',{name:'改为安装 TaroBird 自带服务',exact:true}).click();
+    await expect(p).toContainText('这台主机已有可用的本机语音服务，通常无需再装。');
+    await expect(p.getByRole('button',{name:'确认安装',exact:true})).toBeVisible();
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+    await p.getByRole('button',{name:'取消',exact:true}).click();expect(f.runs()).toBe(0);
+    // A lighter model, and a host that cannot decode phone recordings yet.
+    share({sharedLocal:'qingyu-sensevoice',ffmpegPresent:false});
+    await p.getByRole('button',{name:'刷新语音服务状态',exact:true}).click();
+    await expect(p).toContainText('SenseVoice · 轻量',{timeout:10000});
+    await expect(p.getByRole('alert')).toContainText('请在 Bot 所在主机安装 ffmpeg 后刷新');
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+    // The shared service went away: the ordinary state and its action return.
+    share(noShared);
+    await p.getByRole('button',{name:'刷新语音服务状态',exact:true}).click();
+    await expect(p.getByText('尚未启用本地语音',{exact:true})).toBeVisible({timeout:10000});
+    await expect(p).not.toContainText('已检测到本机语音服务');
+    await expect(p.getByRole('alert')).toHaveCount(0);
+    await expect(p.getByRole('button',{name:'安装并启用本地语音',exact:true})).toBeVisible();
+    expect(f.runs()).toBe(0);
+  }finally{await f.close();}
+});
+
+test('a changed speech state withdraws an open confirmation, and TaroBird\'s own service is named first',async({page})=>{
+  const share=await shareLocal(page,{sharedLocal:'qingyu-qwen'});
+  const f=await fixture(page),p=page.locator('.local-asr-setup');
+  try{
+    await p.getByRole('button',{name:'改为安装 TaroBird 自带服务',exact:true}).click();
+    await expect(p.getByRole('button',{name:'确认安装',exact:true})).toBeVisible();
+    share(noShared);
+    await p.getByRole('button',{name:'刷新语音服务状态',exact:true}).click();
+    await expect(p.getByText('尚未启用本地语音',{exact:true})).toBeVisible({timeout:10000});
+    await expect(p.getByRole('button',{name:'确认安装',exact:true})).toHaveCount(0);
+    await expect(p.getByRole('button',{name:'安装并启用本地语音',exact:true})).toBeVisible();
+    // Both reported at once: the default port is what voice messages use.
+    f.setState({installed:true,modelPresent:true,running:true,managed:true,autostart:'login'});share({sharedLocal:'qingyu-qwen'});
+    await p.getByRole('button',{name:'刷新语音服务状态',exact:true}).click();
+    await expect(p.getByText('本地语音已启用',{exact:true})).toBeVisible({timeout:10000});
+    await expect(p).not.toContainText('已检测到本机语音服务');
+    await expect(p).toContainText('语音模型');
+    // An earlier service on the default port also keeps its own wording.
+    f.setState({managed:false,legacyService:true,autostart:'disabled'});
+    await p.getByRole('button',{name:'刷新语音服务状态',exact:true}).click();
+    await expect(p.getByText('检测到现有语音服务',{exact:true})).toBeVisible({timeout:10000});
+    await expect(p).not.toContainText('已检测到本机语音服务');
+    expect(f.runs()).toBe(0);
+  }finally{await f.close();}
+});
+
+test('a Windows host with a shared service shows it instead of the unsupported installer note',async({page})=>{
+  const share=await shareLocal(page,{sharedLocal:'qingyu-qwen',ffmpegPresent:true});
+  const f=await fixture(page,false,{platform:'win32',supported:false}),p=page.locator('.local-asr-setup');
+  try{
+    await expect(p.getByText('已检测到本机语音服务',{exact:true})).toBeVisible();
+    await expect(p).toContainText('清语 · Qwen3-ASR 0.6B');
+    await expect(p).not.toContainText('Windows 暂不支持一键安装此服务');
+    await expect(p.getByRole('button',{name:'改为安装 TaroBird 自带服务',exact:true})).toHaveCount(0);
+    // Windows hosts are not polled: the change shows after a manual refresh.
+    share(noShared);
+    await p.getByRole('button',{name:'刷新语音服务状态',exact:true}).click();
+    await expect(p).toContainText('Windows 暂不支持一键安装此服务',{timeout:10000});
+    await expect(p).not.toContainText('已检测到本机语音服务');
+    expect(f.runs()).toBe(0);
+  }finally{await f.close();}
+});
+
 test('collapsed recommendations do not poll ASR and retain feature choices when reopened', async({page})=>{
   let reads=0;page.on('request', request=>{if(new URL(request.url()).pathname==='/api/integrations/asr')reads++;});
   const f=await fixture(page,false,{},false);
