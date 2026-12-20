@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { ArrowRight, AudioLines, ExternalLink, Globe, X } from "lucide-react";
+import { ArrowRight, AudioLines, ExternalLink, Globe, Smartphone, X } from "lucide-react";
 import { t, useLocale } from "./i18n.js";
 import { ProjectInvitation } from "./ProjectInvitation.js";
 import "./first-chat-setup.css";
@@ -7,10 +7,13 @@ import "./first-chat-setup.css";
 /** The official release page. QingYu ships for Apple silicon Macs and Windows x64 only. */
 export const QINGYU_RELEASE_URL = "https://github.com/cloveric/tarovoice/releases/latest";
 
-/** Two optional capabilities, offered once in the first local Bot's empty chat.
+/** Optional capabilities, offered once in the first local Bot's empty chat:
+ * voice and search always, and connecting a phone when the caller offers it.
+ * The cards are peers, none ahead of the others.
  * It reads no host state: installing and checking stay in voice settings and in
- * the prepared setup message, so nothing here polls or claims a result. */
-export function FirstChatSetup({ platform, openVoice, askBot, openMore, openLink, dismiss }: {
+ * the prepared setup message, and pairing stays in its own flow, so nothing
+ * here polls, prepares a code or claims a result. */
+export function FirstChatSetup({ platform, openVoice, askBot, openMore, openLink, dismiss, phonePairing }: {
   /** The local host's system. QingYu is offered on Mac and Windows; the
    * one-click voice installer does not support Windows hosts. */
   platform?: "darwin" | "win32" | "linux";
@@ -20,6 +23,9 @@ export function FirstChatSetup({ platform, openVoice, askBot, openMore, openLink
   /** Opens an external page in the system browser. */
   openLink: (url: string) => void;
   dismiss: () => void;
+  /** When given, a third card offers the existing pairing flow. Only `open`
+   * starts that flow; `dismiss` puts off this card alone and leaves the rest. */
+  phonePairing?: { syncing?: boolean; open: () => void; dismiss: () => void };
 }) {
   useLocale(); const id = useId();
   const windows = platform === "win32", qingyu = windows || platform === "darwin";
@@ -29,7 +35,18 @@ export function FirstChatSetup({ platform, openVoice, askBot, openMore, openLink
       <p>{t("可选增强，不开启也能直接发消息")}</p>
       <button type="button" className="first-chat-dismiss" onClick={dismiss}>{t("收起")}<X size={14} aria-hidden="true"/></button>
     </header>
-    <div className="first-chat-cards">
+    <div className={phonePairing ? "first-chat-cards first-chat-trio" : "first-chat-cards"}>
+      {phonePairing && <article aria-labelledby={`${id}-phone`}>
+        <span className="first-chat-icon" aria-hidden="true"><Smartphone size={18}/></span>
+        <h4 id={`${id}-phone`}>{t("连接手机")}<small>{t("用 TaroBird 手机端扫码")}</small></h4>
+        <p>{t("在手机上继续和 Bot 对话。扫码后，在电脑上输入手机显示的 8 位配对码。")}</p>
+        <footer className="first-chat-pair">
+          <button type="button" className="first-chat-alt" onClick={() => phonePairing.dismiss()}>{t("稍后再说")}</button>
+          <button type="button" className="primary" disabled={phonePairing.syncing} onClick={() => phonePairing.open()}>
+            {phonePairing.syncing ? t("正在同步…") : <>{t("连接手机")}<ArrowRight size={15} aria-hidden="true"/></>}
+          </button>
+        </footer>
+      </article>}
       <article aria-labelledby={`${id}-voice`}>
         <span className="first-chat-icon" aria-hidden="true"><AudioLines size={18}/></span>
         {qingyu ? <>

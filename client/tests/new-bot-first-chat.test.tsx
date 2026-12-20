@@ -91,7 +91,7 @@ it("creates the first local Bot and opens its chat in one step", async () => {
   await fill("研究助手");
   createBot.mockImplementation(async () => { await change({ bots: [bot] }); return bot; });
   expect(firstChat()).toBeUndefined();
-  opened.mockImplementation(() => expect(firstChat()).toBe(JSON.stringify({ hostKey: "host", conversationId: "conversation_1" })));
+  opened.mockImplementation(() => expect(firstChat()).toBe(JSON.stringify({ hostKey: "host", conversationId: "conversation_1", offerPhone: true })));
   await submit();
   expect(createBot).toHaveBeenCalledOnce();
   expect(createConversation).toHaveBeenCalledWith(expect.objectContaining({ botIds: ["bot_1"], clientActionId: "first_bot_1", titleFromFirstPrompt: true }));
