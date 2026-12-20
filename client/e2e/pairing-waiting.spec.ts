@@ -81,7 +81,7 @@ test("a code of a host already in use offers to switch to it", async ({ page }) 
 
 const HUB_KEY = "MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 async function paste(page: Page, text: string) {
-  await page.getByLabel("配对信息", { exact: true }).fill(text);
+  await page.getByLabel("连接信息", { exact: true }).fill(text);
 }
 
 test("a failed connection lists likely reasons and retries the way used last", async ({ page }) => {
@@ -113,5 +113,5 @@ test("a failed connection lists likely reasons and retries the way used last", a
   for (const secret of ["192.168.10.20", "relay.invalid", HUB_KEY.slice(0, 12), "iiiiiiii"]) await expect(report).not.toContainText(secret);
   await expect(page.locator(".pairing-retry button")).toHaveText(["再粘贴一次", "改用扫码"]);
   await page.getByRole("button", { name: "再粘贴一次", exact: true }).click();
-  await expect(page.getByLabel("配对信息", { exact: true })).toBeFocused();
+  await expect(page.getByLabel("连接信息", { exact: true })).toBeFocused();
 });

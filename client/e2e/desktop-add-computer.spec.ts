@@ -49,7 +49,7 @@ test("adding a computer keeps invitation, pending requests and direct access sep
     await receive();
     calls.length = 0;
     await button(page, "粘贴连接信息").click();
-    await page.getByLabel("配对信息", { exact: true }).fill("not an invitation");
+    await page.getByLabel("连接信息", { exact: true }).fill("not an invitation");
     await expect(page.locator("#pairing-paste-error")).toBeVisible();
     await expect(button(page, "配对此设备")).toBeHidden();
     await preparePairing(page, other!);

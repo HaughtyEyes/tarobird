@@ -85,8 +85,8 @@ for (const [name, answer, message] of [
 ] as const) test(`no request is sent when ${name}`, async ({ page }) => {
   await open(page, { [lan]: answer });
   await page.getByRole("button", { name: "粘贴连接信息", exact: true }).click();
-  await page.getByLabel("配对信息", { exact: true }).fill(code([routes[0]!]));
-  await page.getByRole("button", { name: "使用配对信息", exact: true }).click();
+  await page.getByLabel("连接信息", { exact: true }).fill(code([routes[0]!]));
+  expect(await calls(page)).toEqual({ authority: [], http: [] });
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText(message || /./);
   const seen = await calls(page);
@@ -98,8 +98,7 @@ for (const [name, answer, message] of [
 test("a code from a later version asks for an update and keeps the page open", async ({ page }) => {
   await open(page, {});
   await page.getByRole("button", { name: "粘贴连接信息", exact: true }).click();
-  await page.getByLabel("配对信息", { exact: true }).fill("TAROCUB://PAIR/4/0000");
-  await page.getByRole("button", { name: "使用配对信息", exact: true }).click();
+  await page.getByLabel("连接信息", { exact: true }).fill("TAROCUB://PAIR/4/0000");
   await expect(page.getByRole("alert")).toHaveText("这个连接码需要更新版本的 TaroBird 才能读取。请先更新这台设备上的 TaroBird。");
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "compact-newer.png") });
 });

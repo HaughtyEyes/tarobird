@@ -35,7 +35,7 @@ test.afterAll(async () => {
 async function importInvitation(page: Page, route: { name: "Tailscale" | "Direct" | "VPS"; url: string }, locale: "zh" | "en") {
   const link = `tarocub://pair?data=${encodeURIComponent(JSON.stringify({ v: 1, kind: "connect", hubPublicKey: HUB_KEY, routes: [route] }))}&invite=${"i".repeat(43)}`;
   await page.getByRole("button", { name: locale === "zh" ? "粘贴连接信息" : "Paste connection details", exact: true }).click();
-  await page.getByLabel(locale === "zh" ? "配对信息" : "Pairing information", { exact: true }).fill(link);
+  await page.getByLabel(locale === "zh" ? "连接信息" : "Connection details", { exact: true }).fill(link);
 }
 
 for (const locale of ["zh", "en"] as const) {

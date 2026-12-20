@@ -183,6 +183,7 @@
 .pairing-import-actions>button { flex:1 1 10em; min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .pairing-import-actions>button:first-child { flex-basis:100%; }
 .pairing-import-actions>button svg { flex:none; }
+.pairing-desktop-connect .pairing-import-actions kbd { font:inherit; font-size:12px; font-weight:500; opacity:.8; white-space:nowrap; }
 .pairing-card .pairing-import-actions .pairing-scan { margin:0; }
 .pairing-layout.pairing-desktop-connect { grid-template-columns:minmax(0,560px); justify-content:center; }
 .pairing-desktop-connect:has(.pairing-waiting) { grid-template-columns:minmax(0,460px); }

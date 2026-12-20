@@ -30,7 +30,7 @@ for (const approvalView of ["foreground", "background", "controller-only", "netw
     await page.getByRole("button", { name: "我已有一台使用 TaroBird 的电脑", exact: true }).click();
     await expect(page.getByLabel("加入步骤")).toBeVisible();
     await page.getByRole("button", { name: "粘贴连接信息", exact: true }).click();
-    await page.getByLabel("配对信息", { exact: true }).fill(invitation);
+    await page.getByLabel("连接信息", { exact: true }).fill(invitation);
     await page.getByRole("button", { name: "配对此设备", exact: true }).click();
     const code = await page.getByLabel("配对码", { exact: true }).innerText();
     await expect(page.getByText(/在原来的电脑上输入下方 8 位配对码.*设备与网络 → 输入配对码确认.*已配对手机确认/)).toBeVisible();

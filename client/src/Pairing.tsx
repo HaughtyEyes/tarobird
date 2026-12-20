@@ -4,7 +4,8 @@ import { defaultDeviceName } from "./device-presentation.js";
 import { isDirectRoute, isEdgeTlsRoute, isRelayRoute } from "../../src/client-protocol/routes.js";
 import { rememberRouteTrust } from "./route-trust.js";
 import { ScannedAuthorities, scannedFingerprints, withKnownAuthorities } from "./scanned-authorities.js";
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { addGlobalListener } from "./global-event-hub.js";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArrowLeft, ChevronLeft, ClipboardPaste, ImagePlus, LoaderCircle, Monitor, QrCode, ScanLine, ShieldCheck } from "lucide-react";
 import type { BrowserPairingImport, PairingProps } from "./HostApp.js";
 import type { HubConnection } from "./connection.js";
@@ -236,9 +237,10 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
     changeConnectionDetails();
     requestAnimationFrame(() => pasteButton.current?.focus());
   };
-  const readPastedConnection = (text: string) => {
+  const readPastedConnection = (text: string, fromPage = false) => {
     if (admission.current) return;
-    setPasteText(text);
+    // A paste outside the field may contain unrelated private text. Never echo it.
+    if (!fromPage) setPasteText(text);
     try {
       if (text.trim()) {
         const payload = requireConnectInvite(parsePairingLink(text));
@@ -250,6 +252,7 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
       }
       setPasteError("");
     } catch (error) {
+      if (fromPage) openPaste();
       setPasteError(error instanceof Error ? error.message : t("配对二维码无效"));
     }
   };
@@ -508,6 +511,29 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
   };
   const facts = status.route && routeFacts(status.route);
   const showImportActions = !reviewing && !fromBrowserLink && !(desktop && expectedKey);
+  // Use only the paste event the user requested. No clipboard permission, key
+  // interception or automatic submission; normal text editing keeps its paste.
+  const canPasteOnPage = desktop && remote && showImportActions && !pending && !busy && !scan;
+  const pasteOnPage = useEffectEvent((event: ClipboardEvent) => {
+    if (!canPasteOnPage || event.defaultPrevented || admission.current) return;
+    const root = pasteButton.current?.closest("main");
+    if (!root || root.closest("[hidden],[inert]") || !root.getClientRects().length) return;
+    const target = event.target;
+    if (target instanceof Element && target !== document.body && target !== document.documentElement && !root.contains(target)) return;
+    if (target instanceof Element && target.closest("input, textarea, select, [contenteditable], [role=textbox], [role=combobox]")) return;
+    if (Array.from(document.querySelectorAll('dialog[open], [role=dialog], [role=menu]'))
+      .some(el => !el.closest("[hidden],[inert]") && el.getClientRects().length)) return;
+    const data = event.clipboardData;
+    if (!data || data.files.length) return;
+    const text = data.getData("text/plain");
+    if (!text.trim()) return;
+    event.preventDefault();
+    setInputMode("text");
+    readPastedConnection(text, true);
+  });
+  useEffect(() => {
+    if (canPasteOnPage) return addGlobalListener(document, "paste", pasteOnPage);
+  }, [canPasteOnPage]);
   const routeHint = expectedKey && (tailscaleRoute || lanRoute) && <p className="pairing-route-hint">{tailscaleRoute ? t("此连接使用 Tailscale。这台设备也需连接同一 Tailscale 网络，并允许访问目标主机；仅复制地址不会自动建立连接。") : t("此连接包含局域网地址。人在外面时需有可用的 Tailscale 或 VPS 线路；家里的 Wi-Fi 地址通常无法从外部直接访问。")}</p>;
   if (desktop && !remote) return <Suspense fallback={<div className="loading-screen"><BrandMark/><LoaderCircle className="spin" size={16}/></div>}><DesktopWelcome localHostReady={localHostReady || !!preparedLocal} localHost={localHost} localHostSetup={localHostSetup} firstUse={firstUse} changeLocale={changeLocale} connected={connected} save={saveLocal} beforePair={beforePair} discard={discard} cancel={cancel ?? (preparedLocal && !firstUse ? () => { void Promise.resolve(connected(preparedLocal)).catch(e => showError(String(e))); } : undefined)} pending={!!pending} remote={() => setRemote(true)}/></Suspense>;
   return <main className="pairing-page"><div className={`pairing-layout${desktop ? " pairing-desktop-connect" : ""}`}><div className={`pairing-card${!pending && phone ? " pairing-phone-welcome" : ""}`}>
@@ -585,12 +611,12 @@ export function Pairing({ connected, save, beforePair, discard, cancel, pendingC
         {showImportActions && <div className="pairing-import-actions">
         {/* A phone has its camera at hand, a computer its clipboard. */}
         {phone && <button type="button" className="primary full" disabled={busy} onClick={(event) => { event.currentTarget.focus(); openScanner(); }}><ScanLine size={20} aria-hidden="true"/>{t("扫描连接二维码")}</button>}
-        <button ref={desktop ? pasteButton : undefined} type="button" className={phone ? "pairing-scan full" : "primary full"} disabled={busy} aria-expanded={desktop ? pasteOpen : undefined} onClick={desktop ? openPaste : () => openDialogImport("text")}>{!phone && <ClipboardPaste size={18}/>}{t("粘贴连接信息")}</button>
+        <button ref={desktop ? pasteButton : undefined} type="button" className={phone ? "pairing-scan full" : "primary full"} disabled={busy} aria-expanded={desktop ? pasteOpen : undefined} onClick={desktop ? openPaste : () => openDialogImport("text")}>{!phone && <ClipboardPaste size={18}/>}{t("粘贴连接信息")}{desktop && <kbd aria-hidden="true">{platform === "macos" ? "⌘V" : "Ctrl+V"}</kbd>}</button>
         <button type="button" className="pairing-scan full" disabled={busy} onClick={() => { setInputMode("image"); setScan(true); }}>{!phone && <ImagePlus size={18}/>}{t("导入二维码图片")}</button>
         {!phone && <button type="button" className="pairing-scan full" disabled={busy} onClick={(event) => { event.currentTarget.focus(); openScanner(); }}><QrCode size={20} aria-hidden="true"/>{t("扫描连接二维码")}</button>}
         </div>}
         {desktop && pasteOpen && <>
-          <label>{t("配对信息")}<textarea aria-label={t("配对信息")} ref={pasteInput} className="pairing-paste-input" value={pasteText} disabled={busy} maxLength={MAX_PAIRING_LINK_LENGTH} rows={3} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-invalid={!!pasteError || undefined} aria-describedby={pasteError ? "pairing-paste-error" : undefined} placeholder={t("在此粘贴完整的配对信息")} onChange={event => readPastedConnection(event.target.value)}/></label>
+          <label>{t("连接信息")}<textarea aria-label={t("连接信息")} ref={pasteInput} className="pairing-paste-input" value={pasteText} disabled={busy} maxLength={MAX_PAIRING_LINK_LENGTH} rows={3} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-invalid={!!pasteError || undefined} aria-describedby={pasteError ? "pairing-paste-error" : undefined} placeholder={t("在此粘贴完整的连接信息")} onChange={event => readPastedConnection(event.target.value)}/></label>
           {pasteError && <p id="pairing-paste-error" className="error-text" role="alert">{pasteError}</p>}
         </>}
         {expectedKey && <div className="pairing-import" role="status"><Monitor size={18}/><div><strong>{fromBrowserLink ? t("已读取浏览器配对链接") : t("已读取主机信息")}</strong>{fromDeepLink ? linkedHost([...(matchedLegacyDirect ? importedDirects : address ? [{ url: address }] : []), ...relays], expectedKey) : <p className="muted">{importedDirects.length > 1 ? t("{0} 等 {1} 个候选地址{2}", directHost || address, importedDirects.length, relays.length ? t(" + 中转") : "") : routeSummary}</p>}{(reviewing || fromBrowserLink || fromDeepLink || (!fromBrowserLink && !!routeFailure)) && <p className="pairing-import-state">{fromBrowserLink ? t("点击下方「配对此设备」，再在已配对设备上确认 8 位配对码。") : routeFailure ? t("主机信息已读取，连接或校验失败；请按下方具体提示处理。") : fromDeepLink ? t("这份连接信息来自 App 外的链接。请先确认这是你自己的电脑，再继续。") : t("尚未连接，请继续完成下方配对。")}</p>}</div><button type="button" disabled={busy} onClick={phone ? openScanner : desktop ? chooseAnotherImport : () => openDialogImport("text")}>{t("更换连接信息")}</button></div>}
