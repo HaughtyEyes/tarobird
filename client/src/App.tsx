@@ -3124,7 +3124,10 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     sidebarObscured: detailsHideSidebar || panelHidesSidebar,
     shortcuts, mac: macKeyboard, root: backRoot, composer, search: findInput,
     collapsed: wideSidebarCollapsed, expand: toggleWideSidebar, create: newConversation,
-    teamwork: paneBusy || shell?.adhdBlocked ? undefined : openTeamworkList,
+    // A narrow side panel can temporarily cover the rail. Keep the direct editor
+    // shortcut available there without closing the panel or focusing a hidden list.
+    teamwork: paneBusy || shell?.adhdBlocked ? undefined
+      : detailsHideSidebar || panelHidesSidebar ? shell?.openAgentBus : openTeamworkList,
   });
   const createMenuNode = <DesktopMenu id={`${menuId}-create`} label={t("新建")} open={menu === "create"} close={closeMenu} trigger={createTrigger} placement="down-end" className="create-menu">{([
     ["direct", MessageSquarePlus, t("新建对话"), t("为已有 Bot 开一个独立对话"), newConversation],

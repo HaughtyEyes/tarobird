@@ -547,8 +547,6 @@ test("narrow desktop shortcuts work without taking focus into a hidden sidebar",
 
       await input.focus();
       await page.keyboard.press("Control+Shift+j");
-      await expect(page.locator(".teamwork-directory")).toBeVisible();
-      await page.locator(".teamwork-directory-empty button").click();
       await expect(teamwork).toBeVisible();
       await teamwork.getByRole("button", { name: "返回聊天", exact: true }).click();
       await expect(teamwork).toBeHidden();
