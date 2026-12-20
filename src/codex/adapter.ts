@@ -640,6 +640,7 @@ export interface EngineObservedSpeedState {
   slowModeScope?: string;
   fastModeState?: "on" | "off";
   fastModeDisabledReason?: string;
+  fastModeSupported?: boolean;
   fastModeEnabled?: boolean;
   fastModeActive?: boolean;
   slowModeEnabled?: boolean;

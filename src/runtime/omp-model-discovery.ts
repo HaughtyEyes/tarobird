@@ -21,6 +21,7 @@ export type OmpModelCatalog = {
   speedByModel?: Record<string, OmpModelSpeedMetadata>;
   /** Initial session state flags observed from OMP `get_state` for the default model. */
   defaultState?: {
+    fastModeSupported?: boolean;
     fastModeEnabled?: boolean;
     fastModeActive?: boolean;
     slowModeSupported?: boolean;
@@ -70,8 +71,10 @@ async function readOmpCatalog(env: NodeJS.ProcessEnv, cwd?: string): Promise<Omp
         };
       }
     }
-    const defaultModel = result.current ? encodePiModel(result.current.provider, result.current.modelId) : undefined;
-    const defaultState = result.state ? {
+    const currentModel = result.current ? encodePiModel(result.current.provider, result.current.modelId) : undefined;
+    const defaultModel = models.find(model => model.id === currentModel)?.id;
+    const defaultState = defaultModel && result.state ? {
+      ...(typeof result.state.fastModeSupported === "boolean" ? { fastModeSupported: result.state.fastModeSupported } : {}),
       ...(typeof result.state.fastModeEnabled === "boolean" ? { fastModeEnabled: result.state.fastModeEnabled } : {}),
       ...(typeof result.state.fastModeActive === "boolean" ? { fastModeActive: result.state.fastModeActive } : {}),
       ...(typeof result.state.slowModeSupported === "boolean" ? { slowModeSupported: result.state.slowModeSupported } : {}),
@@ -81,7 +84,7 @@ async function readOmpCatalog(env: NodeJS.ProcessEnv, cwd?: string): Promise<Omp
     return {
       status: models.length ? "ready" : "no-models",
       models,
-      ...(defaultModel && models.some(model => model.id === defaultModel) ? { defaultModel } : {}),
+      ...(defaultModel ? { defaultModel } : {}),
       ...(Object.keys(speedByModel).length > 0 ? { speedByModel } : {}),
       ...(defaultState && Object.keys(defaultState).length > 0 ? { defaultState } : {}),
     };

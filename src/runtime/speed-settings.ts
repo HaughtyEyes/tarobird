@@ -491,22 +491,24 @@ function buildOmpSnapshot(input: {
   const activeModel = configuredModel || observed?.model || catalog.defaultModel || "";
   const liveModelMatches = Boolean(
     observed?.live
-    && (!configuredModel || !observed.model || configuredModel.toLowerCase() === observed.model.toLowerCase()),
+    && (!configuredModel || configuredModel === observed.model),
   );
   const catalogMeta = activeModel ? catalog.speedByModel?.[activeModel] : undefined;
   const liveServiceTiers = liveModelMatches ? observed?.serviceTiers : undefined;
   const modelServiceTiers = liveServiceTiers ?? catalogMeta?.serviceTiers ?? [];
   const costMap = (liveModelMatches ? observed?.serviceTierCost : undefined) ?? catalogMeta?.serviceTierCost ?? {};
-  const slowSupported = liveModelMatches && typeof observed?.slowModeSupported === "boolean"
-    ? observed.slowModeSupported
-    : catalog.defaultModel && activeModel === catalog.defaultModel && typeof catalog.defaultState?.slowModeSupported === "boolean"
-      ? catalog.defaultState.slowModeSupported
-      : costMap.flex !== undefined;
+  const defaultModelState = activeModel === catalog.defaultModel ? catalog.defaultState : undefined;
+  const liveFastSupported = liveModelMatches ? observed?.fastModeSupported : undefined;
+  const fastSupported = liveFastSupported ?? defaultModelState?.fastModeSupported;
+  const slowSupported = (liveModelMatches ? observed?.slowModeSupported : undefined)
+    ?? defaultModelState?.slowModeSupported
+    ?? (costMap.flex !== undefined);
 
-  const catalogHasAnyPriority = Object.values(catalog.speedByModel ?? {}).some(m => m.serviceTiers?.includes("priority"));
+  const catalogHasAnyPriority = catalog.defaultState?.fastModeSupported === true
+    || Object.values(catalog.speedByModel ?? {}).some(m => m.serviceTiers?.includes("priority"));
   const catalogHasAnyUltrafast = Object.values(catalog.speedByModel ?? {}).some(m => m.serviceTiers?.includes("ultrafast"));
   const hasMetadata = Boolean(
-    (observed?.live && (observed.fastModeEnabled !== undefined || observed.slowModeSupported !== undefined || observed.serviceTiers !== undefined))
+    (liveModelMatches && (liveFastSupported !== undefined || observed?.fastModeEnabled !== undefined || observed?.slowModeSupported !== undefined || liveServiceTiers !== undefined))
     || (catalog.status === "ready" && (Object.keys(catalog.speedByModel ?? {}).length > 0 || catalog.defaultState !== undefined)),
   );
 
@@ -519,8 +521,8 @@ function buildOmpSnapshot(input: {
     },
   ];
 
-  const priorityEligible = modelServiceTiers.includes("priority");
-  if (priorityEligible || catalogHasAnyPriority || configured === "priority") {
+  const priorityEligible = fastSupported ?? modelServiceTiers.includes("priority");
+  if (fastSupported !== undefined || priorityEligible || catalogHasAnyPriority || configured === "priority" || (liveModelMatches && observed?.fastModeActive === true)) {
     tiers.push({
       id: "priority",
       label: "Fast",
@@ -531,7 +533,8 @@ function buildOmpSnapshot(input: {
     });
   }
 
-  const ultrafastEligible = modelServiceTiers.includes("ultrafast") && observed?.supportsUltrafastCommand !== false;
+  const supportsUltrafastCommand = liveModelMatches ? observed?.supportsUltrafastCommand : undefined;
+  const ultrafastEligible = modelServiceTiers.includes("ultrafast") && supportsUltrafastCommand !== false;
   if (modelServiceTiers.includes("ultrafast") || catalogHasAnyUltrafast || configured === "ultrafast") {
     tiers.push({
       id: "ultrafast",
@@ -541,7 +544,7 @@ function buildOmpSnapshot(input: {
       eligible: ultrafastEligible,
       ...(!ultrafastEligible
         ? {
-            reason: modelServiceTiers.includes("ultrafast") && observed?.supportsUltrafastCommand === false
+            reason: modelServiceTiers.includes("ultrafast") && supportsUltrafastCommand === false
               ? "This OMP session does not expose the /ultrafast command."
               : `${activeModel || "Current model"} does not offer Ultrafast tier.`,
           }
@@ -572,7 +575,9 @@ function buildOmpSnapshot(input: {
     reasonCode = observed.reasonCode;
     if (effectiveStatus === "fallback") {
       const label = tiers.find(t => t.id === configured)?.label ?? configured;
-      reason = `${activeModel || "Current model"} does not support ${label}; OMP is running at Standard speed.`;
+      reason = reasonCode === "session_fallback"
+        ? "OMP did not activate the selected speed."
+        : `${activeModel || "Current model"} does not support ${label}; OMP is running at Standard speed.`;
     } else if (!priorityEligible && !ultrafastEligible && !slowSupported) {
       reasonCode = "model_unsupported";
       reason = `${activeModel || "Current model"} has no native service-tier controls in OMP.`;
@@ -597,7 +602,7 @@ function buildOmpSnapshot(input: {
     } else {
       effective = "default";
       effectiveStatus = "fallback";
-      reasonCode = modelServiceTiers.length > 0 || slowSupported ? "tier_unsupported_for_model" : "model_unsupported";
+      reasonCode = priorityEligible || ultrafastEligible || slowSupported ? "tier_unsupported_for_model" : "model_unsupported";
       reason = chosen?.reason ?? `${activeModel || "Current model"} does not support ${configured}.`;
     }
   }
@@ -745,7 +750,9 @@ export async function speedSettings(
       verifyConfig(config);
       assertFreshObservation();
       const before = snapshot(config, observed);
-      if (update.revision !== before.revision) return { ok: false, error: "speed_conflict" };
+      if (update.revision !== before.revision || (observed?.live && !before.liveObserved)) {
+        return { ok: false, error: "speed_conflict" };
+      }
       const targetTier = update.tier === "fast" ? "priority" : update.tier;
       if (targetTier !== "" && targetTier !== "default") {
         const option = before.tiers.find(t => t.id === targetTier);
