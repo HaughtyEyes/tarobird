@@ -521,13 +521,20 @@ test("a fast stop received before the question still stops that side answer", as
   } finally { release?.(); await page.close(); await f.close(); }
 });
 
-test("an unsupported engine has no entry and cannot accidentally journal a local side command", async ({ page }) => {
+for (const engine of ["codex", "antigravity"]) test(`unsupported ${engine} Side chat keeps the command text in the draft and out of history`, async ({ page }) => {
   const f = await setup(false);
   try {
+    await f.changeEngine(engine, false);
     await page.setViewportSize({ width: 1360, height: 900 }); await pair(page, f.hub); await selectConversation(page, f.chat.title);
-    await expect((await openStartPage(page)).getByRole("button", { name: "侧边对话", exact: true })).toHaveCount(0);
-    await page.getByRole("textbox", { name: "消息", exact: true }).fill("/side 临时问题"); await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    await sidePanelToggle(page).click();
+    const start = page.locator(".side-panel-start").filter({ visible: true });
+    await expect(start).toBeVisible();
+    await expect(start.getByRole("button", { name: "侧边对话", exact: true })).toHaveCount(0);
+    const main = page.getByRole("textbox", { name: "消息", exact: true });
+    await main.fill("/side 临时问题");
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(page.getByText("当前视图或引擎不支持侧边对话。", { exact: true })).toBeVisible();
+    await expect(main).toHaveValue("/side 临时问题");
     expect(f.mainCalls).toEqual([]); expect(f.sideCalls).toEqual([]); expect((await f.hub.store.snapshot("owner", f.chat.id)).messages).toHaveLength(1);
   } finally { await page.close(); await f.close(); }
 });
