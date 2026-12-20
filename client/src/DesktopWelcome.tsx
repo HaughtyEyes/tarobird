@@ -57,7 +57,7 @@ export function DesktopWelcome({ remote, connected, save, beforePair, discard, c
     }).catch(() => undefined);
     return () => { active = false; };
   }, []);
-  // 「返回本机」 is for a host that is already in use. Until 「开始使用」 has been
+  // 「返回本机」 is for a host that is already in use. Until the first-use option has been
   // chosen once, the same button opens the prepared host and finishes its setup.
   const returning = localHostReady && !firstUse;
   const prepared = localHostReady ? localHost?.identity ?? progress.device : undefined;
@@ -79,9 +79,9 @@ export function DesktopWelcome({ remote, connected, save, beforePair, discard, c
       <LocalService starting={progress.busy} running={running || firstUse} connection={localHost}/>
       <div className="desktop-welcome-actions">
         <button type="button" className="primary" disabled={busy || (returning ? !cancel : localHostReady && !prepared)} onClick={() => { if (returning) cancel?.(); else void start(); }}>
-          {working === "local" ? t("正在准备主机…") : returning ? t("返回本机") : t("开始使用")}{working === "local" ? <LoaderCircle className="spin" size={16}/> : <ArrowRight size={16} aria-hidden="true"/>}</button>
+          {working === "local" ? t("正在准备主机…") : returning ? t("返回本机") : t("第一次使用 TaroBird")}{working === "local" ? <LoaderCircle className="spin" size={16}/> : <ArrowRight size={16} aria-hidden="true"/>}</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => { if (pending || localHostReady) remote(); else void start(true); }}>
-          {working === "remote" ? t("正在准备这台电脑…") : pending ? t("继续连接另一台电脑") : t("连接另一台电脑")}{working === "remote" && <LoaderCircle className="spin" size={16}/>}</button>
+          {working === "remote" ? t("正在准备这台电脑…") : pending ? t("继续连接另一台电脑") : returning ? t("连接另一台电脑") : t("我已有一台使用 TaroBird 的电脑")}{working === "remote" && <LoaderCircle className="spin" size={16}/>}</button>
       </div>
       {cancel && <button type="button" className="desktop-welcome-back" disabled={busy} onClick={cancel}><ArrowLeft size={15} aria-hidden="true"/>{t("返回会话")}</button>}
       {error && <div className="desktop-welcome-error"><p role="alert" className="error-text">{error}</p><button type="button" className="secondary" disabled={busy} onClick={remote}>{t("先连接另一台电脑")}</button><p className="muted">{t("此方式先使用远程 Bot，本机尚未加入网络；准备好本机后可继续加入。")}</p></div>}

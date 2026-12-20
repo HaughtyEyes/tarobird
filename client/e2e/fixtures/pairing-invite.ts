@@ -32,8 +32,10 @@ export async function preparePairing(page: Page, hub: HubServer, routes?: Extrac
   const payload: Extract<PairingPayload, { kind: "connect" }> = { v: 1, kind: "connect", hubPublicKey: hub.auth.publicKey, invite: invitation.invite,
     routes: routes ?? [{ name: "Direct", url, ...(certificateAuthority ? { certificateAuthority } : {}) }] };
   await page.getByRole("button", { name: "粘贴连接信息", exact: true }).click();
+  await expect(page.getByLabel("配对信息", { exact: true })).toBeVisible();
+  const inline = await page.locator(".pairing-paste-input").isVisible();
   await page.getByLabel("配对信息", { exact: true }).fill(pairingLink(payload));
-  await page.getByRole("button", { name: "使用配对信息", exact: true }).click();
+  if (!inline) await page.getByRole("button", { name: "使用配对信息", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "粘贴配对信息", exact: true })).toBeHidden();
   return invitation;
 }

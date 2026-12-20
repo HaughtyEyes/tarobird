@@ -184,6 +184,11 @@
 .pairing-import-actions>button:first-child { flex-basis:100%; }
 .pairing-import-actions>button svg { flex:none; }
 .pairing-card .pairing-import-actions .pairing-scan { margin:0; }
+.pairing-layout.pairing-desktop-connect { grid-template-columns:minmax(0,560px); justify-content:center; }
+.pairing-desktop-connect:has(.pairing-waiting) { grid-template-columns:minmax(0,460px); }
+.pairing-desktop-connect .pairing-qr-source dd small { display:block; margin-top:4px; color:var(--grey); }
+.pairing-card .pairing-paste-input { width:100%; min-height:76px; resize:vertical; font-weight:400; overflow-wrap:anywhere; }
+.pairing-card #pairing-paste-error { margin:-8px 0 18px; }
 .pairing-card .pair-qr { width:min(320px,100%); height:auto; }
 
 .pairing-journey { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 0; list-style-position: inside; color: var(--muted); font-size: 12px; margin: 20px 0; }

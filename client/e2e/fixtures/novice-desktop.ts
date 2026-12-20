@@ -53,6 +53,7 @@ if (!new URL(location.href).searchParams.has("phone")) {
     }
     if (command === "plugin:event|listen") return 1;
     if (command === "plugin:deep-link|get_current") return null;
+    if (command === "plugin:autostart|is_enabled" || command === "desktop_autostart_get") return false;
     if (command === "plugin:updater|check") return null;
     return undefined;
   });

@@ -18,7 +18,7 @@ export type NetworkPage = {
   request?: { hostKey: string; serial: number };
   addButton: RefObject<HTMLButtonElement | null>;
   /** True when settings itself runs the pairing flow for this host. */
-  addDevice: (hostKey: string, mode: "invite" | "approve") => boolean;
+  addDevice: (hostKey: string, mode: "invite" | "computer" | "approve") => boolean;
   devices: ReactNode;
   balancing?: { on: boolean; content: ReactNode };
   /** Leaves settings, asking about unsaved changes first. */

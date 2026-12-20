@@ -23,7 +23,7 @@ type InviteTarget = "phone" | "computer" | "browser";
 
 /** Displaying an invite only reads existing routes. Opening a listener remains
  * an explicit action in DesktopHostInvite; never restart a host to show a QR. */
-export function DeviceInviteCode({ connection, localHost, busyChange, claimed, waiting, identity }: { connection: HubConnection; localHost: boolean; busyChange?: (busy: boolean) => void; claimed?: (inviteId: string) => void; waiting?: (waiting: boolean) => void; /** Shown after the other folded details. */ identity?: ReactNode }) {
+export function DeviceInviteCode({ connection, localHost, computerInvite, busyChange, claimed, waiting, identity }: { connection: HubConnection; localHost: boolean; computerInvite?: boolean; busyChange?: (busy: boolean) => void; claimed?: (inviteId: string) => void; waiting?: (waiting: boolean) => void; /** Shown after the other folded details. */ identity?: ReactNode }) {
   useLocale();
   const state = useSyncExternalStore(notify => connection.subscribe(notify), () => connection.state);
   const key = connection.identity.hubPublicKey!;
@@ -38,7 +38,7 @@ export function DeviceInviteCode({ connection, localHost, busyChange, claimed, w
   // Apps up to 1.6.0 read only a v1 code (one direct address) and call any
   // other code damaged, so several candidates are the owner's explicit choice.
   const [multiAddress, setMultiAddress] = useState(false);
-  const [target, setTarget] = useState<InviteTarget>("phone"), targetMode = target === "browser" ? "browser" : "app";
+  const [target, setTarget] = useState<InviteTarget>(computerInvite ? "computer" : "phone"), targetMode = target === "browser" ? "browser" : "app";
   const wide = usePairingColumns(), [linkSlot, setLinkSlot] = useState<HTMLElement | null>(null);
   const [reading, setReading] = useState(false);
   useEffect(() => {
@@ -196,8 +196,8 @@ export function DeviceInviteCode({ connection, localHost, busyChange, claimed, w
   const unavailableWarning = !prepared && read?.key === key && read.unavailable && <p role="alert" className="settings-warning">{t("主机报告本地线路当前不可用。请检查网络后重新生成，或选择其他可用连接方式。")}</p>;
   const columns = wide && (!!chosen || loading || !!failed);
   const steps = target === "computer" ? [
-    t("在那台电脑上打开 TaroBird，选择「连接另一台电脑」。"),
-    t("把连接信息复制过去，在那里点「粘贴连接信息」；有摄像头也可以扫码。"),
+    t("在新电脑上选「我已有一台使用 TaroBird 的电脑」。已开始使用？打开「设备与网络 → 添加电脑 → 我有连接信息」。"),
+    t("在新电脑点「粘贴连接信息」或扫码，然后点「配对此设备」。"),
     t("对方提交后，这里会自动进入下一步，输入那台电脑上的 8 位配对码。"),
   ] : target === "browser" ? [
     loopbackBrowser ? t("复制链接，在这台电脑的浏览器中打开。") : t("复制链接，在目标浏览器中打开；手机也可以用系统相机扫码。"),

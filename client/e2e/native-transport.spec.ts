@@ -14,9 +14,10 @@ test.beforeEach(async ({ page }) => { await page.goto(server.resolvedUrls!.local
 
 async function importNativeInvitation(page: Page, key: string, locale: "zh" | "en" = "zh") {
   const link = `tarocub://pair?data=${encodeURIComponent(JSON.stringify({ v: 1, kind: "connect", hubPublicKey: key, routes: [{ name: "VPS", url: "https://hub.invalid" }] }))}&invite=${"i".repeat(43)}`;
+  const change = page.getByRole("button", { name: "更换连接信息", exact: true });
+  if (await change.isVisible()) await change.click();
   await page.getByRole("button", { name: locale === "zh" ? "粘贴连接信息" : "Paste connection details", exact: true }).click();
   await page.getByLabel(locale === "zh" ? "配对信息" : "Pairing information", { exact: true }).fill(link);
-  await page.getByRole("button", { name: locale === "zh" ? "使用配对信息" : "Use pairing information", exact: true }).click();
 }
 
 test("native request failures never fall back to browser fetch or WebSocket", async ({ page }) => {
@@ -498,8 +499,8 @@ test("Windows offers local hosting and can return from failed remote pairing", a
     window.nativeTransportFixture.renderPairing({ save: async () => { calls.saves++; } });
   });
   await expect(page.getByRole("heading", { name: "把你的 AI 助手，安顿在这台电脑里" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "开始使用", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
+  await expect(page.getByRole("button", { name: "第一次使用 TaroBird", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "我已有一台使用 TaroBird 的电脑", exact: true }).click();
   await expect(page.getByRole("heading", { name: "连接你的 TaroBird" })).toBeVisible();
   await expect(page.getByRole("button", { name: "粘贴连接信息", exact: true })).toBeVisible();
   await expect(page.getByLabel("主机身份公钥", { exact: true })).toHaveCount(0);
@@ -521,9 +522,9 @@ test("first desktop launch separates hosting from remote pairing and reports mis
   await page.evaluate(() => { const f = window.nativeTransportFixture; f.mockIPC(() => Promise.reject("desktop_host_runtime_missing")); f.renderPairing(); });
   await expect(page.getByRole("heading", { name: "把你的 AI 助手，安顿在这台电脑里" })).toBeVisible();
   await expect(page.getByLabel("Hub 地址", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: /开始使用/ }).click();
+  await page.getByRole("button", { name: /第一次使用 TaroBird/ }).click();
   await expect(page.getByRole("alert")).toHaveText("此安装包缺少主机组件，请下载包含主机的桌面版本。");
-  await expect(page.getByRole("button", { name: /开始使用/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /第一次使用 TaroBird/ })).toBeEnabled();
 });
 
 for (const platform of ["macos", "windows"] as const) {
@@ -544,7 +545,7 @@ for (const platform of ["macos", "windows"] as const) {
     await page.getByRole("button", { name: "返回开始", exact: true }).click();
     await expect(page.getByRole("heading", { name: "把你的 AI 助手，安顿在这台电脑里" })).toBeVisible();
     if (platform === "macos") {
-      await page.getByRole("button", { name: "开始使用", exact: true }).click();
+      await page.getByRole("button", { name: "第一次使用 TaroBird", exact: true }).click();
       await expect(page.getByRole("alert")).toHaveText("此安装包缺少主机组件，请下载包含主机的桌面版本。");
     }
     await page.evaluate(() => {
@@ -575,7 +576,7 @@ for (const platform of ["macos", "windows"]) test(`${platform}: returning from r
     fixture.renderPairing({ pendingConnection: remote, save: async identity => { result.saved = identity.deviceId; }, connected: identity => { result.connected = identity.deviceId; } });
   }, platform);
   await page.getByRole("button", { name: "返回开始", exact: true }).click();
-  await page.getByRole("button", { name: "开始使用", exact: true }).click();
+  await page.getByRole("button", { name: "第一次使用 TaroBird", exact: true }).click();
   await expect.poll(() => page.evaluate(() => {
     const { saved, connected, paired, remote } = (window as unknown as { localAfterRemote: { saved: string; connected: string; paired: string; remote: HubConnection } }).localAfterRemote;
     return { saved, connected, paired, pending: remote.identity.pendingPairing?.code };
@@ -811,7 +812,6 @@ test("multi-route pairing aligns technical diagnostic code with the preferred fa
   const link = `tarocub://pair?data=${encodeURIComponent(JSON.stringify({ v: 1, kind: "connect", hubPublicKey: key, routes: [{ name: "Direct", url: "https://192.168.1.50:8788" }, { name: "VPS", url: "https://relay.invalid" }] }))}&invite=${"i".repeat(43)}`;
   await page.getByRole("button", { name: "粘贴连接信息", exact: true }).click();
   await page.getByLabel("配对信息", { exact: true }).fill(link);
-  await page.getByRole("button", { name: "使用配对信息", exact: true }).click();
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("主机 TLS 证书未覆盖当前连接域名或 IP（SAN 不匹配），请更新主机证书后重试。");
   await page.getByText("技术诊断", { exact: true }).click();

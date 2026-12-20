@@ -52,7 +52,15 @@ export async function clickAppAction(page: Page, name: string, target?: Locator)
       if (!await settings.count()) await page.locator('.sidebar-footer [data-settings-entry="settings"]').filter({ visible: true }).click();
       await settings.locator(plugins ? '[data-section="plugins"]' : '[data-section="network"]').click();
       if (plugins || name === '设备与网络') return;
-      if (name === '连接另一台主机') { await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click(); return; }
+      if (name === '连接另一台主机') {
+        const add = page.getByRole('button', { name: '添加电脑', exact: true });
+        await page.getByRole('button', { name: '连接另一台电脑', exact: true }).or(add).waitFor();
+        if (await add.isVisible()) {
+          if (await add.getAttribute('aria-expanded') !== 'true') await add.click();
+          await page.getByRole('button', { name: '我有连接信息', exact: true }).click();
+        } else await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
+        return;
+      }
       await openComputer(page);
       await page.locator('.network-detail .network-option').filter({ has: page.getByText(name, { exact: true }) }).click();
       return;

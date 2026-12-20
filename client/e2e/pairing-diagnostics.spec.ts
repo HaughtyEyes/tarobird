@@ -36,7 +36,6 @@ async function importInvitation(page: Page, route: { name: "Tailscale" | "Direct
   const link = `tarocub://pair?data=${encodeURIComponent(JSON.stringify({ v: 1, kind: "connect", hubPublicKey: HUB_KEY, routes: [route] }))}&invite=${"i".repeat(43)}`;
   await page.getByRole("button", { name: locale === "zh" ? "粘贴连接信息" : "Paste connection details", exact: true }).click();
   await page.getByLabel(locale === "zh" ? "配对信息" : "Pairing information", { exact: true }).fill(link);
-  await page.getByRole("button", { name: locale === "zh" ? "使用配对信息" : "Use pairing information", exact: true }).click();
 }
 
 for (const locale of ["zh", "en"] as const) {
@@ -133,12 +132,12 @@ test("saved routes settings show per-route failure reason and summary in zh and 
 
   await expect(page.getByText("缺少本地网络权限", { exact: true })).toBeVisible();
   await expect(page.getByText("连接超时", { exact: true })).toBeVisible();
-  await expect(page.locator(".connection-checks > p")).toContainText("本地网络");
+  await expect(page.getByRole("status").filter({ hasText: "本地网络" })).toHaveCount(1);
 
   await page.evaluate(() => window.nativeTransportFixture.setLocale("en"));
   await expect(page.getByText("Local network permission denied", { exact: true })).toBeVisible();
   await expect(page.getByText("Connection timed out", { exact: true })).toBeVisible();
-  await expect(page.locator(".connection-checks > p")).toContainText("Local Network permission");
+  await expect(page.getByRole("status").filter({ hasText: "Local Network permission" })).toHaveCount(1);
 });
 
 test("pending /api/pair failure omits client device name, avoids paired retry wording, and re-translates on locale switch", async ({ page }) => {

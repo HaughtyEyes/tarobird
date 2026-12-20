@@ -81,11 +81,11 @@ test("the language choice applies at once and is kept, and empty space moves the
     await expect(page.getByRole("heading", { name: "把你的 AI 助手，安顿在这台电脑里", exact: true })).toBeVisible();
     await expect(welcome.locator("input")).toHaveCount(0);
     await language.selectOption({ label: "日本語" });
-    await expect(page.getByRole("button", { name: "はじめる", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "TaroBird を初めて使う", exact: true })).toBeVisible();
     await language.selectOption({ label: "English" });
     await expect(page.getByRole("heading", { name: "Give your AI assistants a home on this computer", exact: true })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("button", { name: "Get started", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "I'm new to TaroBird", exact: true })).toBeVisible();
     await expect(language).toHaveValue("en");
     if (process.platform === "darwin") {
       await expect(welcome).toHaveAttribute("data-tauri-drag-region", "");

@@ -82,7 +82,6 @@ test("a code of a host already in use offers to switch to it", async ({ page }) 
 const HUB_KEY = "MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 async function paste(page: Page, text: string) {
   await page.getByLabel("配对信息", { exact: true }).fill(text);
-  await page.getByRole("button", { name: "使用配对信息", exact: true }).click();
 }
 
 test("a failed connection lists likely reasons and retries the way used last", async ({ page }) => {
@@ -100,7 +99,7 @@ test("a failed connection lists likely reasons and retries the way used last", a
   await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   await page.getByRole("button", { name: "粘贴连接信息", exact: true }).click();
   // Wrong codes first: each says what it is, and the field stays open.
-  const alert = page.getByRole("dialog").getByRole("alert");
+  const alert = page.locator("#pairing-paste-error");
   await paste(page, "https://github.com/cloveric/tarobird/releases"); await expect(alert).toContainText("这是下载 App 的二维码，不是连接码。");
   await paste(page, `tarocub://pair?data=${encodeURIComponent(JSON.stringify({ v: 1, kind: "approve", code: "12345678", hubPublicKey: HUB_KEY }))}`); await expect(alert).toContainText("这是确认新设备用的配对码，不是连接二维码。");
   await paste(page, `tarocub://pair?data=${encodeURIComponent(JSON.stringify({ v: 1, kind: "connect", hubPublicKey: HUB_KEY, routes: [{ name: "Direct", url: "https://192.168.10.20:8788" }, { name: "VPS", url: "https://relay.invalid" }] }))}&invite=${"i".repeat(43)}`);
@@ -114,5 +113,5 @@ test("a failed connection lists likely reasons and retries the way used last", a
   for (const secret of ["192.168.10.20", "relay.invalid", HUB_KEY.slice(0, 12), "iiiiiiii"]) await expect(report).not.toContainText(secret);
   await expect(page.locator(".pairing-retry button")).toHaveText(["再粘贴一次", "改用扫码"]);
   await page.getByRole("button", { name: "再粘贴一次", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "粘贴配对信息", exact: true })).toBeVisible();
+  await expect(page.getByLabel("配对信息", { exact: true })).toBeFocused();
 });

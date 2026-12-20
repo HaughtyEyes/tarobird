@@ -178,3 +178,11 @@
 }
 /* Without settings around it the dialog already pads and scrolls the page. */
 .network-page-dialog .settings-content { padding: 0; overflow: visible; }
+
+/* Keep both directions in the computer list, without another dialog. */
+.network-settings .network-add-row[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
+.network-computer-options { padding-inline-start: 20px; }
+.network-settings .network-computer-options .network-option { min-height: 52px; }
+.network-pair-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; overflow-wrap: anywhere; }
+.network-pair-actions .settings-feedback { margin: 0; }
+.network-pair-actions:empty { display: none; }

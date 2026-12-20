@@ -27,7 +27,7 @@ for (const platform of ["macos", "windows"]) test(`${platform}: desktop setup ke
   }, platform);
   // The name is the host's own; the welcome page no longer asks for one.
   await expect(page.locator("input")).toHaveCount(0);
-  await page.getByRole("button", { name: "开始使用", exact: true }).click();
+  await page.getByRole("button", { name: "第一次使用 TaroBird", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).hostNameFixture)).toEqual({ started: { hostName: "工作电脑" }, savedName: "保留的主机名称", deviceName: "保留的主机名称", nativeKey: "device_local", connected: 1 });
 });
 
@@ -45,7 +45,7 @@ test("joining an existing network first registers the named local host without o
     });
     fixture.renderPairing({ save: async (_identity: unknown, name: string) => { result.savedName = name; }, connected: () => { result.connected++; } });
   });
-  await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
+  await page.getByRole("button", { name: "我已有一台使用 TaroBird 的电脑", exact: true }).click();
   await expect(page.getByRole("heading", { name: "连接你的 TaroBird" })).toBeVisible();
   expect(await page.evaluate(() => (window as any).hostNameFixture)).toEqual({ starts: 1, paired: 1, savedName: "我的 Windows", connected: 0 });
 });
@@ -62,10 +62,10 @@ test("a new host is named after this computer without waiting for a slow status 
     });
     fixture.renderPairing();
   });
-  await page.getByRole("button", { name: "开始使用", exact: true }).click();
+  await page.getByRole("button", { name: "第一次使用 TaroBird", exact: true }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   // A failed start can be retried and still offers the other computer.
-  await expect(page.getByRole("button", { name: "开始使用", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "第一次使用 TaroBird", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: "先连接另一台电脑", exact: true })).toBeVisible();
   const names = await page.evaluate(() => (window as any).hostNameFixture.names);
   expect(names).toHaveLength(1); expect(names[0].trim()).not.toBe("");
@@ -85,7 +85,7 @@ for (const [reason, text] of [
     });
     fixture.renderPairing();
   }, reason);
-  await page.getByRole('button', { name:'开始使用', exact:true }).click();
+  await page.getByRole('button', { name:'第一次使用 TaroBird', exact:true }).click();
   await expect(page.getByRole('alert')).toContainText(text!);
   await expect(page.getByRole('alert')).not.toContainText('desktop_host_');
 });
@@ -100,7 +100,7 @@ test("a database from a newer version says to update the App instead of retrying
     });
     fixture.renderPairing();
   });
-  await page.getByRole("button", { name: "开始使用", exact: true }).click();
+  await page.getByRole("button", { name: "第一次使用 TaroBird", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("主机数据来自更新版本的 TaroBird");
   await expect(page.getByRole("alert")).not.toContainText("请重试");
 });

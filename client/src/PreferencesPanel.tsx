@@ -122,7 +122,7 @@ function FlowDialog({ title, closeLabel, busy, back, close, returnFocus, classNa
   </dialog>;
 }
 
-export function PreferencesPanel({ connection, preferences, update, close, forget, openWorkbenchFile, onOpenPluginContribution, returnFocus, initialSection = "general", initialComputer, backLabel, initialPairingStep, initialRevoke, singleSection = false }: { /** Opens the usual confirmation to revoke this device. */ initialRevoke?: string; openWorkbenchFile?: (file: WorkbenchFileTarget) => Promise<void>; onOpenPluginContribution?: (pluginId: string, contributionId: string, kind: "workbench-item" | "side-panel", title: string) => void; initialPairingStep?: 0 | 1; singleSection?: boolean; returnFocus?: RefObject<HTMLElement | null>; initialSection?: Section; /** With the network section: this computer’s own page comes first. */ initialComputer?: string; backLabel?: string; connection: HubConnection; preferences: Preferences; update: (next: Preferences) => void; close: () => void; forget: () => Promise<void> }) {
+export function PreferencesPanel({ connection, preferences, update, close, forget, openWorkbenchFile, onOpenPluginContribution, returnFocus, initialSection = "general", initialComputer, backLabel, initialPairingStep, initialComputerInvite = false, initialRevoke, singleSection = false }: { /** Opens the usual confirmation to revoke this device. */ initialRevoke?: string; openWorkbenchFile?: (file: WorkbenchFileTarget) => Promise<void>; onOpenPluginContribution?: (pluginId: string, contributionId: string, kind: "workbench-item" | "side-panel", title: string) => void; initialPairingStep?: 0 | 1; initialComputerInvite?: boolean; singleSection?: boolean; returnFocus?: RefObject<HTMLElement | null>; initialSection?: Section; /** With the network section: this computer’s own page comes first. */ initialComputer?: string; backLabel?: string; connection: HubConnection; preferences: Preferences; update: (next: Preferences) => void; close: () => void; forget: () => Promise<void> }) {
   const activeLocale = useLocale(); const hostName = useContext(RuntimeHostContext), approved = useContext(AddDeviceContext)?.approved;
   const cloudAccount = useCloudAccountSurface();
   const state = useSyncExternalStore((notify) => connection.subscribe(notify), () => connection.state);
@@ -177,6 +177,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   // Pairing flow. `added` outlives the flow so the approved device stays marked;
   // `reveal` lands on it once, after the flow closes and the list contains it.
   const [wizard, setWizard] = useState(initialPairingStep !== undefined), [step, setStep] = useState<number>(initialPairingStep ?? 0), [added, setAdded] = useState<string>();
+  const [computerInvite, setComputerInvite] = useState(initialComputerInvite);
   const [codeShown, setCodeShown] = useState(!initialPairingStep), claimedInvite = useRef<string>(undefined);
   const camera = useRef<CameraRequest>(undefined);
   const addButton = useRef<HTMLButtonElement>(null), stepHeading = useRef<HTMLHeadingElement>(null), deviceList = useRef<HTMLDivElement>(null), reveal = useRef(false);
@@ -418,7 +419,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   }, [deviceInPage, selectedDevice]);
   const approving = pending?.operation.kind === "approve";
   const pairingSteps = [
-    { title: t("让新手机或电脑扫描二维码"), short: t("新设备扫码"), device: t("新设备") },
+    { title: computerInvite ? t("分享连接信息") : t("让新手机或电脑扫描二维码"), short: computerInvite ? t("分享连接信息") : t("新设备扫码"), device: t("新设备") },
     { title: t("输入新设备上的 8 位配对码"), short: t("核对并确认"), device: t("此设备") },
   ];
   const columns = usePairingColumns();
@@ -426,10 +427,11 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   // Names the approved device in its receipt. Only the host's answer authorizes it.
   const waitingDevices = useRef<PendingPairing[]>([]);
   const devicesSeen = useCallback((requests: PendingPairing[]) => { waitingDevices.current = requests; }, []);
-  const openWizard = (firstStep = 0) => {
+  const openWizard = (firstStep = 0, computer = false) => {
     if (busyRef.current) return;
     // A receipt belongs to the last flow; an unconfirmed result stays until acted on.
     if (feedback?.area === "pair" && !feedback.error) setFeedback(undefined);
+    setComputerInvite(computer);
     reveal.current = false; setCodeShown(firstStep === 0); setStep(firstStep); setWizard(true);
   };
   // A new device that used the code now shows its own. Each invitation moves
@@ -549,7 +551,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
         <section hidden={section !== "network"} aria-label={t("设备与网络")} className="network-settings">
           {networkSeen.current && (networkPage ? networkPage({
             hostKey: connection.identity.hubPublicKey, phone, covered: !!detailDevice, request: networkRequest, addButton,
-            addDevice: (hostKey, mode) => { if (hostKey !== connection.identity.hubPublicKey) return false; openWizard(mode === "approve" ? 1 : 0); return true; },
+            addDevice: (hostKey, mode) => { if (hostKey !== connection.identity.hubPublicKey) return false; openWizard(mode === "approve" ? 1 : 0, mode === "computer"); return true; },
             devices: devicesBlock, balancing: balancingHosts ? { on: !!preferences.loadBalancing?.enabled, content: balancing } : undefined,
             leave: guardNetworkNavigation, exit: close, refreshing: devicesLoading, refresh: () => void load(), viewChange: setNetworkView, stateChange: setNetworkState,
           }) : <><h3>{t("设备与网络")}</h3>{devicesBlock}</>)}
@@ -746,7 +748,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
           {networkFailed && <p role="alert" className="settings-warning">{t("本机已准备好，网络尚未创建。请在「设备与网络」中重试。")}</p>}
           {localRoutes && localHostIdentity.resolved && !desktopLocalHost && <p className="settings-warning">{t("已保存的线路中有本机地址（如 127.0.0.1、localhost），只有这台设备能用，新设备无法通过它连接。")}</p>}
           {connection.identity.hubPublicKey ? <div className="settings-invite">
-            {!localHostIdentity.resolved ? <p role="status">{t("正在确认本机身份，暂不修改连接线路。")}{localHostIdentity.failed && <button onClick={localHostIdentity.retry}>{t("重试")}</button>}</p> : <DeviceInviteCode connection={connection} localHost={desktopLocalHost} busyChange={setInviteBusy} claimed={inviteClaimed} waiting={setCodeWaiting} identity={identity}/> }
+            {!localHostIdentity.resolved ? <p role="status">{t("正在确认本机身份，暂不修改连接线路。")}{localHostIdentity.failed && <button onClick={localHostIdentity.retry}>{t("重试")}</button>}</p> : <DeviceInviteCode computerInvite={computerInvite} connection={connection} localHost={desktopLocalHost} busyChange={setInviteBusy} claimed={inviteClaimed} waiting={setCodeWaiting} identity={identity}/> }
           </div> : <p role="alert" className="settings-warning">{t("暂时无法显示此主机的连接信息，请稍后重试。")}</p>}
         </div>}
         {step === 1 && <>
@@ -764,7 +766,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
       <div className="pairing-actions">
         {step > 0 && <button type="button" className="secondary" disabled={busy} onClick={wizardBack}><ChevronLeft size={16}/>{t("上一步")}</button>}
         {step === 0 && columns && codeWaiting && <span className="pairing-code-waiting">{t("正在等待新设备…")}</span>}
-        {step === 0 && <button type="button" className="primary pairing-forward" disabled={busy || inviteBusy} onClick={() => setStep(1)}>{t("已扫码，输入配对码")}<ChevronRight size={16}/></button>}
+        {step === 0 && <button type="button" className="primary pairing-forward" disabled={busy || inviteBusy} onClick={() => setStep(1)}>{computerInvite ? t("输入配对码") : t("已扫码，输入配对码")}<ChevronRight size={16}/></button>}
       </div>
       {scan && <PairingScanner purpose="approve" camera={camera.current} close={() => setScan(false)} receive={(payload) => {
         if (payload.kind !== "approve") throw new Error(t("这是连接二维码。请扫描新设备上显示的配对码二维码。"));
