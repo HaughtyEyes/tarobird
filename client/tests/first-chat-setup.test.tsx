@@ -26,13 +26,17 @@ afterEach(async () => {
   setLocale("zh");
 });
 
-const actions = () => ({ openVoice: vi.fn(), askBot: vi.fn(), openMore: vi.fn(), dismiss: vi.fn() });
+const actions = () => ({ openVoice: vi.fn(), askBot: vi.fn(), openMore: vi.fn(), openLink: vi.fn(), dismiss: vi.fn() });
 const press = (label: string) => act(async () => { [...container.querySelectorAll("button")].find(button => button.textContent!.includes(label))!.click(); });
+const releases = "https://github.com/cloveric/tarovoice/releases/latest";
 
 it("sends each card to its existing setup entry", async () => {
   const run = actions();
-  await act(async () => root.render(<FirstChatSetup windows={false} {...run}/>));
+  // QingYu has no Linux build, so a Linux host keeps the earlier voice card.
+  await act(async () => root.render(<FirstChatSetup platform="linux" {...run}/>));
+  expect(container.textContent).not.toContain("清语");
   await press("前往部署"); expect(run.openVoice).toHaveBeenCalledOnce(); expect(run.askBot).not.toHaveBeenCalled();
+  expect(run.openLink).not.toHaveBeenCalled();
   await press("配置搜索"); expect(run.askBot.mock.calls).toEqual([["search"]]);
   await press("更多能力"); expect(run.openMore).toHaveBeenCalledOnce();
   await press("收起"); expect(run.dismiss).toHaveBeenCalledOnce();
@@ -43,12 +47,52 @@ it("sends each card to its existing setup entry", async () => {
   expect(container.querySelector("h3")!.children).toHaveLength(0);
 });
 
+it("recommends QingYu on a Mac host and keeps the voice settings entry beside it", async () => {
+  const run = actions();
+  await act(async () => root.render(<FirstChatSetup platform="darwin" {...run}/>));
+  const voice = container.querySelector("article")!;
+  expect(voice.textContent).toContain("推荐清语 · Apple 芯片 Mac");
+  // It promises neither a bundled model nor use from another host.
+  expect(voice.textContent).toContain("装在这台电脑并启用本机识别后");
+  expect(voice.textContent).toContain("模型需另行配置；已有本机千问可直接共用，无需重复安装。");
+  expect(voice.textContent).not.toContain("前往部署");
+  await press("下载清语"); expect(run.openLink.mock.calls).toEqual([[releases]]);
+  expect(run.openVoice).not.toHaveBeenCalled(); expect(run.askBot).not.toHaveBeenCalled();
+  await press("打开语音设置"); expect(run.openVoice).toHaveBeenCalledOnce();
+  // The search card and the two closing controls are as before.
+  await press("配置搜索"); expect(run.askBot.mock.calls).toEqual([["search"]]);
+  await press("更多能力"); expect(run.openMore).toHaveBeenCalledOnce();
+  await press("收起"); expect(run.dismiss).toHaveBeenCalledOnce();
+  expect([...container.querySelectorAll("svg")].map(icon => icon.getAttribute("class"))).toEqual([
+    expect.stringContaining("lucide-x"), expect.stringContaining("lucide-audio-lines"), expect.stringContaining("lucide-external-link"),
+    expect.stringContaining("lucide-globe"), expect.stringContaining("lucide-arrow-right")]);
+  expect([...voice.querySelectorAll("button")].map(button => button.className)).toEqual(["first-chat-alt", "primary"]);
+});
+
 it("asks the Bot for voice help on Windows instead of opening the unsupported installer", async () => {
   const run = actions();
-  await act(async () => root.render(<FirstChatSetup windows {...run}/>));
+  await act(async () => root.render(<FirstChatSetup platform="win32" {...run}/>));
   expect(container.textContent).not.toContain("前往部署");
-  expect(container.textContent).toContain("Windows 暂不支持一键安装此服务");
+  expect(container.textContent).not.toContain("打开语音设置");
+  expect(container.textContent).toContain("推荐清语 · Windows x64");
   await press("让 Bot 协助配置"); expect(run.askBot.mock.calls).toEqual([["asr"]]); expect(run.openVoice).not.toHaveBeenCalled();
+  await press("下载清语"); expect(run.openLink.mock.calls).toEqual([[releases]]);
+});
+
+it("keeps the earlier card when the host's system is unknown, and translates the new one", async () => {
+  const run = actions();
+  await act(async () => root.render(<FirstChatSetup {...run}/>));
+  expect(container.textContent).toContain("前往部署");
+  expect(container.textContent).not.toContain("清语");
+  await act(async () => root.render(<FirstChatSetup platform="darwin" {...run}/>));
+  for (const [locale, system, download, settings] of [["en", "QingYu recommended · Apple silicon Mac", "Download QingYu", "Open voice settings"], ["ja", "おすすめ：QingYu · Apple シリコン Mac", "QingYu をダウンロード", "音声設定を開く"]] as const) {
+    await act(async () => setLocale(locale));
+    const voice = container.querySelector("article")!;
+    expect(voice.querySelector("small")!.textContent).toBe(system);
+    expect([...voice.querySelectorAll("button")].map(button => button.textContent)).toEqual([settings, download]);
+    // No source-language text is left in a translated card.
+    expect(voice.textContent).not.toMatch(/清语|千问|本机/);
+  }
 });
 
 it("matches exactly one chat on one host until it is forgotten", async () => {

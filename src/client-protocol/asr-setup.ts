@@ -10,6 +10,7 @@ export const asrJobSchema = z.object({ requestId: idSchema, status: z.enum(["run
   pid: z.number().int().positive(), model: z.boolean(), service: z.boolean() });
 export type AsrJob = z.infer<typeof asrJobSchema>;
 export const asrStateSchema = z.object({ platform: z.string(), supported: z.boolean(), installed: z.boolean(), pythonPresent: z.boolean(),
+  sharedLocal: z.enum(["qingyu-qwen", "qingyu-sensevoice"]).optional(), ffmpegPresent: z.boolean().optional(),
   modelPresent: z.boolean(), running: z.boolean(), managed: z.boolean(), legacyService: z.boolean(), activeRequests: z.number().int().nonnegative().nullable(),
   watchdog: z.object({ enabled: z.boolean(), reason: z.string().max(120), available: z.boolean(), memoryBytes: z.number().nonnegative().nullable(),
     limitBytes: z.number().positive(), intervalSeconds: z.number().positive() }).nullable(), autostart: z.enum(["login", "disabled"]),

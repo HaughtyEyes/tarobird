@@ -1,0 +1,185 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import http from "node:http";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import { createDefaultTranscribeVoice, MissingSpeechConverterError } from "../src/core/voice.js";
+import { QwenAsrSetup } from "../src/runtime/qwen-asr-setup.js";
+import { NoLocalSpeechError, canShareLocalAsr, findSharedLocalAsr } from "../src/runtime/shared-local-asr.js";
+
+const qwen = { ok: true, state: "ready", model: "Qwen3-ASR-0.6B", service: "qingyu-local-v1" };
+const sense = { ok: true, model: "SenseVoiceSmall-int8" };
+const absent = () => { throw Object.assign(new Error("not listening"), { code: "ECONNREFUSED" }); };
+const roots: string[] = [];
+const servers: http.Server[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  for (const server of servers.splice(0)) { server.closeAllConnections(); server.close(); }
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+describe("local voice selection", () => {
+  it.each(["ASR_HTTP_URL", "ASR_CLI_PYTHON", "ASR_CLI_SCRIPT", "ASR_SERVICE_COMMAND", "ASR_MODEL_PATH"])("leaves %s and explicit opt-outs alone", key => {
+    for (const value of ["", "custom"]) expect(canShareLocalAsr({ [key]: value })).toBe(false);
+  });
+  it("only a connection refusal permits probing the other ports", async () => {
+    for (const response of ["ok", "bad JSON", "{}", new Error("timeout"), new Error("busy")]) {
+      const probe = vi.fn(async () => { if (response instanceof Error) throw response; return response; });
+      expect(await findSharedLocalAsr({ probe })).toBeUndefined();
+      expect(probe).toHaveBeenCalledTimes(1);
+      expect(probe.mock.calls[0]).toContain(8412);
+    }
+    expect(await findSharedLocalAsr({ probe: async () => JSON.stringify(sense) })).toEqual({ model: "qingyu-sensevoice", port: 8412 });
+  });
+  it("requires a recognized ready model on its own port and prefers resident Qwen", async () => {
+    const choose = (a: unknown, b: unknown) => findSharedLocalAsr({ probe: async port =>
+      port === 8412 ? absent() : JSON.stringify(port === 18412 ? a : b) });
+    for (const a of [sense, { ...qwen, service: "unknown" }, { ...qwen, state: "standby" }, { ...qwen, ok: false }, { ...qwen, model: "" }]) {
+      expect(await choose(a, { ok: true })).toBeUndefined();
+    }
+    expect(await choose(null, { ...sense, state: "failed" })).toBeUndefined();
+    expect(await choose(qwen, sense)).toEqual({ model: "qingyu-qwen", port: 18412 });
+    expect(await choose({ ...qwen, ok: false, state: "standby" }, sense)).toEqual({ model: "qingyu-sensevoice", port: 18413 });
+  });
+  it("waits for loading only on a recording, rechecks the primary and supports cancellation", async () => {
+    let checks = 0;
+    const probe = async (port: number) => {
+      if (port === 8412) return ++checks > 1 ? "ok" : absent();
+      return JSON.stringify(port === 18412 ? { ...qwen, state: "loading", ok: false } : {});
+    };
+    expect(await findSharedLocalAsr({ probe })).toBeUndefined();
+    expect(checks).toBe(1);
+    checks = 0;
+    expect(await findSharedLocalAsr({ probe, waitMs: 500, retryMs: 1 })).toBeUndefined();
+    expect(checks).toBe(2);
+    checks = 0;
+    const cancel = new AbortController();
+    const pending = findSharedLocalAsr({ probe, waitMs: 3000, signal: cancel.signal });
+    setTimeout(() => cancel.abort(), 5);
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
+
+// Route only the transport to ephemeral loopback listeners. Never depend on
+// an operator's real ASR service, home, recording or installed model.
+async function fixture() {
+  const home = await mkdtemp(path.join(os.tmpdir(), "asr-share-")); roots.push(home);
+  const state = { model: sense as unknown, code: 200, redirectHealth: false, probes: 0, paths: [] as string[], redirected: false };
+  const server = http.createServer(async (req, res) => {
+    if (req.url === "/other") { state.redirected = true; res.end("unexpected"); return; }
+    if (req.url === "/health") {
+      state.probes++;
+      if (state.redirectHealth) res.writeHead(307, { Location: "/other" });
+      res.end(JSON.stringify(state.model)); return;
+    }
+    let data = ""; for await (const chunk of req) data += chunk;
+    state.paths.push(JSON.parse(data).path);
+    res.writeHead(state.code, state.code === 307 ? { Location: "/other" } : {});
+    res.end("synthetic transcript");
+  });
+  servers.push(server);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("missing address");
+  const original = http.request;
+  vi.spyOn(http, "request").mockImplementation(((opts: http.RequestOptions, cb: (response: http.IncomingMessage) => void) => {
+    if (opts.host !== "127.0.0.1" || ![8412, 18412, 18413].includes(Number(opts.port))) throw new Error("unexpected destination");
+    if (opts.port !== 18413) return absent();
+    return original({ ...opts, port: address.port }, cb);
+  }) as typeof http.request);
+  const watchdog = { recordSuccess: vi.fn(), recordFailure: vi.fn(async () => {}) };
+  const oldHttp = vi.fn(async () => new Response("old service"));
+  const commands: string[] = [];
+  const transcribe = createDefaultTranscribeVoice({ env: { HOME: home, TAROBOT_HOST_DIR: home }, watchdog, fetchImpl: oldHttp,
+    execFileImpl: (file, args, _opts, done) => {
+      commands.push(file);
+      if (file === "ffprobe") { done(null, "3.5", ""); return; }
+      expect(file).toBe("ffmpeg");
+      expect(args).toEqual(expect.arrayContaining(["-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]));
+      const output = args.at(-1)!;
+      Promise.all(["000", "001"].map(n => writeFile(output.replace("%03d", n), "synthetic"))).then(() => done(null, "", ""), err => done(err, "", ""));
+    } });
+  return { state, transcribe, watchdog, oldHttp, home, commands };
+}
+
+it("pins a route for all chunks, cleans WAVs, and separates cached transcripts by route", async () => {
+  const { state, transcribe, oldHttp, home, commands } = await fixture();
+  const file = path.join(home, "phone.m4a");
+  const options = { reuse: { conversationId: "chat", attachmentId: "id" } };
+  await writeFile(file, "recording");
+  expect(await transcribe(file, options)).toContain("synthetic transcript");
+  expect(state.probes).toBe(1);
+  expect(state.paths).toHaveLength(2);
+  for (const wav of state.paths) { expect(wav).toMatch(/\.wav$/); expect(existsSync(wav)).toBe(false); }
+  await transcribe(file, options);
+  expect(state.paths).toHaveLength(2);
+  state.model = null;
+  expect(await transcribe(file, options)).toBe("old service");
+  expect(oldHttp).toHaveBeenCalledTimes(1);
+  expect(commands.filter(x => x === "ffmpeg")).toHaveLength(1);
+});
+
+it("reports a missing converter without forwarding the original recording or starting another provider", async () => {
+  const { state, home } = await fixture();
+  const transcribe = createDefaultTranscribeVoice({ env: { HOME: home }, execFileImpl: (file, _args, _opts, done) => {
+    if (file === "ffprobe") return done(null, "2", "");
+    expect(file).toBe("ffmpeg");
+    done(Object.assign(new Error("missing"), { code: "ENOENT" }), "", "");
+  } });
+  await expect(transcribe("phone.m4a")).rejects.toBeInstanceOf(MissingSpeechConverterError);
+  expect(state.paths).toHaveLength(0);
+});
+
+it("does not start a missing CLI or wait again after discovery on a new home", async () => {
+  const { state, home } = await fixture();
+  state.model = null;
+  const request = vi.fn(async () => { throw new Error("unavailable"); });
+  const transcribe = createDefaultTranscribeVoice({ env: { HOME: home }, fetchImpl: request,
+    execFileImpl: (file, _args, _opts, done) => { expect(file).toBe("ffprobe"); done(null, "2", ""); } });
+  await expect(transcribe("note.ogg")).rejects.toThrow("unavailable");
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("recognizes silence without failing over or logging it as a service failure", async () => {
+  const { state, transcribe, oldHttp, watchdog } = await fixture();
+  state.code = 422;
+  await expect(transcribe("silent.webm")).rejects.toBeInstanceOf(NoLocalSpeechError);
+  expect(oldHttp).not.toHaveBeenCalled();
+  expect(watchdog.recordFailure).not.toHaveBeenCalled();
+  expect(state.paths.every(wav => !existsSync(wav))).toBe(true);
+});
+
+it.each([307, 500, 503])("does not redirect, switch providers or repair on HTTP %i from a shared worker", async code => {
+  const { state, transcribe, oldHttp, watchdog, commands } = await fixture();
+  state.code = code;
+  await expect(transcribe("note.webm")).rejects.toThrow();
+  expect(state.redirected).toBe(false);
+  expect(state.paths).toHaveLength(2);
+  expect(state.paths.every(wav => !existsSync(wav))).toBe(true);
+  expect(oldHttp).not.toHaveBeenCalled();
+  expect(watchdog.recordFailure).not.toHaveBeenCalled();
+  expect(commands).toEqual(["ffprobe", "ffmpeg"]);
+});
+
+it("reports a shared service without claiming ownership, and respects on-disk disablement and redirects", async () => {
+  const { state, home } = await fixture();
+  for (const key of ["ASR_HTTP_URL", "ASR_CLI_PYTHON", "ASR_CLI_SCRIPT", "ASR_SERVICE_COMMAND", "ASR_MODEL_PATH"]) vi.stubEnv(key, undefined);
+  vi.stubEnv("PATH", "");
+  const setup = new QwenAsrSetup(home, async () => JSON.stringify({ platform: "darwin", supported: true, installed: false,
+    pythonPresent: false, modelPresent: false, running: false, managed: false, legacyService: false, activeRequests: null, watchdog: null, autostart: "disabled" }));
+  expect(await setup.status()).toMatchObject({ sharedLocal: "qingyu-sensevoice", ffmpegPresent: false, managed: false, installed: false });
+  const withoutInstaller = new QwenAsrSetup(home, async () => { throw new Error("no python"); });
+  expect(await withoutInstaller.status()).toMatchObject({ sharedLocal: "qingyu-sensevoice", error: "status_unavailable" });
+  state.redirectHealth = true;
+  expect((await setup.status(undefined, { force: true })).sharedLocal).toBeUndefined();
+  expect(state.redirected).toBe(false);
+  await mkdir(path.join(home, ".tarobot"));
+  await writeFile(path.join(home, ".tarobot", "integrations.env"), "ASR_HTTP_URL=\n");
+  state.redirectHealth = false;
+  expect((await setup.status(undefined, { force: true })).sharedLocal).toBeUndefined();
+  expect(state.probes).toBe(3);
+  expect(state.paths).toHaveLength(0);
+});

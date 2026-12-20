@@ -5,7 +5,12 @@
 .local-asr-setup dl { display:flex; flex-wrap:wrap; gap:12px 24px; margin:12px 0; font-size:12px; }
 .local-asr-setup dl>div { display:flex; gap:8px; }
 .local-asr-setup dt { color:var(--grey); }
-.local-asr-setup dd { margin:0; }
+.local-asr-setup dl>div { min-width:0; }
+.local-asr-setup dd { margin:0; min-width:0; overflow-wrap:anywhere; }
+.asr-status-line>svg { flex:none; }
+.asr-status-line>span { min-width:0; overflow-wrap:anywhere; }
+/* Installing TaroBird's own service beside a shared one is a secondary choice. */
+.local-asr-setup .asr-own-install { max-width:100%; white-space:normal; text-align:left; }
 .asr-status-line { display:flex; align-items:center; gap:6px; margin-top:12px; font-size:13px; }
 .asr-confirm { border-top:1px solid var(--border); margin-top:10px; padding-top:4px; }
 .asr-confirm>div { display:flex; flex-wrap:wrap; gap:8px; }

@@ -1,6 +1,8 @@
+import { canShareLocalAsr, findSharedLocalAsr } from "./shared-local-asr.js";
+import { readIntegrationEnvironment } from "./integration-environment.js";
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile } from "node:fs/promises";
+import { access, lstat, mkdir, open, readFile, stat } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import os from "node:os";
@@ -312,6 +314,25 @@ export class QwenAsrSetup {
       });
     } finally { await logWrites; await log?.close(); }
   }
+  private async withSharedLocal(state: AsrState): Promise<AsrState> {
+    if (state.running || state.legacyService) return state;
+    const env = await readIntegrationEnvironment(this.home, process.env).catch(() => undefined);
+    if (!env || !canShareLocalAsr(env)) return state;
+    const route = await findSharedLocalAsr();
+    if (!route) return state;
+    // Check executability without running anything from the search path.
+    const executable = this.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
+    let ffmpegPresent = false;
+    for (const entry of (env.PATH ?? env.Path ?? "").split(path.delimiter)) {
+      if (!path.isAbsolute(entry)) continue;
+      const candidate = path.join(entry, executable);
+      try {
+        await access(candidate, constants.X_OK);
+        if ((await stat(candidate)).isFile()) { ffmpegPresent = true; break; }
+      } catch { /* Continue through PATH. */ }
+    }
+    return { ...state, sharedLocal: route.model, ffmpegPresent };
+  }
   async status(requestId?: string, options?: { force?: boolean }): Promise<AsrState> {
     let state: AsrState;
     try {
@@ -324,7 +345,7 @@ export class QwenAsrSetup {
         const load = !this.customExecute && !['darwin', 'linux'].includes(this.platform)
           ? () => this.readUnsupportedPlatformStatus()
           : () => this.execute(['--status'], AbortSignal.timeout(10_000)).then(value => asrStateSchema.parse(JSON.parse(value)));
-        this.reading ??= load().finally(() => { this.reading = undefined; });
+        this.reading ??= load().then(value => this.withSharedLocal(value)).finally(() => { this.reading = undefined; });
         state = await this.reading; this.cached = { at: Date.now(), value: state };
       }
     }
@@ -337,6 +358,9 @@ export class QwenAsrSetup {
       state = { platform: this.platform, supported: this.platform === 'darwin' || this.platform === 'linux', installed: false,
         pythonPresent: false, modelPresent: false, running: false, managed: false, legacyService: false, activeRequests: null, watchdog: null,
         autostart: 'disabled', error: code };
+      // The bundled Python installer can be unavailable even when a
+      // standalone speech worker is ready. Preserve the installer error.
+      if (code === 'status_unavailable') state = await this.withSharedLocal(state);
     }
     const jobs = (await this.records.read({ jobs: [] })).jobs; let job = requestId ? jobs.find(value => value.requestId === requestId) : jobs.at(-1);
     if (job?.status === 'running' && !active.has(this.file)) {

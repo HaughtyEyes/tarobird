@@ -1,7 +1,8 @@
 import path from "node:path";
 import type { CoreServiceRuntime } from "../core/runtime.js";
 import { loadInstanceConfig } from "../state/instance-config.js";
-import { createDefaultTranscribeVoice } from "../core/voice.js";
+import { NoLocalSpeechError } from "../runtime/shared-local-asr.js";
+import { createDefaultTranscribeVoice, MissingSpeechConverterError } from "../core/voice.js";
 import { isPartialMediaTranscriptionError } from "../runtime/media-transcript.js";
 import type { GatewayChannel } from "./channel.js";
 import { isGeneratedVoiceFilename } from "../client-protocol/voice-presentation.js";
@@ -57,13 +58,16 @@ export function gatewayMediaRuntime(runtime: CoreServiceRuntime, channel: Gatewa
         if (error instanceof Error && error.message === "gateway_stopped") throw error;
         const partial = isPartialMediaTranscriptionError(error);
         const aborted = Boolean(options?.abortSignal?.aborted);
-        const updated = await update(
+        const silent = !aborted && error instanceof NoLocalSpeechError;
+        const updated = silent ? await update(hostT(locale, "未识别到语音"), hostT(locale, "请检查录音内容后重试。")) : await update(
           hostT(locale, aborted ? "已停止转写" : partial ? "部分转写完成" : "转写未完成"),
           partial
             ? `${hostT(locale, "缺失片段")}: ${error.failedChunkNumbers.join(", ")} / ${error.totalChunks}\n\n${excerpt(error.transcript)}`
             : isCloudAsrRequiredError(error) && !aborted
               ? renderCoreAudioTranscriptionFailure(locale, error.reason)
-              : hostT(locale, "原录音仍保留在对话中。"),
+              : error instanceof MissingSpeechConverterError && !aborted
+                ? renderCoreAudioTranscriptionFailure(locale, "converter")
+                : hostT(locale, "原录音仍保留在对话中。"),
         );
         if (aborted && updated) stoppedCardRendered = true;
         throw error;

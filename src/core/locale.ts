@@ -40,10 +40,11 @@ export function renderCoreTurnPoolWait(locale: Locale): string {
   return hostT(locale, "当前 AI worker 名额已满，这条消息已排队；有空位后会继续处理。");
 }
 
-export function renderCoreAudioTranscriptionFailure(locale: Locale, cloudOnly: false | "failed" | "empty" | "audio" = false): string {
-  if (cloudOnly === "empty") return hostT(locale, "云端未返回转写文字，可能是静音录音或结果格式变化，原录音仍保留。");
-  if (cloudOnly === "audio") return hostT(locale, "未能确认或提取可用音频，原文件未上传云端。请检查主机的音频处理组件（ffprobe / ffmpeg）后重试。");
-  if (cloudOnly) return hostT(locale, "云端语音转写失败。当前主机选择了全部云端，因此未切换到本地。请检查通义配置或稍后重试，原录音仍保留。");
+export function renderCoreAudioTranscriptionFailure(locale: Locale, reason: false | "converter" | "failed" | "empty" | "audio" = false): string {
+  if (reason === "converter") return hostT(locale, "Bot 所在主机缺少 ffmpeg，无法转换录音格式。请在那台电脑上安装 ffmpeg 后重试，原录音仍保留。");
+  if (reason === "empty") return hostT(locale, "云端未返回转写文字，可能是静音录音或结果格式变化，原录音仍保留。");
+  if (reason === "audio") return hostT(locale, "未能确认或提取可用音频，原文件未上传云端。请检查主机的音频处理组件（ffprobe / ffmpeg）后重试。");
+  if (reason) return hostT(locale, "云端语音转写失败。当前主机选择了全部云端，因此未切换到本地。请检查通义配置或稍后重试，原录音仍保留。");
   return hostT(locale, "音频转写失败，请发送文字消息或较短的音频文件。");
 }
 

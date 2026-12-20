@@ -1,5 +1,6 @@
 // Read-only prerequisite check. Never sends search queries / cloud ASR jobs,
 // never reads credential-file contents, and never emits config values.
+import { canShareLocalAsr, defaultAsrUrl, findSharedLocalAsr } from '../dist/src/runtime/shared-local-asr.js';
 import { standardAsrReady } from '../dist/src/runtime/qwen-asr-paths.js';
 import { access } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -23,9 +24,11 @@ const script = env.ASR_CLI_SCRIPT ?? path.join(local, 'transcribe.py');
 const commandAvailable = async command => {
   try { await promisify(execFile)(command, ['-version'], { env, timeout: 5000, maxBuffer: 65536 }); return true; } catch { return false; }
 };
-const url = env.ASR_HTTP_URL ?? 'http://127.0.0.1:8412/transcribe';
+const url = env.ASR_HTTP_URL ?? defaultAsrUrl;
+const shared = values.probe && canShareLocalAsr(env) ? await findSharedLocalAsr() : undefined;
 let http = url ? 'not_probed' : 'disabled';
-if (values.probe && url) {
+if (shared) http = 'ready';
+else if (values.probe && url) {
   try {
     const health = new URL(url); health.pathname = '/health'; health.search = ''; health.hash = '';
     const response = await fetch(health, { signal: AbortSignal.timeout(3000), redirect: 'error' });
@@ -36,6 +39,6 @@ const tingwu = env.TINGWU_ASR_DIR?.trim();
 console.log(JSON.stringify({
   search: { braveConfigured: searchRouting.providers.brave, tavilyConfigured: searchRouting.providers.tavily, usesNativeCodexFallback: searchRouting.source === "codex-fallback", providerCalls: 'not_run' },
   media: { ffmpeg: await commandAvailable('ffmpeg'), ffprobe: await commandAvailable('ffprobe') },
-  localAsr: { http, pythonPresent: await exists(python), scriptPresent: await exists(script), legacyFallback, modelPresent: await exists(env.ASR_MODEL_PATH ?? path.join(local, 'models/Qwen3-ASR-0.6B')) },
+  localAsr: { http, ...(shared ? { sharedLocal: shared.model } : {}), pythonPresent: await exists(python), scriptPresent: await exists(script), legacyFallback, modelPresent: await exists(env.ASR_MODEL_PATH ?? path.join(local, 'models/Qwen3-ASR-0.6B')) },
   longAsr: { configured: !!tingwu, adapterPresent: await exists(tingwu && path.join(tingwu, 'tingwu_transcribe.py')), pythonPresent: await exists(tingwu && path.join(tingwu, '.venv/bin/python')), credentialFilePresent: await exists(tingwu && path.join(tingwu, '.env.local')), providerCalls: 'not_run' },
 }, null, 2));

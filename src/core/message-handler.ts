@@ -42,7 +42,8 @@ import {
   updateInstanceConfig,
   type ResumeState,
 } from "../state/instance-config.js";
-import { createDefaultTranscribeVoice } from "../core/voice.js";
+import { NoLocalSpeechError } from "../runtime/shared-local-asr.js";
+import { createDefaultTranscribeVoice, MissingSpeechConverterError } from "../core/voice.js";
 import { CoreGoalRunController, claimCoreRunSlot, handleCoreAgentBusRun, handleCoreCrewWorkflow, isCoreRunActive } from "./bus.js";
 import {
   larkAgentInstructions,
@@ -2039,7 +2040,9 @@ async function runNormalizedCoreMessage(
                 continue;
               }
               await input.channel.send(normalized.chatId, {
-                text: renderCoreAudioTranscriptionFailure(locale, isCloudAsrRequiredError(error) ? error.reason : false),
+                text: error instanceof NoLocalSpeechError
+                  ? hostT(locale, "请检查录音内容后重试。")
+                  : renderCoreAudioTranscriptionFailure(locale, isCloudAsrRequiredError(error) ? error.reason : error instanceof MissingSpeechConverterError ? "converter" : false),
               }, {
                 replyTo: normalized.messageId,
                 replyInThread: Boolean(normalized.threadId),
