@@ -36,8 +36,16 @@ test("desktop plugin tabs keep separate guest sessions when switching conversati
     await modal.getByRole("button", { name: "确认并安装" }).click();
     await expect(card.getByRole("button", { name: "打开", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
-    await open();
     const shown = page.locator("aside.plugin-side-panel").filter({ visible: true });
+    const start = await openStartPage(page);
+    const installed = start.getByRole("button", { name: "速记面板", exact: true });
+    const pinned = page.locator(".host-workspace:not([hidden]) .desktop-nav-rail").getByRole("button", { name: "速记面板", exact: true });
+    const shortcutMenu = page.getByRole("menu", { name: "快捷方式操作", exact: true });
+    await installed.click({ button: "right" });
+    await shortcutMenu.getByRole("menuitem", { name: "固定到左侧栏", exact: true }).click();
+    await expect(pinned.locator("svg")).toHaveCSS("width", "18px");
+    await expect(shown).toHaveCount(0);
+    await pinned.click();
     const pad = shown.frameLocator(".plugin-sandbox-frame").frameLocator("iframe").locator("#pad");
     await pad.fill("alpha draft");
     // Only the live guest can retain this marker. A restored storage value
@@ -103,7 +111,7 @@ test("desktop plugin tabs keep separate guest sessions when switching conversati
     await select("alpha");
     await expect(pad).toHaveAttribute("data-session", "first");
     await select("beta");
-    await open();
+    await pinned.click();
     await expect(pad).toBeVisible();
     await expect(pad).not.toHaveAttribute("data-session", "first");
     await pad.evaluate(el => { el.dataset.session = "second"; });
@@ -134,6 +142,17 @@ test("desktop plugin tabs keep separate guest sessions when switching conversati
     await expect(pad).toHaveValue("beta draft");
     await select("zeta");
     await expect(pad).toHaveValue("zeta draft");
+    await openWorkspacePage(page, "插件市场");
+    await card.locator(".plugin-card-open-link").click();
+    await modal.locator(".plugin-detail-actions").getByRole("button", { name: "停用", exact: true }).click();
+    await page.getByRole("button", { name: "关闭设置", exact: true }).click();
+    await expect(pinned).toBeDisabled();
+    await expect(shown).toHaveCount(0);
+    await pinned.press("Enter");
+    await expect(shown).toHaveCount(0);
+    await pinned.press("Shift+F10");
+    await shortcutMenu.getByRole("menuitem", { name: "取消固定", exact: true }).click();
+    await expect(pinned).toHaveCount(0);
   } finally {
     await page.close();
     await hub.close();

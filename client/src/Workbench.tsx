@@ -21,6 +21,7 @@ import { Report } from "./Report.js";
 import { RuntimeHostActiveContext } from "./RuntimeHost.js";
 import { SidePanelResize } from "./SidePanelResize.js";
 import { DesktopMenu } from "./DesktopMenu.js";
+import { createWorkbenchShortcut, toolPluginKey } from "./DesktopToolShortcuts.js";
 import { useBackAction } from "./back-navigation.js";
 import { WidgetComposeProvider } from "./widget-compose.js";
 import { BrowserPage } from "./BrowserPage.js";
@@ -299,11 +300,11 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
     action(() => controller.openBrowser(url));
   };
   const createTile = (kind: "side" | "slides" | "board" | "note", icon: ReactNode, name: string, run: () => void, disabled = false) =>
-    <button type="button" className="side-panel-create-tile" data-kind={kind} aria-label={name} disabled={disabled} onClick={run}>
+    <button type="button" className="side-panel-create-tile" data-kind={kind} aria-label={name} disabled={disabled && !sidePanel?.pinTools} aria-disabled={disabled || undefined} onClick={disabled ? undefined : run} {...sidePanel?.pinTools?.(kind)}>
       <span className="side-panel-create-art"><SidePanelStartArt kind={kind}/></span><span className="side-panel-create-name">{icon}{name}</span>
     </button>;
   const appTile = (key: string, icon: string | undefined, fallbackIcon: string | undefined, label: string, run: () => void, attributes: Record<string, string> = {}) =>
-    <button type="button" key={key} className="side-panel-app" disabled={!pluginRuntimeAvailable} title={pluginUnavailableMessage ?? label} onClick={run} {...attributes}>
+    <button type="button" key={key} className="side-panel-app" disabled={!pluginRuntimeAvailable} title={pluginUnavailableMessage ?? label} onClick={run} {...attributes} {...sidePanel?.pinTools?.(toolPluginKey(key))}>
       <span className="plugin-art-badge is-sm" data-icon-tone={displayPluginIcon(icon, fallbackIcon)}><PluginGlyph icon={icon} fallbackIcon={fallbackIcon} size={19}/></span><small>{label}</small>
     </button>;
   const sidePlugins = sidePanel?.sidePlugins ?? [];
@@ -333,9 +334,9 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
       </h3>
       <div className="side-panel-create">
         {sidePanel.openSide && createTile("side", <PanelRight size={12}/>, t("侧边对话"), sidePanel.openSide.open, sidePanel.openSide.disabled)}
-        {createTile("slides", <Presentation size={12}/>, t("演示文稿"), () => action(() => controller.createDesign(t("演示文稿"), undefined, undefined, undefined, "slides")))}
-        {createTile("board", <SquarePen size={12}/>, t("白板"), () => action(() => controller.createBoard(t("白板"))))}
-        {createTile("note", <FileText size={12}/>, t("笔记"), () => action(() => controller.createMarkdown(t("笔记.md"))))}
+        {createTile("slides", <Presentation size={12}/>, t("演示文稿"), () => action(() => createWorkbenchShortcut(controller, "slides")))}
+        {createTile("board", <SquarePen size={12}/>, t("白板"), () => action(() => createWorkbenchShortcut(controller, "board")))}
+        {createTile("note", <FileText size={12}/>, t("笔记"), () => action(() => createWorkbenchShortcut(controller, "note")))}
       </div>
     </section>
     {(workbenchPlugins.length > 0 || sidePlugins.length > 0 || marketEntry) && <section aria-label={t("插件")}>
@@ -353,7 +354,7 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
     <div className="workbench-tabrow">
       <div className="workbench-tab-strip">
       <div className="workbench-tabs" role="tablist" aria-label={t("工作台标签")} ref={tabbar} onKeyDown={sidePanel ? navigatePanelTabs : undefined}>
-        {sidePanel?.files && <SidePanelFilesTab selected={false} select={sidePanel.files.select}/>}
+        {sidePanel?.files && <SidePanelFilesTab {...sidePanel.files} selected={false}/>}
         {layout.tabs.map(tab => <button key={tab.id} role="tab" data-kind={tabKind(tab)} data-tab-id={tab.id} aria-selected={layout.active === tab.id && !startShowing} aria-controls={`${id}-pane-${tab.id}`} tabIndex={layout.active === tab.id && !startShowing ? 0 : -1}
           onClick={() => { setStartOpen(false); action(() => controller.change({ type: "select", id: tab.id })); }}
           onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openTabMenu(tab, event.currentTarget, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined); }}

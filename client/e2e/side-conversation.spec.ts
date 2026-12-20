@@ -10,7 +10,7 @@ import { hashSecret } from "../../src/hub/auth.js";
 import { attachGateway } from "../../src/gateway/service.js";
 import { createCoreServiceRuntime } from "../../src/core/runtime.js";
 import { selectConversation, enterMobileChat } from "./fixtures/mobile.js";
-import { openSideConversation, openStartPage, sidePanelToggle } from "./fixtures/side-panel.js";
+import { openSideConversation, openSidePanel, openStartPage, sidePanelToggle } from "./fixtures/side-panel.js";
 
 /** 搜索当前对话 is the first item of the desktop ⋯ menu. */
 const openConversationSearch = async (page: Page) => { await page.getByRole("button", { name: "更多聊天操作", exact: true }).click(); await page.locator(".chat-menu").getByRole("button", { name: /^搜索当前对话/ }).click(); };
@@ -80,6 +80,31 @@ async function pair(page: Page, hub: HubServer) {
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
 }
+test("desktop rail pins Side chat before opening its current conversation session", async ({ page }) => {
+  const f = await setup();
+  try {
+    await pair(page, f.hub);
+    await selectConversation(page, f.chat.title);
+    await openSidePanel(page);
+    const tile = page.locator(".side-panel-start").getByRole("button", { name: "侧边对话", exact: true });
+    const pinned = page.locator(".host-workspace:not([hidden]) .desktop-nav-rail").getByRole("button", { name: "侧边对话", exact: true });
+    const side = page.getByRole("complementary", { name: "侧边对话", exact: true });
+    await expect(tile).toBeEnabled();
+    await tile.click({ button: "right" });
+    await page.getByRole("menu", { name: "快捷方式操作", exact: true }).getByRole("menuitem", { name: "固定到左侧栏", exact: true }).click();
+    expect(f.openedCount()).toBe(0);
+    await expect(side).toHaveCount(0);
+    await expect(pinned.locator("svg")).toHaveCSS("width", "18px");
+    await pinned.click();
+    await expect(side).toBeVisible();
+    const question = side.getByRole("textbox", { name: "侧边问题", exact: true });
+    await question.fill("测试侧边入口");
+    await side.getByRole("button", { name: "发送侧边问题", exact: true }).click();
+    await expect.poll(() => f.sideCalls).toEqual(["测试侧边入口"]);
+    await expect(page.getByRole("heading", { name: f.chat.title, exact: true, level: 1 })).toBeVisible();
+  } finally { await page.close(); await f.close(); }
+});
+
 test("the last character of a side panel tab selects the tab without hitting its close button", async ({ page }) => {
   const f = await setup();
   try {

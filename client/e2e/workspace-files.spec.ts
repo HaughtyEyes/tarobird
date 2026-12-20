@@ -11,7 +11,7 @@ import { hashSecret } from "../../src/hub/auth.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { enterMobileChat, mobileHome, openWorkspacePage, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
-import { openFilesTab } from "./fixtures/side-panel.js";
+import { closeSidePanel, openFilesTab, openSidePanel } from "./fixtures/side-panel.js";
 
 const execFile = promisify(execFileCallback);
 
@@ -147,6 +147,64 @@ test("narrow desktop header keeps its tools reachable with Files open", async ({
     await page.context().setOffline(false);
     await f.close();
   }
+});
+
+test("desktop rail pins Files and individual New tiles without running them", async ({ page }) => {
+  const f = await createFixture(page);
+  try {
+    await selectConversation(page, f.convA.title);
+    const rail = page.locator(".host-workspace:not([hidden]) .desktop-nav-rail");
+    await rail.getByRole("button", { name: "按对话", exact: true }).click();
+    const row = page.locator(`.host-workspace:not([hidden]) .conversation-row[data-conversation-id="${f.convA.id}"]`);
+    await row.press("Shift+F10");
+    await page.getByRole("menuitem", { name: "固定到侧边栏", exact: true }).click();
+    const tool = (id: string) => rail.locator(`[data-tool-shortcut="${id}"]`);
+    const menu = page.getByRole("menu", { name: "快捷方式操作", exact: true });
+    await openSidePanel(page);
+    const start = page.locator(".side-panel-start").filter({ visible: true });
+    const pin = async (id: string, label: string) => {
+      await start.getByRole("button", { name: label, exact: true }).click({ button: "right" });
+      await menu.getByRole("menuitem", { name: "固定到左侧栏", exact: true }).click();
+      await expect(tool(id).locator("svg")).toHaveCSS("width", "18px");
+      await expect(page.locator(`[role="tab"][data-kind="${id}"]`)).toHaveCount(0);
+    };
+    await pin("note", "笔记");
+    await pin("board", "白板");
+    await pin("slides", "演示文稿");
+    await page.getByRole("tab", { name: "文件", exact: true }).filter({ visible: true }).click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "固定到左侧栏", exact: true }).click();
+    await expect(page.locator("aside.workspace-files-panel")).toBeHidden();
+    await expect(tool("files").locator("svg")).toHaveCSS("width", "18px");
+    const order = () => rail.locator("[data-tool-shortcut]").evaluateAll(items => items.map(item => item.getAttribute("data-tool-shortcut")));
+    await expect.poll(order).toEqual(["note", "board", "slides", "files"]);
+    const railOrder = rail.locator(".desktop-rail-teamwork, [data-tool-shortcut], [data-shortcut-conversation-id]");
+    await expect(railOrder).toHaveText(["TeamWork", "笔记", "白板", "演示文稿", "文件", f.convA.title]);
+    const existingPin = page.locator(".side-panel-start").getByRole("button", { name: "笔记", exact: true });
+    await existingPin.press("Shift+F10");
+    await expect(menu.getByRole("menuitem", { name: "取消固定", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect.poll(order).toEqual(["note", "board", "slides", "files"]);
+
+    await closeSidePanel(page);
+    await selectConversation(page, f.convB.title);
+    await tool("files").click();
+    await expect(page.locator("aside.workspace-files-panel").getByText("only-in-b.txt", { exact: true }).first()).toBeVisible();
+    for (const id of ["note", "board", "slides"]) {
+      await tool(id).click();
+      await expect(page.locator(`[role="tab"][data-kind="${id}"][aria-selected=true]`)).toBeVisible();
+      await expect(page.getByRole("heading", { name: f.convB.title, level: 1, exact: true })).toBeVisible();
+    }
+    await page.reload();
+    await expect.poll(order).toEqual(["note", "board", "slides", "files"]);
+    await selectConversation(page, f.convA.title);
+    await openSidePanel(page);
+    await expect(start).toBeVisible();
+    await expect(page.locator('[role="tab"][data-kind="note"]')).toHaveCount(0);
+    await tool("note").click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "取消固定", exact: true }).click();
+    await expect(tool("note")).toHaveCount(0);
+    await expect(page.locator(".side-panel-start").getByRole("button", { name: "笔记", exact: true })).toBeVisible();
+  } finally { await page.close(); await f.close(); }
 });
 
 test.describe("wide touch displays", () => {
