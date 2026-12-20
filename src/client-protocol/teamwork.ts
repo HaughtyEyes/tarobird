@@ -4,6 +4,7 @@ import { z } from "zod";
 import { idSchema } from "./index.js";
 
 export const TEAMWORK_CAPABILITY = "teamwork.workflows.v1";
+export const TEAMWORK_COMMAND_DRAFT_CAPABILITY = "teamwork.command_draft.v1";
 /** The Hub stores text-question pauses (`pendingApproval.kind`) and accepts owner replies to them. */
 export const TEAMWORK_TEXT_REPLY_CAPABILITY = "teamwork.text_reply.v1";
 export const TEAMWORK_STOPPED = "teamwork_stopped";
@@ -333,6 +334,13 @@ export const teamworkUpdateSchema = z.object({
   revision: idSchema,
   config: teamworkDraftConfigSchema,
 }).strict();
+
+export const teamworkCommandDraftSchema = z.object({
+  revision: idSchema,
+  draftGoal: z.string().max(TEAMWORK_GOAL_MAX).nullable().optional(),
+  questionPolicy: teamworkQuestionPolicySchema.optional(),
+}).strict().refine(input => input.draftGoal !== undefined || input.questionPolicy !== undefined);
+export type TeamworkCommandDraft = z.infer<typeof teamworkCommandDraftSchema>;
 
 export const teamworkDeleteSchema = z.object({
   revision: idSchema,

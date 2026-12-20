@@ -1,3 +1,5 @@
+import { installAppViewport } from "../../src/viewport.js";
+import { TEAMWORK_COMMAND_DRAFT_CAPABILITY, teamworkCommandDraftSchema } from "../../../src/client-protocol/teamwork.js";
 import { TEAMWORK_CONTINUE_CAPABILITY } from "../../../src/client-protocol/teamwork-participant.js";
 import { teamworkContinuation } from "../../../src/client-protocol/teamwork.js";
 import { TEAMWORK_STOP_CAPABILITY } from "../../../src/client-protocol/teamwork-stop.js";
@@ -25,6 +27,21 @@ import "../../src/motion.css";
 import "../../src/porcelain-details.css";
 
 const query = new URLSearchParams(location.search);
+if (query.has("phoneView")) {
+  installAppViewport(window, document, query.has("keyboardOverlay"));
+  // Phone browsers may reach this synthetic fixture over a private LAN HTTP URL.
+  if (!crypto.randomUUID) {
+    const fixtureId = () => {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = (bytes[6]! & 15) | 64;
+      bytes[8] = (bytes[8]! & 63) | 128;
+      const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    };
+    Object.defineProperty(crypto, "randomUUID", { value: fixtureId });
+  }
+}
+const phoneDraftHost = query.has("phoneView") && !query.has("oldDraftHost");
 const boundTitles = query.get("boundTitles") === "1";
 const draftFixture = query.get("draftFixture") === "1";
 const crowdedPicker = query.has("crowdedPicker");
@@ -1256,8 +1273,11 @@ function makeConnection(kind: "mac" | "win" | "srv", online: boolean): HubConnec
     isClosed: false,
     outboxRevision: 0,
     state: {
-      ...(stopReceipt ? { hostCapabilities: [TEAMWORK_STOP_CAPABILITY] } : {}),
-      ...(disconnect && disconnect !== "old-host" ? { hostCapabilities: [TEAMWORK_CONTINUE_CAPABILITY] } : {}),
+      hostCapabilities: [
+        ...(stopReceipt ? [TEAMWORK_STOP_CAPABILITY] : []),
+        ...(disconnect && disconnect !== "old-host" ? [TEAMWORK_CONTINUE_CAPABILITY] : []),
+        ...(phoneDraftHost ? [TEAMWORK_COMMAND_DRAFT_CAPABILITY] : []),
+      ],
       status: online ? "online" : "offline",
       user: { id: query.get("fixtureOwner") ?? "owner", name: "Owner", role: "owner" },
       bots,
@@ -1610,7 +1630,31 @@ function makeConnection(kind: "mac" | "win" | "srv", online: boolean): HubConnec
         if (route.endsWith("/runs")) {
           const body = JSON.parse(init?.body ?? "{}");
           workflowStore = workflowStore.map(w => w.id === id ? { ...w, latestRun: body.run } : w);
+          window.dispatchEvent(new CustomEvent("teamwork-fixture-run", { detail: body.run }));
           return body.run;
+        }
+        if (init?.method === "PATCH") {
+          if (!phoneDraftHost) throw new HubHttpError(404, "fixture_draft_route_unavailable");
+          const patch = teamworkCommandDraftSchema.parse(JSON.parse(init.body ?? "{}"));
+          window.dispatchEvent(new CustomEvent("teamwork-fixture-patch", { detail: patch }));
+          const existing = workflowStore.find(w => w.id === id);
+          if (!existing) throw new HubHttpError(404, "teamwork_not_found");
+          if (query.has("draftConflict") || existing.revision !== patch.revision) {
+            throw new HubHttpError(409, "teamwork_conflict");
+          }
+          if (query.has("draftActive") || existing.latestRun?.status === "running" || existing.latestRun?.status === "watching") {
+            throw new HubHttpError(409, "teamwork_active_run");
+          }
+          const updated: TeamworkWorkflow = {
+            ...existing,
+            ...(patch.draftGoal === undefined ? {} : { draftGoal: patch.draftGoal ?? undefined }),
+            ...(patch.questionPolicy === undefined ? {} : { questionPolicy: patch.questionPolicy }),
+            revision: `rev_${Date.now().toString(36)}_${++fixtureRevSeq}`,
+            updatedAt: Date.now(),
+          };
+          workflowStore = [updated, ...workflowStore.filter(w => w.id !== id)];
+          window.dispatchEvent(new CustomEvent("teamwork-fixture-saved", { detail: updated }));
+          return updated;
         }
         if (init?.method === "PUT") {
           const body = JSON.parse(init.body ?? "{}");
@@ -1970,6 +2014,7 @@ const blankDraft = query.get("blank") === "1";
 
 function AppFixture() {
   const [closed, setClosed] = useState(false);
+  const [desktopView, setDesktopView] = useState(false);
   const [selection, setSelection] = useState<{ id?: string; blank: boolean }>({ blank: blankDraft });
   const [mount, setMount] = useState(0);
   const [opened, setOpened] = useState("");
@@ -2021,7 +2066,8 @@ function AppFixture() {
   }, []);
   if (query.get("shortcuts") === "1") return <KeyboardShortcutsSettings active />;
   if (closed) return <div data-testid="closed-state">
-    {draftFixture ? <button onClick={() => setClosed(false)}>Reopen fixture</button> : "closed"}
+    {draftFixture || phoneDraftHost ? <button onClick={() => { setDesktopView(false); setClosed(false); }}>Reopen fixture</button> : "closed"}
+    {phoneDraftHost && <button onClick={() => { setDesktopView(true); setClosed(false); }}>Open desktop view</button>}
   </div>;
   if (boundTitles && opened) return (
     <div>
@@ -2038,7 +2084,7 @@ function AppFixture() {
       <CrashOnEvent />
       {query.get("importFailure") === "1" && <Suspense fallback={null}><FailedImport /></Suspense>}
       <TeamworkWorkspace
-        phoneView={query.has("phoneView")}
+        phoneView={query.has("phoneView") && !desktopView}
         key={mount}
         notificationFocus={query.has("pastNotice") ? {
           workflowId: "tw_demo_flow", runId: "run_past_1", requestId: 2,

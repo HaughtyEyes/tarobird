@@ -64,39 +64,8 @@
   }
   :root[data-platform]:is([data-platform=ios],[data-platform=android])[data-palette=mono] .composer-accessories.is-phone:has(> .claude-send-choice):not(:has(.conversation-task-bar)) .prompt-queue-count { background:var(--mono-summary-bg,#737373); color:var(--mono-summary-ink,#fff); }
   :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice):not(:has(.conversation-task-bar)) > .claude-send-choice { flex:0 1 auto; max-width:100%; margin:0 0 0 auto; }
-  :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice):not(:has(.conversation-task-bar)):has(> .prompt-queue) .send-choice-help { display:none; }
   :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice):not(:has(.conversation-task-bar)):not(:has(> .prompt-queue)) > .pi-session-controls { flex:1 1 8em; min-width:0; }
   :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice):not(:has(.conversation-task-bar)):has(> .prompt-queue) > .pi-session-controls { flex:0 0 100%; margin-bottom:2px; }
-  /* Send mode: a recessed capsule with one raised thumb. The selected label is
-     the darker, heavier one; the accent tints its ink and the thumb's edge. */
-  :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice fieldset {
-    --choice-inset:4px; --choice-thumb:var(--raised); --choice-thumb-shadow:0 1px 1px #0000000a,0 2px 6px #00000014; padding:0 2px;
-  }
-  :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice fieldset::before { border-color:transparent; border-radius:999px; background:var(--surface); }
-  :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [role=radio] {
-    min-width:48px; padding:7px 13px; color:var(--muted); font-size:13px; transition:color var(--t-fast) var(--ease);
-  }
-  /* Each choice owns a thumb that grows from the shared edge, so a change
-     reads as one thumb crossing over without measuring either label. */
-  :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [role=radio]::before {
-    inset:calc(var(--choice-inset) + 2px) 0; border-color:color-mix(in srgb,var(--choice-mark) 26%,var(--border)); border-radius:999px; background:var(--choice-thumb); box-shadow:var(--choice-thumb-shadow);
-    opacity:0; transform:scaleX(.7); transition:opacity var(--t-fast) var(--ease),transform var(--t-med) var(--ease-out);
-  }
-  :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [data-mode=current]::before { transform-origin:100% 50%; }
-  :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [data-mode=next]::before { transform-origin:0 50%; }
-  :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [role=radio][aria-checked=true] {
-    color:color-mix(in srgb,var(--choice-mark) 24%,var(--text)); font-weight:600;
-  }
-  :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [role=radio][aria-checked=true]::before {
-    opacity:1; transform:none;
-  }
-  :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [role=radio]:focus-visible:not([aria-checked=true])::before {
-    border-color:transparent; background:transparent; box-shadow:none; opacity:1; transform:none;
-  }
-  :root[data-theme=dark]:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice fieldset { --choice-thumb:color-mix(in srgb,var(--text) 9%,var(--surface-alt)); --choice-thumb-shadow:inset 0 1px 0 #ffffff0d,0 1px 2px #00000059; }
-  @media(prefers-color-scheme:dark) {
-    :root[data-theme=system]:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice fieldset { --choice-thumb:color-mix(in srgb,var(--text) 9%,var(--surface-alt)); --choice-thumb-shadow:inset 0 1px 0 #ffffff0d,0 1px 2px #00000059; }
-  }
   :root:is([data-platform=ios],[data-platform=android]) .composer-wrap:has(> .composer-accessories.is-phone > .claude-send-choice) .composer-toolbar .icon-button.composer-stop.is-live {
     background-color:var(--mono-control-bg,var(--primary-bg)); color:var(--mono-control-ink,var(--on-primary));
   }
@@ -106,17 +75,12 @@
     /* The preview yields first; keep the count, label and chevron legible. */
     :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice):not(:has(.conversation-task-bar)) .prompt-queue-trigger > svg:first-child { display:none; }
     :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice):not(:has(.conversation-task-bar)) .prompt-queue-trigger { gap:5px; }
-    :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [role=radio] { padding-inline:10px; }
   }
   @media(hover:hover) {
     :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice):not(:has(.conversation-task-bar)) .prompt-queue-trigger:hover:not(:disabled)::before { background:var(--surface-alt); }
-    :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [role=radio]:hover:not(:disabled):not([aria-checked=true]) { color:var(--grey); }
   }
   @media(prefers-reduced-motion:reduce) {
-    :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice):not(:has(.conversation-task-bar)) .prompt-queue-trigger::before,
-    :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [role=radio],
-    :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [role=radio]::before { transition:none; }
-    :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:not(:has(.conversation-task-bar)) .claude-send-choice [role=radio]::before { transform:none; }
+    :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice):not(:has(.conversation-task-bar)) .prompt-queue-trigger::before { transition:none; }
   }
   @media(forced-colors:active) {
     :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone .claude-send-choice [role=radio][aria-checked=true]::before { border-color:Highlight; }
@@ -185,4 +149,26 @@
      the task controls, send choices and typing field keep their sizes. */
   .composer-accessories.is-compact:has(> .claude-send-choice):not(:has(.has-dock)) > .prompt-queue { height:32px; margin-bottom:0; }
   .composer-accessories.is-compact:has(> .claude-send-choice):not(:has(.has-dock)) > .prompt-queue > .prompt-queue-trigger { height:32px; min-height:32px; }
+}
+
+
+/* Keep the keyboard, task manager and queue usable with the shared selector. */
+:root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone > .claude-send-choice {
+  justify-self:end; flex:none; margin-inline-start:auto;
+}
+:root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice) .prompt-queue,
+:root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice) .prompt-queue-trigger {
+  height:auto; min-height:44px;
+}
+:root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone:has(> .claude-send-choice) .engine-tasks-trigger {
+  min-height:44px;
+}
+:root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone .send-choice-label {
+  display:inline-grid;
+}
+:root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone .send-choice-label::before {
+  content:attr(data-label); visibility:hidden; font-weight:600; grid-area:1 / 1;
+}
+:root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone .send-choice-label > span {
+  grid-area:1 / 1;
 }

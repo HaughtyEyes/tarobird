@@ -70,6 +70,7 @@ export function installAppViewport(win: Window, doc: Document, nativeOverlay: Ke
   let motionKeyboard = 0, motionSentAt: number | undefined, reportedDuration: number | undefined, motionTimer: ReturnType<typeof setTimeout> | undefined;
   let width = win.innerWidth, height = win.innerHeight;
   const handles: Array<{ remove(): Promise<void> }> = [];
+  const previousVisualTop = root.style.getPropertyValue('--app-visual-top');
   const previous = { height: root.style.getPropertyValue('--app-height'), top: root.style.getPropertyValue('--app-top'), motion: root.style.getPropertyValue('--keyboard-motion'), chatMotion: root.style.getPropertyValue('--ios-chat-keyboard-motion'), keyboard: root.getAttribute('data-keyboard-open'), resize: root.getAttribute('data-keyboard-resize') };
   if (motion) root.setAttribute('data-keyboard-resize', 'overlay');
   const set = (name: string, value: string) => { if (root.style.getPropertyValue(name) !== value) { if (value) root.style.setProperty(name, value); else root.style.removeProperty(name); } };
@@ -106,6 +107,13 @@ export function installAppViewport(win: Window, doc: Document, nativeOverlay: Ke
       }
     } else if (resized || !value) settle();
     set('--app-height', value ? `${value.height}px` : ''); set('--app-top', value ? `${value.top}px` : '');
+    // On iPhone Safari innerHeight can already equal the shortened visual
+    // height while WebKit has also panned the page to reveal the focused field.
+    // Keep that additional offset available to the fixed phone workflow only.
+    // Native overlay insets, pinch zoom and normal chat retain their own rules.
+    const visualTop = value && !motion && visual && Number.isFinite(visual.offsetTop)
+      ? Math.max(0, visual.offsetTop) : 0;
+    set('--app-visual-top', visualTop ? `${visualTop}px` : '');
     const opening = value?.keyboard && root.getAttribute('data-keyboard-open') !== 'true';
     root.setAttribute('data-keyboard-open', value?.keyboard ? 'true' : 'false');
     if (opening && root.getAttribute('data-native-insets') === 'android') {
@@ -115,7 +123,10 @@ export function installAppViewport(win: Window, doc: Document, nativeOverlay: Ke
         if (actions.scrollLeft && win.getComputedStyle(actions).overflowX === 'auto') actions.scrollLeft = 0;
       }
     }
-    if (revealPending && value?.keyboard) {
+    // Resized browsers may report no keyboard gap at all. The workflow
+    // reply lives inside a scrolling card whose height also just changed.
+    const workflow = !motion && value && doc.activeElement?.closest?.('.teamwork-phone');
+    if ((revealPending && value?.keyboard) || workflow) {
       revealPending = false;
       if (revealFrame) win.cancelAnimationFrame(revealFrame);
       revealFrame = win.requestAnimationFrame(() => reveal(value));
@@ -133,9 +144,11 @@ export function installAppViewport(win: Window, doc: Document, nativeOverlay: Ke
     revealFrame = 0;
     const field = doc.activeElement;
     const paneComposer = root.getAttribute('data-platform') === 'ios' ? field?.closest('.adhd-card .composer-wrap') : null;
-    if (stopped || !nativeKeyboard || !field?.matches(textField) || (field.closest('.composer-wrap') && !paneComposer)) return;
+    const workflow = !motion && field?.closest?.('.teamwork-phone');
+    if (stopped || (!nativeKeyboard && !workflow) || !field?.matches(textField) || (field.closest('.composer-wrap') && !paneComposer)) return;
     const subject = paneComposer ?? field;
-    const top = value.top + 8, bottom = value.top + value.height - 8;
+    const origin = workflow ? workflow.getBoundingClientRect().top : value.top;
+    const top = origin + 8, bottom = origin + value.height - 8;
     for (let parent = subject.parentElement; parent && parent !== doc.body && parent !== root; parent = parent.parentElement) {
       if (parent.scrollHeight <= parent.clientHeight || !/^(auto|scroll)$/.test(win.getComputedStyle(parent).overflowY)) continue;
       const box = parent.getBoundingClientRect(), target = subject.getBoundingClientRect();
@@ -192,6 +205,7 @@ export function installAppViewport(win: Window, doc: Document, nativeOverlay: Ke
       win.removeEventListener('resize', schedule); visual?.removeEventListener('resize', schedule); visual?.removeEventListener('scroll', schedule); coarse.removeEventListener('change', schedule);
       if (motion) { win.removeEventListener('tarobot-keyboard', insetEvent); doc.removeEventListener('focusin', focusIn); }
       for (const handle of handles) void handle.remove().catch(() => undefined);
+      set('--app-visual-top', previousVisualTop);
       set('--app-height', previous.height); set('--app-top', previous.top); set('--keyboard-motion', previous.motion); set('--ios-chat-keyboard-motion', previous.chatMotion);
       root.removeAttribute('data-keyboard-motion');
       if (previous.keyboard === null) root.removeAttribute('data-keyboard-open'); else root.setAttribute('data-keyboard-open', previous.keyboard);

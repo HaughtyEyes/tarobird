@@ -16,7 +16,7 @@ test.afterAll(async () => { await server.close(); });
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    for (const event of ["teamwork-fixture-saved", "teamwork-fixture-send", "teamwork-inline-submit"]) {
+    for (const event of ["teamwork-fixture-saved", "teamwork-fixture-send", "teamwork-inline-submit", "teamwork-fixture-patch", "teamwork-fixture-run"]) {
       window.addEventListener(event, e => {
         document.body.dataset[event.split("-").at(-1)!] =
           (document.body.dataset[event.split("-").at(-1)!] ?? "") + JSON.stringify((e as CustomEvent).detail);
@@ -48,6 +48,9 @@ test("phone edits only the goal and leaves the desktop graph intact", async ({ p
     id: "tw_live_flow", draftGoal: "只调整本次目标", layoutPreset: "horizontal",
     nodes: [{ id: "node_mac_arch", x: 100, y: 180 }, { id: "node_win_build", x: 520, y: 180 }],
     edges: [{ id: "edge_live_1", maxRounds: 3 }, { id: "edge_live_back", maxRounds: 3 }],
+  });
+  expect(JSON.parse((await body.getAttribute("data-patch"))!)).toEqual({
+    revision: expect.any(String), draftGoal: "只调整本次目标",
   });
   await expect(body).not.toHaveAttribute("data-send");
 });
@@ -256,4 +259,143 @@ test("phone overview skips nested buttons during keyboard navigation", async ({ 
   await expect(page.locator("body")).not.toHaveAttribute("data-send");
   await page.locator(".teamwork-node-continue").press("Enter");
   await expect(page.locator("body")).toHaveAttribute("data-send", '"conv_build"');
+});
+
+test("phone saves only the changed question policy and desktop reopens the same setting", async ({ page }) => {
+  await page.goto(url + "liveRun=1");
+  const policy = page.getByLabel("提问处理方式");
+  await expect(policy).toHaveValue("auto_resolve");
+  await expect(policy.locator("option")).toHaveCount(3);
+  await policy.selectOption("upstream_resolve");
+  await expect(page.getByRole("button", { name: "开始执行" })).toBeDisabled();
+  await page.getByRole("button", { name: "保存草稿" }).tap();
+  const body = page.locator("body");
+  await expect(body).toHaveAttribute("data-saved", /upstream_resolve/);
+  expect(JSON.parse((await body.getAttribute("data-patch"))!)).toEqual({
+    revision: expect.any(String), questionPolicy: "upstream_resolve",
+  });
+  await page.getByRole("button", { name: "返回工作流列表" }).tap();
+  await page.getByRole("button", { name: "Open desktop view" }).tap();
+  await expect(policy).toHaveValue("upstream_resolve");
+});
+
+test("the next phone run uses the saved question policy", async ({ page }) => {
+  await page.goto(url + "liveRun=1");
+  const policy = page.getByLabel("提问处理方式");
+  await policy.selectOption("pause_branch");
+  await page.getByRole("button", { name: "保存草稿" }).tap();
+  await expect(page.getByRole("button", { name: "开始执行" })).toBeEnabled();
+  await page.getByLabel("Team work 总任务目标").fill("核对提问策略");
+  await page.getByRole("button", { name: "开始执行" }).tap();
+  await expect(page.locator("body")).toHaveAttribute("data-run", /"questionPolicy":"pause_branch"/);
+  await expect(policy).toBeDisabled();
+});
+
+test("old phone Hosts display the policy and still save the goal", async ({ page }) => {
+  await page.goto(url + "liveRun=1&oldDraftHost=1");
+  const policy = page.getByLabel("提问处理方式");
+  await expect(policy).toHaveValue("auto_resolve");
+  await expect(policy).toBeDisabled();
+  await expect(page.getByText("请更新主机后在手机上修改提问处理方式。")).toBeVisible();
+  await page.getByLabel("Team work 总任务目标").fill("旧主机可保存总体目标");
+  await page.getByRole("button", { name: "保存草稿" }).tap();
+  await expect(page.locator("body")).toHaveAttribute("data-saved", /旧主机可保存总体目标/);
+  await expect(page.locator("body")).not.toHaveAttribute("data-patch");
+});
+
+for (const [mode, error] of [
+  ["draftConflict", "工作流已更新，请重新打开后重试。"],
+  ["draftActive", "这个工作流已有任务在运行。"],
+] as const) {
+  test(`phone retains both edits when the Host rejects the draft (${mode})`, async ({ page }) => {
+    await page.goto(url + `liveRun=1&${mode}=1`);
+    const policy = page.getByLabel("提问处理方式");
+    const goal = page.getByLabel("Team work 总任务目标");
+    await policy.selectOption("pause_branch");
+    await goal.fill("保留编辑中的目标");
+    await page.getByRole("button", { name: "保存草稿" }).tap();
+    await expect(page.getByText(error)).toBeVisible();
+    await expect(policy).toHaveValue("pause_branch");
+    await expect(goal).toHaveValue("保留编辑中的目标");
+    await expect(page.locator("body")).not.toHaveAttribute("data-saved");
+  });
+}
+
+for (const kind of ["goal", "answer"] as const) {
+  test(`phone ${kind} editor stays within the resized native keyboard viewport`, async ({ page }) => {
+    await page.goto(url + "keyboardOverlay=1&" + (kind === "goal" ? "liveRun=1&longPhone=1" : "inlineQuestions=1&showcase=1&textReply=1"));
+    if (kind === "answer") await page.locator(".teamwork-waiting-pill").tap();
+    const editor = kind === "goal" ? page.getByLabel("Team work 总任务目标") : page.getByTestId("teamwork-focus-card").locator("textarea");
+    const zoom = page.locator(".teamwork-phone-zoom__level");
+    let oldZoom: string | null | undefined;
+    if (kind === "goal") {
+      await zoom.tap();
+      await page.getByRole("button", { name: "125%", exact: true }).tap();
+      oldZoom = await zoom.getAttribute("aria-label");
+    }
+    const keyboard = (height: number) => page.evaluate(height => window.dispatchEvent(
+      new CustomEvent("tarobot-keyboard", { detail: { height, duration: 0 } }),
+    ), height);
+    const text = Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 行`).join("\n");
+    await editor.fill(text);
+    await editor.press("Control+End");
+    const world = page.locator(".teamwork-canvas-world");
+    const beforeKeyboard = kind === "goal" ? await world.evaluate(el => getComputedStyle(el).transform) : undefined;
+    for (const height of [390, 488, 0, 390]) {
+      await keyboard(height);
+      await expect.poll(() => editor.evaluate((field, height) => {
+        const rect = field.getBoundingClientRect();
+        const box = field.closest(".teamwork-command-bar, .teamwork-focus-body")!.getBoundingClientRect();
+        return Math.min(rect.bottom, box.bottom) > Math.max(rect.top, box.top) && rect.bottom <= innerHeight - height + 1;
+      }, height)).toBe(true);
+      await expect(editor).toBeFocused();
+      await expect(editor).toHaveValue(text);
+      if (height === 0 && beforeKeyboard) {
+        await expect.poll(() => world.evaluate(el => getComputedStyle(el).transform)).toBe(beforeKeyboard);
+      }
+    }
+    await editor.press("End");
+    await editor.press("Enter");
+    await expect(editor).toHaveValue(text + "\n");
+    if (oldZoom) await expect(zoom).toHaveAttribute("aria-label", oldZoom);
+    await expect(page.locator("body")).not.toHaveAttribute("data-run");
+    await expect(page.locator("body")).not.toHaveAttribute("data-submit");
+  });
+}
+
+test("phone workflow follows Safari pan even when innerHeight already excludes the keyboard", async ({ page }) => {
+  await page.goto(url + "liveRun=1");
+  const field = page.getByLabel("Team work 总任务目标");
+  await field.focus();
+  const shell = page.locator(".teamwork-shell.teamwork-phone");
+  await page.evaluate(() => {
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 425 });
+    Object.defineProperties(window.visualViewport!, {
+      height: { configurable: true, value: 425 },
+      offsetTop: { configurable: true, value: 350 },
+    });
+    window.visualViewport!.dispatchEvent(new Event("resize"));
+  });
+  await expect(shell).toHaveCSS("height", "425px");
+  await expect(shell).toHaveCSS("top", "350px");
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport!, "offsetTop", { configurable: true, value: 0 });
+    window.visualViewport!.dispatchEvent(new Event("scroll"));
+  });
+  await expect(shell).toHaveCSS("top", "0px");
+});
+
+test("browser keyboard resize reveals the focused reply inside its scrollable card", async ({ page }) => {
+  await page.goto(url + "inlineQuestions=1&showcase=1&textReply=1");
+  await page.locator(".teamwork-waiting-pill").tap();
+  const input = page.getByTestId("teamwork-focus-card").locator("textarea");
+  await input.fill("reply\n".repeat(10));
+  await page.setViewportSize({ width: 390, height: 362 });
+  await expect(page.locator(".teamwork-phone")).toHaveCSS("height", "362px");
+  await expect.poll(() => input.evaluate(field => {
+    const box = field.closest(".teamwork-focus-body")!.getBoundingClientRect();
+    const r = field.getBoundingClientRect();
+    return r.top >= box.top && r.bottom <= box.bottom + 1 && r.bottom <= 362;
+  })).toBe(true);
+  await expect(input).toHaveValue("reply\n".repeat(10));
 });

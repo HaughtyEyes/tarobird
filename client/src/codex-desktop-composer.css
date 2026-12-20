@@ -54,45 +54,48 @@
 }
 :root[data-palette=mono]:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .prompt-queue-count { background:var(--mono-summary-bg,#737373); color:var(--mono-summary-ink,#fff); }
 
+:root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone > .claude-send-choice {
+  --cx-target:44px; --cx-pill:32px; --cx-inset:calc((var(--cx-target) - var(--cx-pill)) / 2); --cx-font:12px; --cx-radius:999px;
+}
 /* Send mode: a recessed capsule with one raised thumb. The selected label is
    the darker, heavier one; the accent tints its ink and the thumb's edge. */
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice { gap:2px; }
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice fieldset {
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice { gap:2px; }
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice fieldset {
   --choice-inset:var(--cx-inset); --choice-thumb:var(--raised); --choice-thumb-shadow:0 1px 1px #0000000a,0 2px 6px #00000014; padding:0 2px;
 }
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice fieldset::before { border-color:transparent; border-radius:var(--cx-radius); background:var(--surface); }
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [role=radio] {
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice fieldset::before { border-color:transparent; border-radius:var(--cx-radius); background:var(--surface); }
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [role=radio] {
   min-width:48px; min-height:var(--cx-target); padding:0 12px; color:var(--muted); font-size:var(--cx-font); transition:color var(--t-fast) var(--ease);
 }
 /* Each choice owns a thumb that grows from the shared edge, so a change
    reads as one thumb crossing over without measuring either label. */
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [role=radio]::before {
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [role=radio]::before {
   inset:calc(var(--choice-inset) + 2px) 0; border-color:color-mix(in srgb,var(--choice-mark) 26%,var(--border)); border-radius:var(--cx-radius); background:var(--choice-thumb); box-shadow:var(--choice-thumb-shadow);
   opacity:0; transform:scaleX(.7); transition:opacity var(--t-fast) var(--ease),transform var(--t-med) var(--ease-out);
 }
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [data-mode=current]::before { transform-origin:100% 50%; }
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [data-mode=next]::before { transform-origin:0 50%; }
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [role=radio][aria-checked=true] { color:color-mix(in srgb,var(--choice-mark) 24%,var(--text)); font-weight:600; }
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [role=radio][aria-checked=true]::before { opacity:1; transform:none; }
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [role=radio]:focus-visible:not([aria-checked=true])::before { border-color:transparent; background:transparent; box-shadow:none; opacity:1; transform:none; }
-:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice .send-choice-help { width:var(--cx-target); height:var(--cx-target); min-height:0; border-radius:var(--cx-radius); outline-offset:calc(-1px - var(--cx-inset)); }
-:root[data-theme=dark]:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice fieldset { --choice-thumb:color-mix(in srgb,var(--text) 9%,var(--surface-alt)); --choice-thumb-shadow:inset 0 1px 0 #ffffff0d,0 1px 2px #00000059; }
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [data-mode=current]::before { transform-origin:100% 50%; }
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [data-mode=next]::before { transform-origin:0 50%; }
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [role=radio][aria-checked=true] { color:color-mix(in srgb,var(--choice-mark) 24%,var(--text)); font-weight:600; }
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [role=radio][aria-checked=true]::before { opacity:1; transform:none; }
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [role=radio]:focus-visible:not([aria-checked=true])::before { border-color:transparent; background:transparent; box-shadow:none; opacity:1; transform:none; }
+:is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice .send-choice-help { width:var(--cx-target); height:var(--cx-target); min-height:0; border-radius:var(--cx-radius); outline-offset:calc(-1px - var(--cx-inset)); }
+:is(:root[data-theme=dark]:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root[data-theme=dark]:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice fieldset { --choice-thumb:color-mix(in srgb,var(--text) 9%,var(--surface-alt)); --choice-thumb-shadow:inset 0 1px 0 #ffffff0d,0 1px 2px #00000059; }
 @media(prefers-color-scheme:dark) {
-  :root[data-theme=system]:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice fieldset { --choice-thumb:color-mix(in srgb,var(--text) 9%,var(--surface-alt)); --choice-thumb-shadow:inset 0 1px 0 #ffffff0d,0 1px 2px #00000059; }
+  :is(:root[data-theme=system]:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root[data-theme=system]:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice fieldset { --choice-thumb:color-mix(in srgb,var(--text) 9%,var(--surface-alt)); --choice-thumb-shadow:inset 0 1px 0 #ffffff0d,0 1px 2px #00000059; }
 }
 @media(hover:hover) {
   :root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .prompt-queue-trigger:hover:not(:disabled)::before { background:var(--surface-alt); }
-  :root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [role=radio]:hover:not(:disabled):not([aria-checked=true]) { color:var(--grey); }
-  :root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice .send-choice-help:hover { background:var(--surface); color:var(--text); }
+  :is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [role=radio]:hover:not(:disabled):not([aria-checked=true]) { color:var(--grey); }
+  :is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice .send-choice-help:hover { background:var(--surface); color:var(--text); }
 }
 @media(prefers-reduced-motion:reduce) {
   :root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .prompt-queue-trigger::before,
-  :root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [role=radio],
-  :root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [role=radio]::before { transition:none; }
-  :root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [role=radio]::before { transform:none; }
+  :is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [role=radio],
+  :is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [role=radio]::before { transition:none; }
+  :is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [role=radio]::before { transform:none; }
 }
 @media(forced-colors:active) {
-  :root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row .claude-send-choice [role=radio][aria-checked=true]::before { border-color:Highlight; }
+  :is(:root:not([data-platform=ios],[data-platform=android]) .app-shell:not(.conversation-pane) .composer-accessories.is-capsule-row, :root:is([data-platform=ios],[data-platform=android]) .composer-accessories.is-phone) .claude-send-choice [role=radio][aria-checked=true]::before { border-color:Highlight; }
 }
 
 /* The browser phone shell uses one full-size Stop in the Send slot. */
