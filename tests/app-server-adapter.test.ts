@@ -10,7 +10,7 @@ import { removeTempRoot } from "./helpers/temp-files.js";
 
 import { describe, expect, it, vi } from "vitest";
 import type { AppPlatformTools, EngineApprovalDecision, EngineApprovalRequest, EngineStreamEvent } from "../src/codex/adapter.js";
-import { EngineContextCompactionPendingError, failedTurnUsage } from "../src/codex/adapter.js";
+import { failedTurnUsage } from "../src/codex/adapter.js";
 import { recordFailedTurnUsage } from "../src/runtime/bridge-turn.js";
 import { UsageStore } from "../src/state/usage-store.js";
 import { createRunRecord, recordRunEvent } from "../src/core/run-record.js";
@@ -18,9 +18,6 @@ import { classifyFailure } from "../src/runtime/error-classification.js";
 import * as processTree from "../src/codex/process-tree.js";
 
 import {
-  CODEX_APP_SERVER_AUTO_COMPACT_RATIO,
-  CODEX_APP_SERVER_COMPACTION_CEILING_MS,
-  CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS,
   CODEX_APP_SERVER_INITIALIZE_TIMEOUT_MS,
   CODEX_APP_SERVER_INACTIVITY_TIMEOUT_MS,
   CODEX_APP_SERVER_GOAL_RPC_TIMEOUT_MS,
@@ -32,355 +29,6 @@ import {
   codexPlanTodos,
   extractCodexToolItem,
 } from "../src/codex/app-server-adapter.js";
-
-describe("preventive compaction completion deadlines", () => {
-  function fixture(acknowledge = true) {
-    const adapter = new CodexAppServerAdapter("codex", "/tmp/compaction-deadline");
-    const engine = adapter as unknown as {
-      child?: FakeChildProcess;
-      childGeneration: number;
-      threadContextUsage: Map<string, { totalTokens: number; modelContextWindow: number }>;
-      pendingCompactions: Map<string, { expired?: boolean }>;
-      activeTurnEntries: Set<string>;
-      completingTurns: number;
-      goalWatchers: Map<string, { resolve: (goal: unknown) => void; latestGoal: unknown }>;
-      request(method: string, params: unknown): Promise<unknown>;
-      prepareThreadForTurn(threadId: string, cwd: string, tools: undefined, event: (event: EngineStreamEvent) => void, signal?: AbortSignal): Promise<string>;
-      handleMessage(line: string): void;
-      notifyIdleWaitersIfIdle(): void;
-      isIdle(): boolean;
-    };
-    const saturate = () => engine.threadContextUsage.set("original-context", { totalTokens: 235369, modelContextWindow: 258400 });
-    saturate();
-    const request = vi.spyOn(engine, "request");
-    if (acknowledge) request.mockImplementation(async method => method === "thread/start" ? { thread: { id: "replacement-context" } } : {});
-    else engine.child = createSpawnHarness().child;
-    const destroy = vi.spyOn(adapter, "destroy");
-    const events: EngineStreamEvent[] = [];
-    const start = (signal?: AbortSignal) => engine.prepareThreadForTurn("original-context", "/tmp/compaction-deadline", undefined, event => { events.push(event); }, signal);
-    const outcome = (signal?: AbortSignal) => start(signal).then(value => ({ value, error: undefined }), error => ({ value: undefined, error: error as Error }));
-    const completed = () => engine.handleMessage(JSON.stringify({ method: "thread/compacted", params: { threadId: "original-context" } }));
-    const statuses = () => events.map(event => "status" in event && event.status);
-    const methods = () => request.mock.calls.map(([method]) => method);
-    return { adapter, engine, request, destroy, events, start, outcome, completed, saturate, statuses, methods };
-  }
-
-  it("keeps the original context when native compaction takes the observed 204 seconds", async () => {
-    vi.useFakeTimers();
-    const f = fixture();
-    try {
-      let settled = false;
-      const result = f.start().finally(() => { settled = true; });
-      void result.catch(() => {});
-      await vi.advanceTimersByTimeAsync(204_000);
-      expect(settled).toBe(false);
-      expect(f.methods()).toEqual(["thread/compact/start"]);
-      f.completed();
-      await expect(result).resolves.toBe("original-context");
-      expect(f.statuses()).toEqual(["started", "completed"]);
-    } finally { f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it("reports an unknown deadline, fences retries as still waiting and accepts a late success", async () => {
-    vi.useFakeTimers();
-    const f = fixture();
-    try {
-      const first = f.outcome();
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS);
-      const timedOut = (await first).error;
-      expect(timedOut).toBeInstanceOf(EngineContextCompactionPendingError);
-      expect(timedOut).toMatchObject({ state: "timed-out", limitMs: CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS });
-      expect(timedOut?.message).not.toMatch(/fail/i);
-      expect(f.statuses()).toEqual(["started", "unknown"]);
-      expect(f.engine.isIdle()).toBe(false);
-
-      await vi.advanceTimersByTimeAsync(60_000);
-      const retry = (await f.outcome()).error;
-      expect(retry).toMatchObject({ state: "waiting" });
-      expect(retry?.message).toMatch(/started 6 minutes ago is still unconfirmed; no second compaction/);
-      // The retry neither starts nor reports another maintenance operation.
-      expect(f.statuses()).toEqual(["started", "unknown"]);
-      expect(f.methods()).toEqual(["thread/compact/start"]);
-
-      await vi.advanceTimersByTimeAsync(240_000);
-      f.completed();
-      expect(f.engine.isIdle()).toBe(true);
-      expect(vi.getTimerCount()).toBe(0);
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_CEILING_MS);
-      expect(f.destroy).not.toHaveBeenCalled();
-      await expect(f.start()).resolves.toBe("original-context");
-      expect(f.methods()).toEqual(["thread/compact/start"]);
-    } finally { f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it.each(["completion", "exit"])("retains an unacknowledged RPC until native %s", async terminal => {
-    vi.useFakeTimers();
-    const f = fixture(false);
-    try {
-      const result = f.start().catch(error => error as Error);
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS);
-      expect(await result).toMatchObject({ state: "timed-out" });
-      expect(f.engine.isIdle()).toBe(false);
-      await expect(f.start()).rejects.toMatchObject({ state: "waiting" });
-      expect(f.methods()).toEqual(["thread/compact/start"]);
-      if (terminal === "exit") f.adapter.destroy();
-      else f.engine.handleMessage(JSON.stringify({ method: "turn/completed", params: {
-        threadId: "original-context", turn: { id: "compaction-turn", status: "completed", items: [], error: null },
-      } }));
-      expect(f.engine.isIdle()).toBe(true);
-      expect(vi.getTimerCount()).toBe(0);
-      await expect(f.start()).resolves.toBe("original-context");
-      expect(f.request).toHaveBeenCalledTimes(1);
-    } finally { f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it("recycles an otherwise idle child at the ceiling and resumes the original thread", async () => {
-    vi.useFakeTimers();
-    const f = fixture();
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      void f.start().catch(() => {});
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS);
-      const generation = f.engine.childGeneration;
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_CEILING_MS - CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS - 1);
-      expect(f.destroy).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1);
-      expect(f.destroy).toHaveBeenCalledTimes(1);
-      expect(f.destroy).toHaveBeenCalledWith(generation, expect.stringMatching(/context compaction reported no terminal state; the original thread is preserved/));
-      expect(errors).toHaveBeenCalledWith(expect.stringMatching(/no terminal state within 15 minutes/));
-      expect(f.engine.pendingCompactions.size).toBe(0);
-      expect(f.engine.isIdle()).toBe(true);
-      expect(vi.getTimerCount()).toBe(0);
-      // Recycling clears the stale pre-compaction usage: the original thread is
-      // resumed as-is, without a second compaction or a replacement thread.
-      await expect(f.start()).resolves.toBe("original-context");
-      expect(f.methods()).toEqual(["thread/compact/start"]);
-    } finally { errors.mockRestore(); f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it.each([
-    ["an unrelated turn", (f: ReturnType<typeof fixture>) => { f.engine.activeTurnEntries.add("other-thread"); return () => f.engine.activeTurnEntries.delete("other-thread"); }],
-    ["a completing turn", (f: ReturnType<typeof fixture>) => { f.engine.completingTurns = 1; return () => { f.engine.completingTurns = 0; }; }],
-    ["a goal watcher", (f: ReturnType<typeof fixture>) => { f.engine.goalWatchers.set("goal-thread", { resolve: () => {}, latestGoal: null }); return () => f.engine.goalWatchers.delete("goal-thread"); }],
-  ] as const)("never recycles beneath %s; the expired thread reports recovery until it settles", async (_name, occupy) => {
-    vi.useFakeTimers();
-    const f = fixture();
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      void f.start().catch(() => {});
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS);
-      const release = occupy(f);
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_CEILING_MS);
-      expect(f.destroy).not.toHaveBeenCalled();
-      expect(f.engine.pendingCompactions.get("original-context")?.expired).toBe(true);
-      // Busy only because of the unrelated work: the expired compaction no
-      // longer holds the idle/config gate by itself.
-      expect(f.engine.isIdle()).toBe(false);
-      // The fenced thread still refuses a turn on the old child.
-      await expect(f.start()).rejects.toMatchObject({ state: "recovering", limitMs: CODEX_APP_SERVER_COMPACTION_CEILING_MS });
-      expect(f.destroy).not.toHaveBeenCalled();
-      release();
-      expect(f.engine.isIdle()).toBe(true);
-      // Settling work always notifies idle waiters; that is when the child is replaced.
-      f.engine.notifyIdleWaitersIfIdle();
-      expect(f.destroy).toHaveBeenCalledTimes(1);
-      await expect(f.start()).resolves.toBe("original-context");
-      expect(f.methods()).toEqual(["thread/compact/start"]);
-    } finally { errors.mockRestore(); f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it("does not let a settled operation's ceiling expire a later compaction on the same thread", async () => {
-    vi.useFakeTimers();
-    const f = fixture();
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      void f.start().catch(() => {});
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS);
-      await vi.advanceTimersByTimeAsync(100_000);
-      f.completed();
-      // A second compaction starts 400 s in; the first one's ceiling (900 s)
-      // and the second one's wait deadline (700 s) must stay independent.
-      f.saturate();
-      const second = f.outcome();
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS);
-      expect((await second).error).toMatchObject({ state: "timed-out" });
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_CEILING_MS - 400_000 - CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS + 1_000);
-      expect(f.destroy).not.toHaveBeenCalled();
-      expect(f.engine.pendingCompactions.get("original-context")?.expired).toBeFalsy();
-      await vi.advanceTimersByTimeAsync(400_000);
-      expect(f.destroy).toHaveBeenCalledTimes(1);
-      expect(f.methods()).toEqual(["thread/compact/start", "thread/compact/start"]);
-    } finally { errors.mockRestore(); f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it("does not apply an old RPC deadline to a later compaction on the same thread", async () => {
-    vi.useFakeTimers();
-    const f = fixture(false);
-    try {
-      const first = f.start();
-      await vi.advanceTimersByTimeAsync(204_000);
-      f.completed();
-      await expect(first).resolves.toBe("original-context");
-      f.saturate();
-      let settled = false;
-      const second = f.start().finally(() => { settled = true; });
-      void second.catch(() => {});
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS - 204_000);
-      expect(settled).toBe(false);
-      f.completed();
-      await expect(second).resolves.toBe("original-context");
-      expect(f.statuses()).toEqual(["started", "completed", "started", "completed"]);
-    } finally { f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it("lets Stop end the wait while the native compaction stays tracked for the next message", async () => {
-    vi.useFakeTimers();
-    const f = fixture();
-    try {
-      const stop = new AbortController();
-      const stopped = f.outcome(stop.signal);
-      await vi.advanceTimersByTimeAsync(10_000);
-      stop.abort();
-      expect((await stopped).error?.message).toMatch(/aborted during context compaction/);
-      expect(f.statuses()).toEqual(["started", "unknown"]);
-      expect(f.engine.isIdle()).toBe(false);
-      // An already stopped message never starts maintenance.
-      await expect(f.start(stop.signal)).resolves.toBe("original-context");
-      // The next message joins the same native operation instead of starting another.
-      const next = f.start();
-      await vi.advanceTimersByTimeAsync(50_000);
-      f.completed();
-      await expect(next).resolves.toBe("original-context");
-      expect(f.methods()).toEqual(["thread/compact/start"]);
-      expect(f.statuses()).toEqual(["started", "unknown", "started", "completed"]);
-      expect(f.engine.isIdle()).toBe(true);
-      expect(vi.getTimerCount()).toBe(0);
-    } finally { f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it("does not start maintenance when Stop arrives while the start is being reported", async () => {
-    vi.useFakeTimers();
-    const f = fixture();
-    try {
-      const stop = new AbortController();
-      const stopped = f.engine.prepareThreadForTurn("original-context", "/tmp/compaction-deadline", undefined, event => {
-        f.events.push(event);
-        if ("status" in event && event.status === "started") stop.abort();
-      }, stop.signal);
-      await expect(stopped).rejects.toThrow(/aborted during context compaction/);
-      expect(f.methods()).toEqual([]);
-      expect(f.statuses()).toEqual(["started", "unknown"]);
-      expect(f.engine.pendingCompactions.size).toBe(0);
-      expect(f.engine.isIdle()).toBe(true);
-      expect(vi.getTimerCount()).toBe(0);
-      // Pressure is unchanged, so the next message performs the real compaction.
-      const next = f.start();
-      await vi.advanceTimersByTimeAsync(1_000);
-      f.completed();
-      await expect(next).resolves.toBe("original-context");
-      expect(f.methods()).toEqual(["thread/compact/start"]);
-    } finally { f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it("lets Stop settle even if neither compaction progress observer returns", async () => {
-    const f = fixture();
-    const stop = new AbortController();
-    const watch = f.engine.prepareThreadForTurn("original-context", "/tmp/compaction-deadline", undefined, event => {
-      f.events.push(event);
-      return new Promise<void>(() => undefined);
-    }, stop.signal);
-    const rejection = watch.catch(error => error);
-    try {
-      await waitFor(() => f.statuses().includes("started"));
-      stop.abort();
-      const outcome = vi.fn();
-      void rejection.then(outcome);
-      await waitFor(() => outcome.mock.calls.length > 0);
-      expect(outcome).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/aborted during context compaction/) }));
-      expect(f.statuses()).toEqual(["started", "unknown"]);
-      expect(f.methods()).toEqual([]);
-      expect(f.engine.isIdle()).toBe(true);
-    } finally { f.adapter.destroy(); }
-  });
-
-  it.each([["forward", 3_600_000], ["backward", -3_600_000]] as const)("keeps the hard ceiling on elapsed time when the wall clock jumps %s", async (_direction, jump) => {
-    vi.useFakeTimers();
-    const f = fixture();
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const first = f.outcome();
-      await vi.advanceTimersByTimeAsync(10_000);
-      vi.setSystemTime(Date.now() + jump);
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS - 10_000);
-      expect((await first).error).toMatchObject({ state: "timed-out" });
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_CEILING_MS - CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS - 1);
-      expect(f.destroy).not.toHaveBeenCalled();
-      await expect(f.start()).rejects.toMatchObject({ state: "waiting" });
-      await vi.advanceTimersByTimeAsync(1);
-      expect(f.destroy).toHaveBeenCalledTimes(1);
-      await expect(f.start()).resolves.toBe("original-context");
-    } finally { errors.mockRestore(); f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it.each([
-    ["before its wait deadline", 10_000, "waiting"],
-    ["after its wait deadline", CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS, "waiting"],
-    ["past its ceiling", CODEX_APP_SERVER_COMPACTION_CEILING_MS, "recovering"],
-  ] as const)("refuses goal writes beside a compaction %s and accepts them after recovery", async (_name, elapsed, state) => {
-    vi.useFakeTimers();
-    const f = fixture();
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const engine = f.engine as unknown as Record<string, unknown>;
-    vi.spyOn(engine as { loadRuntimeOptions(): Promise<unknown> }, "loadRuntimeOptions").mockResolvedValue({});
-    vi.spyOn(engine as { ensureInitialized(): Promise<void> }, "ensureInitialized").mockResolvedValue(undefined);
-    vi.spyOn(engine as { resolveThreadForMessageWithRetry(): Promise<string> }, "resolveThreadForMessageWithRetry").mockResolvedValue("original-context");
-    try {
-      void f.start().catch(() => {});
-      // Keep an expired operation fenced (not yet recycled) behind unrelated work.
-      if (state === "recovering") f.engine.activeTurnEntries.add("other-thread");
-      await vi.advanceTimersByTimeAsync(elapsed);
-      await expect(f.adapter.setThreadGoal("original-context", { objective: "must wait" })).rejects.toMatchObject({ state });
-      await expect(f.adapter.watchThreadGoal("original-context", { objective: "must wait" })).rejects.toMatchObject({ state });
-      expect(f.methods()).toEqual(["thread/compact/start"]);
-      expect(f.engine.goalWatchers.size).toBe(0);
-      expect(f.destroy).not.toHaveBeenCalled();
-
-      if (state === "recovering") {
-        f.engine.activeTurnEntries.delete("other-thread");
-        f.engine.notifyIdleWaitersIfIdle();
-        expect(f.destroy).toHaveBeenCalledTimes(1);
-      } else f.completed();
-      expect(f.engine.pendingCompactions.size).toBe(0);
-
-      f.request.mockImplementation(async method => method === "thread/goal/set" ? {
-        goal: { threadId: "original-context", objective: "retry", status: "active", tokenBudget: null, tokensUsed: 0, timeUsedSeconds: 0, createdAt: 1, updatedAt: 1 },
-      } : method === "thread/goal/clear" ? { cleared: true } : {});
-      await f.adapter.setThreadGoal("original-context", { objective: "retry" });
-      const stop = new AbortController();
-      const watch = f.adapter.watchThreadGoal("original-context", { objective: "retry", abortSignal: stop.signal });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(f.engine.goalWatchers.has("original-context")).toBe(true);
-      expect(f.methods()).toEqual(["thread/compact/start", "thread/goal/clear", "thread/goal/set", "thread/goal/clear", "thread/goal/set"]);
-      stop.abort();
-      await watch;
-    } finally { errors.mockRestore(); f.adapter.destroy(); vi.useRealTimers(); }
-  });
-
-  it("clears the wait and ceiling timers when the adapter is destroyed", async () => {
-    vi.useFakeTimers();
-    const f = fixture();
-    try {
-      void f.start().catch(() => {});
-      await vi.advanceTimersByTimeAsync(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS);
-      expect(vi.getTimerCount()).toBe(1);
-      f.adapter.destroy();
-      expect(vi.getTimerCount()).toBe(0);
-      expect(f.engine.isIdle()).toBe(true);
-      await expect(f.start()).resolves.toBe("original-context");
-      expect(f.methods()).toEqual(["thread/compact/start"]);
-    } finally { f.adapter.destroy(); vi.useRealTimers(); }
-  });
-});
 
 describe("extractCodexToolItem", () => {
   it("maps a command execution item to a Bash tool event", () => {
@@ -1068,147 +716,140 @@ describe("CodexAppServerAdapter", () => {
     expect(CODEX_APP_SERVER_INACTIVITY_TIMEOUT_MS).toBe(30 * 60_000);
   });
 
-  it.each([false, true])("compacts a saturated thread before starting its next user turn (progress failure: %s)", async (progressFails) => {
-    const { child, spawnFn } = createSpawnHarness();
-    const adapter = new CodexAppServerAdapter("codex", process.cwd(), spawnFn);
+  describe("native compaction belongs to the user's turn", () => {
+    async function start(used: number, signal?: AbortSignal) {
+      const { child, spawnFn } = createSpawnHarness();
+      const adapter = new CodexAppServerAdapter("codex", process.cwd(), spawnFn);
+      const threadId = "thread-compact";
+      const emit = (message: unknown) => child.stdout.emitData(JSON.stringify(message) + "\n");
+      const frames = () => child.stdin.lines.map(line => JSON.parse(line));
+      const next = async (index: number, method: string) => {
+        await waitFor(() => child.stdin.lines.length > index);
+        const request = frames()[index];
+        expect(request.method).toBe(method);
+        return request;
+      };
+      const answer = async (index: number, method: string, result: unknown) => emit({ id: (await next(index, method)).id, result });
+      const notify = (method: string, params: object) => emit({ method, params: { threadId, ...params } });
+      const usage = (turnId: string, totalTokens: number) => notify("thread/tokenUsage/updated", {
+        turnId, tokenUsage: { last: { totalTokens }, total: { totalTokens: 999999 }, modelContextWindow: 100000 },
+      });
+      const finish = (id: string, text: string) => notify("turn/completed", {
+        turn: { id, status: "completed", items: [{ type: "agentMessage", text }] },
+      });
+      const initial = adapter.sendUserMessage("tarobot-compact", { text: "first", files: [] });
+      await answer(0, "initialize", { platformOs: "macos" });
+      await answer(1, "thread/start", { thread: { id: threadId } });
+      await answer(2, "turn/start", { turn: { id: "first" } });
+      notify("turn/started", { turn: { id: "first" } });
+      usage("first", used);
+      finish("first", "first answer");
+      await expect(initial).resolves.toMatchObject({ text: "first answer", sessionId: threadId });
+      const events: EngineStreamEvent[] = [];
+      const send = () => adapter.sendUserMessage(threadId, { text: "second", files: [], abortSignal: signal, onEngineEvent: e => { events.push(e); } });
+      const compact = (phase: "started" | "completed", turnId = "second") =>
+        notify("item/" + phase, { turnId, item: { type: "contextCompaction", id: "native" } });
+      return { adapter, threadId, send, notify, compact, answer, next, frames, finish, usage,
+        progress: () => events.filter(e => e.type === "context_compaction").map(e => e.status) };
+    }
 
-    expect(CODEX_APP_SERVER_AUTO_COMPACT_RATIO).toBe(0.8);
-    expect(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS).toBeGreaterThan(0);
+    it.each([79999, 80000, 82240, 100000])("submits on the same thread at %i tokens without predicting the CLI's threshold", async used => {
+      const f = await start(used);
+      try {
+        expect(await f.adapter.getContextUsage(f.threadId)).toEqual({ pressureTokens: used, contextWindow: 100000 });
+        const result = f.send();
+        expect((await f.next(3, "turn/start")).params.threadId).toBe(f.threadId);
+        f.compact("completed", "first");
+        f.finish("first", "late old answer");
+        await f.answer(3, "turn/start", { turn: { id: "second" } });
+        f.finish("second", "current answer");
+        await expect(result).resolves.toMatchObject({ text: "current answer" });
+        expect(f.progress()).toEqual([]);
+        expect(f.frames()).toHaveLength(4);
+      } finally { await f.adapter.destroy(); }
+    });
 
-    const first = adapter.sendUserMessage("telegram-compact", { text: "first", files: [] });
-    await waitFor(() => child.stdin.lines.length >= 1);
-    const initialize = JSON.parse(child.stdin.lines[0] ?? "{}");
-    child.stdout.emitData(`{"id":${initialize.id},"result":{"platformOs":"macos"}}\n`);
-    await waitFor(() => child.stdin.lines.length >= 2);
-    const threadStart = JSON.parse(child.stdin.lines[1] ?? "{}");
-    child.stdout.emitData(`{"id":${threadStart.id},"result":{"thread":{"id":"thread-compact"}}}\n`);
-    await waitFor(() => child.stdin.lines.length >= 3);
-    const firstTurnStart = JSON.parse(child.stdin.lines[2] ?? "{}");
-    child.stdout.emitData(`{"id":${firstTurnStart.id},"result":{"turn":{"id":"turn-1"}}}\n`);
-    child.stdout.emitData('{"method":"item/agentMessage/delta","params":{"threadId":"thread-compact","turnId":"turn-1","delta":"first answer"}}\n');
-    child.stdout.emitData('{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-compact","turnId":"turn-1","tokenUsage":{"total":{"totalTokens":999999,"inputTokens":999999,"cachedInputTokens":0,"cacheWriteInputTokens":0,"outputTokens":0,"reasoningOutputTokens":0},"last":{"totalTokens":212435,"inputTokens":211344,"cachedInputTokens":209280,"cacheWriteInputTokens":0,"outputTokens":1091,"reasoningOutputTokens":392},"modelContextWindow":258400}}}\n');
-    child.stdout.emitData('{"method":"turn/completed","params":{"threadId":"thread-compact","turn":{"id":"turn-1","items":[],"status":"completed","error":null}}}\n');
-    await expect(first).resolves.toMatchObject({ text: "first answer", sessionId: "thread-compact" });
-    // The thread usage Codex pushed is readable per conversation; the compaction point is this adapter's own.
-    expect(await adapter.getContextUsage("thread-compact")).toEqual({ pressureTokens: 212435, contextWindow: 258400, autoCompactTokens: 206720 });
-    expect(await adapter.getContextUsage("thread-unknown")).toBeNull();
+    it("steers the actual turn during compression and waits for its answer, including delayed receipts", async () => {
+      const f = await start(94000);
+      try {
+        const result = f.send();
+        await f.answer(3, "turn/start", { turn: { id: "second" } });
+        f.notify("turn/started", { turn: { id: "second" } });
+        f.compact("started");
+        expect(f.progress()).toEqual(["started"]);
+        expect(Reflect.get(f.adapter, "isIdle").call(f.adapter)).toBe(false);
+        await expect(f.adapter.sendUserMessage(f.threadId, { text: "racing", files: [] })).rejects.toThrow("in-flight turn");
+        const steer = f.adapter.steerActiveTurn(f.threadId, { text: "add this", throwOnError: true });
+        expect((await f.next(4, "turn/steer")).params).toMatchObject({
+          threadId: f.threadId, expectedTurnId: "second", input: [{ type: "text", text: "add this" }],
+        });
+        await f.answer(4, "turn/steer", { turnId: "second" });
+        await expect(steer).resolves.toBe(true);
+        f.compact("completed");
+        f.notify("thread/compacted", { turnId: "second" });
+        f.usage("second", 7500);
+        f.finish("second", "continued");
+        await expect(result).resolves.toMatchObject({ text: "continued" });
+        expect(f.progress()).toEqual(["started", "completed"]);
+        expect(await f.adapter.getContextUsage(f.threadId)).toEqual({ pressureTokens: 7500, contextWindow: 100000 });
+        const follow = f.send();
+        await f.next(5, "turn/start");
+        f.compact("started");
+        f.notify("thread/compacted", { turnId: "second" });
+        f.finish("second", "stale");
+        await f.answer(5, "turn/start", { turn: { id: "third" } });
+        f.finish("third", "new answer");
+        await expect(follow).resolves.toMatchObject({ text: "new answer" });
+        expect(f.frames()).toHaveLength(6);
+        expect(f.progress()).toEqual(["started", "completed"]);
+      } finally { await f.adapter.destroy(); }
+    });
 
-    const onEngineEvent = vi.fn((event) => { if (progressFails && event.type === "context_compaction") throw new Error("progress unavailable"); });
-    const second = adapter.sendUserMessage("thread-compact", { text: "second", files: [], onEngineEvent });
-    await waitFor(() => child.stdin.lines.length >= 4);
-    const compactStart = JSON.parse(child.stdin.lines[3] ?? "{}");
-    expect(compactStart.method).toBe("thread/compact/start");
-    expect(compactStart.params).toEqual({ threadId: "thread-compact" });
-    expect(onEngineEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "context_compaction", status: "started", sessionId: "thread-compact" }));
-    expect(child.stdin.lines.slice(3).map((line) => JSON.parse(line).method)).toEqual([
-      "thread/compact/start",
-    ]);
-    child.stdout.emitData(`{"id":${compactStart.id},"result":{}}\n`);
-    child.stdout.emitData('{"method":"turn/started","params":{"threadId":"thread-compact","turn":{"id":"turn-compact","items":[],"status":"inProgress","error":null}}}\n');
-    child.stdout.emitData('{"method":"thread/compacted","params":{"threadId":"thread-compact","turnId":"turn-compact"}}\n');
+    it("keeps the original thread on a failed native turn without silently replaying the message", async () => {
+      const f = await start(99000);
+      try {
+        const result = f.send();
+        await f.answer(3, "turn/start", { turn: { id: "second" } });
+        f.compact("started");
+        f.notify("turn/completed", { turn: { id: "second", status: "failed", error: { message: "summary unavailable" }, items: [] } });
+        await expect(result).rejects.toThrow("summary unavailable");
+        expect(f.frames()).toHaveLength(4);
+        expect(f.progress()).not.toContain("completed");
+        await expect(f.adapter.steerActiveTurn(f.threadId, { text: "late" })).resolves.toBe(false);
+        const retry = f.send();
+        expect((await f.next(4, "turn/start")).params.threadId).toBe(f.threadId);
+        await f.answer(4, "turn/start", { turn: { id: "retry" } });
+        f.finish("retry", "recovered");
+        await expect(retry).resolves.toMatchObject({ text: "recovered" });
+      } finally { await f.adapter.destroy(); }
+    });
 
-    await waitFor(() => child.stdin.lines.length >= 5);
-    const secondTurnStart = JSON.parse(child.stdin.lines[4] ?? "{}");
-    expect(secondTurnStart.method).toBe("turn/start");
-    const progress = onEngineEvent.mock.calls.map(([event]) => event).filter(event => event.type === "context_compaction");
-    expect(progress.map(event => event.status)).toEqual(["started", "completed"]);
-    expect(progress[1].id).toBe(progress[0].id);
-    expect(secondTurnStart.params.threadId).toBe("thread-compact");
-    child.stdout.emitData(`{"id":${secondTurnStart.id},"result":{"turn":{"id":"turn-2"}}}\n`);
-    child.stdout.emitData('{"method":"item/agentMessage/delta","params":{"threadId":"thread-compact","turnId":"turn-2","delta":"second answer"}}\n');
-    child.stdout.emitData('{"method":"turn/completed","params":{"threadId":"thread-compact","turn":{"id":"turn-2","items":[],"status":"completed","error":null}}}\n');
-
-    await expect(second).resolves.toMatchObject({ text: "second answer" });
-  });
-
-  it("does not let the compaction turn's late turn/completed settle the next user turn", async () => {
-    const { child, spawnFn } = createSpawnHarness();
-    const adapter = new CodexAppServerAdapter("codex", process.cwd(), spawnFn);
-
-    const first = adapter.sendUserMessage("telegram-compact-race", { text: "first", files: [] });
-    await waitFor(() => child.stdin.lines.length >= 1);
-    const initialize = JSON.parse(child.stdin.lines[0] ?? "{}");
-    child.stdout.emitData(`{"id":${initialize.id},"result":{"platformOs":"macos"}}\n`);
-    await waitFor(() => child.stdin.lines.length >= 2);
-    const threadStart = JSON.parse(child.stdin.lines[1] ?? "{}");
-    child.stdout.emitData(`{"id":${threadStart.id},"result":{"thread":{"id":"thread-compact"}}}\n`);
-    await waitFor(() => child.stdin.lines.length >= 3);
-    const firstTurnStart = JSON.parse(child.stdin.lines[2] ?? "{}");
-    child.stdout.emitData(`{"id":${firstTurnStart.id},"result":{"turn":{"id":"turn-1"}}}\n`);
-    child.stdout.emitData('{"method":"item/agentMessage/delta","params":{"threadId":"thread-compact","turnId":"turn-1","delta":"first answer"}}\n');
-    child.stdout.emitData('{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-compact","turnId":"turn-1","tokenUsage":{"total":{"totalTokens":999999,"inputTokens":999999,"cachedInputTokens":0,"cacheWriteInputTokens":0,"outputTokens":0,"reasoningOutputTokens":0},"last":{"totalTokens":212435,"inputTokens":211344,"cachedInputTokens":209280,"cacheWriteInputTokens":0,"outputTokens":1091,"reasoningOutputTokens":392},"modelContextWindow":258400}}}\n');
-    child.stdout.emitData('{"method":"turn/completed","params":{"threadId":"thread-compact","turn":{"id":"turn-1","items":[],"status":"completed","error":null}}}\n');
-    await expect(first).resolves.toMatchObject({ text: "first answer" });
-
-    const second = adapter.sendUserMessage("thread-compact", { text: "second", files: [] });
-    await waitFor(() => child.stdin.lines.length >= 4);
-    const compactStart = JSON.parse(child.stdin.lines[3] ?? "{}");
-    child.stdout.emitData(`{"id":${compactStart.id},"result":{}}\n`);
-    child.stdout.emitData('{"method":"turn/started","params":{"threadId":"thread-compact","turn":{"id":"turn-compact","items":[],"status":"inProgress","error":null}}}\n');
-    child.stdout.emitData('{"method":"thread/compacted","params":{"threadId":"thread-compact","turnId":"turn-compact"}}\n');
-
-    await waitFor(() => child.stdin.lines.length >= 5);
-    const secondTurnStart = JSON.parse(child.stdin.lines[4] ?? "{}");
-    expect(secondTurnStart.method).toBe("turn/start");
-
-    // The compaction turn's own turn/completed can flush AFTER thread/compacted,
-    // landing while the user's turn/start response is still in flight (its turn
-    // id unregistered). Adopting that id settled the user's turn through the
-    // empty-text thread/read fallback with the thread's PREVIOUS answer.
-    child.stdout.emitData('{"method":"turn/completed","params":{"threadId":"thread-compact","turn":{"id":"turn-compact","items":[],"status":"completed","error":null}}}\n');
-    const settledEarly = await Promise.race([
-      second.then(() => true),
-      new Promise((resolve) => setTimeout(() => resolve(false), 100)),
-    ]);
-    expect(settledEarly).toBe(false);
-    expect(child.stdin.lines.map((line) => JSON.parse(line).method ?? "")).not.toContain("thread/read");
-
-    child.stdout.emitData(`{"id":${secondTurnStart.id},"result":{"turn":{"id":"turn-2"}}}\n`);
-    child.stdout.emitData('{"method":"item/agentMessage/delta","params":{"threadId":"thread-compact","turnId":"turn-2","delta":"second answer"}}\n');
-    child.stdout.emitData('{"method":"turn/completed","params":{"threadId":"thread-compact","turn":{"id":"turn-2","items":[],"status":"completed","error":null}}}\n');
-    await expect(second).resolves.toMatchObject({ text: "second answer" });
-  });
-
-  it("starts a fresh thread when preventive compaction is unavailable", async () => {
-    const { child, spawnFn } = createSpawnHarness();
-    const adapter = new CodexAppServerAdapter("codex", process.cwd(), spawnFn);
-
-    const first = adapter.sendUserMessage("telegram-compact-fallback", { text: "first", files: [] });
-    await waitFor(() => child.stdin.lines.length >= 1);
-    const initialize = JSON.parse(child.stdin.lines[0] ?? "{}");
-    child.stdout.emitData(`{"id":${initialize.id},"result":{"platformOs":"macos"}}\n`);
-    await waitFor(() => child.stdin.lines.length >= 2);
-    const firstThreadStart = JSON.parse(child.stdin.lines[1] ?? "{}");
-    child.stdout.emitData(`{"id":${firstThreadStart.id},"result":{"thread":{"id":"thread-saturated"}}}\n`);
-    await waitFor(() => child.stdin.lines.length >= 3);
-    const firstTurnStart = JSON.parse(child.stdin.lines[2] ?? "{}");
-    child.stdout.emitData(`{"id":${firstTurnStart.id},"result":{"turn":{"id":"turn-1"}}}\n`);
-    child.stdout.emitData('{"method":"item/agentMessage/delta","params":{"threadId":"thread-saturated","turnId":"turn-1","delta":"first answer"}}\n');
-    child.stdout.emitData('{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-saturated","turnId":"turn-1","tokenUsage":{"total":{"totalTokens":999999,"inputTokens":999999,"cachedInputTokens":0,"cacheWriteInputTokens":0,"outputTokens":0,"reasoningOutputTokens":0},"last":{"totalTokens":212435,"inputTokens":211344,"cachedInputTokens":209280,"cacheWriteInputTokens":0,"outputTokens":1091,"reasoningOutputTokens":392},"modelContextWindow":258400}}}\n');
-    child.stdout.emitData('{"method":"turn/completed","params":{"threadId":"thread-saturated","turn":{"id":"turn-1","items":[],"status":"completed","error":null}}}\n');
-    await expect(first).resolves.toMatchObject({ sessionId: "thread-saturated" });
-
-    const onEngineEvent = vi.fn();
-    const second = adapter.sendUserMessage("thread-saturated", { text: "second", files: [], onEngineEvent });
-    await waitFor(() => child.stdin.lines.length >= 4);
-    const compactStart = JSON.parse(child.stdin.lines[3] ?? "{}");
-    expect(compactStart.method).toBe("thread/compact/start");
-    child.stdout.emitData(`{"id":${compactStart.id},"error":{"message":"method not found"}}\n`);
-
-    await waitFor(() => child.stdin.lines.length >= 5);
-    const replacementThreadStart = JSON.parse(child.stdin.lines[4] ?? "{}");
-    expect(replacementThreadStart.method).toBe("thread/start");
-    expect(onEngineEvent.mock.calls.map(([event]) => event).filter(event => event.type === "context_compaction").map(event => event.status)).toEqual(["started", "failed"]);
-    child.stdout.emitData(`{"id":${replacementThreadStart.id},"result":{"thread":{"id":"thread-fresh"}}}\n`);
-    await waitFor(() => child.stdin.lines.length >= 6);
-    const secondTurnStart = JSON.parse(child.stdin.lines[5] ?? "{}");
-    expect(secondTurnStart.method).toBe("turn/start");
-    expect(secondTurnStart.params.threadId).toBe("thread-fresh");
-    child.stdout.emitData(`{"id":${secondTurnStart.id},"result":{"turn":{"id":"turn-2"}}}\n`);
-    child.stdout.emitData('{"method":"item/agentMessage/delta","params":{"threadId":"thread-fresh","turnId":"turn-2","delta":"fresh answer"}}\n');
-    child.stdout.emitData('{"method":"turn/completed","params":{"threadId":"thread-fresh","turn":{"id":"turn-2","items":[],"status":"completed","error":null}}}\n');
-
-    await expect(second).resolves.toMatchObject({ text: "fresh answer", sessionId: "thread-fresh" });
+    it("interrupts the owned turn during compaction and ignores its late completion", async () => {
+      const controller = new AbortController();
+      const f = await start(95000, controller.signal);
+      try {
+        const result = f.send();
+        await f.answer(3, "turn/start", { turn: { id: "second" } });
+        f.notify("turn/started", { turn: { id: "second" } });
+        f.compact("started");
+        const cancelled = expect(result).rejects.toThrow(/abort|stop|cancel/i);
+        controller.abort();
+        expect((await f.next(4, "turn/interrupt")).params).toMatchObject({ threadId: f.threadId, turnId: "second" });
+        await f.answer(4, "turn/interrupt", {});
+        await cancelled;
+        const next = f.adapter.sendUserMessage(f.threadId, { text: "after stop", files: [] });
+        await f.answer(5, "thread/resume", { thread: { id: f.threadId } });
+        expect((await f.next(6, "turn/start")).params.threadId).toBe(f.threadId);
+        f.compact("completed");
+        expect(Reflect.get(f.adapter, "pendingTurns").get(f.threadId).turnId).toBeFalsy();
+        f.notify("turn/completed", { turn: { id: "second", status: "interrupted", items: [] } });
+        await f.answer(6, "turn/start", { turn: { id: "third" } });
+        f.finish("third", "fresh reply");
+        await expect(next).resolves.toMatchObject({ text: "fresh reply" });
+        expect(f.progress()).toEqual(["started"]);
+        expect(f.frames()).toHaveLength(7);
+      } finally { await f.adapter.destroy(); }
+    });
   });
 
   it("sets a Codex thread goal through the app-server protocol", async () => {
@@ -2047,23 +1688,6 @@ describe("CodexAppServerAdapter", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("does not compact underneath a live goal pursuit", async () => {
-    const { child, spawnFn } = createSpawnHarness();
-    const adapter = new CodexAppServerAdapter("codex", process.cwd(), spawnFn) as unknown as {
-      goalWatchers: Map<string, unknown>;
-      threadContextUsage: Map<string, { totalTokens: number; modelContextWindow: number }>;
-      prepareThreadForTurn: (threadId: string, cwd: string) => Promise<string>;
-    };
-    adapter.goalWatchers.set("thread-goal", {});
-    adapter.threadContextUsage.set("thread-goal", {
-      totalTokens: 240_000,
-      modelContextWindow: 258_400,
-    });
-
-    await expect(adapter.prepareThreadForTurn("thread-goal", process.cwd())).resolves.toBe("thread-goal");
-    expect(child.stdin.lines).toHaveLength(0);
   });
 
   it("creates a logical TaroBot session placeholder", async () => {

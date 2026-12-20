@@ -11,7 +11,7 @@ time or the engine's reported duration. Maintenance does not add a tool action.
 
 | Engine checked | Start | Terminal receipt | Ownership and limits |
 | --- | --- | --- | --- |
-| Codex CLI 0.163.0 | Preventive `thread/compact/start`; in-turn `item/started` with `contextCompaction` | Existing preventive completion/failure; matching `item/completed` | Native thread and turn ownership; preventive callbacks remain separate so they are not double counted. |
+| Codex CLI 0.179.0 | In-turn `item/started` with `contextCompaction` | Matching `item/completed` | The CLI owns compaction. Only the owning turn or goal receives progress. |
 | Claude Code 2.1.301 | `system/status` with `status: compacting` | `system/compact_boundary` | Active foreground prompt only; child/review streams cannot change its state. `status: null` is not a successful completion receipt. |
 | DeepSeek Harness 0.2.0-rc.2 | `compaction/start` | `compaction/end`, including its error field | Exact session and established native turn claim; arbitrary/old turn numbers cannot adopt the current request. |
 | Kimi Code 2.2.0 | `PreCompact` hook | Paired `PostCompact` hook | Existing authenticated local relay, plugin version 3. Active foreground native session/turn only; unpaired completion and task-origin hooks are ignored. |
@@ -55,45 +55,15 @@ of the user's App conversation.
 - Quiet-time feedback reflects actual event times; no synthetic heartbeat is
   emitted. There is no automatic retry, new task or queue interruption.
 
-## Preventive timeout correction (2026-10-27)
+## Codex native turns (2026-12-21)
 
-Read-only App and native-engine records confirmed that one preventive Codex
-compaction took about 204 seconds. The Host declared failure at its old
-180-second deadline and moved the next request to a new thread, even though the
-original native compaction completed about 24 seconds later.
-
-The shared Codex adapter now waits up to 300 seconds. If that deadline expires,
-the maintenance entry is unconfirmed rather than failed, and the request returns
-a timeout while preserving the original thread. The native operation remains
-tracked: retries cannot start another compaction or silently replace the thread,
-and idle/drain admission waits for a terminal receipt or engine exit. If no
-receipt arrives within 15 minutes from the start, the original thread remains
-fenced and its app-server is recycled once all other turns, completing turns,
-goals, blocking requests and live compactions have finished. The ceiling alone
-does not interrupt that other work. Relative timers keep both deadlines stable
-through wall-clock corrections. A late
-native completion clears the pending operation so a subsequent request can use
-the original context. This does not automatically replay the timed-out message
-or promise an automatic update to its already-ended progress card. Explicit
-native failures and unsupported-RPC fallback retain their existing behavior.
-Old RPC deadlines are bound to their own operation and cannot settle a newer
-compaction on the same thread.
-
-Retries distinguish an unconfirmed result, an earlier operation still awaiting
-its receipt, and recovery waiting for other work to finish. Starting or setting
-a goal on the fenced thread is refused before any goal clear/set or watcher
-registration; read/stop operations remain available. Stop ends only the current
-wait, including when it arrives while the initial status is being published.
-It does not pretend the underlying compaction stopped. An idle ephemeral side
-conversation may expire when its shared app-server is recycled, as with other
-existing app-server restarts.
-
-The incident timing, acknowledged and unacknowledged RPC deadlines, late native
-completion, engine shutdown, retry fencing, and journal status have focused
-regression coverage. These are deterministic protocol replays; the running Host
-and installed Apps were not replaced or restarted for verification. Desktop,
-mobile and standalone CLI use the same adapter and existing journal `unknown`
-status; no CLI command or schema migration is needed. Publication remains paused.
+The earlier Host started a separate compaction at 80% of the reported window.
+That left no user turn to steer while the engine was compressing. The Host now
+submits the user turn on the same thread and leaves timing to Codex. Its normal
+turn lifecycle covers progress, steering, cancellation and failures. A summary
+receipt does not complete the turn. A failed turn must not silently switch to
+an empty thread or replay input. Late receipts from an interrupted turn cannot
+claim the next turn while it waits for its ID.
 
 ## CLI and compatibility
 

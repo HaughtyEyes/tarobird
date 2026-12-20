@@ -7,7 +7,7 @@ import { CodexThreadMissingError } from "../codex/app-server-adapter.js";
 import { ClaudeTurnWorkspaceUnavailableError } from "../runtime/conversation-resume.js";
 import { archiveReadErrorMessage } from "../runtime/zip-archive.js";
 import { classifyFailure, extractQuotaResetHint, renderEngineSettingsError, renderEngineBusyError, renderMalformedToolInputError, renderGenerationFailure, renderDeepSeekOfficeTimeout, renderPiProviderFailure } from "../runtime/error-classification.js";
-import { AntigravityCommandStreamInterruptedError, EngineCancellationUnconfirmedError, EngineContextCompactionPendingError, EngineIncompleteResponseError, EngineStopTooLateError, KimiPromptFailureError, KimiTurnFailedError } from "../codex/adapter.js";
+import { AntigravityCommandStreamInterruptedError, EngineCancellationUnconfirmedError, EngineIncompleteResponseError, EngineStopTooLateError, KimiPromptFailureError, KimiTurnFailedError } from "../codex/adapter.js";
 import { formatCoreFileSize, isCoreAttachmentTooLargeError } from "./files.js";
 import { isChineseLocale, type Locale } from "../runtime/locale.js";
 import { hostT } from "../locales/index.js";
@@ -165,13 +165,6 @@ function renderCoreErrorText(
   if (error instanceof EngineCancellationUnconfirmedError && error.reason === "runtime-deadline") return hostT(locale, "本轮已达到运行时限，但已启动的命令尚未确认结束。原会话已保留，请先核对命令结果再继续。");
   if (error instanceof EngineCancellationUnconfirmedError && error.reason === "tool-recovery") return hostT(locale, "已停止自动恢复，但先前启动的命令尚未确认结束。请先核对执行结果再继续，避免重复执行。");
   if (error instanceof EngineCancellationUnconfirmedError) return hostT(locale, "尚未确认停止。这条消息可能仍会在主机上执行，请先检查主机状态，避免重复发送。");
-  if (error instanceof EngineContextCompactionPendingError) {
-    // Unknown is not failure: the original session and its context are kept.
-    const minutes = Math.max(1, Math.round(error.limitMs / 60_000));
-    if (error.state === "recovering") return hostT(locale, "上下文压缩已超过 {0} 分钟仍无结果。等这个 Bot 的其他任务结束后，Codex 会自动重启并恢复原会话，现有上下文不会丢失。请稍后再发送。", minutes);
-    if (error.state === "waiting") return hostT(locale, "上一次上下文压缩仍在等待结果，这条消息尚未发送；没有重复压缩，原会话已保留。请稍后再发送。");
-    return hostT(locale, "上下文压缩 {0} 分钟内未确认完成，结果未知。原会话已保留，系统会继续等待这次压缩，不会重复压缩或改用新会话。请稍后再发送。", minutes);
-  }
   const tooLarge = renderCoreAttachmentTooLarge(error, locale);
   if (tooLarge) {
     return tooLarge;

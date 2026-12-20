@@ -71,14 +71,6 @@ export class EngineCancellationUnconfirmedError extends Error {
   }
 }
 
-/** Preventive context compaction has no confirmed result. The original session
- * is preserved and still owned by that operation; nothing was replaced. */
-export class EngineContextCompactionPendingError extends Error {
-  constructor(message: string, readonly state: "timed-out" | "waiting" | "recovering", readonly limitMs: number) {
-    super(message); this.name = "EngineContextCompactionPendingError";
-  }
-}
-
 export class EngineStopTooLateError extends Error {
   constructor() { super("Engine turn finished before the stop request arrived"); this.name = "EngineStopTooLateError"; }
 }
