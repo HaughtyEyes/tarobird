@@ -354,7 +354,8 @@ export class GatewayTransport {
       let deadlineAt: number | undefined;
       let callTimer: ReturnType<typeof setTimeout> | undefined;
       let onWsClose: (() => void) | undefined;
-      if (isSettingsMutation) {
+      const isTitleSummary = frame.method === "conversation.summarizeTitle";
+      if (isSettingsMutation || isTitleSummary) {
         const hubTimeoutMs = frame.timeoutMs ?? 18_000;
         const marginMs = Math.min(2_000, Math.max(100, Math.floor(hubTimeoutMs * 0.2)));
         const waitBudgetMs = Math.max(50, hubTimeoutMs - marginMs);

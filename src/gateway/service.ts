@@ -2,6 +2,7 @@ import type { AppPlatformTools, EngineStreamEvent } from "../codex/adapter.js";
 import { gatewayTeamworkInputStatus, gatewayTeamworkStop } from "./teamwork-stop.js";
 import { buildEngineEnvironment } from "../core/engine-factory.js";
 import { gatewayConversationHistory } from "./conversation-history.js";
+import { gatewayConversationTitleSummary } from "./conversation-title.js";
 import { CONVERSATION_HISTORY_CAPABILITY, historyAnchorEvidenceSchema } from "../client-protocol/conversation-history.js";
 import { gatewayEngineQuota } from "./engine-quota.js";
 import { quotaEngineSchema } from "../client-protocol/engine-quota.js";
@@ -153,9 +154,11 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
   const blockedPulls = new Map<string, ReturnType<typeof setTimeout>>();
   const activePulls = new Set<Promise<void>>();
   let sideSessions: ReturnType<typeof gatewaySideSessions> | undefined;
+  let titleSummary: ReturnType<typeof gatewayConversationTitleSummary> | undefined;
   const activeWorkCount = () => Math.max(gatewayActiveWorkCount(options.runtime), options.getActiveWorkCount?.() ?? 0) + (sideSessions?.activeCount() ?? 0);
   channel.pauseQueueAdmission = () => {
     queueAdmissionPaused = true;
+    titleSummary?.preempt();
     for (const timer of blockedPulls.values()) clearTimeout(timer);
     blockedPulls.clear();
   };
@@ -165,11 +168,12 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
   channel.shouldDeferNewInput = () => disconnecting || admissionPaused();
   channel.beforeDisconnect = async () => {
     disconnecting = true; codexCatalog?.dispose(); for (const timer of blockedPulls.values()) clearTimeout(timer); blockedPulls.clear();
+    const titleShutdown = titleSummary?.shutdown();
     options.runtime.chatQueue.abortPauses(key => typeof key === "string" && key.startsWith("lark:gw_"));
     for (const [key, run] of options.runtime.activeRuns) if (key.startsWith("lark:gw_")) run.abortController.abort();
     for (const [key, runs] of options.runtime.concurrentRuns) if (key.startsWith("lark:gw_")) for (const run of runs) run.abortController.abort();
     for (const pending of options.runtime.pendingApprovals.values()) if (pending.asyncQuestion && pending.conversationKey?.startsWith("lark:gw_")) pending.abortHandler?.();
-    await sideSessions?.close();
+    await Promise.all([sideSessions?.close(), titleShutdown]);
   };
   // A post-delivery admission read can outlive the channel's message task.
   // Stop the transport first so an active queue.take RPC rejects, then drain
@@ -256,6 +260,13 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
   const appReceipts = new GatewayReceipts(options.stateDir);
   const bridge = new Proxy(surface, { get(target, key, receiver) {
     if (key === "checkAccess" || key === "checkUserAuthorization") return async () => ({ kind: "allow" as const });
+    if (key === "restartConversationSession" && target.restartConversationSession) {
+      return (input: Parameters<NonNullable<CoreBridgeLike["restartConversationSession"]>>[0]) => titleSummary!.withForeground(
+        () => target.restartConversationSession!(input),
+        () => input.signal.aborted ? "cancelled" : "busy",
+        input.signal,
+      );
+    }
     if (key === "handleAuthorizedMessage") return async (input: Parameters<CoreBridgeLike["handleAuthorizedMessage"]>[0]) => {
       const config = await loadInstanceConfig(options.stateDir);
       const conversationId = channel.currentConversationId();
@@ -520,6 +531,7 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
   const agentBusRuns = new GatewayAgentBusRuns();
   channel.onAgentBusStopRequested = runId => { agentBusRuns.stop(runId); };
   channel.on("message", async (message) => {
+    titleSummary?.preempt();
     const messageRuntime = gatewayMediaRuntime(runtime, channel, options.stateDir, message.chatId, message.messageId);
     // Only a Hub-dispatched run marker selects Agent Bus execution and observation.
     const agentBus = message.agentBus ? observeAgentBusRun({ transport: channel.transport, runs: agentBusRuns, botId: options.botId, messageId: message.messageId,
@@ -559,13 +571,29 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
   const stopTeamwork = gatewayTeamworkStop(bridge, channel, runtime, options.stateDir, options.engine);
   const contextUsage = gatewayContextUsage(bridge, channel);
   const piSession = gatewayPiSession(bridge, channel, options.stateDir, options.botId);
-  const history = gatewayConversationHistory(bridge, channel, runtime, options.stateDir, options.botId, (conversationId) => sideSessions?.hasOpenSession(conversationId) ?? false);
+  const history = gatewayConversationHistory(bridge, channel, runtime, options.stateDir, options.botId,
+    conversationId => sideSessions?.hasOpenSession(conversationId) ?? false,
+    (work, blocked) => titleSummary!.withForeground(work, blocked));
   // Side audio uses the main transcriber and cloud policy, without its chat progress cards.
   sideSessions = gatewaySideSessions(surface, options.stateDir, options.botId, conversationId => channel.canSteerConversation!(conversationId), instanceAttachmentDownload(channel.transport), runtime.transcribeMedia ?? createDefaultTranscribeVoice(), channel);
+  // Optional titles must not queue in, or occupy a slot from, a configured
+  // global engine-turn pool shared by foreground work.
+  const poolLimit = Number.parseInt(process.env.TAROBOT_MAX_CONCURRENT_TURNS ??
+    process.env.TAROCUB_MAX_CONCURRENT_TURNS ?? process.env.CODEX_TELEGRAM_MAX_CONCURRENT_TURNS ?? "", 10);
+  titleSummary = gatewayConversationTitleSummary({
+    stateDir: options.stateDir, botId: options.botId, bridge: surface,
+    unavailable: () => disconnecting || poolLimit > 0 || (!queueAdmissionPaused && admissionPaused()),
+    foregroundBusy: () => queueAdmissionPaused || channel.hasPendingTurnStartups(),
+    readConversation: async (conversationId, signal) => conversationSchema.parse(
+      await channel.transport.requestLive("conversation", { conversationId }, signal),
+    ),
+  });
+  channel.hasTitleReader = () => titleSummary!.hasReader();
   const schedules = gatewaySchedules(options, channel);
   const quotas = quotaEngine.success ? gatewayEngineQuota({ botId: options.botId, engine: quotaEngine.data, read: bridge.readAccountQuota?.bind(bridge), getAccountProofKey: () => channel.transport.quotaProofKey }) : undefined;
   channel.onCall = async (method, raw, meta): Promise<Json> => withChannelProfile("gateway", async () => {
     if (method.startsWith("history.")) return history(method, raw);
+    if (method === "conversation.summarizeTitle") return titleSummary!.call(raw, meta);
     if (method === "quota.get") { if (!quotas) throw new Error("quota_engine_unavailable"); return z.json().parse(await quotas(raw)); }
     if (method === "quota.accountProof") { if (!quotas) throw new Error("quota_engine_unavailable"); return z.json().parse(quotas.accountProof(raw)); }
     if (method === "teamwork.stopInput") return z.json().parse(await stopTeamwork(raw));

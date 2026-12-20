@@ -15,9 +15,16 @@ export function RenameConversation({ connection, conversation, close, returnFocu
   const save = async () => {
     const value = title.trim();
     if (saving.current || !value || !online) return;
-    if (value === conversation.title && !conversation.titleFromFirstPrompt) { close(); return; }
+    const sameTitle = value === conversation.title;
+    const confirmTitle = sameTitle && connection.canConfirmConversationTitle(conversation);
+    if (sameTitle && !conversation.titleFromFirstPrompt && !confirmTitle) { close(); return; }
     saving.current = true; setBusy(true); setError("");
     try {
+      if (confirmTitle) {
+        await connection.confirmConversationTitle(conversation.id, value);
+        if (alive.current) close();
+        return;
+      }
       await connection.send({ v: 1, type: "conversation.rename", conversationId: conversation.id, title: value });
       // A successful socket write is not a save receipt. Close only after the
       // Hub update has reached this host's durable cache, as in conversation management.

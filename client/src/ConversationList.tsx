@@ -24,12 +24,13 @@ import { createPortal } from "react-dom";
 import { t, useLocale } from "./i18n.js";
 import { ReferencePreview, useBotLabels } from "./BotReferences.js";
 import { conversationPreview, conversationActivityPreview } from "./conversation-preview.js";
-import { Camera, ListChecks, Check, ChevronDown, ChevronRight, FolderInput, Hash, Plus, Pencil, PanelLeftOpen, PanelLeftClose, Settings, MessageSquare, MessageSquarePlus, Plug, Activity, Pin, PinOff, Trash2, UsersRound } from "lucide-react";
+import { Camera, ListChecks, Check, ChevronDown, ChevronRight, FolderInput, Hash, Plus, Pencil, PanelLeftOpen, PanelLeftClose, Settings, MessageSquare, MessageSquarePlus, Plug, Activity, Pin, PinOff, Sparkles, Trash2, UsersRound } from "lucide-react";
 import type { Conversation } from "../../src/client-protocol/index.js";
 import type { Bot, HubConnection } from "./connection.js";
 import type { ConversationActivity, SidebarLayout } from "./storage.js";
 import { DesktopMenu } from "./DesktopMenu.js";
 import { DesktopConversationShortcutsContext } from "./desktop-conversation-shortcuts.js";
+import { HubHttpError } from "./http-error.js";
 import { RenameConversation } from "./RenameConversation.js";
 import { RemoveConversation } from "./RemoveConversation.js";
 import { GroupSettings } from "./GroupSettings.js";
@@ -59,6 +60,8 @@ export const ConversationList = memo(function ConversationList({ connection, hos
     hostPlatform: current.state.hostPlatform,
     user: current.state.user,
     foldersAvailable: current.state.foldersAvailable,
+    titleRegenerationAvailable: current.conversationTitleRegenerationAvailable,
+    titleRegenerations: current.pendingTitleRegenerations,
     conversationAvatarsAvailable: current.state.conversationAvatarsAvailable,
     navigationGraceUntil: current.state.navigationGraceUntil,
     readOnly: current.isReadOnly,
@@ -72,6 +75,9 @@ export const ConversationList = memo(function ConversationList({ connection, hos
   const [moving, setMoving] = useState<string>();
   const [removing, setRemoving] = useState<Conversation>();
   const [actionError, setActionError] = useState(""), [pinBusy, setPinBusy] = useState(false);
+  const [titleRequest, setTitleRequest] = useState<string>();
+  const actionScope = useRef({ connection, visible });
+  actionScope.current = { connection, visible };
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const [menu, setMenu] = useState<{ conversation: Conversation; point: { x: number; y: number } }>();
   const [botMenu, setBotMenu] = useState<{ id: string; point: { x: number; y: number } }>();
@@ -98,7 +104,7 @@ export const ConversationList = memo(function ConversationList({ connection, hos
     () => resolveSidebarBotSettingsTargets(settingsBot, conversationsById, botsById, labels),
     [settingsBot, conversationsById, botsById, labels],
   );
-  useEffect(() => { setEditingAvatar(undefined); setMoving(undefined); setMenu(undefined); setBotMenu(undefined); setSettingsBot(undefined); setEditingGroup(undefined); setRenaming(undefined); setRemoving(undefined); setActionError(""); }, [selected, visible, connection, layout]);
+  useEffect(() => { setEditingAvatar(undefined); setMoving(undefined); setMenu(undefined); setBotMenu(undefined); setSettingsBot(undefined); setEditingGroup(undefined); setRenaming(undefined); setRemoving(undefined); setTitleRequest(undefined); setActionError(""); }, [selected, visible, connection, layout]);
   useEffect(() => {
     if (menu && !isLiveConversation(conversationsById.get(menu.conversation.id), conversationsById)) setMenu(undefined);
     if (editingAvatar && !isLiveConversation(conversationsById.get(editingAvatar), conversationsById)) setEditingAvatar(undefined);
@@ -142,6 +148,25 @@ export const ConversationList = memo(function ConversationList({ connection, hos
     [menuTarget, botsById, labels],
   );
   const canEdit = (conversation: Conversation) => state.status === "online" && state.user?.id === conversation.ownerId;
+  const titleEligible = (conversation: Conversation) => state.titleRegenerationAvailable && !state.readOnly && !state.closed
+    && state.user?.role === "owner" && state.user.id === conversation.ownerId
+    && conversation.type === "direct" && !conversation.parentId && !conversation.hidden && !conversation.ticket
+    && conversation.botIds.length === 1;
+  const regenerateTitle = async (conversation: Conversation) => {
+    if (!titleEligible(conversation) || !canEdit(conversation) || state.titleRegenerations.has(conversation.id)) return;
+    setTitleRequest(conversation.id); setActionError("");
+    try { await connection.regenerateConversationTitle(conversation.id); }
+    catch (error) {
+      if (actionScope.current.connection !== connection || !actionScope.current.visible) return;
+      const code = error instanceof HubHttpError ? error.code : undefined;
+      setActionError(code === "conversation_title_busy" ? t("Bot 或标题生成操作正在忙，请稍后重试。")
+        : code === "conversation_title_stale" ? t("对话已更新，请核对当前标题后重试。")
+        : code === "conversation_title_unavailable" ? t("当前主机或 Bot 暂时无法生成标题。")
+        : t("未能生成标题，请稍后重试。"));
+    } finally {
+      if (actionScope.current.connection === connection) setTitleRequest(current => current === conversation.id ? undefined : current);
+    }
+  };
   const pin = async (id: string, value: boolean, scope: "group" | "global" = "group") => {
     if (pinBusy) return;
     const intent = beginPinFocus(foldScope, id, value, scope, trigger.current);
@@ -345,6 +370,7 @@ export const ConversationList = memo(function ConversationList({ connection, hos
     </>}
     {!(inbox ? inbox.length : unreadMatch ? botIds.length || unassigned.length || groups.length || globalRows.length : active.length || botIds.length) && <p className="empty-sidebar">{inboxFilter ? emptyInboxFilterMessage(inboxFilter, hasHiddenMatches) : filtered ? t("没有找到对话，换个关键词试试。") : (inbox ? hiddenConversations : hiddenBots) ? t("未连接的 Bot 已隐藏，勾选「显示未连接 Bot」即可查看。") : t("选择 Bot 开始新对话，或点击新建群组。")}</p>}
     </>}
+    {titleRequest && state.titleRegenerations.has(titleRequest) && <p className="muted" role="status">{t("正在生成标题…")}</p>}
     {actionError && <p className="error-text" role="alert">{actionError}</p>}
     {visible && menu && menuTarget && <DesktopMenu id={`${prefix}_actions`} label={isGroup(menuTarget) ? t("群组操作") : t("对话操作")} open point={menu.point} placement="down-start" trigger={trigger} close={() => setMenu(undefined)}>
       {(isGroup(menuTarget) || layout === "conversations") && <>
@@ -362,6 +388,8 @@ export const ConversationList = memo(function ConversationList({ connection, hos
       {!menuTarget.parentId && <button type="button" role="menuitem" disabled={state.status !== "online" || !state.foldersAvailable} onClick={() => setMoving(menuTarget.id)}><FolderInput size={16}/>{t("移至分组")}</button>}
       {layout === "conversations" && !menuTarget.parentId && <button type="button" role="menuitem" disabled={!canEditConversationAvatar(state, menuTarget)} title={menuTarget.type === "direct" && !state.conversationAvatarsAvailable ? t("升级此主机后即可设置对话头像") : undefined} onClick={() => setEditingAvatar(menuTarget.id)}><Camera size={16}/>{t("设置{0}", menuTarget.type === "group" ? t("群头像") : t("对话头像"))}</button>}
       <button type="button" role="menuitem" disabled={!canEdit(menuTarget)} onClick={() => setRenaming(menuTarget)}><Pencil size={16} aria-hidden="true"/>{isGroup(menuTarget) ? t("重命名群组") : t("重命名")}<kbd>F2</kbd></button>
+      {titleEligible(menuTarget) && <button type="button" role="menuitem" disabled={!canEdit(menuTarget) || state.titleRegenerations.has(menuTarget.id)}
+        onClick={() => { void regenerateTitle(menuTarget); }}><Sparkles size={16} aria-hidden="true"/>{t("重新生成标题")}</button>}
       <hr/>
       <button type="button" role="menuitem" className="text-danger" disabled={!canEdit(menuTarget)} onClick={() => setRemoving(menuTarget)}><Trash2 size={16}/>{menuTarget.parentId ? t("删除话题") : isGroup(menuTarget) ? t("删除群组") : t("删除对话")}</button>
       {!canEdit(menuTarget) && <p className="desktop-menu-note">{state.status !== "online" ? t("连接恢复后即可操作") : t("仅对话创建者可修改或删除此对话。")}</p>}

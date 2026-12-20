@@ -127,7 +127,9 @@ export class GatewayChannel implements CoreRuntimeChannelLike {
   private readonly teamworkTurns = new Map<string, { conversationId: string; controller: AbortController; engineEntered: boolean }>();
   private readonly teamworkSessions = new Map<string, { conversationId: string; conversationKey: string }>();
   onRecoveredDelivery?: () => Promise<void>;
-  isBusy(): boolean { return this.processing.size > 0 || this.tasks.size > 0 || this.updates.size > 0 || this.runWriter.isBusy() || this.scopedRunWriter.isBusy() || this.transport.isBusy(); }
+  /** Graceful restart must not retire the worker while a title owns a native reader. */
+  hasTitleReader?: () => boolean;
+  isBusy(): boolean { return this.processing.size > 0 || this.tasks.size > 0 || this.updates.size > 0 || this.runWriter.isBusy() || this.scopedRunWriter.isBusy() || this.transport.isBusy() || this.hasTitleReader?.() === true; }
   constructor(readonly transport: GatewayTransport) {
     this.receipts = new GatewayReceipts(transport.options.stateDir);
     this.runWriter = new GatewayRunWriter(input => transport.request("run.write", input));
@@ -536,6 +538,7 @@ export class GatewayChannel implements CoreRuntimeChannelLike {
   }
   releaseMessageAdmission(): void { context.getStore()?.admit?.(); }
   markTurnConfigReady(): void { context.getStore()?.turnConfigReady?.(); }
+  hasPendingTurnStartups(): boolean { return this.pendingTurnStartups.size > 0; }
   async waitForPendingTurnStartups(meta?: GatewayCallMeta): Promise<void> {
     const signal = meta?.signal;
     const deadlineAt = meta?.deadlineAt;

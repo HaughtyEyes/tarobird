@@ -178,6 +178,7 @@ export class HubDatabase {
         if (!conversationColumns.some((c) => c.name === "effort_overrides_json")) await result.exec("ALTER TABLE conversations ADD COLUMN effort_overrides_json TEXT");
         if (!conversationColumns.some((c) => c.name === "model_overrides_json")) await result.exec("ALTER TABLE conversations ADD COLUMN model_overrides_json TEXT");
         if (!conversationColumns.some((c) => c.name === "title_pending")) await result.exec("ALTER TABLE conversations ADD COLUMN title_pending INTEGER NOT NULL DEFAULT 0");
+        if (!conversationColumns.some((c) => c.name === "title_generation")) await result.exec("ALTER TABLE conversations ADD COLUMN title_generation TEXT");
         const ticketColumns = await result.all<{ name: string }>("PRAGMA table_info(dispatch_tickets)");
         if (!ticketColumns.some((c) => c.name === "batch_id")) await result.exec("ALTER TABLE dispatch_tickets ADD COLUMN batch_id TEXT");
         if (!ticketColumns.some((c) => c.name === "batch_index")) await result.exec("ALTER TABLE dispatch_tickets ADD COLUMN batch_index INTEGER");

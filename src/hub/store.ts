@@ -760,7 +760,7 @@ export class HubStore {
     if (type === "direct" && ids.length !== 1) throw new HubError("direct_requires_one_bot");
     const workspacePath = options.workspacePath?.trim() || parent?.workspacePath || null;
     const titlePending = type === "direct" && options.titleFromFirstPrompt === true && !options.dispatchWorker;
-    await this.db.run("INSERT INTO conversations(id,type,title,owner_id,created_at,client_action_id,parent_id,workspace_path,title_pending) VALUES(?,?,?,?,?,?,?,?,?)", [id, type, title, userId, Date.now(), clientActionId, parent?.id ?? null, workspacePath, Number(titlePending)]);
+    await this.db.run("INSERT INTO conversations(id,type,title,owner_id,created_at,client_action_id,parent_id,workspace_path,title_pending,title_generation) VALUES(?,?,?,?,?,?,?,?,?,?)", [id, type, title, userId, Date.now(), clientActionId, parent?.id ?? null, workspacePath, Number(titlePending), titlePending ? "pending" : null]);
     if (parent) await this.db.run("INSERT INTO conversation_members SELECT ?,'user',member_id,0 FROM conversation_members WHERE conversation_id=? AND member_type='user'", [id, parent.id]);
     else await this.db.run("INSERT INTO conversation_members VALUES(?,'user',?,0)", [id, userId]);
     for (const bot of ids) await this.db.run("INSERT INTO conversation_members VALUES(?,'bot',?,0)", [id, bot]);
@@ -779,7 +779,7 @@ export class HubStore {
       if (changes.sessionId !== undefined) await this.requireOwner(userId);
       if (changes.sessionId === null && changes.expectedBindingId === undefined) throw new HubError("binding_revision_required", 409);
       if (changes.expectedBindingId !== undefined && changes.expectedBindingId !== (current.bindingId ?? null)) throw new HubError("binding_conflict", 409);
-    await this.db.run("UPDATE conversations SET title=?,title_pending=CASE WHEN ? THEN 0 ELSE title_pending END,archived=?,session_id=? WHERE id=?", [changes.title ?? current.title, Number(changes.title !== undefined), Number(changes.archived ?? current.archived), changes.sessionId === undefined ? current.sessionId ?? null : changes.sessionId, id]);
+    await this.db.run("UPDATE conversations SET title=?,title_pending=CASE WHEN ? THEN 0 ELSE title_pending END,title_generation=CASE WHEN ? THEN NULL ELSE title_generation END,archived=?,session_id=? WHERE id=?", [changes.title ?? current.title, Number(changes.title !== undefined), Number(changes.title !== undefined || changes.archived === true), Number(changes.archived ?? current.archived), changes.sessionId === undefined ? current.sessionId ?? null : changes.sessionId, id]);
       if (changes.sessionId !== undefined) await this.db.run("UPDATE conversations SET binding_id=? WHERE id=?", [changes.sessionId === null ? null : newId("bind"), id]);
       return this.conversationRow(id);
   }
