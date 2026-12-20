@@ -222,7 +222,7 @@ function renderCoreErrorText(
   const isOpenCodeAuth = category === "auth" && /\bopencode\b/i.test(errorText);
   const isClaudeAuth = category === "auth" && error instanceof Error && error.name === "ClaudeError";
   const isKimiAuth = category === "auth" && error instanceof Error && /^Kimi Code authentication required(?:$|\n)/.test(error.message);
-  const isKimiQuota = category === "engine-quota" && /(?:kimi|5-hour usage limit)/i.test(errorText);
+  const isKimiQuota = category === "engine-quota" && /\bkimi\b/i.test(errorText);
   const quotaResetHint = category === "engine-quota" ? extractQuotaResetHint(error) : undefined;
   const isModelCapacity =
     category === "engine-backend" &&

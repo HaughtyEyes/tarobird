@@ -510,6 +510,12 @@ export function classifyFailure(error: unknown): FailureCategory {
     return "engine-busy";
   }
 
+  // AGY print and ACP describe the same missing session differently.
+  // A server error number alone is not portable across JSON-RPC clients.
+  if (/^(?:(?:antigravity|agy)(?: acp)?(?: error)?[: ]+)?(?:conversation "[a-z0-9_-]{1,128}" not found|session not found: [a-z0-9_-]{1,128})[.!]?$/i.test(message.trim())) {
+    return "session-state";
+  }
+
   if (hasEngineCliSignal(text)) {
     return "engine-cli";
   }
