@@ -8625,6 +8625,8 @@
   "已找回上次保存的工作流，请核对画布后重试。": "Recovered the previously saved workflow. Check the canvas and try again.",
   "Bot · 专属会话": "Bot · dedicated chat",
   "会话 · {0}": "Chat · {0}",
+  "按主机": "By host",
+  "按历史": "History",
   "搜索会话、Bot 或主机": "Search chats, Bots or hosts",
   "选择交给哪个 Bot 或会话": "Choose the Bot or chat to assign",
   "没有匹配的 Bot 或会话": "No matching Bot or chat",

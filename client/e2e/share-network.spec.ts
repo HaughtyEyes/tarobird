@@ -5,7 +5,7 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import type { SharedItem, ShareDelivery } from "../src/share-controller.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { mobileHome } from "./fixtures/mobile.js";
+import { mobileHome, selectMobileView } from "./fixtures/mobile.js";
 
 async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await hub.profile.update({ name, revision: (await hub.profile.read()).revision });
@@ -86,6 +86,140 @@ test("phone share searches online paired conversations and delivers only to the 
     expect(await count(second)).toEqual({ n: 0 });
     expect(await second.store.db.get("SELECT COUNT(*) AS n FROM deliveries")).toEqual({ n: 0 });
     await expect(page.locator(".share-inbox-button:visible")).toHaveCount(0);
+  } finally {
+    await context.close(); await second.close(); await first.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("share History matches the phone inbox across Hosts and keeps selection until explicit send (#1147)", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const root = await mkdtemp(path.join(os.tmpdir(), "share-history-"));
+  const first = await HubServer.start({ stateDir: path.join(root, "first"), clientDir: path.resolve("dist") });
+  const second = await HubServer.start({ stateDir: path.join(root, "second"), origins: [first.url] });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "zh-CN", serviceWorkers: "block" });
+  const page = await context.newPage();
+  const linkId = "ff1d5648-aade-493e-8a60-08294d01bbf1";
+  const fileId = "6c6e1bf4-36a6-482a-af63-5118367ddd83";
+  const url = "https://example.test/share-history";
+  try {
+    await first.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES('writer','Studio Bot','fixture',1),('offline','离线 Bot','fixture',0)");
+    await second.store.db.run("INSERT INTO bots(id,name,secret_hash,online) VALUES('writer','Laptop Bot','fixture',1)");
+    const newest = await second.store.createConversation("owner", ["writer"], "同名会话", "shared");
+    const middle = await first.store.createConversation("owner", ["writer"], "同名会话", "shared");
+    const oldest = await second.store.createConversation("owner", ["writer"], "旧分镜", "older");
+    await first.store.createConversation("owner", ["offline"], "离线 Bot 会话", "offline");
+    for (const [hub, id] of [[second, oldest.id], [first, middle.id], [second, newest.id]] as const) {
+      await hub.store.publishBotMessage("writer", { conversationId: id, blocks: [{ type: "text", text: "历史活动" }], status: "complete" });
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    await page.addInitScript(({ linkId, fileId, url }) => {
+      const payload = "file for history";
+      const items: SharedItem[] = [
+        { id: linkId, createdAt: Date.now(), text: url, files: [] },
+        { id: fileId, createdAt: Date.now(), text: "", files: [{ name: "history.txt", type: "text/plain", size: payload.length }] },
+      ];
+      const writes: string[] = [];
+      Object.assign(window, { shareHistoryWrites: writes, Capacitor: {
+        PluginHeaders: [{ name: "TaroCubShareInbox", methods: ["list", "prepare", "readChunk", "remove", "setMaxFileBytes", "pushTokenSnapshot"].map(name => ({ name, rtype: "promise" })) }],
+        nativePromise: async (plugin: string, method: string, params: { id: string; delivery: ShareDelivery; offset: number; length: number }) => {
+          if (plugin !== "TaroCubShareInbox") throw new Error("unexpected_native");
+          if (method === "list") return { items: structuredClone(items) };
+          if (["prepare", "readChunk", "remove"].includes(method)) writes.push(method + ":" + params.id);
+          const index = items.findIndex(item => item.id === params.id);
+          const item = items[index];
+          if (method === "prepare" && item) { item.delivery ??= structuredClone(params.delivery); return structuredClone(item); }
+          if (method === "readChunk" && item) return { data: btoa(payload.slice(params.offset, params.offset + params.length)) };
+          if (method === "remove" && item) items.splice(index, 1);
+          return {};
+        },
+      } });
+    }, { linkId, fileId, url });
+
+    await pair(page, first, "Studio");
+    await pair(page, second, "Laptop", true);
+    await page.evaluate(() => { Object.assign(window, { androidBridge: {} }); document.documentElement.dataset.platform = "android"; });
+    await selectMobileView(page, "历史");
+    const rows = mobileHome(page).locator(".mh-recent-list");
+    await expect(rows.locator(".mh-row-title")).toHaveText(["同名会话", "同名会话", "旧分镜"]);
+    await expect(rows.locator(".host-source-badge")).toHaveText(["Laptop", "Studio", "Laptop"]);
+    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^Bot/ }).click();
+
+    await mobileHome(page).getByRole("button", { name: "待发送分享 (2)", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "选择会话", exact: true });
+    const byHost = picker.getByRole("button", { name: "按主机", exact: true });
+    const history = picker.getByRole("button", { name: "按历史", exact: true });
+    const link = page.locator(`[data-share-id="${linkId}"]:visible`);
+    const file = page.locator(`[data-share-id="${fileId}"]:visible`);
+    const target = (draft: typeof link) => draft.getByRole("button", { name: "分享目标会话" });
+    const send = (draft: typeof link) => draft.getByRole("button", { name: "发送分享", exact: true });
+    const results = picker.locator(".share-option");
+    const labels = results.locator("small");
+    const studio = results.filter({ hasText: "Studio Bot" });
+    const laptopNewest = results.filter({ hasText: "同名会话" }).filter({ hasText: "Laptop Bot" });
+    const search = picker.getByRole("searchbox");
+    const writes = () => page.evaluate(() => (window as Window & { shareHistoryWrites?: string[] }).shareHistoryWrites);
+    const sharedMessage = (hub: HubServer, id: string) => hub.store.db.get<{ conversation_id: string; blocks_json: string }>(
+      "SELECT conversation_id, blocks_json FROM messages WHERE client_msg_id=?", [`share_${id}`],
+    );
+
+    await target(link).click();
+    await expect(byHost).toHaveAttribute("aria-pressed", "true");
+    await expect(labels).toHaveText(["Laptop · Laptop Bot", "Laptop · Laptop Bot", "Studio · Studio Bot"]);
+    await history.click();
+    await expect(labels).toHaveText(["Laptop · Laptop Bot", "Studio · Studio Bot", "Laptop · Laptop Bot"]);
+    await expect(results.locator("b")).toHaveText(["同名会话", "同名会话", "旧分镜"]);
+    await studio.click();
+    await expect(target(link)).toContainText("Studio");
+    await target(link).click();
+    await expect(history).toHaveAttribute("aria-pressed", "true");
+    await expect(studio).toHaveAttribute("aria-pressed", "true");
+
+    await search.fill("Laptop");
+    await expect(results).toHaveCount(2);
+    await expect(results.and(picker.locator('[aria-pressed="true"]'))).toHaveCount(0);
+    await byHost.click();
+    await expect(search).toHaveValue("Laptop");
+    await expect(results).toHaveCount(2);
+    await history.click();
+    await search.fill("同名");
+    await expect(labels).toHaveText(["Laptop · Laptop Bot", "Studio · Studio Bot"]);
+    await expect(studio).toHaveAttribute("aria-pressed", "true");
+    await expect(laptopNewest).toHaveAttribute("aria-pressed", "false");
+    expect(await writes()).toEqual([]);
+    expect(await sharedMessage(first, linkId)).toBeUndefined();
+    expect(await sharedMessage(second, linkId)).toBeUndefined();
+
+    await picker.getByRole("button", { name: "返回", exact: true }).click();
+    await send(link).click();
+    await expect.poll(() => sharedMessage(first, linkId)).toMatchObject({ conversation_id: middle.id, blocks_json: expect.stringContaining(url) });
+    expect(await sharedMessage(second, linkId)).toBeUndefined();
+    await expect.poll(writes).toEqual([`prepare:${linkId}`, `remove:${linkId}`]);
+
+    await target(file).click();
+    await expect(byHost).toHaveAttribute("aria-pressed", "true");
+    await history.click();
+    await studio.click();
+    await target(file).click();
+    await first.close();
+    await expect(labels).toHaveText(["Laptop · Laptop Bot", "Laptop · Laptop Bot"]);
+    await search.fill("studio");
+    await expect(picker.getByRole("status")).toHaveText("没有匹配的会话");
+    await picker.getByRole("button", { name: "返回", exact: true }).click();
+    await expect(send(file)).toBeDisabled();
+    await target(file).click();
+    await laptopNewest.click();
+    expect(await writes()).toEqual([`prepare:${linkId}`, `remove:${linkId}`]);
+    expect(await second.store.db.get("SELECT COUNT(*) AS n FROM attachments")).toEqual({ n: 0 });
+    expect(await sharedMessage(second, fileId)).toBeUndefined();
+
+    await send(file).click();
+    await expect.poll(() => sharedMessage(second, fileId)).toMatchObject({ conversation_id: newest.id, blocks_json: expect.stringContaining("history.txt") });
+    expect(await second.store.db.get("SELECT name, complete FROM attachments")).toEqual({ name: "history.txt", complete: 1 });
+    await expect(page.locator(".share-inbox-button:visible")).toHaveCount(0);
+    const calls = (await writes())!;
+    expect(calls.slice(0, 3)).toEqual([`prepare:${linkId}`, `remove:${linkId}`, `prepare:${fileId}`]);
+    expect(new Set(calls.slice(3, -1))).toEqual(new Set([`readChunk:${fileId}`]));
+    expect(calls.at(-1)).toBe(`remove:${fileId}`);
   } finally {
     await context.close(); await second.close(); await first.close(); await rm(root, { recursive: true, force: true });
   }

@@ -1,6 +1,7 @@
 import { forwardedBlocks } from "../../src/client-protocol/forwarding.js";
 import { messageSchema, type Block, type CardElement, type Conversation, type Message } from "../../src/client-protocol/index.js";
 import type { LinkPreview } from "../../src/client-protocol/links.js";
+import type { ConversationActivity } from "./storage.js";
 import type { Bot, ConnectionState, HubConnection } from "./connection.js";
 import { uploadFile } from "./files.js";
 import { HubHttpError } from "./http-error.js";
@@ -15,6 +16,7 @@ export type ForwardHostTarget = {
   name: string;
   connection: HubConnection;
   conversations: Conversation[];
+  activity?: Record<string, ConversationActivity>;
   bots: Bot[];
   currentHost: boolean;
 };
