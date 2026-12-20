@@ -161,7 +161,9 @@ interface OmpWorker {
   initialModel?: { provider: string; modelId: string };
   initialThinkingLevel?: OmpThinkingSelector;
   activeSpeedTier?: "default" | "priority" | "ultrafast" | "flex";
+  launchSpeedPending?: boolean;
   builtinCommands?: ReadonlySet<string>;
+  startupCommands?: Promise<void>;
   appliedModelOverride: boolean;
   appliedEffortOverride: boolean;
   queue: { steering: string[]; followUp: string[] };
@@ -354,6 +356,22 @@ function toCodexThreadGoal(
 
 function hasPendingAside(worker: OmpWorker): boolean {
   return worker.pendingBtwOperations > 0;
+}
+
+function ompSpeedModel(state: OmpSessionState): string | undefined {
+  return state.model?.provider && state.model?.id
+    ? encodePiModel(state.model.provider, state.model.id)
+    : undefined;
+}
+
+function ompModelServiceTiers(state: OmpSessionState): string[] | undefined {
+  return Array.isArray(state.model?.serviceTiers)
+    ? state.model.serviceTiers.filter(tier => typeof tier === "string").map(tier => tier.trim().toLowerCase()).filter(Boolean)
+    : undefined;
+}
+
+function ompFastModeSupported(state: OmpSessionState): boolean | undefined {
+  return typeof state.fastModeSupported === "boolean" ? state.fastModeSupported : undefined;
 }
 
 function isOmpStateBusy(state: OmpSessionState): boolean {
@@ -880,26 +898,6 @@ export class OmpRpcAdapter implements CodexAdapter {
 
         worker.state = await untilAborted(client.getState(), startSignal);
         assertRunning();
-        if (launchTier) {
-          // If switch_session / open_session reset the launch --service-tier, reconcile before first turn.
-          const tiers = Array.isArray(worker.state.model?.serviceTiers) ? worker.state.model!.serviceTiers.map(t => t.toLowerCase()) : [];
-          let reconciled = false;
-          if (launchTier === "priority" && worker.state.fastModeEnabled === false && tiers.includes("priority")) {
-            await untilAborted(client.setFastMode(true).catch(() => undefined), startSignal);
-            reconciled = true;
-          } else if (launchTier === "flex" && worker.state.slowModeEnabled === false && worker.state.slowModeSupported === true) {
-            await untilAborted(client.setSlowMode(true).catch(() => undefined), startSignal);
-            reconciled = true;
-          } else if (launchTier === "default" && (worker.state.fastModeEnabled === true || worker.state.slowModeEnabled === true)) {
-            if (worker.state.fastModeEnabled) await untilAborted(client.setFastMode(false).catch(() => undefined), startSignal);
-            if (worker.state.slowModeEnabled) await untilAborted(client.setSlowMode(false).catch(() => undefined), startSignal);
-            reconciled = true;
-          }
-          if (reconciled) {
-            worker.state = await untilAborted(client.getState(), startSignal);
-            assertRunning();
-          }
-        }
         if (boundPath && (!worker.state.sessionFile || path.resolve(worker.state.sessionFile) !== path.resolve(boundPath))) {
           throw new Error("omp did not open the requested conversation session");
         }
@@ -919,6 +917,7 @@ export class OmpRpcAdapter implements CodexAdapter {
         }
         if (launchTier) {
           worker.activeSpeedTier = launchTier;
+          worker.launchSpeedPending = true;
         }
         if (!client.alive) {
           throw new Error("omp process exited during startup");
@@ -990,7 +989,7 @@ export class OmpRpcAdapter implements CodexAdapter {
         this.workerInWorkspace(worker, workspaceIdentity);
         this.workers.set(sessionKey, worker);
         registered = true;
-        void client.getAvailableCommands().then(res => {
+        worker.startupCommands = client.getAvailableCommands().then(res => {
           if (!this.destroyed && !worker.closed) {
             worker.builtinCommands = new Set(res.commands.filter(c => c.source === "builtin").map(c => c.name.toLowerCase()));
             this.updateAdvertisedCommands(res.commands);
@@ -1167,6 +1166,27 @@ export class OmpRpcAdapter implements CodexAdapter {
       worker.state = await worker.client.getState();
     }
     worker.appliedEffortOverride = Boolean(effort);
+    await this.reconcileLaunchSpeed(worker);
+  }
+
+  private async reconcileLaunchSpeed(worker: OmpWorker): Promise<void> {
+    if (!worker.launchSpeedPending) return;
+    worker.launchSpeedPending = false;
+    // The launch flag addresses OpenAI tiers. Reconcile a saved override only
+    // after open_session and model selection establish the conversation's model.
+    const { state, client, activeSpeedTier: tier } = worker;
+    const fastSupported = ompFastModeSupported(state) ?? ompModelServiceTiers(state)?.includes("priority");
+    if (tier === "priority" && state.fastModeEnabled === false && fastSupported) {
+      await client.setFastMode(true).catch(() => undefined);
+    } else if (tier === "flex" && state.slowModeEnabled === false && state.slowModeSupported === true) {
+      await client.setSlowMode(true).catch(() => undefined);
+    } else if (tier === "default" && (state.fastModeEnabled === true || state.slowModeEnabled === true)) {
+      if (state.fastModeEnabled) await client.setFastMode(false).catch(() => undefined);
+      if (state.slowModeEnabled) await client.setSlowMode(false).catch(() => undefined);
+    } else {
+      return;
+    }
+    worker.state = await client.getState();
   }
 
   private async syncHostTools(worker: OmpWorker, sessionId: string, tools: AppPlatformTools | undefined): Promise<{ registered: boolean; toolNames: string[] }> {
@@ -1412,7 +1432,17 @@ export class OmpRpcAdapter implements CodexAdapter {
         return { sessionId, text: hostT(input.locale, "当前 OMP 会话未提供 Fast Mode 命令。") };
       }
     }
-    const isAuthorizedOmpSlash = Boolean(nativeSpeedCommand) || Boolean(slashCmd && this.isAdvertisedCommand(slashCmd.name));
+    // A first /plan can race command discovery. Only the bound worker's
+    // built-in is evidence here, never an extension or another session's menu.
+    const isPlan = slashCmd?.name.toLowerCase() === "plan";
+    if (isPlan && !worker.builtinCommands && worker.startupCommands) {
+      await untilAborted(worker.startupCommands, input.abortSignal);
+      throwIfAborted(input.abortSignal);
+      if (this.destroyed || worker.closed) throw destroyedError();
+      if (worker.activeTurn) throw new Error("omp session already has an in-flight turn");
+    }
+    const isAuthorizedOmpSlash = Boolean(nativeSpeedCommand) || Boolean(slashCmd &&
+      (isPlan ? worker.builtinCommands?.has("plan") : this.isAdvertisedCommand(slashCmd.name)));
 
     const modelAcceptsImages = Boolean(worker.state.model?.input?.includes("image"));
     const { images, extraFiles, skippedImages } = await prepareAttachments(input.files ?? [], modelAcceptsImages);
@@ -1574,12 +1604,9 @@ export class OmpRpcAdapter implements CodexAdapter {
 
   private buildObservedSpeedState(worker: OmpWorker): EngineObservedSpeedState {
     const state = worker.state;
-    const model = state.model?.provider && state.model?.id
-      ? encodePiModel(state.model.provider, state.model.id)
-      : undefined;
-    const serviceTiers = Array.isArray(state.model?.serviceTiers)
-      ? state.model!.serviceTiers.map(t => t.trim().toLowerCase()).filter(Boolean)
-      : undefined;
+    const model = ompSpeedModel(state);
+    const serviceTiers = ompModelServiceTiers(state);
+    const fastModeSupported = ompFastModeSupported(state);
     const serviceTierCost = state.model?.serviceTierCost && typeof state.model.serviceTierCost === "object"
       ? state.model.serviceTierCost
       : undefined;
@@ -1589,28 +1616,30 @@ export class OmpRpcAdapter implements CodexAdapter {
     let effectiveStatus: "active" | "off" | "fallback" | "unverified" = "off";
     let reasonCode: EngineObservedSpeedState["reasonCode"];
 
-    if (state.slowModeEnabled === true) {
-      configured = worker.activeSpeedTier ?? "flex";
+    if (state.fastModeEnabled === true && configured !== "ultrafast" && configured !== "flex") configured = "priority";
+    if (state.fastModeActive === true) {
+      // Provider-enforced Fast can remain active with the session toggle off.
+      effective = state.fastModeEnabled === true && configured === "ultrafast" && serviceTiers?.includes("ultrafast")
+        ? "ultrafast"
+        : "priority";
+      effectiveStatus = "active";
+    } else if (state.slowModeEnabled === true) {
+      if (!configured) configured = "flex";
       effective = "flex";
       effectiveStatus = "active";
-    } else if (state.fastModeEnabled === true) {
-      const requestedFast: "priority" | "ultrafast" = worker.activeSpeedTier === "ultrafast" ? "ultrafast" : "priority";
-      configured = requestedFast;
-      if (state.fastModeActive === true) {
-        effective = requestedFast;
-        effectiveStatus = "active";
-      } else {
-        effective = "default";
-        effectiveStatus = "fallback";
-        reasonCode = serviceTiers && serviceTiers.length > 0 ? "tier_unsupported_for_model" : "model_unsupported";
-      }
-    } else if (state.fastModeEnabled === false || state.slowModeEnabled === false) {
-      configured = worker.activeSpeedTier === "default" ? "default" : "";
-      effective = "default";
-      effectiveStatus = "off";
-    } else {
+    } else if (state.fastModeActive === undefined && state.fastModeEnabled !== false && state.slowModeEnabled !== false) {
       effectiveStatus = "unverified";
       reasonCode = "cli_capability_unavailable";
+    } else if (configured && configured !== "default") {
+      effectiveStatus = "fallback";
+      const prioritySupported = fastModeSupported ?? serviceTiers?.includes("priority");
+      const chosenSupported = configured === "priority" ? prioritySupported
+        : configured === "ultrafast" ? serviceTiers?.includes("ultrafast")
+          : state.slowModeSupported;
+      reasonCode = chosenSupported ? "session_fallback"
+        : prioritySupported || serviceTiers?.includes("ultrafast") || state.slowModeSupported
+          ? "tier_unsupported_for_model"
+          : "model_unsupported";
     }
 
     return {
@@ -1624,6 +1653,7 @@ export class OmpRpcAdapter implements CodexAdapter {
       ...(serviceTierCost ? { serviceTierCost } : {}),
       ...(typeof state.slowModeSupported === "boolean" ? { slowModeSupported: state.slowModeSupported } : {}),
       ...(typeof state.slowModeScope === "string" ? { slowModeScope: state.slowModeScope } : {}),
+      ...(fastModeSupported !== undefined ? { fastModeSupported } : {}),
       ...(typeof state.fastModeEnabled === "boolean" ? { fastModeEnabled: state.fastModeEnabled } : {}),
       ...(typeof state.fastModeActive === "boolean" ? { fastModeActive: state.fastModeActive } : {}),
       ...(typeof state.slowModeEnabled === "boolean" ? { slowModeEnabled: state.slowModeEnabled } : {}),
@@ -1729,21 +1759,20 @@ export class OmpRpcAdapter implements CodexAdapter {
     if (this.workers.get(sessionId!) !== worker || worker.closed || !worker.client.alive) {
       return { ok: false, error: "speed_session_unavailable" };
     }
-    const modelMatches = () => {
-      const model = this.buildObservedSpeedState(worker).model;
-      return !input.expectedModel || !model || input.expectedModel === model;
-    };
-    if (!modelMatches()) return { ok: false, error: "speed_conflict" };
-
-    const modelTiers = Array.isArray(worker.state.model?.serviceTiers)
-      ? worker.state.model!.serviceTiers.map(t => t.trim().toLowerCase())
-      : [];
+    const openingModel = ompSpeedModel(worker.state);
+    if (input.expectedModel && input.expectedModel !== openingModel) {
+      return { ok: false, error: "speed_conflict" };
+    }
+    const modelMatches = () => openingModel === ompSpeedModel(worker.state);
+    const modelTiers = ompModelServiceTiers(worker.state) ?? [];
+    const fastModeSupported = ompFastModeSupported(worker.state);
+    const before = worker.state;
 
     let endLiveCommit: (() => void) | undefined;
     const beginLiveCommit = () => {
       const budget = commandBudget();
       if (worker.activeTurn || isOmpStateBusy(worker.state)) throw new Error("speed_session_busy");
-      if (worker.closed || !worker.client.alive) throw new Error("speed_session_unavailable");
+      if (this.workers.get(sessionId!) !== worker || worker.closed || !worker.client.alive) throw new Error("speed_session_unavailable");
       if (!modelMatches()) throw new Error("speed_conflict");
       // Native commands cannot be recalled after submission. The gateway must
       // distinguish losing that acknowledgement from a pre-commit timeout.
@@ -1752,10 +1781,10 @@ export class OmpRpcAdapter implements CodexAdapter {
     };
     try {
       if (normalized === "priority") {
-        if (modelTiers.length === 0 && worker.state.fastModeEnabled !== undefined) {
+        if (fastModeSupported === false || (fastModeSupported === undefined && modelTiers.length === 0 && before.fastModeEnabled !== undefined)) {
           return { ok: false, error: "speed_model_unsupported", detail: "Fast mode is unavailable for the current model." };
         }
-        if (modelTiers.length > 0 && !modelTiers.includes("priority")) {
+        if (fastModeSupported === undefined && modelTiers.length > 0 && !modelTiers.includes("priority")) {
           return { ok: false, error: "speed_tier_unsupported", detail: "Fast mode is unavailable for the current model." };
         }
         await worker.client.setFastMode(true, beginLiveCommit());
@@ -1771,9 +1800,15 @@ export class OmpRpcAdapter implements CodexAdapter {
         if (!worker.builtinCommands.has("ultrafast")) {
           return { ok: false, error: "speed_unsupported", detail: "This OMP version does not offer the /ultrafast command." };
         }
-        const applied = await this.runLocalBuiltinSpeedCommand(worker, "/ultrafast on", beginLiveCommit());
+        worker.state = await worker.client.getState(commandBudget());
+        const timeout = beginLiveCommit();
+        const applied = await this.runLocalBuiltinSpeedCommand(worker, "/ultrafast on", timeout);
         assertSettingsWriteActive(cancel);
         if (!applied.ok) return applied;
+        // The state booleans are identical for Priority and Ultrafast.
+        if (!/\bultrafast mode enabled\b/i.test(applied.output)) {
+          return { ok: false, error: "speed_apply_failed", detail: "OMP did not confirm that Ultrafast was selected." };
+        }
       } else if (normalized === "flex") {
         if (worker.state.slowModeSupported === false) {
           return { ok: false, error: "speed_model_unsupported", detail: "Slow mode is unavailable for the current model." };
@@ -1781,17 +1816,33 @@ export class OmpRpcAdapter implements CodexAdapter {
         await worker.client.setSlowMode(true, beginLiveCommit());
       } else {
         // Explicit off ("default") or follow default (""): turn off both fast and slow cleanly.
-        if (worker.state.fastModeEnabled) {
-          await worker.client.setFastMode(false, beginLiveCommit()).catch(() => undefined);
-        }
-        if (worker.state.slowModeEnabled) {
-          await worker.client.setSlowMode(false, beginLiveCommit()).catch(() => undefined);
+        if (before.fastModeEnabled) await worker.client.setFastMode(false, beginLiveCommit());
+        if (before.slowModeEnabled) {
+          if (before.fastModeEnabled) worker.state = await worker.client.getState(commandBudget());
+          await worker.client.setSlowMode(false, beginLiveCommit());
         }
       }
-      assertSettingsWriteActive(cancel);
-      worker.activeSpeedTier = normalized || undefined;
       worker.state = await worker.client.getState(commandBudget());
+      assertSettingsWriteActive(cancel);
+      if (this.workers.get(sessionId!) !== worker || worker.closed || !worker.client.alive) {
+        return { ok: false, error: "speed_session_unavailable" };
+      }
+      if (!modelMatches()) return { ok: false, error: "speed_conflict" };
+
+      const after = worker.state;
+      const confirmed = normalized === "priority" || normalized === "ultrafast"
+        ? after.fastModeEnabled === true && after.fastModeActive === true
+        : normalized === "flex"
+          ? after.slowModeEnabled === true && after.fastModeActive !== true
+          : (before.fastModeActive === true ? after.fastModeActive === false : after.fastModeActive !== true)
+            && (before.fastModeEnabled === true ? after.fastModeEnabled === false : after.fastModeEnabled !== true)
+            && (before.slowModeEnabled === true ? after.slowModeEnabled === false : after.slowModeEnabled !== true);
+      if (!confirmed) {
+        return { ok: false, error: "speed_apply_failed", detail: "OMP did not confirm that the requested speed took effect." };
+      }
       await persist();
+      worker.activeSpeedTier = normalized || undefined;
+      worker.launchSpeedPending = false;
       return { ok: true, state: this.buildObservedSpeedState(worker) };
     } catch (error) {
       assertSettingsWriteActive(cancel);

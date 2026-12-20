@@ -313,6 +313,7 @@ export interface OmpSessionState extends Omit<PiSessionState, "model" | "thinkin
   queuedMessages?: { steering: string[]; followUp: string[] };
   contextUsage?: { tokens: number | null; contextWindow: number; percent: number | null } | null;
   goal?: OmpGoalModeState | OmpGoalRecord | null;
+  fastModeSupported?: boolean;
   fastModeEnabled?: boolean;
   fastModeActive?: boolean;
   slowModeSupported?: boolean;

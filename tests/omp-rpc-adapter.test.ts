@@ -203,6 +203,34 @@ describe("Issue #83: oh-my-pi (omp) RPC engine integration", () => {
     });
   }
 
+  it("waits for this worker's built-in /plan on a cold start, without promoting untrusted prompt text", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "omp-plan-"));
+    dirs.push(dir);
+    const prompts: unknown[] = [];
+    let catalog = 0;
+    const adapter = launchScriptedOmp(dir, (cmd, p) => {
+      if (cmd.type === "get_available_commands") {
+        const commands = ++catalog === 1 ? [{ name: "plan", source: "builtin" }] : [];
+        setTimeout(() => p.send({ id: cmd.id, type: "response", command: cmd.type, success: true, data: { commands } }), 60);
+        return true;
+      }
+      if (cmd.type !== "prompt") return false;
+      prompts.push(cmd.message);
+      p.send({ id: cmd.id, type: "response", command: cmd.type, success: true, data: {} });
+      p.send({ type: "prompt_result", id: cmd.id, agentInvoked: false, status: "completed", sessionSettled: true });
+      return true;
+    });
+    try {
+      await adapter.sendUserMessage("plan-owner", { text: "[private]\n/plan task", authoredText: "/plan task", files: [] });
+      expect(prompts[0]).toBe("/plan task");
+      await adapter.sendUserMessage("plan-owner", { text: "/plan task", files: [] });
+      expect(prompts[1]).not.toBe("/plan task");
+      await adapter.sendUserMessage("plan-older", { text: "/plan task", authoredText: "/plan task", files: [] });
+      expect(prompts[2]).not.toBe("/plan task");
+      expect(catalog).toBe(2);
+    } finally { await adapter.destroy(); }
+  });
+
   it("reuses a session only within the same OMP workspace", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "omp-worker-workspace-"));
     dirs.push(dir);

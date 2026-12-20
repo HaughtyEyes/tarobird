@@ -702,6 +702,8 @@ describe("OMP adapter native speed tiers, conversation isolation, and session re
     await writeFile(configPath, JSON.stringify({ engine: "omp", approvalMode: "bypass" }), "utf8");
 
     let holdState: ((respond: () => void) => void) | undefined;
+    let suppressFastActivation = false;
+    let suppressUltrafastCommand = false;
     const spawns: Array<{ args: string[]; rpcLog: string[] }> = [];
 
     const makeSpawn = () => ((_cmd: string, args: string[]) => {
@@ -712,7 +714,10 @@ describe("OMP adapter native speed tiers, conversation isolation, and session re
       let fastModeEnabled = tierArg === "priority" || tierArg === "ultrafast";
       let fastTier: "priority" | "ultrafast" | null = tierArg === "ultrafast" ? "ultrafast" : tierArg === "priority" ? "priority" : null;
       let slowModeEnabled = tierArg === "flex";
-      let currentModel = {
+      let currentModel: {
+        provider: string; id: string; name: string; reasoning: boolean; input: string[];
+        contextWindow: number; maxTokens: number; serviceTiers?: string[]; serviceTierCost: Record<string, number>;
+      } = {
         provider: "openai-codex",
         id: "gpt-6.2-sol",
         name: "gpt-6.2-sol",
@@ -746,7 +751,11 @@ describe("OMP adapter native speed tiers, conversation isolation, and session re
           const reply = (success: boolean, data?: unknown, error?: string) => {
             proc.stdout.write(JSON.stringify({ type: "response", id: cmd.id, command: cmd.type, success, ...(data !== undefined ? { data } : {}), ...(error ? { error } : {}) }) + "\n");
           };
-          const isFastActive = () => fastModeEnabled && fastTier !== null && currentModel.serviceTiers.includes(fastTier);
+          const fastModeSupported = currentModel.provider === "anthropic" ? true
+            : currentModel.provider === "proxy" ? false : undefined;
+          const isFastActive = () => currentModel.id === "forced-fast"
+            || (!suppressFastActivation && fastModeEnabled && fastTier !== null
+              && (fastModeSupported ?? currentModel.serviceTiers?.includes(fastTier)));
           if (cmd.type === "negotiate_protocol") {
             reply(true, { protocolVersion: 2 });
           } else if (cmd.type === "get_state") {
@@ -765,6 +774,7 @@ describe("OMP adapter native speed tiers, conversation isolation, and session re
               autoCompactionEnabled: true,
               messageCount: 0,
               pendingMessageCount: 0,
+              fastModeSupported,
               fastModeEnabled,
               fastModeActive: isFastActive(),
               slowModeSupported: currentModel.provider !== "deepseek",
@@ -797,10 +807,18 @@ describe("OMP adapter native speed tiers, conversation isolation, and session re
             currentModel = provider === "deepseek"
               ? { ...currentModel, provider, id: modelId, name: modelId, serviceTiers: [], serviceTierCost: {} }
               : { ...currentModel, provider, id: modelId, name: modelId, serviceTiers: modelId === "gpt-6.2-sol" ? ["priority", "ultrafast"] : ["priority"], serviceTierCost: { flex: 0.5, priority: 2, ultrafast: 6 } };
+            if (provider === "anthropic") {
+              currentModel.serviceTiers = undefined;
+              fastModeEnabled = false;
+              fastTier = null;
+            } else if (provider === "proxy") {
+              fastModeEnabled = false;
+              fastTier = null;
+            }
             reply(true, currentModel);
           } else if (cmd.type === "set_fast_mode") {
             if (cmd.enabled) {
-              if (!currentModel.serviceTiers.includes("priority")) {
+              if (!(fastModeSupported ?? currentModel.serviceTiers?.includes("priority"))) {
                 reply(false, undefined, "Fast mode is unavailable for the current model.");
               } else {
                 fastModeEnabled = true;
@@ -830,10 +848,12 @@ describe("OMP adapter native speed tiers, conversation isolation, and session re
           } else if (cmd.type === "prompt") {
             const text = String(cmd.message ?? "");
             if (text === "/ultrafast on") {
-              fastModeEnabled = true;
-              fastTier = "ultrafast";
-              slowModeEnabled = false;
-              proc.stdout.write(JSON.stringify({ type: "command_output", text: "Ultrafast mode enabled." }) + "\n");
+              if (!suppressUltrafastCommand) {
+                fastModeEnabled = true;
+                fastTier = "ultrafast";
+                slowModeEnabled = false;
+                proc.stdout.write(JSON.stringify({ type: "command_output", text: "Ultrafast mode enabled." }) + "\n");
+              }
               reply(true, { agentInvoked: false });
               proc.stdout.write(JSON.stringify({ type: "prompt_result", id: cmd.id, agentInvoked: false, status: "completed", sessionSettled: true }) + "\n");
             } else if (text === "/fast") {
@@ -908,6 +928,14 @@ describe("OMP adapter native speed tiers, conversation isolation, and session re
       expect(spawns[0]!.rpcLog.slice(logBefore)).toEqual(["get_state", "get_state"]);
       expect(JSON.parse(await readFile(configPath, "utf8")).ompServiceTier).toBeUndefined();
 
+      // A local no-op has the same fastModeEnabled/Active values as a successful Ultrafast toggle.
+      suppressUltrafastCommand = true;
+      expect(await adapter.setSpeedState("sessA", { conversationKey: "lark:gw_convA", tier: "ultrafast" })).toMatchObject({
+        ok: false, error: "speed_apply_failed",
+      });
+      expect(await new OmpSessionStore({ stateDir: dir, childEnv: {} }).getRecord("sessA")).toMatchObject({ serviceTier: "priority" });
+      suppressUltrafastCommand = false;
+
       // 2. Live change on convA: priority -> ultrafast -> flex -> off!
       const toUltra = await adapter.setSpeedState("sessA", { conversationKey: "lark:gw_convA", tier: "ultrafast" });
       expect(toUltra).toMatchObject({ ok: true, state: { configured: "ultrafast", effective: "ultrafast", effectiveStatus: "active" } });
@@ -956,6 +984,47 @@ describe("OMP adapter native speed tiers, conversation isolation, and session re
     try {
       await resumedAdapter.sendUserMessage("sessA", { text: "resumed turn", files: [], conversationKey: "lark:gw_convA" });
       expect(spawns.at(-1)!.args).toContain("--service-tier=priority");
+
+      // A saved Fast override is restored on the selected Anthropic model, whose
+      // capability is advertised only in get_state, after the bootstrap model is replaced.
+      const config = async (model: string, ompServiceTier?: "priority") => {
+        await writeFile(configPath, JSON.stringify({ engine: "omp", approvalMode: "bypass", model, ompServiceTier }));
+      };
+      const anthropicModel = "anthropic/claude-opus-example";
+      await config(anthropicModel, "priority");
+      await resumedAdapter.sendUserMessage("sessC", { text: "Anthropic", files: [] });
+      const nativeLog = spawns.at(-1)!.rpcLog;
+      expect(nativeLog.filter(method => ["set_model", "set_fast_mode", "prompt"].includes(method))).toEqual([
+        "set_model", "set_fast_mode", "prompt",
+      ]);
+      expect(await resumedAdapter.getSpeedState("sessC")).toMatchObject({
+        model: anthropicModel, fastModeSupported: true, effective: "priority", effectiveStatus: "active",
+      });
+      expect(await resumedAdapter.setSpeedState("sessC", { tier: "default", expectedModel: anthropicModel })).toMatchObject({
+        ok: true, state: { configured: "default", effective: "default", effectiveStatus: "off" },
+      });
+
+      suppressFastActivation = true;
+      expect(await resumedAdapter.setSpeedState("sessC", { tier: "priority", expectedModel: anthropicModel })).toMatchObject({
+        ok: false, error: "speed_apply_failed",
+      });
+      expect(await new OmpSessionStore({ stateDir: dir, childEnv: {} }).getRecord("sessC")).toMatchObject({ serviceTier: "default" });
+      suppressFastActivation = false;
+
+      await config("proxy/forced-fast");
+      await resumedAdapter.sendUserMessage("sessC", { text: "Native fixed Fast", files: [] });
+      expect(await resumedAdapter.getSpeedState("sessC")).toMatchObject({
+        model: "proxy/forced-fast", fastModeSupported: false, fastModeEnabled: false, fastModeActive: true,
+        effective: "priority", effectiveStatus: "active",
+      });
+      const proxyPreflight = nativeLog.length;
+      expect(await resumedAdapter.setSpeedState("sessC", { tier: "priority" })).toMatchObject({
+        ok: false, error: "speed_model_unsupported",
+      });
+      expect(await resumedAdapter.setSpeedState("sessC", { tier: "default" })).toMatchObject({
+        ok: false, error: "speed_apply_failed",
+      });
+      expect(nativeLog.slice(proxyPreflight)).toEqual(["get_state", "get_state", "get_state"]);
     } finally {
       await resumedAdapter.destroy();
     }
@@ -1405,11 +1474,15 @@ rl.on("line", (line) => {
       models: [
         { provider: "openai-codex", id: "gpt-6.2-sol", name: "gpt-6.2-sol", reasoning: true, serviceTiers: ["priority", "ultrafast"], serviceTierCost: { flex: 0.5, priority: 2, ultrafast: 6 } },
         { provider: "deepseek", id: "deepseek-v4-pro", name: "deepseek-v4-pro", reasoning: true },
+        { provider: "anthropic", id: "claude-opus-example", name: "Opus" },
       ],
     });
   } else if (cmd.type === "get_state") {
+    const newCli = process.env.FAKE_OMP_NEW === "1";
     reply({
-      model: { provider: "openai-codex", id: "gpt-6.2-sol", serviceTiers: ["priority", "ultrafast"], serviceTierCost: { flex: 0.5, priority: 2, ultrafast: 6 } },
+      model: newCli ? { provider: "anthropic", id: "claude-opus-example" }
+        : { provider: "openai-codex", id: "gpt-6.2-sol", serviceTiers: ["priority", "ultrafast"], serviceTierCost: { flex: 0.5, priority: 2, ultrafast: 6 } },
+      fastModeSupported: newCli ? true : undefined,
       thinkingLevel: "high",
       fastModeEnabled: false,
       fastModeActive: false,
@@ -1452,6 +1525,40 @@ rl.on("line", (line) => {
     expect(dsConv.settings.reasonCode).toBe("model_unsupported");
     expect(dsConv.settings.tiers.find(t => t.id === "priority")?.eligible).toBe(false);
     expect(dsConv.settings.tiers.find(t => t.id === "ultrafast")?.eligible).toBe(false);
+
+    const newEnv = { ...env, FAKE_OMP_NEW: "1" };
+    const differentModel = await speedSettings(dir, "omp", 0, { env: newEnv });
+    expect(differentModel).toMatchObject({
+      ok: true, settings: { model: "deepseek/deepseek-v4-pro", tiers: expect.arrayContaining([{ id: "priority", label: "Fast", billingImpact: "higher", description: expect.any(String), eligible: false, reason: expect.any(String) }]) },
+    });
+
+    const anthropicModel = "anthropic/claude-opus-example";
+    await writeFile(path.join(dir, "config.json"), JSON.stringify({ engine: "omp", model: anthropicModel }));
+    const coldDefault = await speedSettings(dir, "omp", 0, { env: newEnv });
+    expect(coldDefault).toMatchObject({
+      ok: true, settings: { model: anthropicModel, tiers: expect.arrayContaining([expect.objectContaining({ id: "priority", eligible: true })]) },
+    });
+
+    const setSpeedState = vi.fn();
+    const readLive = (model: string, fastModeSupported: boolean) => ({
+      getSpeedState: async () => ({
+        live: true, model, fastModeSupported, fastModeActive: true,
+        serviceTiers: ["priority"], effective: "priority" as const, effectiveStatus: "active" as const,
+      }),
+      setSpeedState,
+    });
+    const liveProxy = await speedSettings(dir, "omp", 0, { env: newEnv, conversationScoped: true, sessionBridge: readLive(anthropicModel, false) });
+    expect(liveProxy).toMatchObject({
+      ok: true, settings: { effective: "priority", effectiveStatus: "active", tiers: expect.arrayContaining([expect.objectContaining({ id: "priority", eligible: false })]) },
+    });
+
+    const changedModel = { env: newEnv, conversationScoped: true, sessionBridge: readLive("proxy/other", true) };
+    const cold = await speedSettings(dir, "omp", 0, changedModel);
+    if (!cold.ok) throw new Error("unexpected");
+    expect(cold.settings.liveObserved).toBeUndefined();
+    expect(await speedSettings(dir, "omp", 0, { ...changedModel, patch: { revision: cold.settings.revision, tier: "priority" } }))
+      .toEqual({ ok: false, error: "speed_conflict" });
+    expect(setSpeedState).not.toHaveBeenCalled();
   });
 });
 
