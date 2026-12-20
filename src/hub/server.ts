@@ -2896,7 +2896,10 @@ export class HubServer {
       const input = botPublishSchema.parse(params);
       const message = await this.store.publishBotMessage(botId, input, (blocks, previous) => { if (blocks.some(block => block.type === "card" && block.extra?.widget !== undefined && !previous.some(old => JSON.stringify(old) === JSON.stringify(block)))) this.widgetSettings.assertEnabled(); });
       if (input.runPlanRefresh) return message;
-      // A receipt may precede the final run-card publication; settle again here.
+      // A receipt may precede the final run-card publication. Title generation
+      // checks both records and atomically claims an attempt in either order.
+      if (!this.stopping && message.status === "complete" && message.replyTo)
+        this.trackTask(this.titles.onCompletedTurn(botId, message.replyTo).catch(() => undefined));
       await this.settleDiscussion(() => this.groupDiscussions.published(botId, message));
       this.trackTask(this.crossHostGroups.onBotMessagePublished(botId, message).catch(() => this.options.onWarning?.("cross_host_reply_forward_failed")));
       return message;

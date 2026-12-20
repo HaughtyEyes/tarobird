@@ -360,3 +360,28 @@ it("summarizes only successful exchanges on explicit regeneration", async () => 
   }, expect.any(Number));
   expect(result.conversation.title).toBe("备份目标卷离线");
 });
+
+it("accepts the final reply after its completion receipt and ignores duplicate notifications", async () => {
+  const chat = await create("late_card", { titleFromFirstPrompt: true });
+  const { message } = await send(chat.id, "late_answer", "Identify the backup failure");
+  const api = hub as unknown as {
+    callBot: (id: string, method: string, params: unknown) => Promise<unknown>;
+    instanceRequest: (id: string, method: string, params: unknown) => Promise<unknown>;
+    titles: ConversationTitles;
+  };
+  const attempts: unknown[] = [];
+  api.callBot = async (_id, method, params) => {
+    if (method !== "conversation.summarizeTitle") return null;
+    attempts.push(params);
+    return { title: "Backup volume offline" };
+  };
+  const settled = vi.spyOn(api.titles, "onCompletedTurn");
+  await api.instanceRequest("bot", "ack", { messageId: message.id, turnOutcome: { outcome: "completed" } });
+  await settled.mock.results[0]!.value;
+  expect(attempts).toHaveLength(0);
+  await api.instanceRequest("bot", "publish", { conversationId: chat.id, replyTo: message.id,
+    status: "complete", blocks: [{ type: "text", text: "The drive was ejected." }] });
+  await expect.poll(() => title(chat.id), { timeout: 1750 }).toBe("Backup volume offline");
+  await api.titles.onCompletedTurn("bot", message.id);
+  expect(attempts).toHaveLength(1);
+});
