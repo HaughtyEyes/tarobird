@@ -23,6 +23,8 @@ import { canonicalBoardJson, type BoardController, type BoardResult, type BoardI
 import { designEditorLocks, exportStoredDesign, workbenchEditorLock, type WorkbenchLibraryTarget } from "./workbench-library.js";
 import { WorkbenchBrowserClient, BrowserDispatchRejected, browserAddress, browserPayload, scheduleBrowserLayout, type BrowserEvent, type BrowserTabState, type PreparedBrowserAction } from "./workbench-browser.js";
 
+import { workbenchFileKey, workbenchFileName, workbenchFileSchema, type WorkbenchFile } from "./workbench-file.js";
+
 export type WorkbenchSnapshot = { startPage?: boolean; layout: WorkbenchLayout; ready: boolean; error?: string; browser: boolean; windowId: string; generation: string; boards: ReadonlyMap<string, BoardDocument>; notes: ReadonlyMap<string, MarkdownDocument>; browserTabs: ReadonlyMap<string, BrowserTabState>; chartVersion: number };
 const fingerprint = (value: unknown) => bytesToHex(sha256(new TextEncoder().encode(JSON.stringify(value))));
 const stableId = (kind: string, requestId?: string) => `${kind}_${requestId ? fingerprint(requestId).slice(0, 40) : crypto.randomUUID().replaceAll("-", "")}`;
@@ -225,16 +227,22 @@ export class WorkbenchController {
   getRegistration(): WorkbenchRegistration | undefined {
     if (!this.snapshot.ready || this.disposed) return;
     const layout = this.committedChartLayout ?? this.snapshot.layout;
+    // File previews and plugins belong to the local UI. Never advertise their
+    // metadata or the active tab ID in the Host registration.
+    const tabs = layout.tabs.filter((tab): tab is WorkbenchTab & { kind: Exclude<WorkbenchTab["kind"], "plugin" | "file-preview"> } =>
+      tab.kind !== "plugin" && tab.kind !== "file-preview"
+      && (tab.kind !== "design" || tab.designFormat === "slides" && this.connection.state.workbenchSlidesAvailable === true)
+      && (tab.kind !== "markdown" || this.connection.state.workbenchMarkdownAvailable === true));
     return { windowId: this.snapshot.windowId, conversationId: this.conversationId, generation: this.snapshot.generation,
       capabilities: [...(this.connection.state.workbenchDesignCommentsAvailable ? ["design.comments.v1" as const] : []), ...(this.connection.state.workbenchDesignHistoryAvailable ? ["design.history.v1" as const] : []), ...(this.connection.state.workbenchSlidesAvailable ? ["design.slides.v1" as const] : []), ...(this.connection.state.workbenchDesignAvailable && this.connection.state.workbenchSlidesAvailable ? ["design.v1" as const] : []), "whiteboard.v1", "charts.v1", ...(this.connection.state.workbenchMarkdownAvailable ? ["markdown.v1" as const] : []), ...(this.snapshot.browser ? ["browser.v1" as const] : [])],
-      tabs: layout.tabs.filter((tab): tab is WorkbenchTab & { kind: Exclude<WorkbenchTab["kind"], "plugin"> } => Boolean(tab.kind !== "plugin" && (tab.kind !== "design" || tab.designFormat === "slides" && this.connection.state.workbenchSlidesAvailable) && (tab.kind !== "markdown" || this.connection.state.workbenchMarkdownAvailable))).map(tab => ({ id: tab.id, kind: tab.kind, title: tab.title, ...(tab.designFormat && this.connection.state.workbenchSlidesAvailable ? {designFormat: tab.designFormat} : {}), ...(tab.source ? { source: tab.source } : {}), ...(tab.kind === "design" && this.designSessions.has(tab.id) ? { revision: this.designSessions.get(tab.id)!.document.revision } : {}), ...(tab.kind === "markdown" && this.snapshot.notes.has(tab.id) ? { revision: this.snapshot.notes.get(tab.id)!.revision, readOnly: this.noteSessions.get(tab.id)?.readOnly } : {}), ...(tab.kind === "whiteboard" && this.snapshot.boards.has(tab.id) ? { revision: this.snapshot.boards.get(tab.id)!.revision } : {}) })),
-      ...(!this.snapshot.startPage && layout.active && layout.tabs.find(tab => tab.id === layout.active)?.kind !== "plugin" && (layout.tabs.find(tab => tab.id === layout.active)?.kind !== "design" || layout.tabs.find(tab => tab.id === layout.active)?.designFormat === "slides" && this.connection.state.workbenchSlidesAvailable) && (this.connection.state.workbenchMarkdownAvailable || layout.tabs.find(tab => tab.id === layout.active)?.kind !== "markdown") ? { activeTabId: layout.active } : {}), visible: this.isVisible };
+      tabs: tabs.map(tab => ({ id: tab.id, kind: tab.kind, title: tab.title, ...(tab.designFormat && this.connection.state.workbenchSlidesAvailable ? {designFormat: tab.designFormat} : {}), ...(tab.source ? { source: tab.source } : {}), ...(tab.kind === "design" && this.designSessions.has(tab.id) ? { revision: this.designSessions.get(tab.id)!.document.revision } : {}), ...(tab.kind === "markdown" && this.snapshot.notes.has(tab.id) ? { revision: this.snapshot.notes.get(tab.id)!.revision, readOnly: this.noteSessions.get(tab.id)?.readOnly } : {}), ...(tab.kind === "whiteboard" && this.snapshot.boards.has(tab.id) ? { revision: this.snapshot.boards.get(tab.id)!.revision } : {}) })),
+      ...(!this.snapshot.startPage && layout.active && tabs.some(tab => tab.id === layout.active) ? { activeTabId: layout.active } : {}), visible: this.isVisible };
   }
   async context(): Promise<WorkbenchContext | undefined> {
     if (this.snapshot.startPage) return;
     if (this.chartApplying) throw new Error("workbench_chart_updating");
     this.check(); const tab = this.snapshot.layout.tabs.find(tab => tab.id === this.snapshot.layout.active);
-    if (!tab || !this.isVisible || tab.kind === "plugin" || tab.kind === "design" && (tab.designFormat !== "slides" || !this.connection.state.workbenchSlidesAvailable)) return;
+    if (!tab || !this.isVisible || tab.kind === "plugin" || tab.kind === "file-preview" || tab.kind === "design" && (tab.designFormat !== "slides" || !this.connection.state.workbenchSlidesAvailable)) return;
     let revision: number | undefined, selection: string[] | undefined;
     if (tab.kind === "whiteboard") {
       const board = await this.waitBoard(tab.id); await board.flush();
@@ -468,6 +476,19 @@ export class WorkbenchController {
       this.check(); this.publish({ layout, startPage: false }); assertActive?.(); await this.ensureDesign(id);
     });
     return id;
+  }
+  async openFilePreview(input: WorkbenchFile, assertActive: () => void): Promise<void> {
+    const file = workbenchFileSchema.parse(input);
+    await this.initialize();
+    await this.serial(async () => {
+      this.check();
+      assertActive();
+      const { tabs, closed } = this.snapshot.layout;
+      const id = stableId("file", workbenchFileKey(file));
+      const existing = [...tabs, ...closed].find(tab => tab.id === id);
+      const title = workbenchFileName(file).trim().slice(0, 128).replace(/[\uD800-\uDBFF]$/, "") || t("文件预览");
+      await this.changeNow({ type: "open", tab: existing ?? { id, kind: "file-preview", title, file } }, assertActive);
+    });
   }
   async openPlugin(pluginId: string, contributionId: string, title: string): Promise<string> {
     await this.initialize(); this.check();

@@ -3700,7 +3700,7 @@ export class HubServer {
           } else {
             const result = treeQuery
               ? await this.workspaceFiles.list(scope, treeQuery.path, controller.signal, authorize, { includeChanges: treeQuery.changes !== "0", displayPath: treeQuery.display === "1" })
-              : await this.workspaceFiles.preview(scope, previewQuery!.path, previewQuery!.reveal === "1", controller.signal, authorize);
+              : await this.workspaceFiles.preview(scope, previewQuery!.path, previewQuery!.reveal === "1", controller.signal, authorize, { passive: previewQuery!.passive === "1" });
             await authorize(); await reply(200, result);
           }
         } finally { res.off("close", cancel); this.downloads.delete(controller); }

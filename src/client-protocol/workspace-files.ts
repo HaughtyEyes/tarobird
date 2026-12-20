@@ -7,6 +7,9 @@ export const WORKSPACE_FILES_CAPABILITY = "workspace.files.v1";
 export const WORKSPACE_FILES_DISPLAY_PATH_CAPABILITY = "workspace.files.display-path.v1";
 /** The Host can stream original workspace file bytes for mobile external-app handoff. */
 export const WORKSPACE_FILES_DOWNLOAD_CAPABILITY = "workspace.files.download.v1";
+/** Opt-in passive SVG source and bounded Office responses. */
+export const WORKSPACE_FILES_PASSIVE_PREVIEW_CAPABILITY = "workspace.files.passive-preview.v1";
+export const WORKSPACE_FILES_MAX_OFFICE_BYTES = 10 * 1024 * 1024;
 export const WORKSPACE_FILES_MAX_ENTRIES = 500;
 export const WORKSPACE_FILES_MAX_TEXT_BYTES = 512 * 1024;
 export const WORKSPACE_FILES_MAX_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -29,13 +32,14 @@ export const workspaceTreeQuerySchema = z.object({
   display: z.enum(["1"]).optional(),
 }).strict();
 
-export const workspacePreviewQuerySchema = z.object({
+const workspaceReadQuerySchema = z.object({
   botId: idSchema,
   path: workspaceRequiredPathSchema,
   reveal: z.enum(["0", "1"]).optional(),
 }).strict();
 
-export const workspaceDownloadQuerySchema = workspacePreviewQuerySchema;
+export const workspacePreviewQuerySchema = workspaceReadQuerySchema.extend({ passive: z.literal("1").optional() });
+export const workspaceDownloadQuerySchema = workspaceReadQuerySchema;
 
 export const workspaceChangeBadgeSchema = z.enum(["added", "modified", "deleted", "untracked", "conflicted", "type_changed"]);
 export type WorkspaceChangeBadge = z.infer<typeof workspaceChangeBadgeSchema>;
@@ -99,6 +103,14 @@ export const workspacePreviewResponseSchema = z.discriminatedUnion("kind", [
     mtimeMs: z.number().int().nonnegative().safe(),
     mime: z.literal("application/pdf"),
     base64: z.string().min(1),
+  }).strict(),
+  z.object({
+    kind: z.literal("office"),
+    path: workspaceRequiredPathSchema,
+    name: z.string().min(1).max(512),
+    size: z.number().int().positive().max(WORKSPACE_FILES_MAX_OFFICE_BYTES),
+    mtimeMs: z.number().int().nonnegative().safe(),
+    base64: z.string().min(1).max(Math.ceil(WORKSPACE_FILES_MAX_OFFICE_BYTES / 3) * 4),
   }).strict(),
   z.object({
     kind: z.literal("sensitive"),

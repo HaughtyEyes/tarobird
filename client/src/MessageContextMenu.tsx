@@ -1,17 +1,18 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState, type RefObject } from "react";
-import { Copy, Forward, Reply, TextSelect, ListChecks, Trash2 } from "lucide-react";
+import { Copy, Forward, Reply, PanelRight, TextSelect, ListChecks, Trash2 } from "lucide-react";
 import type { Message } from "../../src/client-protocol/index.js";
 import { messageActionTarget } from "./message-action-target.js";
+import type { WorkbenchFile } from "./workbench-file.js";
 import { DesktopMenu } from "./DesktopMenu.js";
 import { t, useLocale } from "./i18n.js";
 import { messageSelectionCopy, type MessageSelectionCopy } from "./message-selection-clipboard.js";
 import { HistoryMessageMenu } from "./ConversationHistoryActions.js";
 import type { HistoryMessageActions } from "./conversation-history-state.js";
 
-type Target = { scope: string; id: string; point: { x: number; y: number }; selection?: MessageSelectionCopy };
+type Target = { scope: string; id: string; point: { x: number; y: number }; selection?: MessageSelectionCopy; attachmentId?: string };
 /** Delegated desktop actions, keyed to the live message rather than a recycled
  * virtual row. Phone long-press and editable-field menus retain their owners. */
-export function MessageContextMenu({ root, scope, enabled, messages, quoteBlocked, quote, forward, copy, copyMessage, opened, select, remove, deletionAvailable, historyActions }: {
+export function MessageContextMenu({ root, scope, enabled, messages, quoteBlocked, quote, forward, copy, copyMessage, opened, select, remove, deletionAvailable, historyActions, previewFile }: {
   root: RefObject<HTMLElement | null>; scope: string; enabled: boolean; messages: Message[]; quoteBlocked: boolean;
   quote: (message: Message) => void; forward: (message: Message, trigger: HTMLElement | null) => void;
   copy: (text: string, html?: string) => void; opened: (message: Message) => void;
@@ -19,6 +20,7 @@ export function MessageContextMenu({ root, scope, enabled, messages, quoteBlocke
   copyMessage: (message: Message) => void;
   select: (message: Message, trigger: HTMLElement | null) => void; remove: (message: Message, trigger: HTMLElement | null) => void; deletionAvailable: boolean;
   historyActions?: (message: Message) => HistoryMessageActions | undefined;
+  previewFile?: (file: WorkbenchFile) => void;
 }) {
   useLocale();
   const id = useId(), trigger = useRef<HTMLElement | null>(null);
@@ -57,9 +59,11 @@ export function MessageContextMenu({ root, scope, enabled, messages, quoteBlocke
       // copy and this action must use the same selected-item numbering.
       const selected = selection?.rangeCount && row.contains(selection.getRangeAt(0).commonAncestorContainer) && selection.toString()
         ? messageSelectionCopy(selection) ?? { text: selection.toString() } : undefined;
+      const fileCard = event.target.closest<HTMLElement>("[data-workbench-file-attachment]");
+      const attachmentId = fileCard?.dataset.workbenchFileAttachment;
       trigger.current = row;
       onOpen.current(found);
-      setTarget({ scope, id: messageId, selection: selected, point: event instanceof MouseEvent && (event.clientX || event.clientY) ? { x: event.clientX, y: event.clientY } : { x: Math.max(8, rect.left + 40), y: Math.max(8, rect.top + 32) } });
+      setTarget({ scope, id: messageId, selection: selected, attachmentId, point: event instanceof MouseEvent && (event.clientX || event.clientY) ? { x: event.clientX, y: event.clientY } : { x: Math.max(8, rect.left + 40), y: Math.max(8, rect.top + 32) } });
     };
     // Below document-level native menu handling, above the message descendants.
     node.addEventListener("contextmenu", open);
@@ -69,9 +73,14 @@ export function MessageContextMenu({ root, scope, enabled, messages, quoteBlocke
     return () => { node.removeEventListener("contextmenu", open); node.removeEventListener("keydown", open); window.removeEventListener("blur", blur); };
   }, [root, enabled, scope]);
   if (!target || !message) return null;
+  const file = target.attachmentId ? message.blocks.find(block => block.type === "file" && block.attachmentId === target.attachmentId) : undefined;
   const forwardReady = ["complete", "error"].includes(message.status);
   const copyText = (text: string, html?: string) => { trigger.current?.focus({ preventScroll: true }); copy(text, html); };
   return <DesktopMenu className="message-context-menu" id={id} label={t("消息操作")} open point={target.point} placement="down-start" trigger={trigger} close={() => setTarget(undefined)} restoreFocusOnSelect={false}>
+    {previewFile && file?.type === "file" && <button type="button" role="menuitem" onClick={() => {
+      trigger.current?.focus({ preventScroll: true });
+      previewFile({ source: "attachment", attachmentId: file.attachmentId, name: file.name.slice(0, 512) || "attachment" });
+    }}><PanelRight size={16}/>{t("在侧边栏预览")}</button>}
     <button type="button" role="menuitem" disabled={quoteBlocked} title={quoteBlocked ? t("对话已归档，恢复后可引用") : undefined} onClick={() => quote(message)}><Reply size={16}/>{t("回复")}</button>
     <button type="button" role="menuitem" disabled={!forwardReady} title={!forwardReady ? t("生成完成后可转发") : undefined} onClick={() => { trigger.current?.focus({ preventScroll: true }); forward(message, trigger.current); }}><Forward size={16}/>{t("转发")}</button>
     <button type="button" role="menuitem" onClick={() => { trigger.current?.focus({ preventScroll: true }); copyMessage(message); }}><Copy size={16}/>{t("复制消息")}</button>

@@ -1,4 +1,5 @@
 import { useMessageReader } from "./message-overlay.js";
+import { WorkbenchFileEntryContext, type WorkbenchFile } from "./workbench-file.js";
 import { ImageQuoteContext, WorkbenchContext } from "./workbench-context.js";
 import { ImageGalleryContext, type GalleryImage } from "./image-gallery.js";
 import { ImagePreview } from "./ImagePreview.js";
@@ -8,7 +9,7 @@ import { imageExportFilename } from "./image-export.js";
 import { RuntimeHostActiveContext } from "./RuntimeHost.js";
 import { useAttachment } from "./use-attachment.js";
 import { t, useLocale } from "./i18n.js";
-import { Copy, Download, ImageOff, MessageSquareQuote, SquarePen } from "lucide-react";
+import { Copy, Download, ImageOff, MessageSquareQuote, PanelRight, SquarePen } from "lucide-react";
 import { canCopyImage, copyImage } from "./image-clipboard.js";
 import type { HubConnection } from "./connection.js";
 import { imageDimensions, imageReservation, rememberImageDimensions, subscribeImageDimensions } from "./image-dimensions.js";
@@ -23,6 +24,9 @@ export function AttachmentImage({ connection, id, title }: { connection: HubConn
   const workbench = useContext(WorkbenchContext);
   const quoteImage = useContext(ImageQuoteContext);
   const { url, blob, error, deleted, retry } = useAttachment(connection, id);
+  const fileEntry = useContext(WorkbenchFileEntryContext);
+  const previewFile: WorkbenchFile = { source: "attachment", attachmentId: id,
+    name: imageExportFilename(title || `${t("图片")}-${id.slice(-8)}`, blob?.type ?? "").slice(0, 512) };
   const gallery = useContext(ImageGalleryContext);
   const images = gallery.some(image => image.id === id) ? gallery : [{ id, title }];
   const menuId = useId();
@@ -103,7 +107,10 @@ export function AttachmentImage({ connection, id, title }: { connection: HubConn
   const close = () => { if (opener.current?.getClientRects().length) opener.current.focus({ preventScroll: true }); setLarge(false); };
   useLayoutEffect(() => { if (!active) setLarge(false); }, [active]);
   return <figure className="attachment-image" data-long={long || undefined} style={known ? { "--image-ratio": known.width / known.height } as CSSProperties : undefined}>
-    {decodeFailed ? <div className="image-load-state" role="alert"><ImageOff size={20} aria-hidden="true"/><span>{t("此设备无法预览该文件，请另存为后打开。")}</span>{blob && <button disabled={saving} onClick={() => { void save("save", { id, title }, blob); }}>{attachmentSaveLabel()}</button>}</div> : url || known && !error ? <button ref={opener} className="image-thumbnail" disabled={!url} data-message-hold onContextMenuCapture={event => {
+    {decodeFailed ? <div className="image-load-state" role="alert"><ImageOff size={20} aria-hidden="true"/><span>{t("此设备无法预览该文件，请另存为后打开。")}</span>{blob && <button disabled={saving} onClick={() => { void save("save", { id, title }, blob); }}>{attachmentSaveLabel()}</button>}</div> : url || known && !error ? <button ref={opener} className="image-thumbnail" disabled={!url} data-message-hold
+      draggable={fileEntry && active && !!url ? true : undefined}
+      onDragStart={fileEntry && active ? event => fileEntry.startDrag(previewFile, event.dataTransfer) : undefined}
+      onDragEnd={fileEntry?.endDrag} onContextMenuCapture={event => {
       if (!blob || !active || !desktopAction()) return;
       event.preventDefault(); event.stopPropagation(); setMenu({x:event.clientX,y:event.clientY});
     }} onKeyDownCapture={event => {
@@ -111,7 +118,7 @@ export function AttachmentImage({ connection, id, title }: { connection: HubConn
         event.preventDefault(); event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); setMenu({x:rect.left,y:rect.bottom});
       }
     }} aria-label={title ?? t("查看图片")} title={title ?? t("查看图片")} onClick={() => { if (!url) return; setSelected(id); setLarge(true); }}>
-      <img src={url ?? imageReservation(known!)} width={known?.width} height={known?.height} alt={url ? title ?? t("附件图片") : ""} loading="lazy" onLoad={event => {
+      <img draggable={fileEntry ? false : undefined} src={url ?? imageReservation(known!)} width={known?.width} height={known?.height} alt={url ? title ?? t("附件图片") : ""} loading="lazy" onLoad={event => {
         if (!url) return;
         const image = event.currentTarget;
         rememberImageDimensions(connection, id, { width: image.naturalWidth, height: image.naturalHeight });
@@ -132,6 +139,7 @@ export function AttachmentImage({ connection, id, title }: { connection: HubConn
     {menu && active && desktopAction() && <DesktopMenu id={menuId} label={t("图片操作")} open close={() => setMenu(undefined)} trigger={opener} placement="down-start" point={menu} className="image-preview-menu">
       <button type="button" role="menuitem" disabled={!blob || saving || copyBusy || !canCopyImage()} onClick={copy}><Copy size={16}/>{t("复制图片")}</button>
       <button type="button" role="menuitem" disabled={!blob || saving} onClick={() => { setMenu(undefined); if (blob) void save("save", { id, title }, blob); }}><Download size={16}/>{attachmentSaveLabel()}</button>
+      {fileEntry && <button type="button" role="menuitem" onClick={() => fileEntry.open(previewFile)}><PanelRight size={16}/>{t("在侧边栏预览")}</button>}
       {(quoteImage || workbench) && <><hr/>
         {quoteImage && <button type="button" role="menuitem" disabled={saving || !blob} onClick={() => { if (blob) quote({ id, title }, blob); }}><MessageSquareQuote size={16}/>{t("引用图片")}</button>}
         {workbench && <button type="button" role="menuitem" disabled={saving || !blob} onClick={() => { if (blob) void addToWhiteboard({ id, title }, blob); }}><SquarePen size={16}/>{t("放到白板")}</button>}

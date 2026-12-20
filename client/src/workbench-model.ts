@@ -4,14 +4,17 @@ import { boardFilesSchema, boardSceneSchema, WORKBENCH_BOARD_BYTES, WORKBENCH_SC
 export { boardSceneSchema, WORKBENCH_BOARD_BYTES, WORKBENCH_SCENE_BYTES, type BoardScene };
 import { workbenchSourceSchema, type WorkbenchSource } from "../../src/client-protocol/workbench.js";
 
+import { workbenchFileSchema } from "./workbench-file.js";
+
 const id = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 export const workbenchTabSchema = z.object({
-  id, kind: z.enum(["whiteboard", "chart", "browser", "markdown", "design", "plugin"]), title: z.string().trim().min(1).max(128),
+  id, kind: z.enum(["whiteboard", "chart", "browser", "markdown", "design", "plugin", "file-preview"]), title: z.string().trim().min(1).max(128),
   designFormat: designFormatSchema.optional(),
   source: workbenchSourceSchema.optional(), url: z.string().max(8192).optional(),
   pluginId: z.string().min(1).max(128).optional(),
   contributionId: z.string().min(1).max(128).optional(),
-}).strict();
+  file: workbenchFileSchema.optional(),
+}).strict().refine(tab => (tab.kind === "file-preview") === Boolean(tab.file), "invalid_workbench_file_tab");
 export type WorkbenchTab = z.infer<typeof workbenchTabSchema>;
 export const workbenchLayoutSchema = z.object({
   schema: z.literal(1), revision: z.number().int().nonnegative(),

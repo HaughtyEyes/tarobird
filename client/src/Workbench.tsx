@@ -35,6 +35,7 @@ const WorkbenchDesign = lazy(() => import("./WorkbenchDesign.js"));
 const WorkbenchSharedDesigns = lazy(() => import("./WorkbenchDesignSharing.js").then(module => ({ default: module.WorkbenchSharedDesigns })));
 const WorkbenchMarkdown = lazy(() => import("./WorkbenchMarkdown.js"));
 const WorkbenchCanvas = lazy(() => import("./WorkbenchCanvas.js"));
+const WorkbenchFilePreview = lazy(() => import("./WorkbenchFilePreview.js"));
 const Widget = lazy(() => import("./Widget.js").then(module => ({ default: module.Widget })));
 export { workbenchErrorText } from "./workbench-error.js";
 
@@ -236,7 +237,7 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
     const cancel = () => { element.removeEventListener("pointermove", move); element.removeEventListener("pointerup", end); element.removeEventListener("pointercancel", cancel); setRatio(undefined); };
     element.addEventListener("pointermove", move); element.addEventListener("pointerup", end); element.addEventListener("pointercancel", cancel);
   };
-  const tabIcon = (tab: WorkbenchTab) => tab.kind === "design" ? tab.designFormat === "slides" ? <Presentation size={14}/> : <LayoutGrid size={14}/> : tab.kind === "browser" ? <Globe size={14}/> : tab.kind === "whiteboard" ? <SquarePen size={14}/> : tab.kind === "markdown" ? <FileText size={14}/> : tab.kind === "plugin" ? <InstalledPluginGlyph plugin={tab.pluginId ? pluginState.installed[tab.pluginId] : undefined} contributionId={tab.contributionId} size={14}/> : <Columns2 size={14}/>;
+  const tabIcon = (tab: WorkbenchTab) => tab.kind === "design" ? tab.designFormat === "slides" ? <Presentation size={14}/> : <LayoutGrid size={14}/> : tab.kind === "browser" ? <Globe size={14}/> : tab.kind === "whiteboard" ? <SquarePen size={14}/> : (tab.kind === "markdown" || tab.kind === "file-preview") ? <FileText size={14}/> : tab.kind === "plugin" ? <InstalledPluginGlyph plugin={tab.pluginId ? pluginState.installed[tab.pluginId] : undefined} contributionId={tab.contributionId} size={14}/> : <Columns2 size={14}/>;
   const tabMenu = (tab: WorkbenchTab) => <>
     {!phone && !!fullscreenBrowser && <small className="workbench-menu-hint">{splitHint}</small>}
     {!phone && layout.visible.length > 0 && !layout.visible.includes(tab.id) && <><button disabled={layout.visible.length >= 4 || !!fullscreenBrowser || splitBusy} title={fullscreenBrowser ? splitHint : layout.visible.length >= 4 ? t("四个区域已满，点击标签可替换当前区域") : undefined} onClick={() => action(() => controller.change({ type: "split", id: tab.id }))}>{t("加入分屏")}</button>
@@ -253,7 +254,7 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
   </>;
   // Each content kind keeps one muted hue: the start page tiles, the recent list and the tab icons.
   const tabKind = (tab: WorkbenchTab) => tab.kind === "design" ? (tab.designFormat === "slides" ? "slides" : "design") : tab.kind === "whiteboard" ? "board" : tab.kind === "markdown" ? "note" : tab.kind === "browser" ? "web" : tab.kind;
-  const kindLabel = (tab: WorkbenchTab) => tab.kind === "design" ? (tab.designFormat === "slides" ? t("演示文稿") : t("设计")) : tab.kind === "whiteboard" ? t("白板") : tab.kind === "markdown" ? t("笔记") : tab.kind === "browser" ? t("网页") : tab.kind === "chart" ? t("图表") : t("插件");
+  const kindLabel = (tab: WorkbenchTab) => tab.kind === "design" ? (tab.designFormat === "slides" ? t("演示文稿") : t("设计")) : tab.kind === "whiteboard" ? t("白板") : tab.kind === "markdown" ? t("笔记") : tab.kind === "browser" ? t("网页") : tab.kind === "chart" ? t("图表") : tab.kind === "file-preview" ? t("文件预览") : t("插件");
   // Recent: open tabs not on screen first, then closed items, newest first (the same items as the tab list).
   const recent = [...layout.tabs.filter(tab => !shown.includes(tab.id)), ...layout.closed.slice().reverse()].slice(0, 5);
   const marketEntry = !!onOpenPlugins && !phone;
@@ -350,7 +351,7 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
     {visible && <SidePanelRecents key={controller.scope} controller={controller} layout={layout}
       open={tab => action(() => controller.openLibraryFile({ scope: controller.scope, conversationId: controller.conversationId, kind: tab.kind, id: tab.id, title: tab.title }))}/>}
   </div>;
-  return <aside id={id} ref={panel} className={`workbench${phone ? " workbench-phone" : expanded ? " workbench-wide" : " conversation-side-panel"}`} style={expandedBounds} hidden={!visible} onAnimationEnd={event => { if (event.target === event.currentTarget) scheduleBrowserLayout(); }} aria-label={t("工作台")}>
+  return <aside id={id} ref={panel} data-workbench-file-drop={!phone && visible ? "" : undefined} className={`workbench${phone ? " workbench-phone" : expanded ? " workbench-wide" : " conversation-side-panel"}`} style={expandedBounds} hidden={!visible} onAnimationEnd={event => { if (event.target === event.currentTarget) scheduleBrowserLayout(); }} aria-label={t("工作台")}>
     <div className="workbench-tabrow">
       <div className="workbench-tab-strip">
       <div className="workbench-tabs" role="tablist" aria-label={t("工作台标签")} ref={tabbar} onKeyDown={sidePanel ? navigatePanelTabs : undefined}>
@@ -420,6 +421,9 @@ export function Workbench({ id = "conversation-workbench", compact = false, side
               : tab.kind === "markdown" ? active && controller.markdownSession(tab.id) ? <Suspense fallback={<p role="status">{t("正在打开笔记…")}</p>}><WorkbenchMarkdown session={controller.markdownSession(tab.id)!} title={tab.title} botAvailable={controller.connection.state.workbenchMarkdownAvailable === true}/></Suspense> : <p>{t("正在打开笔记…")}</p>
                 : tab.kind === "chart" ? <ChartPane controller={controller} tab={tab} active={active} compact={shown.length > 2} version={state.chartVersion} onCompose={onCompose}/>
                 : tab.kind === "plugin" ? (activePluginRegistry && tab.pluginId && pluginState.installed[tab.pluginId]?.enabled ? <PluginSandboxFrame plugin={pluginState.installed[tab.pluginId]!} title={tab.title} registry={activePluginRegistry} connection={controller.connection} conversationId={controller.conversationId} windowId={state.windowId} tabId={tab.id} pluginAgentVisible={active}/> : <p className="workbench-unavailable" role="status">{t("此插件已停用或已卸载，请在插件页重新启用。")}</p>)
+                : tab.kind === "file-preview" ? active && tab.file && <Suspense fallback={<p role="status">{t("正在加载预览…")}</p>}>
+                  <WorkbenchFilePreview connection={connection} conversationId={controller.conversationId} file={tab.file}/>
+                </Suspense>
                 : <BrowserPane controller={controller} tab={tab} active={active}/>}
           </div>
         </section>;

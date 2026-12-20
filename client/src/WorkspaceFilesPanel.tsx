@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   AtSign,
@@ -25,7 +25,6 @@ import {
 } from "lucide-react";
 import {
   WORKSPACE_FILES_MAX_ENTRIES,
-  workspacePreviewResponseSchema,
   workspaceTreeResponseSchema,
   type WorkspaceChangeBadge,
   type WorkspaceFileEntry,
@@ -55,6 +54,9 @@ import {
   formatSafeWorkspaceErrorHint,
   formatWorkspaceFileMention,
 } from "./workspace-files-meta.js";
+import { WorkbenchFileEntryContext, type WorkbenchFile } from "./workbench-file.js";
+import { useWorkbenchFileMenu } from "./WorkbenchFileMenu.js";
+import { decodeWorkspacePreviewBlob, readWorkspacePreview } from "./workspace-preview.js";
 import "./workspace-files.css";
 
 const PdfPreview = lazy(() => import("./PdfPreview.js"));
@@ -187,13 +189,6 @@ export function shortDisplayPath(value: string): string {
   return parts.length > 4 ? [parts[0], "…", ...parts.slice(-2)].join("/") : value;
 }
 
-function decodeBase64Blob(base64: string, mime: string): Blob {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type: mime });
-}
-
 // Keep only navigation in memory. A returning reader must fetch a fresh preview,
 // never reuse revealed content or a previous decision to run HTML scripts.
 export type FilesNavigation = { expanded: ReadonlySet<string>; filter: string; changedOnly: boolean; path?: string };
@@ -235,6 +230,9 @@ export function WorkspaceFilesPanel({
 }) {
   useLocale();
   const panelRef = useRef<HTMLElement>(null);
+  const workbenchFiles = useContext(WorkbenchFileEntryContext);
+  const fileEntry = visible && !phone ? workbenchFiles : undefined;
+  const fileMenu = useWorkbenchFileMenu(fileEntry?.open);
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!visible || phone || !panel) return;
@@ -466,10 +464,7 @@ export function WorkspaceFilesPanel({
     setExternalStage("");
     setExternalError("");
     try {
-      const qs = new URLSearchParams({ botId, path: filePath, ...(reveal ? { reveal: "1" } : {}) });
-      const raw = await connection.http<unknown>(`/api/conversations/${conversationId}/workspace-files/preview?${qs}`, { signal });
-      if (scopeGenRef.current !== gen || previewSeqRef.current !== seq || signal.aborted) return;
-      const parsed = workspacePreviewResponseSchema.parse(raw);
+      const parsed = await readWorkspacePreview(connection, conversationId, botId, filePath, signal, { reveal });
       if (scopeGenRef.current !== gen || previewSeqRef.current !== seq || signal.aborted) return;
       setPreview(parsed);
       if (parsed.kind === "sensitive") setRevealedPath(undefined);
@@ -865,7 +860,7 @@ export function WorkspaceFilesPanel({
 
   const pdfBlob = useMemo(() => {
     if (preview?.kind !== "pdf") return undefined;
-    try { return decodeBase64Blob(preview.base64, preview.mime); } catch { return undefined; }
+    try { return decodeWorkspacePreviewBlob(preview.base64, preview.mime); } catch { return undefined; }
   }, [preview]);
 
   const normalizedFilter = filter.trim().toLowerCase();
@@ -939,16 +934,22 @@ export function WorkspaceFilesPanel({
           const isLoading = isDir && loadingDirs.has(entry.path);
           const isDeletedUnavailable = !isDir && entry.changed === "deleted" && entry.mtimeMs === null;
           const isSelected = !isDir && selectedPath === entry.path;
+          const previewFile: WorkbenchFile | undefined = fileEntry && !isDir && !isDeletedUnavailable
+            ? { source: "workspace", botId, path: entry.path } : undefined;
           const { icon, toneClass } = entryIcon(entry, isOpen);
           return <li key={entry.path} role="treeitem" aria-expanded={isDir ? isOpen : undefined} aria-selected={isSelected}>
             <div
               className={`wf-row${isSelected ? " is-selected" : ""}${entry.heavy ? " is-heavy" : ""}${entry.sensitive ? " is-sensitive" : ""}${isDeletedUnavailable ? " is-deleted" : ""}`}
               style={{ paddingInlineStart: `${10 + depth * 15}px` }}
               draggable={!phone}
+              onContextMenu={previewFile ? event => fileMenu.contextMenu(previewFile, event, event.currentTarget.querySelector(".wf-row-main") ?? event.currentTarget) : undefined}
+              onKeyDown={previewFile ? event => fileMenu.keyDown(previewFile, event) : undefined}
+              onDragEnd={previewFile ? fileEntry?.endDrag : undefined}
               onDragStart={(event) => {
                 event.dataTransfer.setData(WORKSPACE_FILE_DRAG_MIME, entry.path);
                 event.dataTransfer.setData("text/plain", formatWorkspaceFileMention(entry.path));
                 event.dataTransfer.effectAllowed = "copy";
+                if (previewFile) fileEntry?.startDrag(previewFile, event.dataTransfer);
               }}
             >
               <button
@@ -1021,6 +1022,7 @@ export function WorkspaceFilesPanel({
 
   return <aside
     ref={panelRef}
+    data-workbench-file-drop={fileEntry ? "" : undefined}
     id={id}
     className={`workspace-files-panel${phone ? " workspace-files-phone" : " conversation-side-panel"}`}
     hidden={!visible}
@@ -1028,6 +1030,7 @@ export function WorkspaceFilesPanel({
     aria-label={t("工作区文件")}
   >
     {tabRow}
+    {fileMenu.menu}
     {!phone && <SidePanelResize panel={panelRef} visible={visible} controls={id} label={t("调整文件面板宽度")}/>}
     <header className="wf-header">
       <div className="wf-header-title">
