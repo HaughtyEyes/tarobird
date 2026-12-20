@@ -126,7 +126,13 @@ for (const width of [390, 1360]) test(`image viewer uses the full canvas and tog
     await expect(close).toHaveCSS('outline-offset', '-4px');
     await page.screenshot({ path: info.outputPath(`01-keyboard-close-${width}.png`) });
     const box = (await reader.boundingBox())!, before = (await image.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(899);
+    if (width <= 760) expect(box.height).toBeGreaterThanOrEqual(899);
+    else {
+      await expect(viewer).toHaveAttribute("data-floating", "true");
+      expect(box.height).toBeGreaterThanOrEqual(574);
+      expect(box.height).toBeLessThan(900);
+      expect(Math.abs(box.height - (await viewer.boundingBox())!.height)).toBeLessThanOrEqual(2);
+    }
     await reader.click({ position: { x: box.width / 2, y: box.height / 2 } });
     await expect(viewer.getByRole("button", { name: "关闭", exact: true })).toBeHidden();
     expect(await image.boundingBox()).toEqual(before);

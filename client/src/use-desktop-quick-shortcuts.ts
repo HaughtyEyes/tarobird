@@ -27,7 +27,7 @@ function ownsKeys(root: HTMLElement, target: EventTarget | null, composer: HTMLE
       target.closest("input, textarea, select, [role=textbox], [role=combobox], [role=slider], [contenteditable]")) return false;
   }
   // Popovers can be portalled outside the active host. Hidden hosts must not block it.
-  return !Array.from(document.querySelectorAll('dialog[open], [role=dialog], [role=menu], .desktop-menu'))
+  return !Array.from(document.querySelectorAll('dialog[open]:not([data-floating]), dialog[data-floating]:focus-within, [role=dialog], [role=menu], .desktop-menu'))
     .some(el => !el.closest("[hidden],[inert]") && el.getClientRects().length);
 }
 

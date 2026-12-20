@@ -168,3 +168,48 @@ for (const layout of ["desktop", "phone", "adhd"] as const) {
     } finally { await page.close(); await env.close(); }
   });
 }
+
+test("a movable desktop gallery leaves the composer editable and restores window geometry", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const env = await fixture(page);
+  try {
+    const row = page.locator(`[data-message-id="${env.batch.id}"]`);
+    const composer = page.getByRole("textbox", { name: "消息", exact: true });
+    const original = await composer.boundingBox();
+    await row.getByRole("button", { name: "第二张", exact: true }).click();
+    const viewer = page.locator("dialog[data-floating]");
+    await expect(viewer.locator("img")).toHaveAttribute("alt", "第二张");
+    const first = (await viewer.boundingBox())!;
+    const drag = async (selector: string, x: number, y: number) => {
+      const box = (await viewer.locator(selector).boundingBox())!;
+      const sx = box.x + box.width / 2, sy = box.y + box.height / 2;
+      await page.mouse.move(sx, sy); await page.mouse.down();
+      await page.mouse.move(sx + x, sy + y, { steps: 6 }); await page.mouse.up();
+    };
+    await drag(".image-preview-title", -100, 30);
+    await drag(".image-window-resize", -90, -60);
+    const moved = (await viewer.boundingBox())!;
+    expect(moved.x).toBeCloseTo(first.x - 100, 0);
+    expect(moved.width).toBeCloseTo(first.width - 90, 0);
+    await composer.click();
+    await page.keyboard.type("abc"); await page.keyboard.press("ArrowLeft"); await page.keyboard.type("X");
+    await expect(composer).toHaveValue("abXc");
+    await expect(composer).toBeFocused();
+    await expect(viewer.getByLabel("图片位置")).toHaveText("2 / 3");
+    await viewer.locator(".image-preview-title").click();
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer.getByLabel("图片位置")).toHaveText("3 / 3");
+    await page.keyboard.press("ArrowLeft");
+    await expect(viewer.getByLabel("图片位置")).toHaveText("2 / 3");
+    await viewer.getByRole("button", { name: "全屏", exact: true }).click();
+    const exit = page.getByRole("button", { name: "退出全屏", exact: true });
+    await expect(exit).toBeVisible();
+    await exit.click();
+    await expect(viewer).toBeVisible();
+    await expect.poll(() => viewer.boundingBox()).toEqual(moved);
+    await viewer.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(viewer).toHaveCount(0);
+    await expect(composer).toHaveValue("abXc");
+    expect((await composer.boundingBox())!.width).toEqual(original!.width);
+  } finally { await page.close(); await env.close(); }
+});

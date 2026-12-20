@@ -17,7 +17,7 @@ export function ImagePreview({ connection, original, images, selected, select, c
   const downloaded = useAttachment(connection, current?.id ?? "", !!current && current.id !== original.id, true);
   if (!current) return null;
   const source = current.id === original.id ? original : downloaded;
-  return <ImageViewer imageKey={current.id} name={current.title || t("图片")} {...source}
+  return <ImageViewer windowed imageKey={current.id} name={current.title || t("图片")} {...source}
     index={index} count={images.length} change={offset => { const next = images[index + offset]; if (next) select(next.id); }}
     close={close} saving={saving} save={action => { if (source.blob) save(action, current, source.blob); }}
     onQuote={quote ? () => { if (source.blob) quote(current, source.blob); } : undefined}
