@@ -1644,7 +1644,7 @@ export class HubServer {
           client.isOwner = user?.role === "owner";
           const relayCertAlerts = client.isOwner ? this.relayCertMonitor.activeAlerts() : undefined;
           // Authenticated display hint only. Avoid polling the resources API for each paired host.
-          await this.sendClient(client, { v: 1, type: "ready", hostPlatform: process.platform, sessionToken: session.token, expiresAt: session.expiresAt, serverTime: Date.now(), serverCapabilities: [...SERVER_CAPABILITIES, TEAMWORK_CAPABILITY, TEAMWORK_COMMAND_DRAFT_CAPABILITY, TEAMWORK_BACKGROUND_CAPABILITY, TEAMWORK_STOP_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY, TEAMWORK_CONTINUE_CAPABILITY, TEAMWORK_LARGE_HANDOFF_CAPABILITY, TEAMWORK_RECONCILE_CAPABILITY], uploadLimits: { maxFileBytes: this.attachments.maxFileBytes, chunkBytes: CHUNK_BYTES }, user, bots, conversations, ...(conversationFolders ? { conversationFolders } : {}), ...(conversationPins ? { conversationPins } : {}), ...(crossHostFolderOrder ? { crossHostFolderOrder } : {}), ...(relayCertAlerts ? { relayCertAlerts } : {}), avatars });
+          await this.sendClient(client, { v: 1, type: "ready", hostPlatform: process.platform, sessionToken: session.token, expiresAt: session.expiresAt, serverTime: Date.now(), serverCapabilities: [...SERVER_CAPABILITIES, TEAMWORK_CAPABILITY, TEAMWORK_COMMAND_DRAFT_CAPABILITY, TEAMWORK_BACKGROUND_CAPABILITY, TEAMWORK_STOP_CAPABILITY, TEAMWORK_TEXT_REPLY_CAPABILITY, TEAMWORK_PARTICIPANT_CAPABILITY, TEAMWORK_CONTINUE_CAPABILITY, TEAMWORK_LARGE_HANDOFF_CAPABILITY, TEAMWORK_RECONCILE_CAPABILITY, "project.invitation.v1"], uploadLimits: { maxFileBytes: this.attachments.maxFileBytes, chunkBytes: CHUNK_BYTES }, user, bots, conversations, ...(conversationFolders ? { conversationFolders } : {}), ...(conversationPins ? { conversationPins } : {}), ...(crossHostFolderOrder ? { crossHostFolderOrder } : {}), ...(relayCertAlerts ? { relayCertAlerts } : {}), avatars });
           while (client.pendingPublications.length) await this.sendClient(client, client.pendingPublications.shift());
           client.readySent = true;
           if (client.capabilities.includes(CONVERSATION_SYNC_CAPABILITY)) {
@@ -3416,6 +3416,15 @@ export class HubServer {
           await reply(200, await this.workbench.request(actor, request)); return;
         }
         throw new HubError("method_not_allowed", 405);
+      }
+      // The owner's desktops share a single, irreversible "already offered"
+      // bit. No GitHub identity, click, activity, or repository data is stored.
+      if (route === "/api/settings/project-invitation" && req.method === "POST") {
+        await requireOwner();
+        const receipt = await transaction(() => this.store.db.run(
+          "INSERT OR IGNORE INTO meta(key,value) VALUES(?,'1')", ["project-invitation:v1:" + userId],
+        ));
+        await reply(200, { claimed: receipt.changes === 1 }); return;
       }
       if (route === "/api/settings/backups" && ["GET", "PUT"].includes(req.method ?? "")) {
         await requireOwner();

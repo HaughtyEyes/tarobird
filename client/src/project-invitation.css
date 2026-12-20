@@ -1,0 +1,11 @@
+.first-chat-links,.project-invite{display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px}
+.first-chat-links{margin-top:6px}
+.first-chat-links .first-chat-more{margin-top:0}
+.project-invite{color:var(--muted);font-size:12.5px;line-height:1.5}
+.project-invite.is-inline{gap:0}
+.project-invite.is-idle{padding:6px 10px;margin-bottom:6px;border:1px solid var(--border);border-radius:var(--radius-md,10px);background:var(--surface)}
+.project-invite>span{flex:1 1 190px}
+.project-invite button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;min-width:32px;max-width:100%;padding:3px 6px;color:var(--text);background:none;box-shadow:none;border:0;font:inherit;overflow-wrap:anywhere}
+.project-invite .project-dismiss{color:var(--muted);margin-left:auto}
+.project-invite button:hover{background:var(--hover)}
+.project-invite svg{flex-shrink:0}

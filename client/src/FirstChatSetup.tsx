@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { ArrowRight, AudioLines, ExternalLink, Globe, X } from "lucide-react";
 import { t, useLocale } from "./i18n.js";
+import { ProjectInvitation } from "./ProjectInvitation.js";
 import "./first-chat-setup.css";
 
 /** The official release page. QingYu ships for Apple silicon Macs and Windows x64 only. */
@@ -53,6 +54,9 @@ export function FirstChatSetup({ platform, openVoice, askBot, openMore, openLink
           <button type="button" className="primary" onClick={() => askBot("search")}>{t("配置搜索")}<ArrowRight size={15} aria-hidden="true"/></button></footer>
       </article>
     </div>
-    <button type="button" className="first-chat-more" onClick={openMore}>{t("更多能力（通义听悟 · Skills 与 MCP）")}</button>
+    <div className="first-chat-links">
+      <ProjectInvitation first/>
+      <button type="button" className="first-chat-more" onClick={openMore}>{t("更多能力（通义听悟 · Skills 与 MCP）")}</button>
+    </div>
   </section>;
 }

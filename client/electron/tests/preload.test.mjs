@@ -82,3 +82,14 @@ test('socket callbacks receive payload only and stop after close or cancellation
   await f.api.invoke('net_cancel', f.clone({ id: 'two' })); f.emit({ subscription: second, payload: { kind: 'open' } });
   assert.equal(received.length, 2);
 });
+
+test('no star request reaches IPC without an active user gesture', async () => {
+  let requests = 0;
+  const f = preload(async channel => {
+    if (channel === NATIVE_BOOTSTRAP) return 'private-token';
+    requests++;
+    return { ok: true, result: null };
+  });
+  await assert.rejects(f.api.invoke('desktop_project_star', f.clone({ login: 'test' })), /user_gesture_required/);
+  assert.equal(requests, 0);
+});

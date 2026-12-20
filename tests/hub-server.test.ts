@@ -69,6 +69,22 @@ describe("Hub real transport", () => {
     const ready = await peer.next("ready"); if (waitForSync) await peer.next("sync.complete");
     return { peer, hostPlatform: ready.hostPlatform, token: ready.sessionToken as string, uploadLimits: ready.uploadLimits, avatars: ready.avatars, bots: ready.bots, serverCapabilities: ready.serverCapabilities };
   }
+  it("claims one project invitation under concurrent requests and preserves it on reconnect", async () => {
+    await paired();
+    const { token, serverCapabilities } = await connect();
+    expect(serverCapabilities).toContain("project.invitation.v1");
+    const url = hub.url + "/api/settings/project-invitation";
+    const post = async (key: string) => {
+      const response = await fetch(url, { method: "POST", headers: { Authorization: "Bearer " + key } });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect((await fetch(url, { method: "POST" })).status).toBe(401);
+    const results = await Promise.all([post(token), post(token)]);
+    expect(results).toEqual(expect.arrayContaining([{ claimed: true }, { claimed: false }]));
+    expect(await post((await connect()).token)).toEqual({ claimed: false });
+  });
+
   it("reports the Host platform independently of the paired browser", async () => {
     await paired();
     expect((await connect()).hostPlatform).toBe(process.platform);

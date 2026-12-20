@@ -19,6 +19,9 @@ import { DesktopCloudAccount } from './cloud-account.mjs';
 import { DesktopHostWake, HOST_WAKE_COMMAND } from './host-wake.mjs';
 import { QUIT_HOST_COMMANDS } from './quit-host.mjs';
 
+import { projectStarService } from './project-star.mjs';
+
+const projectStar = projectStarService();
 const empty = z.object({}).strict();
 const point = z.object({ x: z.number().finite().min(-100000).max(100000), y: z.number().finite().min(-100000).max(100000) }).strict();
 const enabled = z.object({ enabled: z.boolean() }).strict();
@@ -39,6 +42,7 @@ const schemas = {
   desktop_window_side_minimum: z.object({ width: z.number().finite().min(100).max(20000).nullable() }).strict(),
   desktop_window_position: point, desktop_window_fullscreen: enabled, desktop_window_focus: empty,
   desktop_context_menu: z.object({ items: z.array(z.object({ item: z.enum([...Object.keys(menus), 'Separator']), text: z.string().max(80).optional() }).strict()).min(1).max(12), point }).strict(),
+  desktop_project_star: z.object({ login: z.string().regex(/^[a-zA-Z0-9-]{1,39}$/).optional() }).strict(),
   desktop_open_url: z.object({ url: z.string().max(8192) }).strict(),
   desktop_launch_links: empty, desktop_autostart_get: empty, desktop_autostart_set: enabled,
   desktop_set_global_shortcut: z.object({ action: z.enum(['show_app']), accelerator: z.string().min(1).max(80) }).strict(),
@@ -256,6 +260,9 @@ export class DesktopServices {
         finally { if (this.menu === menu) this.menu = undefined; }
         return null;
       }
+      case 'desktop_project_star':
+        if (args.login && (!active() || !w.isFocused())) throw new Error('user_gesture_required');
+        return projectStar(args.login);
       case 'desktop_open_url': {
         const url = externalURL(args.url);
         try { await shell.openExternal(url); }

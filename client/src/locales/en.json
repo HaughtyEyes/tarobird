@@ -1,4 +1,13 @@
 {
+  "用 @{0} 加星": "Star as @{0}",
+  "已在 GitHub 加星": "Starred on GitHub",
+  "正在检查 GitHub…": "Checking GitHub…",
+  "正在加星…": "Starring…",
+  "不再提醒加星": "Dismiss the GitHub star invitation permanently",
+  "不再提醒": "Don’t ask again",
+  "到 GitHub 加星": "Star on GitHub",
+  "未能打开 GitHub，点击重试": "Couldn’t open GitHub. Try again",
+  "喜欢 TaroBird 吗？给项目加星，让更多人发现它。": "Enjoying TaroBird? A star helps others find it.",
   "第一次使用 TaroBird": "I'm new to TaroBird",
   "我已有一台使用 TaroBird 的电脑": "I already use TaroBird on another computer",
   "获取连接信息": "Get connection details",
