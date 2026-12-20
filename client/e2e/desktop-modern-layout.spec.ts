@@ -394,3 +394,40 @@ test("keyboard rail collapse and both restore actions keep focus on the visible 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Teamwork rail lists workflows first and keeps the current chat and draft", async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "workflow-directory-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  try {
+    for (const name of ["校对手稿", "处理配图"]) await hub.teamworks.create("owner", { config: { name, nodes: [], edges: [] } });
+    await page.addInitScript(() => localStorage.setItem("tarobot:teamwork-list-collapsed", "true"));
+    await setupPairedDesktop(page, hub);
+    const shell = sidebar(page);
+    await shell.getByText("界面体验验收", { exact: true }).first().click();
+    const composer = workspace(page).locator(".composer textarea").first();
+    await composer.fill("draft before browsing");
+    const rail = shell.locator(".desktop-rail-teamwork");
+    await rail.click();
+    await expect(rail).toHaveAttribute("aria-pressed", "true");
+    await expect(composer).toHaveValue("draft before browsing");
+    await expect(shell.locator(".teamwork-list .agent-bus-saved")).toHaveCount(2);
+    await expect(shell.getByText("界面体验验收", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".teamwork-topbar")).toBeHidden();
+    await shell.getByRole("button", { name: "打开 Team work：校对手稿" }).click();
+    await expect(page.getByRole("textbox", { name: "工作流名称" })).toHaveValue("校对手稿");
+    await page.getByRole("button", { name: "返回聊天", exact: true }).click();
+    await expect(composer).toHaveValue("draft before browsing");
+    await shell.getByRole("button", { name: "按对话", exact: true }).click();
+    await expect(shell.getByText("界面体验验收", { exact: true }).first()).toBeVisible();
+    await expect(shell.getByRole("button", { name: "展开 Team work 列表" })).toBeVisible();
+    await shell.locator(".desktop-rail-seam-toggle").click();
+    await shell.locator(".desktop-c1-teamwork").click();
+    await expect(shell.getByRole("button", { name: "打开 Team work：处理配图" })).toBeVisible();
+    await expect(composer).toHaveValue("draft before browsing");
+    expect((await hub.teamworks.list("owner")).length).toBe(2);
+  } finally {
+    await page.close();
+    await hub.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

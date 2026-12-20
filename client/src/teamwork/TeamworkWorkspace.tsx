@@ -145,6 +145,7 @@ import {
   teamworkPermissionScope,
   type TeamworkCrossHostPermissionCheck,
 } from "./permissions.js";
+import { useTeamworkSidebarLists, type TeamworkListSource } from "./TeamworkList.js";
 import {
   createTeamworkWorkflow,
   deleteTeamworkDraft,
@@ -333,6 +334,8 @@ export function TeamworkWorkspace({
   browserUnavailablePeers,
   activeHostId,
   target,
+  directorySources,
+  openFromDirectory,
   initialWorkflowId,
   notificationFocus,
   startBlank = false,
@@ -347,6 +350,8 @@ export function TeamworkWorkspace({
   browserUnavailablePeers?: ReadonlySet<string>;
   activeHostId: string;
   target: TeamworkStorageTarget;
+  directorySources?: readonly TeamworkListSource[];
+  openFromDirectory?: (source: TeamworkListSource, id: string) => void;
   initialWorkflowId?: string;
   notificationFocus?: TeamworkNotificationFocus;
   /** Open on a new unsaved draft instead of a saved workflow. */
@@ -387,6 +392,11 @@ export function TeamworkWorkspace({
   const workflowTitleInput = useRef<HTMLInputElement>(null);
   const [workflowSwitcherTarget, setWorkflowSwitcherTarget] = useState<TeamworkStorageTarget>();
   const workflowSwitcherOpen = workflowSwitcherTarget === target;
+  // Only read other authorized scopes while the saved-workflows menu is open.
+  const otherSources = useMemo(() => directorySources?.filter(source => source.target.key !== target.key) ?? [],
+    [directorySources, target.key]);
+  const otherLists = useTeamworkSidebarLists(otherSources, workflowSwitcherOpen && otherSources.length > 0);
+  const currentHostLabel = otherSources.length ? directorySources?.find(source => source.target.key === target.key)?.hostName : undefined;
   const [currentWorkflow, setCurrentWorkflow] = useState<TeamworkWorkflow | undefined>(undefined);
   const currentWorkflowRef = useRef(currentWorkflow);
   currentWorkflowRef.current = currentWorkflow;
@@ -2685,7 +2695,7 @@ export function TeamworkWorkspace({
   const legacyHost = readyHosts.find(h => h.host.id === legacyBusHostId) ?? primaryHost;
   const resolvedQuestionCount = activeRun?.resolvedQuestions.length ?? 0;
   const listedCurrentWorkflow = workflows.find(item => item.id === currentWorkflow?.id);
-  const showWorkflowSwitcher = (isRemoteTeamwork(target) && !!target.key) ||
+  const showWorkflowSwitcher = otherSources.length > 0 || (isRemoteTeamwork(target) && !!target.key) ||
     workflows.length > (listedCurrentWorkflow ? 1 : 0);
   const workflowMenuLabel = t("工作流菜单");
   const currentWorkflowLabel = listedCurrentWorkflow?.name ?? currentWorkflow?.name ?? t("未保存工作流");
@@ -2985,10 +2995,20 @@ export function TeamworkWorkspace({
                           if (item.id !== currentWorkflow?.id) guardUnsaved(() => { void loadWorkflows(item.id); });
                         }}
                       >
-                        <span className="desktop-menu-label">{item.name}</span>
+                        <span className="desktop-menu-label">{item.name}{currentHostLabel && ` · ${currentHostLabel}`}</span>
                         {item.id === currentWorkflow?.id && <Check size={14} aria-hidden="true" />}
                       </button>
                     ))}
+                    {otherSources.map(source => {
+                      const snapshot = otherLists.lists[source.target.key];
+                      if (!snapshot || snapshot.connection !== source.target.connection) return null;
+                      return snapshot.workflows.map(item => (
+                        <button type="button" key={JSON.stringify([source.target.key, item.id])}
+                          onClick={() => guardUnsaved(() => openFromDirectory?.(source, item.id))}>
+                          <span className="desktop-menu-label">{item.name} · {source.hostName}</span>
+                        </button>
+                      ));
+                    })}
                     <hr />
                   </>
                 )}

@@ -18,7 +18,7 @@ type RailProps = {
   layout: SidebarLayout;
   changeLayout: (value: SidebarLayout) => void;
   adhd?: { active?: boolean; disabled?: boolean; reason?: string; open: () => void };
-  teamwork?: { disabled?: boolean; open: () => void };
+  teamwork?: { active?: boolean; disabled?: boolean; open: () => void };
   shortcuts?: ReactNode;
 };
 
@@ -53,7 +53,7 @@ export function DesktopRailFrame({
   useLocale();
   const overview = useContext(SidebarOverviewContext);
   const choose = (next: SidebarLayout) => { changeLayout(next); overview?.close(); };
-  const listed = (candidate: SidebarLayout) => !adhd?.active && !overview?.active && layout === candidate;
+  const listed = (candidate: SidebarLayout) => !teamwork?.active && !adhd?.active && !overview?.active && layout === candidate;
   const hasSecondary = !!(overview || adhd || teamwork);
 
   return (
@@ -138,6 +138,7 @@ export function DesktopRailFrame({
               className="desktop-rail-item desktop-rail-teamwork"
               aria-label={t("打开 Team work")}
               title="TeamWork"
+              aria-pressed={!!teamwork.active}
               disabled={teamwork.disabled}
               onClick={teamwork.open}
             >

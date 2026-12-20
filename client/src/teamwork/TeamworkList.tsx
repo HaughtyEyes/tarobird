@@ -59,14 +59,14 @@ export type TeamworkListSource = {
 };
 
 type ListedWorkflow = TeamworkWorkflow & { rowKey: string; source: TeamworkListSource };
-type WorkflowList = { connection: TeamworkStorageTarget["connection"]; workflows: TeamworkWorkflow[] };
+type WorkflowList = { unavailable?: boolean; connection: TeamworkStorageTarget["connection"]; workflows: TeamworkWorkflow[] };
 
 /** Own the snapshots above the per-host sidebars so switching chats, host
  * filters or grouping does not discard the most recent authorized list. */
 export function useTeamworkSidebarLists(sources: readonly TeamworkListSource[], visible: boolean) {
   const [lists, setLists] = useState<Record<string, WorkflowList>>({});
-  const update = useCallback((target: TeamworkListSource["target"], workflows: TeamworkWorkflow[]) => {
-    setLists(previous => ({ ...previous, [target.key]: { connection: target.connection, workflows } }));
+  const update = useCallback((target: TeamworkListSource["target"], workflows: TeamworkWorkflow[], unavailable = false) => {
+    setLists(previous => ({ ...previous, [target.key]: { connection: target.connection, workflows, unavailable } }));
   }, []);
   useEffect(() => {
     if (!visible) return;
@@ -76,11 +76,12 @@ export function useTeamworkSidebarLists(sources: readonly TeamworkListSource[], 
     const load = () => {
       const request = ++revision;
       for (const { target } of sources) {
-        void listTeamworkWorkflows(target).then(workflows => {
+        let unavailable = false;
+        void listTeamworkWorkflows(target, () => { unavailable = true; }).then(workflows => {
           // A slow host or older refresh must not overwrite a newer result.
           if (!alive || (applied.get(target.key) ?? 0) > request) return;
           applied.set(target.key, request);
-          update(target, workflows);
+          update(target, workflows, unavailable);
           // A visible list must stay correct even with desktop notices disabled.
           const connection = onlineTeamworkConnection(target);
           if (!connection || !target.remote) return;
@@ -234,6 +235,7 @@ function TeamworkWorkflowRow({
 }
 
 function TeamworkListContent({
+  directory = false,
   sources,
   attentionSources = sources,
   data,
@@ -243,6 +245,7 @@ function TeamworkListContent({
   create,
 }: {
   sources: readonly TeamworkListSource[];
+  directory?: boolean;
   attentionSources?: readonly TeamworkListSource[];
   data: ReturnType<typeof useTeamworkSidebarLists>;
   showHosts: boolean;
@@ -251,7 +254,10 @@ function TeamworkListContent({
   create?: () => void;
 }) {
   useLocale();
-  const collapsed = useSyncExternalStore(subscribeCollapse, collapseSnapshot);
+  const groupCollapsed = useSyncExternalStore(subscribeCollapse, collapseSnapshot);
+  const [directoryCollapsed, setDirectoryCollapsed] = useState(false);
+  const collapsed = directory ? directoryCollapsed : groupCollapsed;
+  const toggle = directory ? () => setDirectoryCollapsed(value => !value) : toggleCollapsed;
   const contentId = useId();
   const [, setRuntimeTick] = useState(0);
   useEffect(() => visible ? teamworkRuntime.subscribe(() => setRuntimeTick(n => n + 1)) : undefined, [visible]);
@@ -374,7 +380,16 @@ function TeamworkListContent({
     });
   };
 
-  if (!items.length) return null;
+  if (!items.length) {
+    if (!directory) return null;
+    const pending = sources.some(({ target }) => !data.lists[target.key] || data.lists[target.key].connection !== target.connection);
+    const unavailable = !sources.length || sources.some(({ target }) => data.lists[target.key]?.unavailable);
+    return <section className="teamwork-directory-empty" aria-label="Teamwork">
+      <strong>Teamwork</strong>
+      <p role="status">{pending ? t("正在读取工作流…") : unavailable ? t("工作流暂时无法读取") : t("暂无已保存的工作流")}</p>
+      {!pending && create && <button type="button" onClick={create}>{t("新建 Team work")}</button>}
+    </section>;
+  }
 
   return (
     <section className="conversation-folder teamwork-list" aria-label="Team work">
@@ -386,7 +401,7 @@ function TeamworkListContent({
             aria-description={aggregateLabel}
             aria-expanded={!collapsed}
             aria-controls={contentId}
-            onClick={toggleCollapsed}
+            onClick={toggle}
             onContextMenu={event => {
               event.preventDefault();
               event.stopPropagation();
@@ -483,7 +498,7 @@ function TeamworkListContent({
                   <span>{t("新建 Team work")}</span>
                 </button>
               )}
-              <button type="button" onClick={() => { setMenu(undefined); toggleCollapsed(); }}>
+              <button type="button" onClick={() => { setMenu(undefined); toggle(); }}>
                 {collapsed ? <ChevronsUpDown size={18} /> : <ChevronsDownUp size={18} />}
                 <span>{collapsed ? t("展开 Team work 列表") : t("收起 Team work 列表")}</span>
               </button>

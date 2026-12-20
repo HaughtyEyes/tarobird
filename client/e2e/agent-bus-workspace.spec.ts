@@ -1,3 +1,4 @@
+import { enterTeamworkEditor } from "./fixtures/teamwork-directory.js";
 import { setListOption } from "./fixtures/mobile.js";
 import { browserPairingLink } from "../src/web-browser.js";
 import { fixtureInvitation, preparePairing } from "./fixtures/pairing-invite.js";
@@ -41,6 +42,7 @@ async function openLegacyAgentBus(page: Page) {
   await expect(entry.or(exit)).toBeVisible();
   if (await exit.isVisible()) await exit.click();
   await entry.click();
+  await enterTeamworkEditor(page);
   await page.getByRole("button", { name: "旧版 Agent Bus", exact: true }).click();
 }
 // #847: saved Buses are listed only above the panel that 旧版 Agent Bus opens.
@@ -196,6 +198,7 @@ test("the desktop Team work entry saves to the paired Hub and reopens from the s
   try {
     const workflowName = "发布检查";
     await page.getByRole("button", { name: "打开 Team work", exact: true }).click();
+    await enterTeamworkEditor(page);
     const canvas = page.getByRole("region", { name: "Team work", exact: true })
       .filter({ has: page.getByRole("textbox", { name: "工作流名称" }) });
     await expect(canvas).toBeVisible();
@@ -227,6 +230,7 @@ test("the Team work top bar shows the full workflow name and keeps 新建, 重�
   const f = await setup(page);
   try {
     await page.getByRole("button", { name: "打开 Team work", exact: true }).click();
+    await enterTeamworkEditor(page);
     const canvas = page.getByRole("region", { name: "Team work", exact: true })
       .filter({ has: page.getByRole("textbox", { name: "工作流名称" }) });
     const bar = canvas.locator(".teamwork-topbar");
@@ -286,6 +290,7 @@ test("the sidebar Team work list has right-click actions, and 新建 opens a bla
   const f = await setup(page);
   try {
     await page.getByRole("button", { name: "打开 Team work", exact: true }).click();
+    await enterTeamworkEditor(page);
     const canvas = page.getByRole("region", { name: "Team work", exact: true })
       .filter({ has: page.getByRole("textbox", { name: "工作流名称" }) });
     const title = canvas.getByRole("textbox", { name: "工作流名称" });
@@ -363,6 +368,7 @@ test("the Team work rename and delete dialogs keep their actions bottom-right, w
   const f = await setup(page);
   try {
     await page.getByRole("button", { name: "打开 Team work", exact: true }).click();
+    await enterTeamworkEditor(page);
     const canvas = page.getByRole("region", { name: "Team work", exact: true })
       .filter({ has: page.getByRole("textbox", { name: "工作流名称" }) });
     await canvas.getByRole("textbox", { name: "工作流名称" }).fill("发布检查");
@@ -418,6 +424,7 @@ test("the sidebar ＋ menu lists 新建 Team work after 新建群组 and opens a
   try {
     // Save one workflow first, so the item must open a blank draft rather than the saved one.
     await page.getByRole("button", { name: "打开 Team work", exact: true }).click();
+    await enterTeamworkEditor(page);
     const canvas = page.getByRole("region", { name: "Team work", exact: true })
       .filter({ has: page.getByRole("textbox", { name: "工作流名称" }) });
     const title = canvas.getByRole("textbox", { name: "工作流名称" });
@@ -442,6 +449,7 @@ test("the sidebar ＋ menu lists 新建 Team work after 新建群组 and opens a
     if (await leave.isVisible()) await leave.getByRole("button", { name: "放弃修改" }).click();
     await expect(canvas).toBeHidden();
     await page.getByRole("button", { name: "打开 Team work", exact: true }).click();
+    await enterTeamworkEditor(page);
     await expect(title).toHaveValue("发布检查");
     expect(f.errors).toEqual([]);
   } finally { await f.close(); }
@@ -454,6 +462,7 @@ test("notification navigation from Team work preserves an unsaved canvas until t
       cancelable: true, detail: { conversationId: "chat_review" },
     })));
     await page.getByRole("button", { name: "打开 Team work", exact: true }).click();
+    await enterTeamworkEditor(page);
     const canvas = page.getByRole("region", { name: "Team work", exact: true })
       .filter({ has: page.getByRole("textbox", { name: "工作流名称" }) });
     const name = canvas.getByRole("textbox", { name: "工作流名称" });
@@ -480,6 +489,7 @@ test("notification navigation from Team work preserves an unsaved canvas until t
     await expect(canvas).toBeHidden();
     await expect(page.getByRole("article").getByText("测试主机 · 审阅助手的独立记录", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "打开 Team work：发布草稿", exact: true }).click();
+    await enterTeamworkEditor(page);
     await expect(name).toHaveValue("发布草稿");
     await notify();
     await expect(canvas).toBeHidden();
@@ -492,6 +502,7 @@ test("an incoming pairing link lets the owner keep an unsaved Team work draft", 
   const f = await setup(page);
   try {
     await page.getByRole("button", { name: "打开 Team work", exact: true }).click();
+    await enterTeamworkEditor(page);
     const name = page.getByRole("textbox", { name: "工作流名称" });
     await name.fill("保留草稿");
     const { invite } = await fixtureInvitation(f.hub);

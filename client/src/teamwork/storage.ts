@@ -256,10 +256,11 @@ export async function readAuthoritativeTeamworkWorkflows(target: TeamworkStorage
 }
 
 /** Load Team work workflows from Hub if supported, with seamless local fallback for older/offline Hubs. */
-export async function listTeamworkWorkflows(target = teamworkStorageTarget()): Promise<TeamworkWorkflow[]> {
+export async function listTeamworkWorkflows(target = teamworkStorageTarget(), onUnavailable?: () => void): Promise<TeamworkWorkflow[]> {
   const scope = target.key;
-  if (!scope || !scopeIsCurrent(target)) return [];
+  if (!scope || !scopeIsCurrent(target)) { onUnavailable?.(); return []; }
   const connection = onlineConnection(target);
+  if (!connection && target.remote) onUnavailable?.();
   if (connection && target.remote) {
     try {
       const response = await requestTeamworkWorkflowList(connection, scope);
@@ -271,6 +272,7 @@ export async function listTeamworkWorkflows(target = teamworkStorageTarget()): P
       writeLocalWorkflows(scope, items, true);
       return items;
     } catch (error) {
+      onUnavailable?.();
       if (isHubAuthorizationError(error) || !scopeIsCurrent(target)) return [];
       // Fallback to local cache when connecting to an older Hub without /api/teamworks yet.
     }
