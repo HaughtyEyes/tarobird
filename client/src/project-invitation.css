@@ -1,11 +1,56 @@
-.first-chat-links,.project-invite{display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px}
-.first-chat-links{margin-top:6px}
-.first-chat-links .first-chat-more{margin-top:0}
-.project-invite{color:var(--muted);font-size:12.5px;line-height:1.5}
-.project-invite.is-inline{gap:0}
-.project-invite.is-idle{padding:6px 10px;margin-bottom:6px;border:1px solid var(--border);border-radius:var(--radius-md,10px);background:var(--surface)}
-.project-invite>span{flex:1 1 190px}
-.project-invite button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;min-width:32px;max-width:100%;padding:3px 6px;color:var(--text);background:none;box-shadow:none;border:0;font:inherit;overflow-wrap:anywhere}
-.project-invite .project-dismiss{color:var(--muted);margin-left:auto}
-.project-invite button:hover{background:var(--hover)}
-.project-invite svg{flex-shrink:0}
+/* The optional star invitation, in three places: a capsule on the welcome page
+   (placed by desktop-welcome.css), a small capsule under the first chat's cards,
+   and one quiet bar above the composer. Warm gold, no motion, always closable. */
+.project-invite{
+  --star-ink:#6f4406;--star-border:#e3b656;--star-ground:#fff8e8;--star-hover:#ffefc8;
+  --star-fill:#f8c24b;--star-stroke:#b6760e;--star-line:#96681847;--star-wash:#ffbe28;
+  display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;
+  max-width:100%;min-width:0;color:var(--muted);font-size:12.5px;line-height:1.5;
+}
+/* Nothing to offer yet, or already starred: no empty frame. */
+.project-invite:not(:has(.project-star)){display:none}
+.project-invite button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;min-width:32px;max-width:100%;padding:3px 6px;border:0;background:none;box-shadow:none;color:var(--text);font:inherit;white-space:normal;overflow-wrap:anywhere;transition:none}
+.project-invite svg{flex:none}
+.project-invite .lucide-star{fill:var(--star-fill);stroke:var(--star-stroke);stroke-width:1.7}
+.project-invite .lucide-external-link{opacity:.72}
+
+/* The action: a gold capsule. */
+.project-invite .project-star{padding:5px 13px 5px 11px;border:1px solid var(--star-border);border-radius:999px;background:var(--star-ground);color:var(--star-ink);font-size:13px;font-weight:600;line-height:18px}
+.project-invite .project-star:hover:not(:disabled){background:var(--star-hover);color:var(--star-ink)}
+.project-invite .project-star:disabled{background:var(--star-ground);color:var(--star-ink);opacity:.68;cursor:default}
+
+/* Closing is its own round target and is always shown. */
+.project-invite .project-dismiss{flex:none;border-radius:999px;color:var(--muted)}
+.project-invite .project-dismiss:hover{background:var(--hover);color:var(--text)}
+
+/* Welcome page and first chat: the capsule and its close mark on one line. */
+.project-invite:is(.is-first,.is-welcome){flex-wrap:nowrap;gap:2px}
+.first-chat-links{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-top:6px}
+.first-chat-links:has(.project-star){margin-top:10px}
+.first-chat-setup .first-chat-links .first-chat-more{margin-top:0}
+
+/* After some use: one bar above the composer. Title, one line of text, the
+   action and the close control; on a narrow window the two controls wrap to the right. */
+.project-invite.is-idle{
+  gap:6px 12px;margin-bottom:8px;padding:9px 8px 9px 14px;
+  border:1px solid color-mix(in srgb,var(--star-border) 62%,var(--border));border-radius:14px;
+  background:linear-gradient(100deg,color-mix(in srgb,var(--star-wash) 15%,var(--raised,var(--bg))),color-mix(in srgb,var(--star-wash) 5%,var(--raised,var(--bg))));
+}
+.project-invite.is-idle>span{flex:1 1 220px;min-width:0;overflow-wrap:anywhere;color:var(--grey,var(--muted))}
+.project-invite.is-idle strong{display:block;color:var(--text);font-size:13.5px;font-weight:600;line-height:1.45}
+.project-invite.is-idle .project-star{margin-left:auto;min-height:34px;padding:6px 14px;border-radius:10px;background:var(--raised,var(--bg));color:var(--text);box-shadow:0 1px 2px #5a3a0a14}
+.project-invite.is-idle .project-star:hover:not(:disabled){background:var(--star-hover);color:var(--text)}
+.project-invite.is-idle .project-star:disabled{background:var(--raised,var(--bg));color:var(--text)}
+.project-invite.is-idle .project-dismiss{padding:5px 8px 5px 10px;border-radius:9px;font-size:12.5px;white-space:nowrap}
+.project-invite.is-idle .project-dismiss:hover{background:color-mix(in srgb,var(--star-wash) 16%,transparent)}
+
+/* Settings → About: the row keeps the settings look; only the star is gold. */
+.about-settings .project-star .lucide-star{fill:#f8c24b;stroke:#b6760e;stroke-width:1.7}
+
+/* Dark themes. The welcome page is painted light in every theme and keeps the light values. */
+:root[data-theme=dark] .project-invite:not(.is-welcome){--star-ink:#ffe3a8;--star-border:#8d6b33;--star-ground:#3a2f1c;--star-hover:#4a3a1f;--star-fill:#e9b043;--star-stroke:#ffd98a;--star-line:#ffd98a40}
+:root[data-theme=dark] .about-settings .project-star .lucide-star{fill:#e9b043;stroke:#ffd98a}
+@media(prefers-color-scheme:dark){
+  :root[data-theme=system] .project-invite:not(.is-welcome){--star-ink:#ffe3a8;--star-border:#8d6b33;--star-ground:#3a2f1c;--star-hover:#4a3a1f;--star-fill:#e9b043;--star-stroke:#ffd98a;--star-line:#ffd98a40}
+  :root[data-theme=system] .about-settings .project-star .lucide-star{fill:#e9b043;stroke:#ffd98a}
+}

@@ -52,3 +52,34 @@
   .desktop-welcome-language span{display:none}
   .desktop-welcome-privacy{font-size:11.5px}
 }
+
+/* The optional star invitation: one gold capsule at the bottom of the painting,
+   centred on the cloth below the bird's feet. It belongs to the painting and
+   does not follow a scrolling window, so it never floats over the bird; the
+   language and privacy controls keep following the window in their own
+   columns, where the capsule cannot meet them. Without it nothing above changes. */
+:root .pairing-page.desktop-welcome-page:has(>.is-welcome .project-star){grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,1fr)}
+.desktop-welcome-page:has(>.is-welcome .project-star)>.desktop-welcome-language{grid-column:1}
+.desktop-welcome-page:has(>.is-welcome .project-star)>.desktop-welcome-privacy{grid-column:3}
+.desktop-welcome-page>.project-invite.is-welcome{
+  grid-area:2/2;place-self:end center;gap:0;min-height:34px;margin-bottom:20px;
+  border:1px solid var(--star-border);border-radius:999px;background:linear-gradient(#fffbf1,#fdf1d4);
+  box-shadow:inset 0 1px 0 #fffc,0 1px 2px #5a3a0a1a,0 8px 18px -10px #5a3a0a59;
+  -webkit-app-region:no-drag;app-region:no-drag;
+}
+/* Two targets in one capsule: the star action, a hairline, then the close mark. */
+.desktop-welcome-page .is-welcome .project-star{min-height:32px;padding:4px 11px 4px 13px;border:0;border-radius:999px 0 0 999px;background:none}
+.desktop-welcome-page .is-welcome .project-star:disabled{background:none}
+/* Always one line, so the controls above know its height in a narrow window. */
+.desktop-welcome-page .is-welcome .project-star>span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.desktop-welcome-page .is-welcome .project-dismiss{position:relative;width:34px;min-height:32px;padding:0 2px 0 0;border-radius:0 999px 999px 0;color:#86642a}
+.desktop-welcome-page .is-welcome .project-dismiss::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:1px;background:var(--star-line)}
+.desktop-welcome-page .is-welcome .project-dismiss:hover{background:#96681824;color:var(--star-ink)}
+/* Too narrow for three in a row: the capsule keeps the bottom line to itself
+   and the two controls rest one line higher, so they still cannot meet it. */
+@media(max-width:879px){
+  :root .pairing-page.desktop-welcome-page:has(>.is-welcome .project-star){grid-template-columns:minmax(0,auto) minmax(0,auto)}
+  .desktop-welcome-page:has(>.is-welcome .project-star)>.desktop-welcome-privacy{grid-column:2}
+  .desktop-welcome-page:has(>.is-welcome .project-star)>:is(.desktop-welcome-language,.desktop-welcome-privacy){margin-bottom:64px}
+  .desktop-welcome-page>.project-invite.is-welcome{grid-column:1/-1}
+}

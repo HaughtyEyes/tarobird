@@ -1,4 +1,4 @@
-// A renderer may confirm a displayed login. It cannot select a repository,
+// A renderer may return a previously checked login. It cannot select a repository,
 // executable, token, endpoint or command line.
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -39,7 +39,7 @@ export function projectStarService({ executable = () => paths.find(path => exist
       if (starred) return { mode: 'starred' };
       if (!confirmed) return { mode: 'direct', login };
       // Read the active login again on every explicit confirmation, even if
-      // the preview was loaded seconds ago. Never toggle or unstar.
+      // the account was checked seconds ago. Never toggle or unstar.
       const reply = await api('--include', '--method', 'PUT', '/user/starred/cloveric/tarobird');
       return /^HTTP\/\S+ 204\b/.test(reply.stdout) ? { mode: 'starred' } : browser;
     } catch { return browser; } // Never forward command output or headers.

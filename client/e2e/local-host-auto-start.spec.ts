@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
+import { passCliCheck } from "./fixtures/first-run.js";
+import { newBotEngine } from "./fixtures/new-bot-engine.js";
 import { waitForClientOnline } from "./fixtures/mobile.js";
 import { noviceNetworkFixture } from "./fixtures/novice-network.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
@@ -218,4 +220,65 @@ createRoot(document.getElementById('root')).render(createElement(HostApp,{Worksp
     await expect.poll(() => onboarding(page)).toBeUndefined();
     expect(await unused()).toBe(false);
   } finally { await server.close(); }
+});
+
+test("welcome offers one optional star without blocking setup or asking again in chat", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const { fixture, errors, close } = await open(page);
+  try {
+    const invite = welcome(page).locator(".project-invite.is-welcome");
+    await expect(invite.locator(".project-star")).toBeVisible({ timeout: 20_000 });
+    expect(await membership(fixture)).toBeUndefined();
+    const language = page.getByLabel(/Language/);
+    for (const locale of ["en", "ja", "zh"]) {
+      await language.selectOption(locale);
+      await expect(language).toHaveValue(locale);
+      for (const [width, height] of [[1600, 700], [1120, 624], [960, 640], [880, 600], [880, 560], [800, 544], [780, 600], [600, 480], [390, 720]] as const) {
+        await page.setViewportSize({ width, height });
+        // The star stays on the sill of the illustration even if a short window
+        // needs to scroll. The uncovered gap beside it remains a window handle.
+        await page.evaluate(() => window.scrollTo(0, 0));
+        expect(await invite.evaluate(node => {
+          const page = document.querySelector(".desktop-welcome-page")!;
+          return Math.abs(page.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom - 20) < 1;
+        })).toBe(true);
+        await invite.scrollIntoViewIfNeeded();
+        const fits = await invite.evaluate(node => {
+          const box = node.getBoundingClientRect();
+          return document.documentElement.scrollWidth <= innerWidth && node.scrollWidth <= node.clientWidth
+            && box.left >= 0 && box.right <= innerWidth
+            && Array.from(node.querySelectorAll("button")).every(button => {
+              const r = button.getBoundingClientRect();
+              return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            })
+            && [".desktop-welcome-privacy", ".desktop-welcome-language", ".desktop-welcome-actions"].every(selector => {
+              const r = document.querySelector(selector)!.getBoundingClientRect();
+              return r.bottom <= box.top || r.top >= box.bottom || r.left >= box.right || r.right <= box.left;
+            });
+        });
+        expect(fits, locale + " " + width).toBe(true);
+      }
+    }
+    await page.setViewportSize({ width: 1200, height: 820 });
+    await expect(invite).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => page.evaluate(() => document.elementFromPoint(340, 780)?.classList.contains("desktop-welcome-page"))).toBe(true);
+    await page.screenshot({ path: info.outputPath("welcome-invitation.png"), animations: "disabled" });
+    await invite.locator(".project-dismiss").click();
+    await expect(invite).toHaveCount(0);
+    await expect(begin(page)).toBeEnabled();
+    await page.reload();
+    await expect(service(page)).toContainText("本机服务已启动", { timeout: 20_000 });
+    await expect(invite).toHaveCount(0);
+    await begin(page).click();
+    await waitForClientOnline(page);
+    await expect.poll(() => onboarding(page)).toBeUndefined();
+    await passCliCheck(page);
+    const form = page.getByRole("dialog", { name: "创建你的第一个 Bot", exact: true });
+    await form.getByLabel("Bot 名称", { exact: true }).fill("研究助手");
+    await newBotEngine(form).selectOption("codex");
+    await form.getByRole("button", { name: "创建并开始对话", exact: true }).click();
+    await expect(page.locator(".first-chat-setup")).toBeVisible();
+    await expect(page.locator(".project-invite")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { await close(); }
 });

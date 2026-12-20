@@ -48,7 +48,7 @@ it("opens a host prepared in the background through the same button, and returns
   mocks.invoke.mockResolvedValue({ available: true, running: true, hostName: "macmini" });
   const connected = vi.fn(), cancel = vi.fn(), identity = { deviceId: "device" }, localHost = Object.assign(host([]), { identity });
   await act(async () => root.render(<DesktopWelcome remote={() => undefined} connected={connected} localHost={localHost} localHostReady firstUse/>));
-  await click("开始使用");
+  await click("第一次使用 TaroBird");
   expect(connected).toHaveBeenCalledExactlyOnceWith(identity);
   await act(async () => root.render(<DesktopWelcome remote={() => undefined} connected={connected} localHost={localHost} localHostReady cancel={cancel}/>));
   await click("返回本机");

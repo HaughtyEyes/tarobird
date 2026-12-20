@@ -2,6 +2,7 @@ import { defaultDeviceName } from "./device-presentation.js";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "./desktop-bridge.js";
 import { ArrowLeft, ArrowRight, CircleCheck, Globe, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ProjectInvitation } from "./ProjectInvitation.js";
 import { BrandMark } from "./BrandScenes.js";
 import { CloudAccountEntry } from "./CloudMembershipSettings.js";
 import type { PairingProps } from "./HostApp.js";
@@ -37,6 +38,16 @@ function LocalService({ starting, running, connection }: { starting: boolean; ru
   const list = names.slice(0, 3).join(locale === "en" ? ", " : "、");
   return <p className="desktop-welcome-service" role="status"><CircleCheck size={15} aria-hidden="true"/>{!names.length ? t("本机服务已启动")
     : t("本机服务已启动 · 已检测到 {0}", names.length > 3 ? t("{0}，另有 {1} 款", list, names.length - 3) : list)}</p>;
+}
+
+// First use can mount before the local owner connection is ready. Wait for
+// the same one-time receipt as the chat invitations, never for navigation.
+function WelcomeInvitation({ connection }: { connection: HubConnection }) {
+  const ready = useSyncExternalStore(
+    useCallback(listener => connection.subscribe(listener), [connection]),
+    () => connection.state.status === "online" && connection.state.user?.role === "owner",
+  );
+  return ready ? <ProjectInvitation placement="welcome"/> : null;
 }
 
 export function DesktopWelcome({ remote, connected, save, beforePair, discard, cancel, pending = false, localHostReady = false, localHost, localHostSetup, firstUse = false, changeLocale = setLocale }: PairingProps & { remote: () => void; pending?: boolean; localHostReady?: boolean }) {
@@ -89,6 +100,7 @@ export function DesktopWelcome({ remote, connected, save, beforePair, discard, c
     </section>
     <label className="desktop-welcome-language"><Globe size={14} aria-hidden="true"/><span>Language ·</span>
       <select value={locale} onChange={event => changeLocale(event.target.value as Locale)}>{(Object.keys(LANGUAGES) as Locale[]).map(id => <option key={id} value={id}>{LANGUAGES[id]}</option>)}</select></label>
+    {firstUse && localHost && <WelcomeInvitation connection={localHost}/>}
     <footer className="desktop-welcome-privacy"><ShieldCheck size={14} aria-hidden="true"/><span>{nativePlatform() === "macos" ? t("仅你确认的设备可访问 · 首次启动 macOS 可能询问钥匙串") : t("仅你确认的设备可访问")}</span></footer>
   </main>;
 }

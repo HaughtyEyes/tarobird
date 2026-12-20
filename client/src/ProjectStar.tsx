@@ -16,7 +16,7 @@ async function check(login?: string): Promise<Status> {
   return { mode: "browser" };
 }
 
-export function ProjectStar({ dismiss }: { dismiss?: () => void }) {
+export function ProjectStar({ dismiss, showStar = false }: { dismiss?: () => void; showStar?: boolean }) {
   const hosts = useContext(BotMessageHostsContext), local = useContext(LocalHostKeyContext);
   const busy = useRef(false);
   const [status, setStatus] = useState<Status>(() => ({ mode: isElectron() ? "checking" : "browser" }));
@@ -52,15 +52,18 @@ export function ProjectStar({ dismiss }: { dismiss?: () => void }) {
 
   const waiting = status.mode === "checking" || status.mode === "adding";
   const web = status.mode === "browser" || status.mode === "failed";
-  const label = status.mode === "direct" ? t("用 @{0} 加星", status.login)
+  // Keep the account solely for the native recheck, never in the label or tooltip.
+  const label = status.mode === "direct" ? t("在 GitHub 加星")
     : status.mode === "failed" ? t("未能打开 GitHub，点击重试")
     : status.mode === "starred" ? t("已在 GitHub 加星")
     : status.mode === "checking" ? t("正在检查 GitHub…")
-    : status.mode === "adding" ? t("正在加星…") : t("到 GitHub 加星");
+    : status.mode === "adding" ? t("正在加星…") : t("打开 GitHub");
+  // Skip the checking/checked flash for users who already starred the project.
+  if (dismiss && (status.mode === "checking" || status.mode === "starred")) return null;
   return <button className={dismiss ? "project-star" : "project-star network-settings-option"} type="button"
     disabled={waiting || status.mode === "starred"} onClick={activate} title={repository}>
-    <Star size={dismiss ? 14 : 20} aria-hidden="true"/>
-    {dismiss ? label : <span><strong>{label}</strong><small>github.com/cloveric/tarobird</small></span>}
+    {(!dismiss || showStar) && <Star size={dismiss ? 15 : 20} aria-hidden="true"/>}
+    {dismiss ? <span>{label}</span> : <span><strong>{label}</strong><small>github.com/cloveric/tarobird</small></span>}
     {web && <ExternalLink size={dismiss ? 12 : 17} aria-hidden="true"/>}
   </button>;
 }
