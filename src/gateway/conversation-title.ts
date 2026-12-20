@@ -73,6 +73,7 @@ export function gatewayConversationTitleSummary(options: {
 }) {
   let active: TitleOperation | undefined;
   let maintenance = 0;
+  const snapshots = new Set<Promise<void>>();
   const { stateDir, botId, bridge } = options;
   const sessions = new SessionStore(path.join(stateDir, "session.json"));
   const configPath = path.join(stateDir, "config.json");
@@ -112,6 +113,17 @@ export function gatewayConversationTitleSummary(options: {
     signal.throwIfAborted();
     if (options.unavailable?.()) return unavailable;
     if (foregroundBusy(operation)) return deferred;
+    // The UI requests a history snapshot as the reply finishes. Let that
+    // read drain before taking a reader. Foreground writes still win, and
+    // no title RPC or inference is retried after invoking the model.
+    if (snapshots.size) {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(READER_RELEASE_TIMEOUT_MS)]);
+      while (snapshots.size) {
+        const drained = await raceAbort(() => Promise.all([...snapshots]).then(() => true), deadline, () => false);
+        signal.throwIfAborted();
+        if (!drained || foregroundBusy(operation)) return deferred;
+      }
+    }
     operation.eligible = true;
 
     // Bridge may acquire its reader while open is pending. Keep the same
@@ -192,14 +204,21 @@ export function gatewayConversationTitleSummary(options: {
       active?.controller.abort();
       await waitForReaderRelease();
     },
-    async withForeground<T>(work: () => Promise<T>, blocked: () => T, signal?: AbortSignal): Promise<T> {
+    async withForeground<T>(work: () => Promise<T>, blocked: () => T, priority: { signal?: AbortSignal; snapshot?: boolean } = {}): Promise<T> {
+      const { signal } = priority;
       if (signal?.aborted) return blocked();
-      maintenance++;
+      let endRead!: () => void;
+      const snapshot = priority.snapshot ? new Promise<void>(resolve => { endRead = resolve; }) : undefined;
+      if (snapshot) snapshots.add(snapshot);
+      else maintenance++;
       try {
-        preempt();
+        if (!snapshot || active?.eligible) preempt();
         return await waitForReaderRelease(signal) ? await work() : blocked();
       } finally {
-        maintenance--;
+        if (snapshot) {
+          snapshots.delete(snapshot);
+          endRead();
+        } else maintenance--;
       }
     },
     async call(raw: unknown, meta?: GatewayCallMeta): Promise<TitleOutput> {

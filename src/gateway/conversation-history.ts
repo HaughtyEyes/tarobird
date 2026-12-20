@@ -29,7 +29,7 @@ const reservationSchema = z.object({ identity: z.string(), workspaceOverride: z.
 const toolsSchema = z.object({ sourceSessionId: z.string().min(1).max(4096), toolVersion: z.string().min(1).max(256).nullable() }).strict();
 
 type HistoryInput = z.infer<typeof readSchema> | z.infer<typeof applySchema> | z.infer<typeof finalizeSchema>;
-type PrioritizeHistory = (work: () => Promise<Json>, blocked: () => Json) => Promise<Json>;
+type PrioritizeHistory = (work: () => Promise<Json>, blocked: () => Json, options: { snapshot: boolean }) => Promise<Json>;
 
 export function gatewayConversationHistory(bridge: HistoryBridge, channel: GatewayChannel, runtime: CoreServiceRuntime, stateDir: string, botId: string,
   sideBusy: (conversationId: string) => boolean = () => false, prioritize?: PrioritizeHistory) {
@@ -191,6 +191,6 @@ export function gatewayConversationHistory(bridge: HistoryBridge, channel: Gatew
       if (method === "history.snapshot") return { supported: true, blocked: "side_session" };
       if (method === "history.apply") return { outcome: "rejected", reason: "side_session" };
       throw new Error("history_side_session");
-    });
+    }, { snapshot: method === "history.snapshot" });
   };
 }

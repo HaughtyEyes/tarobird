@@ -264,7 +264,7 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
       return (input: Parameters<NonNullable<CoreBridgeLike["restartConversationSession"]>>[0]) => titleSummary!.withForeground(
         () => target.restartConversationSession!(input),
         () => input.signal.aborted ? "cancelled" : "busy",
-        input.signal,
+        { signal: input.signal },
       );
     }
     if (key === "handleAuthorizedMessage") return async (input: Parameters<CoreBridgeLike["handleAuthorizedMessage"]>[0]) => {
@@ -573,7 +573,7 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
   const piSession = gatewayPiSession(bridge, channel, options.stateDir, options.botId);
   const history = gatewayConversationHistory(bridge, channel, runtime, options.stateDir, options.botId,
     conversationId => sideSessions?.hasOpenSession(conversationId) ?? false,
-    (work, blocked) => titleSummary!.withForeground(work, blocked));
+    (work, blocked, priority) => titleSummary!.withForeground(work, blocked, priority));
   // Side audio uses the main transcriber and cloud policy, without its chat progress cards.
   sideSessions = gatewaySideSessions(surface, options.stateDir, options.botId, conversationId => channel.canSteerConversation!(conversationId), instanceAttachmentDownload(channel.transport), runtime.transcribeMedia ?? createDefaultTranscribeVoice(), channel);
   // Optional titles must not queue in, or occupy a slot from, a configured

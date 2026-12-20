@@ -303,3 +303,29 @@ it("does not enter a maintenance action after its bounded wait or start another 
   expect(f.dispose).toHaveBeenCalledOnce();
   expect(f.send).not.toHaveBeenCalled();
 });
+
+it("waits for a simultaneous history refresh without losing the first automatic title", async () => {
+  const f = await fixture();
+  const read = Promise.withResolvers<void>();
+  const snapshot = f.service.withForeground(() => read.promise, () => undefined, { snapshot: true });
+  const result = f.service.call(input);
+  await vi.waitFor(() => expect(f.readConversation).toHaveBeenCalled());
+  expect(f.openSideSession).not.toHaveBeenCalled();
+  read.resolve();
+  await snapshot;
+  await expect(result).resolves.toEqual({ title: "External drive backup failures" });
+  expect(f.send).toHaveBeenCalledOnce();
+});
+
+it("does not invoke the model when a new foreground turn arrives during a history refresh", async () => {
+  const f = await fixture();
+  const read = Promise.withResolvers<void>();
+  const snapshot = f.service.withForeground(() => read.promise, () => undefined, { snapshot: true });
+  const result = f.service.call(input);
+  await vi.waitFor(() => expect(f.readConversation).toHaveBeenCalled());
+  f.service.preempt();
+  read.resolve();
+  await snapshot;
+  await expect(result).resolves.toEqual({ title: null, deferred: true });
+  expect(f.openSideSession).not.toHaveBeenCalled();
+});
