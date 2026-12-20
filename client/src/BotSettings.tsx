@@ -48,7 +48,7 @@ export function BotSettings({ connection, bot: initialBot, name: initialName, ch
     <div className="details-effort"><span>{t("权限与批准")}</span><PermissionControl connection={connection} bots={controlBots} online={online} owner={state.user?.role === "owner"}/></div>
     {isDispatcher(bot) && state.dispatchAvailable && <div className="details-effort"><div className="dispatcher-role-label">{t("幕僚长设置")}<DispatcherRoutingHelp key={`routing-${bot.id}`}/></div><DispatcherSettingsControl key={`dispatch-${bot.id}`} connection={connection} bot={bot} online={state.status === "online"} owner={state.user?.role === "owner"}/></div>}
     {bot.engine === "claude" && <div className="details-effort"><span>{t("Chrome 浏览器联动")}</span><ClaudeChromeControl key={`chrome-${bot.id}`} connection={connection} bot={bot} online={online} owner={state.user?.role === "owner"}/></div>}
-    <TemporaryTaskControl key={`temporary-${bot.id}`} connection={connection} botId={bot.id}/>
+    {!bot.role && <TemporaryTaskControl key={`temporary-${bot.id}`} connection={connection} botId={bot.id}/>}
     <BotMessageGrantsControl key={`messages-${bot.id}`} connection={connection} bot={bot} online={state.status === "online"} owner={state.user?.role === "owner"}/>
     <BotSteeringControl key={`steering-${bot.id}`} connection={connection} bot={bot} owner={state.user?.role === "owner" && state.status === "online"}/>
     {!online && <p className="muted" role="status">{t("Bot 当前离线。连接恢复后再调整模型和思考强度。")}</p>}

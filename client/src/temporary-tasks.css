@@ -29,3 +29,5 @@
   .temporary-task-selectors { display: grid; grid-template-columns: minmax(0, 1fr); }
   .temporary-task-form :is(select,textarea,input:not([type="checkbox"])), .temporary-task-followup textarea { font-size: 16px; }
 }
+.temporary-task-opt-in > small { display: block; overflow-wrap: anywhere; }
+.temporary-task-target { font-weight: 600; }

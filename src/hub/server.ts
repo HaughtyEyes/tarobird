@@ -3869,8 +3869,16 @@ export class HubServer {
         });
         if (route !== TEMPORARY_TASKS_PATH) {
           const id = route.slice(TEMPORARY_TASKS_PATH.length + 1);
-          if (!/^[A-Za-z0-9_-]{12,128}$/.test(id) || req.method !== "GET") throw new HubError("not_found", 404);
-          await reply(200, await tasks.receipt(id));
+          const setting = /^settings\/([\w-]{1,128})$/.exec(id);
+          const abandon = /^([\w-]{12,128})\/abandon$/.exec(id);
+          if (setting && req.method === "GET") {
+            await reply(200, await tasks.readOptIn(setting[1]!));
+          } else if (abandon && req.method === "POST") {
+            const result = await tasks.abandon(abandon[1]!);
+            await reply(200, result);
+          } else if (req.method === "GET" && /^[\w-]{12,128}$/.test(id)) {
+            await reply(200, await tasks.receipt(id));
+          } else throw new HubError("not_found", 404);
         } else if (req.method === "GET") await reply(200, await tasks.directory());
         else if (req.method === "PUT") await reply(200, await tasks.optIn(await this.jsonBody(req, 2048)));
         else if (req.method === "POST") {

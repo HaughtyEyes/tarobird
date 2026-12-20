@@ -3727,7 +3727,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     close={() => setTemporaryDraft(undefined)} manual={temporaryDraft.source ? openManualAssignment : undefined} complete={(receipt, target, includedFiles) => {
       const initial = temporaryDraft; setTemporaryDraft(undefined);
       if (!initial.source) { openTemporaryConversation(target, receipt.conversationId); return; }
-      if (initial.source.conversationId === currentSelection.current && initial.composerVersion !== undefined && initial.composerVersion === draftRevision.current) {
+      if (includedFiles && initial.source.conversationId === currentSelection.current && initial.composerVersion !== undefined && initial.composerVersion === draftRevision.current) {
         changeDraft(""); setTemporaryMention(undefined); setRichFiles(old => old.filter(file => !includedFiles.includes(file)));
       }
     }}/>}

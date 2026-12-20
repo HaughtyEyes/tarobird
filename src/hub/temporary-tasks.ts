@@ -25,6 +25,7 @@ type Context = {
   workspace: (id: string) => Promise<string | undefined>;
 };
 const optKey = (id: string) => "temporary-task-opt-in:" + id;
+const optVersion = (id: string) => "temporary-task-opt-version:" + id;
 const taskKey = (owner: string, id: string) => "temporary-task:" + owner + ":" + id;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 type RecordValue = { receipt: TemporaryReceipt; fingerprint: string; committed?: string };
@@ -48,13 +49,23 @@ export class TemporaryTasks {
       throw new HubError("bot_forbidden", 403);
     }
   }
+  async readOptIn(botId: string) {
+    return this.context.store.db.serial(async () => {
+      await this.context.guard();
+      await this.ordinary(botId);
+      return { botId, enabled: await this.meta(optKey(botId)) === "true", revision: Number(await this.meta(optVersion(botId)) ?? 0) };
+    });
+  }
   async optIn(raw: unknown) {
     const input = temporaryOptInSchema.parse(raw);
     return this.context.store.db.transaction(async () => {
       await this.context.guard();
       await this.ordinary(input.botId);
+      const revision = Number(await this.meta(optVersion(input.botId)) ?? 0);
+      if (input.revision !== undefined && input.revision !== revision) throw new HubError("temporary_task_setting_changed", 409);
       await this.set(optKey(input.botId), input.enabled);
-      return { ok: true };
+      await this.set(optVersion(input.botId), revision + 1);
+      return input.revision === undefined ? { ok: true } : { ok: true, revision: revision + 1 };
     });
   }
   private async policy() {
@@ -148,13 +159,14 @@ export class TemporaryTasks {
           reason: !allowed ? "disabled" : !c.worker(bot.id) ? "offline" : !model || !choices.length ? "unavailable"
             : scope && isQuotaScopeLoginRequired(scope) ? "login_required" : undefined });
       }
-      return temporaryDirectorySchema.parse({ ...policy, hostId: this.hostId, resources, availableSlots: load.availableSlots, bots: entries });
+      return temporaryDirectorySchema.parse({ ...policy, serverTime: Date.now(), hostId: this.hostId, resources, availableSlots: load.availableSlots, bots: entries });
     });
   }
 
   private async prior(id: string): Promise<RecordValue | undefined> {
     const value = await this.meta(taskKey(this.context.owner, id));
     if (!value) return;
+    if (value === "null") throw new HubError("temporary_task_abandoned", 410);
     const record: RecordValue = JSON.parse(value);
     const receipt = temporaryReceiptSchema.parse(record.receipt);
     await this.context.store.requireMember(this.context.owner, receipt.conversationId);
@@ -166,6 +178,23 @@ export class TemporaryTasks {
       const stored = await this.prior(id);
       if (!stored) throw new HubError("temporary_task_not_found", 404);
       return stored.receipt;
+    });
+  }
+
+  // The owner can abandon only an uncommitted request. Record this even if
+  // its first POST has not arrived yet. Both replay checks consult this key.
+  async abandon(requestId: string) {
+    const { store, owner, guard } = this.context;
+    const key = taskKey(owner, requestId);
+    return store.db.transaction(async () => {
+      await guard();
+      if (await this.meta(key) === "null") return { abandoned: true as const, requestId };
+      const previous = await this.prior(requestId);
+      if (previous?.committed) return { abandoned: false as const, receipt: previous.receipt };
+      // A prepared conversation has already been announced to paired
+      // devices. Even an empty one can hold local drafts or be pinned.
+      await this.set(key, null);
+      return { abandoned: true as const, requestId };
     });
   }
 

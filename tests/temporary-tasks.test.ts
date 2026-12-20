@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deviceActionProofText } from "../src/client-protocol/device-actions.js";
 import { ENGINE_QUOTA_CAPABILITY, nativeQuotaReplySchema, type QuotaAvailability } from "../src/client-protocol/engine-quota.js";
 import type { Conversation, Message } from "../src/client-protocol/index.js";
@@ -148,7 +148,15 @@ describe("temporary tasks through authenticated HTTP and Gateway WebSocket (#961
     await ready.promise;
   }
 
+  // Admission uses real CPU tick deltas. Keep the test machine's concurrent
+  // builds out of these delivery races, as in the browser suite.
+  let ticks = 0;
   beforeEach(async () => {
+    vi.spyOn(os, "cpus").mockImplementation(() => {
+      ticks += 1000;
+      return Array.from({ length: 4 }, () => ({ model: "Fixture CPU", speed: 1000,
+        times: { user: ticks, idle: 4 * ticks, nice: 0, sys: 0, irq: 0 } }));
+    });
     root = await mkdtemp(path.join(os.tmpdir(), "temporary-task-host-"));
     project = path.join(root, "worker-project");
     await mkdir(project);
@@ -181,6 +189,7 @@ describe("temporary tasks through authenticated HTTP and Gateway WebSocket (#961
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await closeSocket();
     socket = undefined;
     await hub?.close();
@@ -205,7 +214,60 @@ describe("temporary tasks through authenticated HTTP and Gateway WebSocket (#961
     await rejected(await api("POST", request, "", memberToken), 403);
     await rejected(await api("PUT", { botId, enabled: true }, "", memberToken), 403);
     await rejected(await api("GET", undefined, "/" + request.requestId, memberToken), 403);
+    await rejected(await api("POST", undefined, "/" + request.requestId + "/abandon", memberToken), 403);
+    await rejected(await api("GET", undefined, "/settings/" + botId, memberToken), 403);
     await empty();
+  });
+
+  it("reads one Bot's opt-in without probing any engines or quota", async () => {
+    await toggle(true);
+    const response = await api("GET", undefined, "/settings/" + botId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ botId, enabled: true, revision: 1 });
+    const off = await api("PUT", { botId, enabled: false, revision: 1 });
+    expect(await off.json()).toEqual({ ok: true, revision: 2 });
+    await rejected(await api("PUT", { botId, enabled: true, revision: 1 }), 409);
+    expect(await (await api("GET", undefined, "/settings/" + botId)).json()).toEqual({ botId, enabled: false, revision: 2 });
+    expect(calls).not.toContain("model.get");
+    expect(calls).not.toContain("quota.get");
+    await rejected(await api("GET", undefined, "/settings/unknown"), 403);
+  });
+
+  it("serializes abandonment with a late submission and preserves the decision across restart", async () => {
+    await toggle(true);
+    const request = await task();
+    const suffix = "/" + request.requestId + "/abandon";
+    const held = Promise.withResolvers<BotCall>();
+    holdModel = held.resolve;
+    const posting = api("POST", request);
+    const call = await held.promise;
+    const expected = { abandoned: true, requestId: request.requestId };
+    expect(await (await api("POST", undefined, suffix)).json()).toEqual(expected);
+    replyToBotCall(call, { ok: true, settings });
+    expect(await rejected(await posting, 410)).toBe("temporary_task_abandoned");
+    await empty();
+    await closeSocket();
+    await hub.close();
+    hub = await HubServer.start({ stateDir: path.join(root, "hub") });
+    token = (await loginFor(hub.auth, owner)).token;
+    expect(await (await api("POST", undefined, suffix)).json()).toEqual(expected);
+    await rejected(await api("POST", request), 410);
+    await empty();
+  });
+
+  it("abandons a prepared request without retiring its already visible conversation", async () => {
+    await toggle(true);
+    for (const edited of [false, true]) {
+      const request = await task();
+      const draft = await accepted(await api("POST", { ...request, prepare: true }));
+      if (edited) await hub.store.updateConversation("owner", draft.conversationId, { title: "Repurposed" });
+      expect(await (await api("POST", undefined, "/" + request.requestId + "/abandon")).json()).toEqual({
+        abandoned: true, requestId: request.requestId,
+      });
+      expect((await hub.store.conversation("owner", draft.conversationId)).archived).toBe(false);
+      await rejected(await api("POST", request), 410);
+    }
+    expect(deliveries).toEqual([]);
   });
 
   it("atomically sends the exact model and effort on one first message despite concurrent retries", async () => {
@@ -242,6 +304,7 @@ describe("temporary tasks through authenticated HTTP and Gateway WebSocket (#961
     expect(calls).not.toContain("effort.set");
 
     await toggle(false);
+    expect(await (await api("POST", undefined, "/" + request.requestId + "/abandon")).json()).toEqual({ abandoned: false, receipt });
     expect(await accepted(await api("GET", undefined, "/" + request.requestId))).toEqual(receipt);
     expect(await accepted(await api("POST", request))).toEqual(receipt);
     await rejected(await api("POST", { ...request, text: "Different task under the same request id." }), 409);

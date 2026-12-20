@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { ListChecks } from "lucide-react";
-import { blocksText, type CardElement } from "../../src/client-protocol/index.js";
+import { messageAnswerExcerpt } from "../../src/client-protocol/notification-content.js";
+import type { CardElement } from "../../src/client-protocol/index.js";
 import type { TemporaryReceipt } from "../../src/client-protocol/temporary-tasks.js";
 import { AttachmentFile } from "./Content.js";
 import { AttachmentImage } from "./AttachmentImage.js";
@@ -8,7 +9,7 @@ import { PromptQueue } from "./PromptQueue.js";
 import { anySignal, timeoutSignal } from "./abort-signals.js";
 import { useConversationMessages } from "./conversation-messages.js";
 import type { HubConnection } from "./connection.js";
-import { t } from "./i18n.js";
+import { t, useLocale } from "./i18n.js";
 import {
   readTemporaryReceipt, rememberTemporaryTask, subscribeTemporaryTasks, temporaryNetwork, temporaryNetworkHosts, temporaryOwner, temporaryTaskRecords,
   type TemporaryHost, type TemporaryTaskRecord,
@@ -97,6 +98,10 @@ function ConfirmedTemporaryTask({ target, receipt, open, phone }: {
   }, [connection, receipt.conversationId, receipt.messageId, access, reply, readRevision]);
   const status = question ? t("待你回答") : reply?.status === "complete" ? t("已完成") : reply?.status === "error" ? t("执行失败")
     : reply?.status === "pending" || reply?.status === "streaming" ? t("进行中") : cancelled ? t("已取消") : t("等待执行");
+  const locale = useLocale();
+  const summary = reply && (reply.status === "complete" || reply.status === "error" || question)
+    ? messageAnswerExcerpt(reply, locale)
+    : "";
   const take = async (event: FormEvent) => {
     event.preventDefault();
     if (!connection.hasLiveConversation(receipt.conversationId) || !temporaryOwner(connection) || !text.trim() || sending.current) return;
@@ -112,7 +117,7 @@ function ConfirmedTemporaryTask({ target, receipt, open, phone }: {
     <div className="temporary-task-card-title"><ListChecks size={16}/><strong>{receipt.title}</strong><span className="muted">{status}</span></div>
     <p>{target.name} / {bot?.name ?? receipt.botId} · {receipt.model} · {receipt.effort || t("默认")}</p>
     {reply && (reply.status === "complete" || reply.status === "error" || question) && <div className="temporary-task-result">
-      <p>{blocksText(reply.blocks).slice(0, 400)}</p>
+      {summary && <p>{summary.length > 400 ? summary.slice(0, 400) + "…" : summary}</p>}
       {reply.blocks.flatMap((block, index) => {
         if (block.type === "file") return [<AttachmentFile key={`${block.attachmentId}:${index}`} block={block} connection={connection}/>];
         if (block.type === "image") return [<AttachmentImage key={`${block.attachmentId}:${index}`} id={block.attachmentId} title={block.title} connection={connection}/>];
