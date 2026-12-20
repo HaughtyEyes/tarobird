@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import { ENGINE_QUOTA_REFRESH_MS, type QuotaReason } from "../client-protocol/engine-quota.js";
 import {
@@ -47,6 +48,20 @@ export type AntigravityQuotaSpawn = (
 const MAX_STDOUT_BYTES = 256 * 1024;
 const MAX_STDERR_BYTES = 16 * 1024;
 const LOGIN_REQUIRED_PATTERN = /Authentication required|Please visit the URL to log in/i;
+const UNIFIED_SIGNED_IN = /^Signed in as ([\w.+-]{1,128}@[a-z\d.-]{1,253}\.[a-z]{2,63}) \(Google OAuth\)\.[ \t\r]*$/im;
+// A marker can survive a keyring-only account switch. Compare the CLI identity privately.
+const unifiedAccounts = new WeakMap<AdapterQuotaCache, { revision: string; fingerprint: string }>();
+
+function supportsUnifiedQuota(versionOutput: string): boolean {
+  // Require a stable version known to have login --status. Older binaries
+  // could dispatch a positional subcommand as a prompt.
+  const version = /^(?:(?:agy|Antigravity CLI) )?v?(\d+)\.(\d+)\.(\d+)(?:\+[\w.-]+)?$/i.exec(versionOutput.trim());
+  if (!version) return false;
+  const major = Number(version[1]), minor = Number(version[2]), patch = Number(version[3]);
+  return [major, minor, patch].every(Number.isSafeInteger)
+    && (major > 1 || (major === 1 && (minor > 5 || (minor === 5 && patch >= 30))));
+}
+
 const RATE_LIMITED_PATTERN = /429 Too Many Requests|\bRESOURCE_EXHAUSTED\b/i;
 
 type OwnedRead = { abort: AbortController; closed: Promise<void> };
@@ -246,9 +261,9 @@ async function catalogFor(
   }
 }
 
-/** Dedicated reader: queries a running `agy acp` / local Antigravity language server
- * over loopback first (no new `agy` process). Otherwise choose exactly one
- * quota command for the installed version. A failed read never sends a prompt. */
+/** Reads the shared print/ACP adapter cache or the native quota. Legacy reads
+ * prefer the owned loopback service. Unified login uses a fresh CLI account
+ * check because a running worker may still be attached to the previous account. */
 export async function readOwnedAntigravityQuota(input: {
   executable: string;
   cwd: string;
@@ -265,8 +280,10 @@ export async function readOwnedAntigravityQuota(input: {
   modelCatalog?: () => Promise<readonly { id: string; label?: string }[]>;
   now?: () => number;
 }): Promise<EngineQuotaReadResult> {
-  if (owned.get(input.cache)?.size) return input.cache.failure(input.scope, "timeout");
-  if (input.options.signal?.aborted) return input.cache.failure(input.scope, "cancelled");
+  const unified = input.scope.antigravityUnified === true;
+  const cached = input.cache.response(input.scope, input.options);
+  if (cached && (!unified || !cached.snapshot.observedAt)) return cached;
+  if (owned.get(input.cache)?.size) return input.cache.failure(input.scope, unified ? "scope_unverifiable" : "timeout");
   const now = input.now ?? Date.now;
   const timeoutMs = Math.max(1, Math.min(ENGINE_QUOTA_REFRESH_MS, input.options.timeoutMs ?? ENGINE_QUOTA_REFRESH_MS));
   const deadline = performance.now() + timeoutMs;
@@ -284,22 +301,47 @@ export async function readOwnedAntigravityQuota(input: {
   input.options.signal?.addEventListener("abort", cancel, { once: true });
   const timer = setTimeout(() => { timedOut = true; abort.abort(); }, timeoutMs);
 
+  const previous = unifiedAccounts.get(input.cache);
+  const remembered = unified && previous?.revision === input.scope.revision ? previous.fingerprint : undefined;
+
   const fail = (reason: QuotaReason): EngineQuotaReadResult => {
-    const after = input.captureScope();
+    let after = input.captureScope();
     if (after.revision !== input.scope.revision) return input.cache.failure(after, "auth_changed");
+    if (unified) {
+      if (remembered) {
+        input.cache.invalidateUnifiedAntigravity();
+        after = input.captureScope();
+      } else input.cache.invalidate();
+      unifiedAccounts.delete(input.cache);
+    }
     return input.cache.store(after, { snapshot: unavailableQuota("antigravity", reason, now(), after.authMode) });
   };
 
   const publish = async (snapshot: ReturnType<typeof parseAntigravityQuota>) => {
-    const catalog = await catalogFor(input.modelCatalog, abort.signal, deadline - performance.now());
+    const catalog = await catalogFor(unified ? undefined : input.modelCatalog, abort.signal, deadline - performance.now());
     if (abort.signal.aborted) return fail(timedOut ? "timeout" : "cancelled");
     const after = input.captureScope();
     if (after.revision !== input.scope.revision) return input.cache.failure(after, "auth_changed");
     return input.cache.store(after, { snapshot: withAntigravityModelIds(snapshot, catalog) });
   };
 
+  const verifyUnifiedAccount = async (): Promise<string> => {
+    const status = await runBoundedQuotaCommand({
+      executable: input.executable, args: ["login", "--status"], cwd: input.cwd, env: input.env,
+      spawn: input.spawn, signal: abort.signal, detectInteractiveLogin: true,
+    });
+    if (abort.signal.aborted) throw new QuotaReadError(timedOut ? "timeout" : "cancelled");
+    if (!status.didClose || !status.didStop) throw new QuotaReadError("native_error");
+    if (status.errorCode === "ENOENT") throw new QuotaReadError("cli_unavailable");
+    if (status.errorCode || status.overflow) throw new QuotaReadError("native_unverified");
+    if (status.loginRequired || status.code === 1) throw new QuotaReadError("login_required");
+    const identity = status.code === 0 ? UNIFIED_SIGNED_IN.exec(status.stdout)?.[1] : undefined;
+    if (!identity) throw new QuotaReadError("scope_unverifiable");
+    return createHmac("sha256", input.cache.proofKey).update(identity).digest("hex");
+  };
+
   try {
-    if (input.localProbe && input.preferredPids?.length) {
+    if (!unified && input.localProbe && input.preferredPids?.length) {
       const localDeps = typeof input.localProbe === "object" ? input.localProbe : undefined;
       // Leave time for the one-shot CLI if Windows ownership lookup or its
       // loopback listeners are slow. Expiring the probe does not cancel /usage.
@@ -332,12 +374,21 @@ export async function readOwnedAntigravityQuota(input: {
     if (abort.signal.aborted) return fail(timedOut ? "timeout" : "cancelled");
     if (!versionRun.didClose || !versionRun.didStop) return fail("native_error");
     if (versionRun.errorCode === "ENOENT") return fail("cli_unavailable");
-    const args = antigravityQuotaArgs(versionRun.stdout);
+    const args = unified
+      ? supportsUnifiedQuota(versionRun.stdout) ? ["usage", "--json"] : undefined
+      : antigravityQuotaArgs(versionRun.stdout);
     if (versionRun.errorCode || versionRun.overflow || versionRun.code !== 0 || !args) {
       return fail("native_unverified");
     }
-    if (input.captureScope().revision !== input.scope.revision) {
-      return input.cache.failure(input.captureScope(), "auth_changed");
+    const before = input.captureScope();
+    if (before.revision !== input.scope.revision) return input.cache.failure(before, "auth_changed");
+
+    const unifiedAccount = unified ? await verifyUnifiedAccount() : undefined;
+    if (unifiedAccount) {
+      const afterStatus = input.captureScope();
+      if (afterStatus.revision !== input.scope.revision) return input.cache.failure(afterStatus, "auth_changed");
+      if (remembered && remembered !== unifiedAccount) return fail("auth_changed");
+      if (cached) return remembered ? cached : fail("scope_unverifiable");
     }
 
     const usageRun = await runBoundedQuotaCommand({
@@ -372,12 +423,16 @@ export async function readOwnedAntigravityQuota(input: {
     } catch {
       return fail("invalid_response");
     }
-    try {
-      return await publish(parseAntigravityQuota(parsed, now()));
-    } catch (error) {
-      const reason = error instanceof QuotaReadError ? error.reason : "invalid_response";
-      return fail(reason);
-    }
+    const snapshot = parseAntigravityQuota(parsed, now());
+    if (!unifiedAccount) return await publish(snapshot);
+    const confirmedAccount = await verifyUnifiedAccount();
+    if (confirmedAccount !== unifiedAccount) return fail("auth_changed");
+    const result = await publish(snapshot);
+    if (result.snapshot.observedAt) unifiedAccounts.set(input.cache, { revision: result.revision, fingerprint: unifiedAccount });
+    return result;
+  } catch (error) {
+    if (error instanceof QuotaReadError) return fail(error.reason);
+    throw error;
   } finally {
     clearTimeout(timer);
     input.options.signal?.removeEventListener("abort", cancel);

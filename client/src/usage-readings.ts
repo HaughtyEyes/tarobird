@@ -1,6 +1,6 @@
 import type { ContextUsage } from "../../src/client-protocol/context-usage.js";
 import type { Locale } from "../../src/runtime/locale.js";
-import { quotaScopeSchema, type QuotaConstraint, type QuotaScope } from "../../src/client-protocol/engine-quota.js";
+import { ANTIGRAVITY_UNIFIED_QUOTA_REVISION_PREFIX, quotaScopeSchema, type QuotaConstraint, type QuotaScope } from "../../src/client-protocol/engine-quota.js";
 
 /** How long a quota reading is considered fresh. Older readings stay visible
  * marked as old until a newer reading arrives or their quota windows reset. */
@@ -128,11 +128,14 @@ export function quotaView(
 /** Replies the Hub makes up when a worker did not answer in time or is away; they say nothing about the account. */
 const NO_ANSWER = new Set(["offline", "timeout", "invalid_response", "host_upgrade_required"]);
 export const workerAnswered = (scope: QuotaScope) => !(scope.reason !== undefined && scope.revision === scope.reason && NO_ANSWER.has(scope.reason));
+export function isUnifiedAntigravityQuota(scope: QuotaScope): boolean {
+  return scope.engine === "antigravity" && scope.revision.startsWith(ANTIGRAVITY_UNIFIED_QUOTA_REVISION_PREFIX);
+}
 /** Reasons that invalidate any previously held reading for this Bot even when the revision stays unchanged. */
 export const QUOTA_CLEARING_REASONS = new Set(["auth_changed", "login_required", "mode_not_supported", "not_adapted", "scope_unverifiable"]);
 /** What the App holds for a Bot after a reply from its Host. */
 export function nextHeldQuota(previous: QuotaScope | undefined, scope: QuotaScope): QuotaScope | undefined {
-  if (!workerAnswered(scope)) return previous;
+  if (!workerAnswered(scope)) return previous && isUnifiedAntigravityQuota(previous) ? undefined : previous;
   // A reading replaces the held one unless it is the same login's older answer: another process of the Bot
   // may still hold an earlier one.
   if (scope.observedAt) {
@@ -153,7 +156,7 @@ const savedHosts = (raw: string | null): Record<string, Record<string, unknown>>
   try { const value: unknown = raw ? JSON.parse(raw) : undefined; return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, Record<string, unknown>> : {}; }
   catch { return {}; }
 };
-const worthSaving = (scope: QuotaScope, now: number) => hasUnresetQuotaData(scope, now);
+const worthSaving = (scope: QuotaScope, now: number) => !isUnifiedAntigravityQuota(scope) && hasUnresetQuotaData(scope, now);
 /** The saved readings of one Host whose quota windows have not yet reset. Anything unreadable is left out. */
 export function loadSavedQuota(raw: string | null, hostKey: string, now: number): Map<string, QuotaScope> {
   const found = new Map<string, QuotaScope>(), host = savedHosts(raw)[hostKey];

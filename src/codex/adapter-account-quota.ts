@@ -3,7 +3,8 @@ import { openSync, readSync, writeFileSync, linkSync, renameSync, unlinkSync, re
 import { homedir } from "node:os";
 import path from "node:path";
 import { parse as parseToml } from "smol-toml";
-import type { QuotaAuthMode, QuotaEngine, QuotaSnapshot } from "../client-protocol/engine-quota.js";
+import { ANTIGRAVITY_UNIFIED_QUOTA_REVISION_PREFIX, type QuotaAuthMode, type QuotaEngine, type QuotaSnapshot } from "../client-protocol/engine-quota.js";
+import { executableSignature } from "../runtime/engine-process.js";
 import type { QuotaAccountProof } from "../runtime/engine-quota-scope.js";
 import { QUOTA_TTL_MS, unavailableQuota } from "./account-quota.js";
 
@@ -13,7 +14,7 @@ export type EngineQuotaReadResult = { revision: string; snapshot: QuotaSnapshot;
 /** `credentialRevision` tracks the adapter's credential source and keys the cache.
  * `accountIdentity` changes only when the signed-in account or its credential source changes; a live worker's
  * spawn-time guard compares this one, so a token refresh or an unrelated config rewrite does not disown it. */
-export type AdapterQuotaScope = { revision: string; credentialRevision: string; accountIdentity: string; verifiable: boolean; authMode: QuotaAuthMode };
+export type AdapterQuotaScope = { revision: string; credentialRevision: string; accountIdentity: string; verifiable: boolean; authMode: QuotaAuthMode; antigravityUnified?: true };
 
 function readBounded(file: string): string {
   let fd: number | undefined;
@@ -309,6 +310,7 @@ export function codexCatalogCredentialLayers(files: readonly string[], env: Node
 /** Private in-memory scope guard. No credential values, hashes or file paths are emitted to logs/public DTOs. */
 export class AdapterQuotaCache {
   private scopeKey: Buffer;
+  private unifiedQuotaGeneration = randomBytes(16).toString("hex");
   private scopeKeyPersisted: boolean;
   private cached?: { revision: string; snapshot: QuotaSnapshot; proof?: QuotaAccountProof; proofKeyHex?: string };
   constructor(private readonly engine: "codex" | "claude" | "antigravity" | "kimi", private readonly executable: string, private readonly env: NodeJS.ProcessEnv, private readonly cwd?: string, private readonly configPath?: string, private readonly platform: NodeJS.Platform = process.platform, readonly proofKey: Buffer = randomBytes(32)) {
@@ -336,6 +338,7 @@ export class AdapterQuotaCache {
           : path.join(home, ".gemini", "antigravity-cli");
     let authMode: QuotaAuthMode = "unknown", verifiable = false;
     let material: unknown, identity: unknown;
+    let antigravityUnified = false;
     try {
       const configured = this.configPath ? readBounded(this.configPath) : "";
       if (this.engine === "codex") {
@@ -427,7 +430,13 @@ export class AdapterQuotaCache {
       } else {
         const geminiHome = path.join(home, ".gemini");
         const settings = statMetadata(path.join(engineHome, "settings.json"));
-        const onboardingText = readBounded(path.join(engineHome, "cache", "onboarding.json"));
+        const unifiedLogin = this.platform === "win32"
+          ? lstatSync(path.join(geminiHome, "antigravity-unified-session"), { bigint: true, throwIfNoEntry: false })
+          : undefined;
+        // agy also creates empty markers. This identifies the storage scheme;
+        // only the CLI can establish whether the current session is signed in.
+        if (unifiedLogin && !unifiedLogin.isFile()) throw new Error("scope_unverifiable");
+        const onboardingText = unifiedLogin ? "" : readBounded(path.join(engineHome, "cache", "onboarding.json"));
         const onboarding = jsonRecord(onboardingText);
         // Legacy installs can lack onboarding state. Use file metadata for that
         // sign-in hint and cache invalidation, without opening any credential file.
@@ -442,16 +451,20 @@ export class AdapterQuotaCache {
           || onboarding.enterpriseOnboardingComplete === true;
         const geminiApiKey = readPlatformEnv(this.env, "GEMINI_API_KEY", this.platform);
         const googleAdc = readPlatformEnv(this.env, "GOOGLE_APPLICATION_CREDENTIALS", this.platform);
-        authMode = onboarded || (legacyLogin?.isFile() && legacyLogin.size > 0n) ? "subscription"
-          : geminiApiKey ? "api_key"
-          : googleAdc ? "adc"
-          : "unknown";
+        if (unifiedLogin) {
+          authMode = geminiApiKey ? "api_key" : googleAdc ? "adc" : "subscription";
+          antigravityUnified = authMode === "subscription";
+        } else {
+          authMode = onboarded || (legacyLogin?.isFile() && legacyLogin.size > 0n) ? "subscription"
+            : geminiApiKey ? "api_key" : googleAdc ? "adc" : "unknown";
+        }
         verifiable = true;
         // Keep the revision tied to the explicitly configured API-key or ADC
         // selector in those modes. ADC is a path; the credential file stays unopened.
         const modeRevision = authMode === "api_key" ? digest(geminiApiKey) : authMode === "adc" ? googleAdc : undefined;
         material = [this.executable, engineHome, configured, settings, onboardingText,
           legacyLogin ? formatStat(legacyLogin) : "missing", googleAccounts, envNames, authMode, modeRevision];
+        if (unifiedLogin) material = [material, formatStat(unifiedLogin), executableSignature(this.executable, this.env)];
       }
     } catch {
       // A failed identity read invalidates the cache; it is never equivalent to an empty/default identity.
@@ -462,7 +475,15 @@ export class AdapterQuotaCache {
       verifiable = false;
     }
     const credentialRevision = digest(material);
-    return { credentialRevision, accountIdentity: identity === undefined ? credentialRevision : digest(identity), revision: digest([credentialRevision, workerGeneration]), verifiable, authMode };
+    const revision = antigravityUnified
+      ? ANTIGRAVITY_UNIFIED_QUOTA_REVISION_PREFIX + digest([credentialRevision, workerGeneration, this.unifiedQuotaGeneration])
+      : digest([credentialRevision, workerGeneration]);
+    return { credentialRevision, accountIdentity: identity === undefined ? credentialRevision : digest(identity), revision, verifiable, authMode,
+      ...(antigravityUnified ? { antigravityUnified: true } : {}) };
+  }
+  invalidateUnifiedAntigravity(): void {
+    this.invalidate();
+    this.unifiedQuotaGeneration = randomBytes(16).toString("hex");
   }
   response(scope: AdapterQuotaScope, options: EngineQuotaReadOptions): EngineQuotaReadResult | undefined {
     if (options.signal?.aborted) return this.failure(scope, "cancelled");

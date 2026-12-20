@@ -6,6 +6,9 @@ export const ENGINE_QUOTA_CAPABILITY = "engines.quota.v1";
  * with `z.literal("credits")` never fail schema parsing. The query parameter is the only negotiation:
  * the App's native transports refuse any request header outside their short allow-list. */
 export const ENGINE_QUOTA_CURRENCY_CAPABILITY = "engines.quota.currency.v1";
+// Unified AGY revisions are process-local. Clients can display a live reading,
+// but cannot confirm its account when they restore persisted or offline data.
+export const ANTIGRAVITY_UNIFIED_QUOTA_REVISION_PREFIX = "agy-unified:";
 export const ENGINE_QUOTA_TTL_MS = 60_000;
 /** How long one explicit refresh may take inside an engine. Antigravity's `agy -p /usage` took 4 to 8 seconds
  * when measured (2026-11-22); Codex and Claude Code keep their own shorter limits. The Gateway and the Hub wait
