@@ -819,19 +819,32 @@ export function TeamworkWorkspace({
   const [loadedDetailId, setLoadedDetailId] = useState<string>();
   // Load saved workflows
   const loadWorkflows = useCallback(async (selectId?: string) => {
-    resetAssistant();
-    setAssistantCollapsed(true);
     const epoch = ++workflowEpochRef.current;
-    setLoadedDetailId(undefined);
-    setPhoneLoadFailed(false);
-    setPhoneStale(false);
-    setPhoneDraftPolicy(undefined);
+    const beginLoad = () => {
+      resetAssistant();
+      setAssistantCollapsed(true);
+      setLoadedDetailId(undefined);
+      setPhoneLoadFailed(false);
+      setPhoneStale(false);
+      setPhoneDraftPolicy(undefined);
+    };
+    const keepCurrentUntilFound = !phoneView && !!selectId;
+    if (!keepCurrentUntilFound) beginLoad();
     // A missing or revoked selection must never open a different workflow.
     const selected = phoneView && selectId
       ? await readAuthoritativeTeamworkDetail(selectId, target).catch(() => undefined)
       : undefined;
     const list = phoneView ? selected ? [selected.workflow] : [] : await listTeamworkWorkflows(target);
     if (workflowEpochRef.current !== epoch) return;
+    const chosen = selectId ? list.find(w => w.id === selectId) : list[0];
+    if (keepCurrentUntilFound) {
+      if (!chosen) {
+        setWorkflows(list);
+        setErrorBanner(t("工作流已变化，请返回列表重新打开。"));
+        return;
+      }
+      beginLoad();
+    }
     if (phoneView && !selected) {
       setCurrentWorkflow(undefined);
       setActiveRun(undefined);
@@ -843,7 +856,6 @@ export function TeamworkWorkspace({
     }
     setWorkflows(list);
     if (!list.length) setAssistantCollapsed(false);
-    const chosen = (selectId ? list.find(w => w.id === selectId) : undefined) ?? list[0];
     if (chosen) {
       setCurrentWorkflow(chosen);
       const nextConfig = workflowConfig(chosen);
@@ -1385,18 +1397,21 @@ export function TeamworkWorkspace({
       if (!currentWorkflow && JSON.stringify(teamworkDraftConfigSchema.parse(savedConfig)) !== JSON.stringify(parsed.data)) {
         throw new Error(t("已找回上次保存的工作流，请核对画布后重试。"));
       }
-      if (configRef.current !== snapshot || (saveGoal && goalRef.current !== savedGoal)) {
+      const editedDuringSave = configRef.current !== snapshot || (saveGoal && goalRef.current !== savedGoal);
+      if (!editedDuringSave || phoneView) {
+        if (proposal) updateConfig(() => savedConfig);
+        else {
+          configRef.current = savedConfig;
+          setConfig(savedConfig);
+        }
+        setDirty(false);
+        if (saveGoal) setCleanGoal(savedGoal);
+      }
+      if (editedDuringSave) {
         setErrorBanner(t("保存期间又有修改，请再次保存。"));
         return undefined;
       }
-      if (proposal) updateConfig(() => savedConfig);
-      else {
-        configRef.current = savedConfig;
-        setConfig(savedConfig);
-      }
-      setDirty(false);
       if (saveGoal) {
-        setCleanGoal(savedGoal);
         setStatusBanner(teamworkUnboundedCycles(saved).length || saved.draftGoal
           ? t("Team work 草稿已保存")
           : t("Team work 工作流已保存"));
@@ -4849,7 +4864,6 @@ export function TeamworkWorkspace({
               onClick={() => {
                 const run = pendingLeaveAction.run;
                 setPendingLeaveAction(undefined);
-                setDirty(false);
                 run();
               }}
             >

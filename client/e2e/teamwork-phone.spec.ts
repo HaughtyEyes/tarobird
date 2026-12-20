@@ -291,6 +291,28 @@ test("the next phone run uses the saved question policy", async ({ page }) => {
   await expect(policy).toBeDisabled();
 });
 
+test("phone keeps edits made while the Host confirms a policy and goal save", async ({ page }) => {
+  await page.goto(url + "liveRun=1&holdPolicySave=1");
+  const policy = page.getByLabel("提问处理方式");
+  const goal = page.getByLabel("Team work 总任务目标");
+  const save = page.getByRole("button", { name: "保存草稿" });
+  const body = page.locator("body");
+  await expect(goal).toHaveValue("");
+  await goal.fill("首次提交的目标");
+  await policy.selectOption("pause_branch");
+  await save.tap();
+  await expect(body).toHaveAttribute("data-patch", /首次提交的目标/);
+  await goal.fill("");
+  await page.evaluate(() => window.dispatchEvent(new Event("teamwork-fixture-release-save")));
+  await expect(page.getByText("保存期间又有修改，请再次保存。")).toBeVisible();
+  await expect(policy).toHaveValue("pause_branch");
+  await expect(goal).toHaveValue("");
+  await expect(save).toBeEnabled();
+  await save.tap();
+  await expect(body).toHaveAttribute("data-patch", /"draftGoal":null/);
+  await expect(save).toHaveCount(0);
+});
+
 test("old phone Hosts display the policy and still save the goal", async ({ page }) => {
   await page.goto(url + "liveRun=1&oldDraftHost=1");
   const policy = page.getByLabel("提问处理方式");
