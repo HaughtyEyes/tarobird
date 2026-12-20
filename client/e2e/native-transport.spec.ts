@@ -17,7 +17,7 @@ async function importNativeInvitation(page: Page, key: string, locale: "zh" | "e
   const change = page.getByRole("button", { name: "更换连接信息", exact: true });
   if (await change.isVisible()) await change.click();
   await page.getByRole("button", { name: locale === "zh" ? "粘贴连接信息" : "Paste connection details", exact: true }).click();
-  await page.getByLabel(locale === "zh" ? "配对信息" : "Pairing information", { exact: true }).fill(link);
+  await page.getByLabel(locale === "zh" ? "连接信息" : "Connection details", { exact: true }).fill(link);
 }
 
 test("native request failures never fall back to browser fetch or WebSocket", async ({ page }) => {
@@ -811,7 +811,7 @@ test("multi-route pairing aligns technical diagnostic code with the preferred fa
   await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
   const link = `tarocub://pair?data=${encodeURIComponent(JSON.stringify({ v: 1, kind: "connect", hubPublicKey: key, routes: [{ name: "Direct", url: "https://192.168.1.50:8788" }, { name: "VPS", url: "https://relay.invalid" }] }))}&invite=${"i".repeat(43)}`;
   await page.getByRole("button", { name: "粘贴连接信息", exact: true }).click();
-  await page.getByLabel("配对信息", { exact: true }).fill(link);
+  await page.getByLabel("连接信息", { exact: true }).fill(link);
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("主机 TLS 证书未覆盖当前连接域名或 IP（SAN 不匹配），请更新主机证书后重试。");
   await page.getByText("技术诊断", { exact: true }).click();
