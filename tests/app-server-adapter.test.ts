@@ -2514,12 +2514,27 @@ describe("CodexAppServerAdapter", () => {
     }
   });
 
-  it("restores CLI baseline reasoningEffort from thread/start when Bot default effort is unset (#343)", async () => {
+  it.each([
+    { model: "gpt-5.4", expected: "medium" },
+    { model: "native-unlisted", expected: "max" },
+  ])("restores the CLI baseline for $model when Bot effort is unset (#343, #556)", async ({ model, expected }) => {
     const { child, spawnFn } = createSpawnHarness();
     const root = await mkdtemp(path.join(os.tmpdir(), "tarobot-app-server-cli-baseline-"));
     const configPath = path.join(root, "config.json");
-    await writeFile(configPath, JSON.stringify({ approvalMode: "bypass", model: "gpt-5.4" }) + "\n", "utf8");
-    const adapter = new CodexAppServerAdapter("codex", process.cwd(), undefined, spawnFn, undefined, undefined, configPath);
+    await writeFile(configPath, JSON.stringify({ approvalMode: "bypass", model }) + "\n", "utf8");
+    const adapter = new CodexAppServerAdapter("codex", root, { CODEX_HOME: root }, spawnFn, undefined, root, configPath);
+    if (model === "native-unlisted") {
+      // New CLI-native models may default to max without a user catalog.
+      const write = child.stdin.write.bind(child.stdin);
+      child.stdin.write = (text, cb) => {
+        const request = JSON.parse(text);
+        if (request.method !== "model/list") return write(text, cb);
+        const result = { data: [{ id: model, defaultReasoningEffort: "max" }] };
+        queueMicrotask(() => child.stdout.emitData(JSON.stringify({ id: request.id, result }) + "\n"));
+        cb?.(null);
+        return true;
+      };
+    }
     const sent = (method: string) => child.stdin.lines.map(line => JSON.parse(line)).filter(line => line.method === method);
     let initialized = false;
     let started = false;
@@ -2548,7 +2563,7 @@ describe("CodexAppServerAdapter", () => {
       const t1 = await runTurn("telegram-cli", { effort: "high" });
       expect(t1).toMatchObject({ threadId: "thread-cli", effort: "high" });
       const t2 = await runTurn("thread-cli");
-      expect(t2).toMatchObject({ threadId: "thread-cli", effort: "medium" });
+      expect(t2).toMatchObject({ threadId: "thread-cli", effort: expected });
       expect(t2).not.toHaveProperty("model");
     } finally {
       await adapter.destroy();

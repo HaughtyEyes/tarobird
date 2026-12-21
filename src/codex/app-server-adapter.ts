@@ -1289,7 +1289,9 @@ export class CodexAppServerAdapter implements CodexAdapter {
             }
           }
         }
-        if (isCustomCodexMax(effectiveModel, effectiveTurnSettings.effort) && !await this.supportsCustomMax(effectiveModel!)) {
+        // Only a user-selected max needs the catalog extension. Restoring
+        // the CLI's own default after a temporary override still follows Codex.
+        if (effectiveModel && isCustomCodexMax(effectiveModel, turnSettings.effort) && !await this.supportsCustomMax(effectiveModel)) {
           throw unsupportedEngineEffortError("codex", "max", effectiveModel);
         }
         // turn/start can steer an already running native turn. Wait for this
@@ -5084,7 +5086,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
     let model = fromToml.model;
     let effort = fromToml.effort;
     if (effort && effectiveModel && getEngineEffortValidationError("codex", effort as EffortLevel, effectiveModel)
-      && !await declaresCodexMax(effectiveModel, effort, this.childEnv)) {
+      && !(isCustomCodexMax(effectiveModel, effort) && await this.supportsCustomMax(effectiveModel))) {
       effort = undefined;
     }
     if (!model || !effort) {
