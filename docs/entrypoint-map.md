@@ -4976,6 +4976,8 @@ handshake/resume checks. These fixes use the shared desktop/headless host core.
 Context maintenance feedback: the production Codex, Claude, DeepSeek and Kimi
 adapters report native compaction lifecycle events; AGY checkpoint events are
 labeled as context summaries rather than proof of history pruning.
+Codex owns automatic compression within the active turn. The Host reads token
+usage without estimating a trigger or starting a separate maintenance turn.
 `core/run-record.ts` records non-tool maintenance through the existing v1 current
 activity. App replies show “正在压缩上下文”; detail views hide the internal event
 name and retain confirmed outcomes/durations. Missing completion receipts never

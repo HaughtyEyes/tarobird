@@ -13,7 +13,6 @@ import { isLogicalSessionId } from "../runtime/logical-session.js";
 import { wholeFilePatch } from "../core/recorded-diff.js";
 import { spawnEngine } from "../runtime/engine-process.js";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
@@ -42,7 +41,7 @@ import type {
   SideCapability,
 } from "./adapter.js";
 import { normalizeCodexServiceTier } from "../client-protocol/speed.js";
-import { CodexModelUnavailableError, EngineCancellationUnconfirmedError, EngineContextCompactionPendingError, EngineIncompleteResponseError, EngineSteeringRejectedError, EngineStopTooLateError, EngineTurnCancelledError, withFailedTurnUsage } from "./adapter.js";
+import { CodexModelUnavailableError, EngineCancellationUnconfirmedError, EngineIncompleteResponseError, EngineSteeringRejectedError, EngineStopTooLateError, EngineTurnCancelledError, withFailedTurnUsage } from "./adapter.js";
 import { appendUniqueSendImageTag, extractGeneratedImagePath, sendImageTag } from "./generated-files.js";
 import { killProcessTree } from "./process-tree.js";
 import { normalizeCodexUserInput } from "./codex-user-input.js";
@@ -111,12 +110,6 @@ export const CODEX_APP_SERVER_WAIT_FOR_IDLE_TIMEOUT_MS = 30_000;
 export const CODEX_APP_SERVER_TURN_INTERRUPT_TIMEOUT_MS = 5_000;
 export const CODEX_APP_SERVER_TURN_STEER_TIMEOUT_MS = 5_000;
 export const CODEX_APP_SERVER_GOAL_RPC_TIMEOUT_MS = 60_000;
-// Native compaction of a large context can legitimately exceed three minutes.
-export const CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS = 300_000;
-// Measured from the start. Without a terminal receipt by then, the operation no
-// longer blocks idle admission and its child is recycled once nothing else runs.
-export const CODEX_APP_SERVER_COMPACTION_CEILING_MS = 900_000;
-export const CODEX_APP_SERVER_AUTO_COMPACT_RATIO = 0.8;
 type AppServerApprovalPolicy = "untrusted" | "on-failure" | "on-request" | "never";
 
 type JsonRpcId = number | string;
@@ -398,21 +391,6 @@ const CODEX_SIDE_BOUNDARY = [
   "You are a temporary side-conversation assistant, separate from the main thread. Answer the user's questions about it without disrupting the main thread.",
   "This side conversation is read-only: do not modify files, source, git state, configuration, or workspace state, and do not request escalated permissions. Do not use sub-agents, send files, schedule tasks, or message other agents.",
 ].join("\n\n");
-
-type PendingCompaction = {
-  promise: Promise<void>;
-  resolve: () => void;
-  reject: (error: Error) => void;
-  turnId?: string;
-  timeout: ReturnType<typeof setTimeout>;
-  /** Relative hard deadline armed at start; cleared by any terminal receipt. */
-  ceiling?: ReturnType<typeof setTimeout>;
-  childGeneration: number;
-  startedAt: number;
-  timedOut?: boolean;
-  /** No terminal receipt by the ceiling: recycle this child when otherwise idle. */
-  expired?: boolean;
-};
 
 type AppServerProtocolDiagnostic = {
   at: number;
@@ -1008,18 +986,8 @@ export class CodexAppServerAdapter implements CodexAdapter {
   // Ephemeral side forks. Never in loadedThreads: sendUserMessage must not
   // resume, adopt or bind them, and their turns never touch the parent thread.
   private readonly sideThreads = new Map<string, SideThread>();
-  // Codex publishes the active context size separately from per-turn billing.
-  // Keep it thread-scoped so a long-lived topic can compact before its next turn
-  // instead of crossing the model limit and leaking an unrelated old answer.
+  // Passive telemetry. Codex owns its compaction threshold and timing.
   private readonly threadContextUsage = new Map<string, ThreadContextUsage>();
-  private readonly pendingCompactions = new Map<string, PendingCompaction>();
-  // Turn ids that belonged to compaction turns. A compaction can settle on
-  // thread/compacted while its own turn/completed (or item/*) is still in the
-  // server's write buffer; when that late line lands after the USER's turn/start
-  // was written but before its id-correlated response, the un-id'd pending turn
-  // would adopt the compaction's id and settle with the thread's PREVIOUS
-  // answer via the empty-text thread/read fallback. Never adoptable.
-  private readonly settledCompactionTurnIds = new Set<string>();
   private readonly retiredTurnIds = new Set<string>();
   private readonly settledTurnIds = new Set<string>();
   private readonly artifactOwners = new Map<string, ArtifactOwner>();
@@ -1037,7 +1005,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
   private readonly recentChildTurns = new Map<string, CodexChildTurn>();
   private readonly unresolvedTurnStarts = new Map<string, Set<PendingTurn>>();
   // Covers the whole sendUserMessage lifecycle, including thread resume,
-  // preventive compaction, asynchronous session events, and final thread/read.
+  // asynchronous session events, and final thread/read.
   // pendingTurns alone starts too late and is removed before final settlement.
   private readonly activeTurnEntries = new Set<string>();
   private completingTurns = 0;
@@ -1099,7 +1067,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
   async getContextUsage(sessionId: string): Promise<EngineContextUsage | null> {
     const usage = this.threadContextUsage.get(sessionId);
     return usage
-      ? { pressureTokens: usage.totalTokens, contextWindow: usage.modelContextWindow, autoCompactTokens: Math.round(usage.modelContextWindow * CODEX_APP_SERVER_AUTO_COMPACT_RATIO) }
+      ? { pressureTokens: usage.totalTokens, contextWindow: usage.modelContextWindow }
       : null;
   }
 
@@ -1214,9 +1182,10 @@ export class CodexAppServerAdapter implements CodexAdapter {
         reservations.add(key);
       };
       reserve(sessionId);
-      let threadId = sessionId;
       try {
-        const resolvedThreadId = await this.resolveThreadForMessageWithRetry(
+        // Start the user's turn directly. A separate compact turn cannot
+        // receive turn/steer and would race the CLI's own context management.
+        const threadId = await this.resolveThreadForMessageWithRetry(
           sessionId,
           runtimeOptions,
           cwd,
@@ -1224,8 +1193,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
           "start",
           preInputHooks(),
         );
-        reserve(resolvedThreadId);
-        threadId = await this.prepareThreadForTurn(resolvedThreadId, cwd, input.appPlatformTools, input.onEngineEvent, input.abortSignal);
         reserve(threadId);
         if (!inputCommitted) {
           input.assertBeforeInputCommit?.();
@@ -1421,7 +1388,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
     const runtimeOptions = await this.loadRuntimeOptions();
     await this.ensureInitialized(runtimeOptions);
     const threadId = await this.resolveThreadForMessageWithRetry(sessionId, runtimeOptions, input.workspaceOverride ?? this.cwd);
-    this.assertNoCompaction(threadId);
     if (this.goalWatchers.has(threadId)) throw new Error("A Codex goal observer is already active for this thread");
     await this.request("thread/goal/clear", { threadId, origin: "user" }, GOAL_RPC_REQUEST_OPTIONS);
     const result = await this.request("thread/goal/set", {
@@ -1450,7 +1416,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
     const runtimeOptions = await this.loadRuntimeOptions();
     await this.ensureInitialized(runtimeOptions);
     const threadId = await this.resolveThreadForMessageWithRetry(sessionId, runtimeOptions, input.workspaceOverride ?? this.cwd, undefined, "fail");
-    this.assertNoCompaction(threadId);
     await this.waitForGoalSetup(threadId);
     await this.assertCurrentGoalSession(sessionId, threadId, input.isCurrentSession);
     const watcher = this.goalWatchers.get(threadId);
@@ -1504,7 +1469,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
     const threadId = await this.resolveThreadForMessageWithRetry(sessionId, runtimeOptions, input.workspaceOverride ?? this.cwd, undefined, existingGoal ? "fail" : "start");
     await this.assertCurrentGoalSession(sessionId, threadId, input.isCurrentSession);
     input.abortSignal?.throwIfAborted();
-    this.assertNoCompaction(threadId);
     if (this.goalWatchers.has(threadId)) throw new Error("A Codex goal observer is already active for this thread");
 
     let resolveTerminal!: (goal: CodexThreadGoal | null) => void;
@@ -1804,7 +1768,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
   /** What this process itself has running on the thread. Synchronous: call it right before writing a request. */
   private historyBlock(threadId: string): "busy" | "goal_active" | undefined {
     if (this.goalWatchers.has(threadId)) return "goal_active";
-    return this.pendingTurns.has(threadId) || this.activeTurnEntries.has(threadId) || this.pendingCompactions.has(threadId)
+    return this.pendingTurns.has(threadId) || this.activeTurnEntries.has(threadId)
       || this.artifactWakes.has(threadId)
       || (this.unresolvedTurnStarts.get(threadId)?.size ?? 0) > 0 ? "busy" : undefined;
   }
@@ -2464,16 +2428,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
       return;
     }
 
-    if (parsed.method === "thread/compacted") {
-      const threadId = this.readString(parsed.params?.threadId);
-      const turnId = this.readString(parsed.params?.turnId);
-      const pending = threadId ? this.pendingCompactions.get(threadId) : undefined;
-      if (threadId && pending && (!pending.turnId || !turnId || pending.turnId === turnId)) {
-        this.settleCompaction(threadId);
-      }
-      return;
-    }
-
     if (parsed.method === "thread/closed" || parsed.method === "thread/archived" || parsed.method === "thread/deleted" || parsed.method === "thread/reverted") {
       const threadId = this.readString(parsed.params?.threadId);
       if (threadId) {
@@ -2527,8 +2481,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
       const startedGoalTurnId = this.readTurnIdFromParams(parsed.params);
       const watcher = threadId ? this.goalWatchers.get(threadId) : undefined;
       if (watcher && threadId && startedGoalTurnId
-        && !this.matchPendingTurn(threadId, startedGoalTurnId)
-        && !this.pendingCompactions.has(threadId)) {
+        && !this.matchPendingTurn(threadId, startedGoalTurnId)) {
         // Unidentified foreground events were buffered before this handler and
         // are replayed only after their turn/start response establishes identity.
         watcher.activeTurnId = startedGoalTurnId;
@@ -2539,20 +2492,8 @@ export class CodexAppServerAdapter implements CodexAdapter {
         const startedId = typeof turn === "object" && turn !== null && typeof (turn as { id?: unknown }).id === "string"
           ? (turn as { id: string }).id
           : undefined;
-        if (startedId && !this.settledCompactionTurnIds.has(startedId)) {
+        if (startedId) {
           this.registerTurnId(pending, startedId);
-        }
-      } else if (threadId && !pending) {
-        const compaction = this.pendingCompactions.get(threadId);
-        if (
-          compaction
-          && !compaction.turnId
-          && typeof turn === "object"
-          && turn !== null
-          && typeof (turn as { id?: unknown }).id === "string"
-        ) {
-          compaction.turnId = (turn as { id: string }).id;
-          this.rememberCompactionTurnId(compaction.turnId);
         }
       }
       return;
@@ -2641,8 +2582,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
       if (this.emitOwnedChildActivity(threadId, this.readString(parsed.params?.turnId), item)) return;
       if (threadId && item?.type === "collabAgentToolCall") this.trackChildWork(this.matchPendingTurn(threadId, this.readString(parsed.params?.turnId)), item, "started");
       if (threadId && item?.type === "contextCompaction" && typeof item.id === "string" && item.id) {
-        // Preventive maintenance already has its own callback; this path is
-        // for automatic compaction inside the exact foreground/goal turn.
+        // Only surface native compaction on its owning foreground or goal turn.
         const turnId = this.readString(parsed.params?.turnId);
         const pending = this.matchPendingTurn(threadId, turnId);
         if (pending || this.matchGoalWatcher(threadId, turnId)) this.emitEngineEvent(threadId, {
@@ -2768,21 +2708,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
         if (finalText.trim()) watcher.finalText = finalText;
         watcher.activeTurnId = undefined;
         this.settleGoalAfterFinalTurn(threadId, watcher);
-      }
-
-      const compaction = this.pendingCompactions.get(threadId);
-      if (
-        compaction
-        && !this.pendingTurns.has(threadId)
-        && (!compaction.turnId || !turnId || compaction.turnId === turnId)
-      ) {
-        const compactionError = this.readTurnErrorMessage(parsed.params?.turn);
-        if (compactionError) {
-          this.settleCompaction(threadId, new Error(compactionError));
-        } else {
-          this.settleCompaction(threadId);
-        }
-        return;
       }
 
       // Match on the turn id: a self-running /goal pursuit completes its own turns
@@ -3359,10 +3284,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
       // thread the id-correlated `turn/start` response is the only authority,
       // matching the same rule the `turn/started` handler already applies.
       if (this.pendingTurnsByTurnId.has(turnId)) {
-        return undefined;
-      }
-      if (this.settledCompactionTurnIds.has(turnId)) {
-        // A compaction turn's late notification must never settle a user turn.
         return undefined;
       }
       if (options.adopt === false) {
@@ -4290,229 +4211,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
     );
   }
 
-  private async prepareThreadForTurn(threadId: string, cwd: string, appTools?: AppPlatformTools, onEngineEvent?: CodexUserMessageInput["onEngineEvent"], abortSignal?: AbortSignal): Promise<string> {
-    // A compaction past its wait deadline still owns this thread until its
-    // terminal receipt or a child recycle. Never start a second compaction or a
-    // turn beside it, and say which of those two states applies.
-    const unconfirmed = this.pendingCompactions.get(threadId);
-    if (unconfirmed?.timedOut) {
-      throw this.compactionPendingError(unconfirmed, unconfirmed.expired ? "recovering" : "waiting");
-    }
-    // A second surface can reach the same engine thread without sharing the
-    // bridge's logical conversation lock. Never compact underneath the live
-    // writer; startTurn will reject the duplicate before it can overwrite the
-    // first PendingTurn.
-    if (this.pendingTurns.has(threadId) || this.artifactWakes.has(threadId)) {
-      return threadId;
-    }
-    // A self-running /goal owns this same thread outside the ordinary turn
-    // queue. Compacting underneath it can terminate or misroute the pursuit;
-    // leave its context lifecycle to Codex until the watcher settles.
-    if (this.goalWatchers.has(threadId)) {
-      return threadId;
-    }
-    const usage = this.threadContextUsage.get(threadId);
-    const compactionInFlight = this.pendingCompactions.has(threadId);
-    const contextPressure = usage
-      ? usage.totalTokens / usage.modelContextWindow
-      : 0;
-    // An already stopped turn is refused by startTurn without new maintenance.
-    if (abortSignal?.aborted || (!compactionInFlight && contextPressure < CODEX_APP_SERVER_AUTO_COMPACT_RATIO)) {
-      return threadId;
-    }
-
-    // No PendingTurn exists yet, so native compaction notifications have no
-    // foreground sink. Report this actual maintenance step to the waiting card.
-    const id = randomUUID();
-    const report = async (status: "started" | "completed" | "failed" | "unknown"): Promise<void> => {
-      const publish = async () => {
-        try { await onEngineEvent?.({ type: "context_compaction", id, status, sessionId: threadId }); }
-        catch { /* Progress delivery must not change compaction or turn recovery. */ }
-      };
-      // In particular, still deliver "unknown" after Stop. It no longer owns
-      // the stopped turn's completion, even if the observer never returns.
-      const delivery = publish();
-      if (abortSignal) await raceAbort(() => delivery, abortSignal, () => undefined);
-      else await delivery;
-    };
-    await report("started");
-    try {
-      await this.waitForCompaction(threadId, abortSignal);
-      await report("completed");
-      return threadId;
-    } catch (error) {
-      if (error instanceof EngineContextCompactionPendingError || abortSignal?.aborted) {
-        // A local deadline or Stop is not an engine failure. Keep the original
-        // writer tracked until its terminal receipt; retries must not start a
-        // second compaction or silently abandon the user's existing context.
-        await report("unknown");
-        throw error;
-      }
-      await report("failed");
-      // Compaction is preventive, not a reason to strand the user's message. If
-      // the old CLI does not implement the RPC or reports a terminal failure,
-      // retire only this saturated thread and continue in a clean one.
-      console.error(
-        `Codex app-server context compaction failed for ${threadId}; starting a fresh thread: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-      this.threadContextUsage.delete(threadId);
-      this.loadedThreads.delete(threadId);
-      return await this.startThread(cwd, appTools);
-    }
-  }
-
-  /** Stop ends this turn's wait only. The native operation stays tracked, so a
-   * following message joins it instead of compacting the same thread twice. */
-  private waitForCompaction(threadId: string, abortSignal?: AbortSignal): Promise<void> {
-    const aborted = () => new Error("Codex app-server turn aborted during context compaction");
-    // Stop can land while "started" is being reported. A stopped turn never
-    // begins maintenance, and an earlier abort event is not replayed to a listener.
-    if (abortSignal?.aborted) {
-      return Promise.reject(aborted());
-    }
-    const compaction = this.compactThread(threadId);
-    if (!abortSignal) {
-      return compaction;
-    }
-    return new Promise<void>((resolve, reject) => {
-      const onAbort = () => reject(aborted());
-      abortSignal.addEventListener("abort", onAbort, { once: true });
-      void compaction.then(resolve, reject).finally(() => abortSignal.removeEventListener("abort", onAbort));
-      if (abortSignal.aborted) onAbort();
-    });
-  }
-
-  private compactThread(threadId: string): Promise<void> {
-    const existing = this.pendingCompactions.get(threadId);
-    if (existing) {
-      return existing.promise;
-    }
-
-    let resolvePromise!: () => void;
-    let rejectPromise!: (error: Error) => void;
-    const promise = new Promise<void>((resolve, reject) => {
-      resolvePromise = resolve;
-      rejectPromise = reject;
-    });
-    // Timers and the RPC callback are bound to this object, never to whatever
-    // later operation occupies the same thread key. Both deadlines are relative
-    // timers armed now, so wall-clock corrections cannot move them.
-    const pending: PendingCompaction = {
-      promise,
-      resolve: resolvePromise,
-      reject: rejectPromise,
-      timeout: setTimeout(() => this.timeoutCompaction(threadId, pending), CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS),
-      ceiling: setTimeout(() => this.expireCompaction(threadId, pending), CODEX_APP_SERVER_COMPACTION_CEILING_MS),
-      childGeneration: this.childGeneration,
-      startedAt: Date.now(),
-    };
-    pending.timeout.unref?.();
-    pending.ceiling?.unref?.();
-    this.pendingCompactions.set(threadId, pending);
-
-    void this.request("thread/compact/start", { threadId }, {
-      idleBlocking: false,
-      timeoutMs: CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS,
-      timeoutMessage: `Codex app-server thread/compact/start timed out after ${Math.max(
-        1,
-        Math.round(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS / 1000),
-      )} seconds`,
-    }).catch((error) => {
-      if (this.pendingCompactions.get(threadId) !== pending) return;
-      if (error instanceof CodexAppServerRequestTimeoutError) {
-        this.timeoutCompaction(threadId, pending);
-        return;
-      }
-      this.settleCompaction(threadId, error instanceof Error ? error : new Error(String(error)));
-    });
-
-    return promise;
-  }
-
-  /** A goal starts autonomous native writes. Unlike an ordinary message it
-   * cannot join a compaction, so any operation on the thread refuses it until
-   * a terminal receipt or child recycle. Reading or clearing goals stays open. */
-  private assertNoCompaction(threadId: string): void {
-    const pending = this.pendingCompactions.get(threadId);
-    if (pending) {
-      throw this.compactionPendingError(pending, pending.expired ? "recovering" : "waiting");
-    }
-  }
-
-  private compactionPendingError(pending: PendingCompaction, state: EngineContextCompactionPendingError["state"]): EngineContextCompactionPendingError {
-    const minutes = (ms: number) => Math.max(1, Math.round(ms / 60_000));
-    if (state === "recovering") {
-      return new EngineContextCompactionPendingError(
-        `Codex context compaction reported no result within ${minutes(CODEX_APP_SERVER_COMPACTION_CEILING_MS)} minutes; the app-server restarts once its other work finishes, then resumes the original thread`,
-        state,
-        CODEX_APP_SERVER_COMPACTION_CEILING_MS,
-      );
-    }
-    if (state === "waiting") {
-      return new EngineContextCompactionPendingError(
-        `Codex context compaction started ${minutes(Date.now() - pending.startedAt)} minutes ago is still unconfirmed; no second compaction was started and the original thread is preserved`,
-        state,
-        CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS,
-      );
-    }
-    return new EngineContextCompactionPendingError(
-      `Codex context compaction has not confirmed completion after ${minutes(CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS)} minutes; its result is unknown and the original thread is preserved`,
-      state,
-      CODEX_APP_SERVER_COMPACTION_TIMEOUT_MS,
-    );
-  }
-
-  private timeoutCompaction(threadId: string, pending: PendingCompaction): void {
-    if (this.pendingCompactions.get(threadId) !== pending || pending.timedOut) return;
-    pending.timedOut = true;
-    clearTimeout(pending.timeout);
-    // Reject this wait, not the native operation. A late compacted/completed
-    // notification (or app-server exit) still owns cleanup and idle admission
-    // until the ceiling; then the child is recycled when nothing else runs.
-    pending.reject(this.compactionPendingError(pending, "timed-out"));
-  }
-
-  private expireCompaction(threadId: string, pending: PendingCompaction): void {
-    if (this.pendingCompactions.get(threadId) !== pending || pending.expired || pending.childGeneration !== this.childGeneration) return;
-    // The wait deadline is shorter; this only guards a skipped timer callback.
-    if (!pending.timedOut) this.timeoutCompaction(threadId, pending);
-    pending.expired = true;
-    pending.ceiling = undefined;
-    console.error(
-      `Codex app-server context compaction for ${threadId} reported no terminal state within ${Math.round(
-        CODEX_APP_SERVER_COMPACTION_CEILING_MS / 60_000,
-      )} minutes; recycling the app-server once its other work is idle, then resuming the original thread`,
-    );
-    // The thread stays fenced. Other work continues; the child is replaced only
-    // when no unrelated turn, goal, request or live compaction would be cut off.
-    this.notifyIdleWaitersIfIdle();
-  }
-
-  private settleCompaction(threadId: string, error?: Error): void {
-    const pending = this.pendingCompactions.get(threadId);
-    if (!pending) {
-      return;
-    }
-
-    this.pendingCompactions.delete(threadId);
-    if (pending.turnId) {
-      this.rememberCompactionTurnId(pending.turnId);
-    }
-    clearTimeout(pending.timeout);
-    clearTimeout(pending.ceiling);
-    if (error) {
-      pending.reject(error);
-    } else {
-      // A later normal turn will publish a fresh usage snapshot. Deleting the
-      // pre-compaction high-water mark prevents an immediate second compaction.
-      this.threadContextUsage.delete(threadId);
-      pending.resolve();
-    }
-    this.notifyIdleWaitersIfIdle();
-  }
-
   private async retryThreadReadAfterTimeout<T>(
     operation: () => Promise<T>,
     runtimeOptions: Awaited<ReturnType<CodexAppServerAdapter["loadRuntimeOptions"]>>,
@@ -4644,6 +4342,8 @@ export class CodexAppServerAdapter implements CodexAdapter {
           // when the turn/start response resolves the id, or the server-side
           // turn keeps running and wedges the thread's writer.
           pendingTurn.abortedBeforeTurnId = true;
+        } else {
+          this.retireInterruptedTurn(threadId, pendingTurn.turnId);
         }
         this.interruptTurn(threadId, pendingTurn.turnId);
         this.drainUnidentifiedTurnLines(pendingTurn, error.message);
@@ -4759,6 +4459,21 @@ export class CodexAppServerAdapter implements CodexAdapter {
         const startedTurnId = turn && typeof turn.id === "string" ? turn.id : undefined;
         if (this.isPendingTurnTracked(threadId, pendingTurn) && !pendingTurn.turnId) {
           if (startedTurnId) {
+            // An interrupt is best-effort. The server may have attached this
+            // input to a turn we already stopped tracking. Its events are
+            // fenced, so registering it would wait forever. Never replay it.
+            if (this.retiredTurnIds.has(`${threadId}:${startedTurnId}`)) {
+              const error = new EngineCancellationUnconfirmedError(undefined, "merged");
+              this.pendingTurns.delete(threadId);
+              this.loadedThreads.delete(threadId);
+              // The response identifies the stopped turn. Unrelated buffered
+              // notifications may still belong to a live goal on this thread.
+              pendingTurn.turnId = startedTurnId;
+              this.flushUnidentifiedTurnLines(pendingTurn);
+              pendingTurn.reject(error);
+              this.notifyIdleWaitersIfIdle();
+              return;
+            }
             // A wake can start in the gap between sending turn/start and its
             // response. Codex may append the input to that native review.
             // Settle the accepted input exactly once; calls on a mixed turn
@@ -4780,13 +4495,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
           // thread's writer. Interrupt it now that it is addressable.
           pendingTurn.abortedBeforeTurnId = false;
           pendingTurn.turnId = startedTurnId;
-          this.rememberRetiredTurn(threadId, startedTurnId);
-          const watcher = this.goalWatchers.get(threadId);
-          if (watcher?.activeTurnId === startedTurnId) {
-            watcher.activeTurnId = undefined;
-            watcher.finalText = undefined;
-            this.settleGoalAfterFinalTurn(threadId, watcher);
-          }
+          this.retireInterruptedTurn(threadId, startedTurnId);
           this.interruptTurn(threadId, startedTurnId);
           this.flushUnidentifiedTurnLines(pendingTurn);
         }
@@ -4881,6 +4590,8 @@ export class CodexAppServerAdapter implements CodexAdapter {
         this.loadedThreads.delete(threadId);
         if (!pending.turnId) {
           pending.abortedBeforeTurnId = true;
+        } else {
+          this.retireInterruptedTurn(threadId, pending.turnId);
         }
         this.interruptTurn(threadId, pending.turnId);
         this.drainUnidentifiedTurnLines(pending, "Codex app-server turn became inactive");
@@ -5326,9 +5037,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
       watcher.reject(error);
     }
     this.goalWatchers.clear();
-    for (const threadId of [...this.pendingCompactions.keys()]) {
-      this.settleCompaction(threadId, error);
-    }
     this.threadContextUsage.clear();
     this.loadedThreads.clear();
     this.resumedThreads.clear();
@@ -5406,13 +5114,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
         return false;
       }
     }
-    // A compaction past its ceiling stays fenced but no longer holds idle
-    // admission; notifyIdleWaitersIfIdle recycles its child instead.
-    for (const pending of this.pendingCompactions.values()) {
-      if (!pending.expired) {
-        return false;
-      }
-    }
     return (
       this.activeTurnEntries.size === 0 &&
       this.pendingTurns.size === 0 &&
@@ -5456,19 +5157,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
       }
     }
 
-    // Old writes from a compaction past its ceiling cannot be ruled out on this
-    // child. Replace it now, while idle, so the fenced thread resumes on a clean
-    // one; destroy settles the compaction and clears its stale usage.
-    for (const pending of this.pendingCompactions.values()) {
-      if (pending.expired && pending.childGeneration === this.childGeneration) {
-        this.destroy(
-          this.childGeneration,
-          "Recycling Codex app-server after context compaction reported no terminal state; the original thread is preserved",
-        );
-        return;
-      }
-    }
-
     if (this.idleWaiters.size === 0) {
       return;
     }
@@ -5493,13 +5181,15 @@ export class CodexAppServerAdapter implements CodexAdapter {
     this.notifyIdleWaitersIfIdle();
   }
 
-  private rememberCompactionTurnId(turnId: string): void {
-    this.settledCompactionTurnIds.add(turnId);
-    if (this.settledCompactionTurnIds.size > 64) {
-      const oldest = this.settledCompactionTurnIds.values().next().value;
-      if (oldest !== undefined) {
-        this.settledCompactionTurnIds.delete(oldest);
-      }
+  // Once the local owner is gone, a late item or completion could otherwise
+  // be adopted by the next turn before its own turn/start response arrives.
+  private retireInterruptedTurn(threadId: string, turnId: string): void {
+    this.rememberRetiredTurn(threadId, turnId);
+    const watcher = this.goalWatchers.get(threadId);
+    if (watcher?.activeTurnId === turnId) {
+      watcher.activeTurnId = undefined;
+      watcher.finalText = undefined;
+      this.settleGoalAfterFinalTurn(threadId, watcher);
     }
   }
 
@@ -5511,7 +5201,6 @@ export class CodexAppServerAdapter implements CodexAdapter {
   private resetChildState(): void {
     for (const active of this.interactiveRequests.values()) { active.resolved = true; active.controller.abort(); }
     this.interactiveRequests.clear();
-    this.settledCompactionTurnIds.clear();
     this.retiredTurnIds.clear();
     this.settledTurnIds.clear();
     this.revokeArtifactOwners(undefined, true);

@@ -22,7 +22,7 @@ import { engineRetryReason } from "../src/codex/turn-retry.js";
 import { PiRpcCommandError, PiStartupError } from "../src/codex/pi-rpc-client.js";
 import { claudeError } from "../src/codex/claude-errors.js";
 import { renderCategorizedErrorMessage } from "../src/runtime/message-renderer.js";
-import { EngineCancellationUnconfirmedError, EngineContextCompactionPendingError, EngineIncompleteResponseError, EngineStopTooLateError } from "../src/codex/adapter.js";
+import { EngineCancellationUnconfirmedError, EngineIncompleteResponseError, EngineStopTooLateError } from "../src/codex/adapter.js";
 
 it.each(["zh", "en", "ja"] as const)("distinguishes DeepSeek native errors from interrupted reply streams (%s)", locale => {
   const native = renderCoreUserFacingError(new DeepSeekHarnessRunFailure("private-debug-message", "turn-end", "error", { code: "STREAM_CLOSED", httpStatus: 503 }), "engine", locale);
@@ -192,26 +192,6 @@ describe("classifyFailure auth detection", () => {
     expect(renderCoreUserFacingError(error, "engine", "en")).not.toContain("private transport details");
     expect(renderCoreUserFacingError(new EngineStopTooLateError(), "engine", "zh")).toContain("未取消任何任务");
     expect(renderCoreUserFacingError(new EngineCancellationUnconfirmedError(undefined, "goal-active"), "engine", "zh")).toContain("因此没有停止");
-  });
-  it("distinguishes an unconfirmed compaction, a waiting retry and pending recovery without calling them failures", () => {
-    const render = (state: EngineContextCompactionPendingError["state"], limitMs: number, locale: "zh" | "en") =>
-      renderCoreUserFacingError(new EngineContextCompactionPendingError("internal detail", state, limitMs), "engine", locale);
-    const timedOut = render("timed-out", 300_000, "zh"), waiting = render("waiting", 300_000, "zh"), recovering = render("recovering", 900_000, "zh");
-    expect(timedOut).toContain("5 分钟内未确认完成，结果未知");
-    expect(timedOut).toContain("不会重复压缩或改用新会话");
-    expect(waiting).toContain("上一次上下文压缩仍在等待结果");
-    expect(waiting).toContain("没有重复压缩");
-    expect(recovering).toContain("超过 15 分钟仍无结果");
-    expect(recovering).toContain("自动重启并恢复原会话");
-    for (const text of [timedOut, waiting, recovering]) {
-      expect(text).toContain("原会话");
-      expect(text).not.toMatch(/失败|重启实例|internal detail/);
-    }
-    expect(new Set([timedOut, waiting, recovering]).size).toBe(3);
-    expect(render("timed-out", 300_000, "en")).toContain("result is unknown");
-    expect(render("waiting", 300_000, "en")).toContain("still unconfirmed");
-    expect(render("recovering", 900_000, "en")).toContain("15 minutes");
-    for (const state of ["timed-out", "waiting", "recovering"] as const) expect(render(state, 300_000, "en")).not.toMatch(/fail|Restart the instance/i);
   });
   it("classifies Claude 401 authentication errors as auth", () => {
     expect(

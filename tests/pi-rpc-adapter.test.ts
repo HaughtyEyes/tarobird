@@ -2645,6 +2645,51 @@ describe("PiRpcAdapter input during a run", () => {
     finish(); await turn;
   });
 
+  it("keeps Pi's post-compaction continuation and its reply in the original run", async () => {
+    const { r, sessionId, input, turn, release, process } = await running();
+    const run = process.activeRun!;
+    try {
+      run.reply("first response");
+      run.emit({ type: "agent_end", messages: [], willRetry: false });
+      run.emit({ type: "compaction_start", reason: "threshold" });
+      await waitFor(() => input.events.some(e => e.type === "context_compaction" && e.status === "started"));
+      expect(await r.adapter.steerActiveTurn(sessionId, { text: "follow up" })).toBe(true);
+      expect(process.queue.steering).toEqual(["follow up"]);
+      run.emit({ type: "compaction_end", reason: "threshold", result: { summary: "summary" }, aborted: false, willRetry: false });
+      process.queue.steering = [];
+      run.emit({ type: "queue_update", steering: [], followUp: [] });
+      run.emit({ type: "agent_start" });
+    } finally {
+      release();
+    }
+    expect((await turn).text).toContain("done");
+    expect(commands(process, "prompt")).toHaveLength(1);
+    expect(commands(process, "steer")).toHaveLength(1);
+    expect(commands(process, "clear_queue")).toHaveLength(0);
+  });
+
+  it.each(["threshold", "overflow", "manual"])("respects the live Pi compaction window after a final reply (%s)", async reason => {
+    const { r, sessionId, input, turn, release, process } = await running();
+    const run = process.activeRun!;
+    try {
+      run.reply("finished before compaction");
+      run.emit({ type: "compaction_start", reason });
+      await waitFor(() => input.events.some(e => e.type === "context_compaction" && e.status === "started"));
+      const automatic = reason !== "manual";
+      expect(await r.adapter.steerActiveTurn(sessionId, { text: "during" })).toBe(automatic);
+      run.emit({ type: "compaction_end", reason, aborted: true, willRetry: false });
+      await waitFor(() => input.events.some(e => e.type === "context_compaction" && e.status === "failed"));
+      expect(await r.adapter.steerActiveTurn(sessionId, { text: "too late" })).toBe(false);
+      expect(commands(process, "steer").map(c => c.message)).toEqual(automatic ? ["during"] : []);
+    } finally {
+      release();
+      await turn;
+    }
+    // A cancelled compaction need not consume the steer. Never leak it into the next prompt.
+    expect(process.queue.steering).toEqual([]);
+    if (reason !== "manual") expect(texts(input.events).some(line => line.includes("during") && /did not reach the model/.test(line))).toBe(true);
+  });
+
   it("hands back a steer Pi parked after the run instead of letting it reach the next turn", async () => {
     const { r, sessionId, input, turn, release, process } = await running();
     r.adapter.piNative.subscribe(sessionId, () => {});

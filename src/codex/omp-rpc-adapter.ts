@@ -1971,7 +1971,9 @@ export class OmpRpcAdapter implements CodexAdapter {
     if (!worker || worker.closed || !worker.client.alive || !turn || turn.settled || turn.finalizing || turn.aborting) {
       return reject("stale");
     }
-    if (!turn.sessionPublication) return reject("not_ready");
+    // Manual compact has no prompt owner. OMP could start a separate run after the RPC
+    // completes, too late for this turn to deliver its answer or handle its approvals.
+    if (turn.manualCompaction || !turn.sessionPublication) return reject("not_ready");
     const text = input.text.trim();
     if (!text) return reject("not_ready");
 
@@ -2778,8 +2780,9 @@ export class OmpRpcAdapter implements CodexAdapter {
       if (turn) { turn.compactionId = undefined; turn.compactionStartedAt = undefined; }
       worker.compactionId = undefined;
       worker.compactionStartedAt = undefined;
-      const skipped = event.type === "manual_compaction_end" && !event.aborted && event.skipped === true
-        && typeof event.errorMessage === "string" && OMP_COMPACTION_NOOP.has(event.errorMessage);
+      // Automatic methods can skip with an explanation in errorMessage before OMP tries the next method.
+      const skipped = !event.aborted && event.skipped === true && (event.type === "auto_compaction_end"
+        || (typeof event.errorMessage === "string" && OMP_COMPACTION_NOOP.has(event.errorMessage)));
       const failed = Boolean(event.aborted || (typeof event.errorMessage === "string" && event.errorMessage.trim()));
       void emit?.({
         type: "context_compaction",

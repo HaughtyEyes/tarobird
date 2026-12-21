@@ -519,6 +519,29 @@ describe("handleLocalEngineTelegramCommand", () => {
     }
   });
 
+  it.each([
+    ["zh", "Kimi 已开始在后台压缩上下文。完成前发送新消息可能会取消这次压缩。"],
+    ["en", "Kimi started compacting in the background. Sending a message before it finishes may cancel compaction."],
+    ["ja", "Kimi がバックグラウンドでコンテキストの圧縮を開始しました。完了前にメッセージを送信すると、圧縮がキャンセルされることがあります。"],
+  ] as const)("reports Kimi background compaction as started without claiming success (%s)", async (locale, expected) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "compact-kimi-"));
+    const api = { sendMessage: vi.fn().mockResolvedValue({ message_id: 11 }) };
+    const receipt = "Context compaction started — it runs in the background and the compacted context applies once it finishes.";
+    const bridge = { handleAuthorizedMessage: vi.fn().mockResolvedValue({ text: receipt + "\n" }) };
+    try {
+      await handleLocalEngineCoreCommand({
+        stateDir: root, startedAt: Date.now(), locale, cfg: { engine: "kimi" },
+        normalized: createNormalizedMessage("/compact"),
+        context: { api: api as never, instanceName: "default", updateId: 99 },
+        bridge, sessionStore: { removeByChatId: vi.fn(), clearAll: vi.fn() }, updateInstanceConfig: vi.fn(),
+      });
+      expect(api.sendMessage).toHaveBeenNthCalledWith(2, 123, expected);
+      expect(bridge.handleAuthorizedMessage).toHaveBeenCalledTimes(1);
+    } finally {
+      await removeTempRoot(root);
+    }
+  });
+
   it("reads /context from an Antigravity ACP session and keeps rejecting it in print mode", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "agy-context-"));
     try {

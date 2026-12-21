@@ -196,7 +196,7 @@ is created or resumed, no engine process is started and nothing is reconciled:
 
 | Engine | Source |
 | --- | --- |
-| Codex | The thread usage Codex pushes (`thread/tokenUsage/updated`); the compaction point is this adapter's own (80% of the window). Absent before the first turn of a worker process and after a compaction until the next turn. |
+| Codex | Latest thread usage from `thread/tokenUsage/updated`. Codex decides when to compact. This event does not specify the threshold, so the Host omits it. Usage can lag until Codex reports its next sample. |
 | Claude | `get_context_usage` on the conversation's running process, the figures of Claude's own `/context`; asked while the process is idle, and its last answer for the same session during a turn. Absent without a running process. |
 | Antigravity | ACP runtime: the session's `usage_update`. Print runtime: none, because it reports token counts without a window. |
 | Pi | `get_session_stats` of a process that is already running; absent otherwise. (`/context` itself still starts one.) |

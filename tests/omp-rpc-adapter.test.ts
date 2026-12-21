@@ -411,6 +411,37 @@ describe("Issue #83: oh-my-pi (omp) RPC engine integration", () => {
     } finally { await adapter.destroy(); }
   });
 
+  it("distinguishes skipped OMP automatic methods from failures and the final successful method", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "omp-auto-compact-"));
+    dirs.push(dir);
+    const events: EngineStreamEvent[] = [];
+    const adapter = launchScriptedOmp(dir, (cmd, p) => {
+      if (cmd.type !== "prompt") return false;
+      p.send({ id: cmd.id, type: "response", command: cmd.type, success: true, data: {} });
+      p.send({ type: "agent_start" });
+      for (const result of [
+        { skipped: true, errorMessage: "Auto-shake found nothing eligible to drop" },
+        { skipped: true },
+        { skipped: true, aborted: true },
+        { errorMessage: "No document returned" },
+        { aborted: false },
+      ]) {
+        p.send({ type: "auto_compaction_start", reason: "threshold" });
+        p.send({ type: "auto_compaction_end", ...result });
+      }
+      p.send({ type: "prompt_result", id: cmd.id, agentInvoked: false, status: "completed", sessionSettled: true });
+      return true;
+    });
+    try {
+      await adapter.sendUserMessage("auto-compact", {
+        text: "test", files: [], onEngineEvent: e => { if (e.type === "context_compaction") events.push(e); },
+      });
+      expect(events.map(e => "status" in e ? e.status : e.type)).toEqual([
+        "started", "skipped", "started", "skipped", "started", "failed", "started", "failed", "started", "completed",
+      ]);
+    } finally { await adapter.destroy(); }
+  });
+
   it("finishes a native compact no-op without reporting a failed or completed compaction", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "omp-compact-noop-"));
     dirs.push(dir);
@@ -768,6 +799,8 @@ describe("Issue #83: oh-my-pi (omp) RPC engine integration", () => {
           onEngineEvent: (event) => { compactEvents.push(event); },
         }).then(result => { outcome = result; }, error => { outcome = error; });
         await compactStarted;
+        expect(await adapter.steerActiveTurn("conv-compact-stop", { text: "during compact" })).toBe(false);
+        expect(processes[0].received.some(cmd => cmd.type === "steer")).toBe(false);
         if (isStop) controller.abort();
 
         await vi.waitFor(() => expect(outcome).toBeInstanceOf(Error), { timeout: 750, interval: 10 });

@@ -131,6 +131,8 @@ interface Turn {
    * then delivered into the next, unrelated run (observed on Pi 1.5.2, opus-probe o03).
    */
   wrappingUp: boolean;
+  /** Pi may still consume steers after its last reply, during automatic compaction before agent_settled. */
+  autoCompacting?: boolean;
   /** Additions taken back from Pi's queue in this turn; the final answer says how many, never what. */
   handedBack: number;
   /** Pi could not confirm its queue at the end of this turn and the process was ended. */
@@ -353,7 +355,8 @@ export class PiRpcAdapter implements CodexAdapter {
     if (bang || (builtin && Object.hasOwn(PI_TUI_BUILTIN_COMMANDS, builtin.name) && !yields)) {
       return this.admitLiveCommand(worker, turn, text, bang ? "!" : builtin!.name);
     }
-    if (turn.wrappingUp) return reject("not_ready");
+    const finishing = () => turn.wrappingUp && !turn.autoCompacting;
+    if (finishing()) return reject("not_ready");
     if (builtin) {
       // A registered extension command cannot be steered (agent-session.ts:2435-2445). `prompt` would run it,
       // but also after this run has ended and outside this turn (opus-probe o02-D), so it waits for a turn of its own.
@@ -363,7 +366,7 @@ export class PiRpcAdapter implements CodexAdapter {
       } catch { return reject("not_ready"); }
       if (!current()) return reject("stale");
       if (extension) return reject("unsupported");
-      if (turn.mapper.settled || turn.wrappingUp) return reject("not_ready");
+      if (turn.mapper.settled || finishing()) return reject("not_ready");
     }
     const request = worker.client.request({ type: "steer", message: text }, { timeoutMs: 30_000 });
     this.trackLive(turn, request);
@@ -1175,6 +1178,8 @@ export class PiRpcAdapter implements CodexAdapter {
     }
     if (!turn) return;
     this.noteActivity(turn);
+    if (event.type === "compaction_start") turn.autoCompacting = event.reason === "threshold" || event.reason === "overflow";
+    else if (event.type === "compaction_end" || event.type === "agent_settled") turn.autoCompacting = false;
     // A reply that ends without tool calls is the last one unless Pi continues (a queued message, a retry, an extension).
     if (event.type === "message_end" && event.message.role === "assistant") turn.wrappingUp = (event.message as PiAssistantMessage).stopReason !== "toolUse";
     else if (event.type === "agent_start" || event.type === "turn_start" || (event.type === "message_start" && event.message.role === "assistant")) turn.wrappingUp = false;
