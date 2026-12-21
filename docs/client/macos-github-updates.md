@@ -95,9 +95,10 @@ before publication), numeric release/asset IDs, SHA-256 and complete asset set
 before making the draft visible. It reads the published assets back and leaves
 other platform channels unchanged. The generic release's latest pointer is not
 changed. `publish-macos-update.mjs` accepts `--notes-file` for release notes and
-repeatable `--file` arguments for the matching bootstrap DMG and CLI archive.
-Those files are also uploaded and checksum-verified before publication. The Mac
-workflow builds, clean-installs, packs and extracts the matching CLI package.
+a `--file` argument for the matching bootstrap DMG, included in the platform
+checksums. The Mac workflow still packs, extracts and clean-installs the CLI.
+Keep that verified archive for the [canonical download page](../release-checklist.md#single-upload-release-index)
+and upload it there once.
 
 CLI impact: no new user-facing host capability is introduced. The internal
 `desktop-update` command coordinates native App replacement using the shared
