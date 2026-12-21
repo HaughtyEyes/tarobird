@@ -212,21 +212,25 @@ describe("client-created TaroCub instances", () => {
     const bot = await manager.create("owner", { ...spec, engine: "antigravity", model: "gemini-3.8-flash-high", effort: "high" });
     expect(await loadInstanceConfig(path.join(root, "bots", bot.id))).toMatchObject({ model: "gemini-3.8-flash-high", effort: "high" });
   });
-  it("offers Opus 5.5 as the App default and persists the exact selected model", async () => {
+  it("preselects and persists the Opus alias while preserving explicit Claude versions", async () => {
     manager.options.env = { ...process.env, CLAUDE_EXECUTABLE: process.execPath, ANTIGRAVITY_EXECUTABLE: path.resolve("tests/fixtures/agy-models.mjs") };
     const claude = (await manager.catalog()).engines.find((engine) => engine.id === "claude")!;
-    expect(claude).toMatchObject({ available: true, defaultModel: "claude-opus-5-5[1m]", defaultEffort: "xhigh" });
+    expect(claude).toMatchObject({ available: true, defaultModel: "opus", defaultEffort: "xhigh" });
     expect(claude.models.find((model) => model.id === claude.defaultModel)?.efforts).toContain("xhigh");
+    expect(claude.models.filter((model) => model.id === "opus")).toHaveLength(1);
+    expect(claude.models.some((model) => model.id === "claude-opus-5-5[1m]")).toBe(true);
     expect(claude.models.some((model) => model.id === "claude-opus-5[1m]")).toBe(false);
     const bot = await manager.create("owner", { ...spec, engine: "claude", model: claude.defaultModel, effort: "xhigh" });
     await until(async () => (await hub.store.bots("owner"))[0]?.online === 1);
     const stateDir = path.join(root, "bots", bot.id);
-    expect(await loadInstanceConfig(stateDir)).toMatchObject({ model: "claude-opus-5-5[1m]", effort: "xhigh" });
+    expect(await loadInstanceConfig(stateDir)).toMatchObject({ model: "opus", effort: "xhigh" });
+    const pinned = await manager.create("owner", { ...spec, requestId: "pinned_opus", name: "Pinned", engine: "claude", model: "claude-opus-5-5[1m]", effort: "medium" });
     // Catalog updates must not rewrite a user's explicitly selected older model.
     await updateInstanceConfig(stateDir, (config) => { config.model = "claude-opus-5[1m]"; });
     const options = manager.options; await manager.close();
     manager = new BotManager(hub.store, root, options, () => hub.instanceUrl, async () => {}); await manager.restore();
     expect((await loadInstanceConfig(stateDir)).model).toBe("claude-opus-5[1m]");
+    expect(await loadInstanceConfig(path.join(root, "bots", pinned.id))).toMatchObject({ model: "claude-opus-5-5[1m]", effort: "medium" });
   });
   it("creates one isolated instance across parallel retries, persists settings and starts a supervised worker", async () => {
     const results = await Promise.all([manager.create("owner", spec), manager.create("owner", spec)]);

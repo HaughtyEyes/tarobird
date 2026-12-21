@@ -1902,8 +1902,11 @@ and the existing network/run/delete suites listed in that audit.
   [Incident and native validation](client/deepseek-writer-recovery-2026-10-12.md).
 
 - Claude model presets: `src/state/instance-config.ts` provides the shared
-  `claude-opus-5-5[1m]` default and `xhigh` effort to the Hub Bot catalog and
-  model commands. Explicit saved models remain unchanged. Tests:
+  `opus` preset and `xhigh` effort for new Claude Bots. The App saves the alias
+  so Claude Code resolves its version. The catalog and `/model` retain
+  `claude-opus-5-5[1m]` for manual selection. Existing configurations and
+  explicit engine defaults are preserved. Headless `bots create` without
+  `--model` still follows the CLI default. Tests:
   `hub-bot-manager`, `instance-config`, `core-engine-command-rules`,
   browser `creation`; [Opus 5.5 correction](client/opus55-model-2026-10-11.md).
 

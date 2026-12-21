@@ -125,11 +125,11 @@ test("reuse a Bot for fast chats, one-Bot groups and isolated topics; retry a lo
     await expect(page.getByRole("dialog", { name: "新建话题" })).toBeVisible(); await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toHaveCount(0);
   } finally { await gateway.disconnect(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
-for (const { engine, mobile } of [{ engine: "codex", mobile: false }, { engine: "codex", mobile: true }, { engine: "claude", mobile: false }, { engine: "antigravity", mobile: false }, { engine: "antigravity", mobile: true }] as const) {
+for (const { engine, mobile } of [{ engine: "codex", mobile: false }, { engine: "codex", mobile: true }, { engine: "claude", mobile: false }, { engine: "claude", mobile: true }, { engine: "antigravity", mobile: false }, { engine: "antigravity", mobile: true }] as const) {
   test(`create a named ${engine} Bot using TaroCub model and effort choices, then enter its first session (${mobile ? "mobile" : "desktop"})`, async ({ page }, info) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "new-bot-ui-"));
     const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve(process.env.TAROBOT_E2E_CLIENT_DIR ?? "dist"), managedBots: { entrypoint: path.resolve("../tests/fixtures/managed-bot-worker.mjs"), env: { ...process.env, CODEX_EXECUTABLE: process.execPath, CLAUDE_EXECUTABLE: process.execPath, ANTIGRAVITY_EXECUTABLE: path.resolve("../tests/fixtures/agy-models.mjs") } } });
-    const selectedModel = engine === "claude" ? "claude-opus-5-5[1m]" : engine === "antigravity" ? "gemini-4-argon-high" : "gpt-6.2-sol";
+    const selectedModel = engine === "claude" ? "opus" : engine === "antigravity" ? "gemini-4-argon-high" : "gpt-6.2-sol";
     const selectedEffort = engine === "claude" ? "xhigh" : engine === "antigravity" ? "high" : "ultra";
     try {
       if (mobile) await page.setViewportSize({ width: 390, height: 844 });
@@ -168,7 +168,12 @@ for (const { engine, mobile } of [{ engine: "codex", mobile: false }, { engine: 
       await expect(page.getByLabel("权限与批准", { exact: true })).toHaveValue("bypass");
       await expect(page.getByLabel("权限与批准", { exact: true }).locator('option[value="bypass"]')).toContainText("默认");
       await page.getByLabel("权限与批准", { exact: true }).selectOption(engine === "claude" ? "claude-auto" : "normal");
-      await page.getByLabel("模型", { exact: true }).selectOption(engine === "antigravity" ? "gemini-4-argon-medium" : selectedModel); await page.getByLabel("推理强度（effort）").selectOption(selectedEffort); await page.screenshot({ path: info.outputPath("new-bot-settings.png"), fullPage: true, animations: "disabled" });
+      // Submit the Claude preset untouched, including its effort.
+      if (engine !== "claude") {
+        await page.getByLabel("模型", { exact: true }).selectOption(engine === "antigravity" ? "gemini-4-argon-medium" : selectedModel);
+        await page.getByLabel("推理强度（effort）").selectOption(selectedEffort);
+      }
+      await page.screenshot({ path: info.outputPath("new-bot-settings.png"), fullPage: true, animations: "disabled" });
       await page.getByRole("button", { name: mobile ? "仅创建" : "创建 Bot", exact: true }).click(); await expect(page.getByText("Bot 已上线，可以开始对话。", { exact: true })).toBeVisible();
       await expect(page.locator(".bot-created [data-preset] img")).toBeVisible();
       await expect(page.locator(".bot-created [data-preset]")).toHaveAttribute("data-preset", "pastel-fox");

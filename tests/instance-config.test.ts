@@ -603,7 +603,7 @@ describe("applyEngineSelection", () => {
     expect(result).toEqual({ clearedModel: false, enabledFullAuto: false });
     expect(config).toMatchObject({
       engine: "claude",
-      model: "claude-opus-5-5[1m]",
+      model: "opus",
       effort: "xhigh",
     });
   });
@@ -621,7 +621,7 @@ describe("applyEngineSelection", () => {
     expect(result).toEqual({ clearedModel: true, enabledFullAuto: false });
     expect(config).toMatchObject({
       engine: "claude",
-      model: "claude-opus-5-5[1m]",
+      model: "opus",
       effort: "xhigh",
     });
     expect(config.codexServiceTier).toBeUndefined();

@@ -1151,7 +1151,7 @@ export const HOST_EN = {
   "群聊模式已关闭": "group mode disabled",
   "全局已关闭 @bot 要求": "global mention requirement disabled",
   "默认 @bot 模式": "default mention mode",
-  "当前模型: `{0}`\n用 /model <名称> 选择模型：\n{1}\n`/model off`\n跟随最新 Opus 的别名：`/model opus[1m]`": "Current model: `{0}`\nChoose a model with /model <name>:\n{1}\n`/model off`\nLatest Opus alias: `/model opus[1m]`",
+  "当前模型: `{0}`\n用 /model <名称> 选择模型：\n{1}\n`/model off`\n`opus` 跟随 Claude Code 提供的 Opus 版本。": "Current model: `{0}`\nChoose a model with /model <name>:\n{1}\n`/model off`\n`opus` follows the Opus version provided by Claude Code.",
   "当前模型: {0}\n用 /model <名称> 选择模型：\n{1}\n/model off\n{2}": "Current model: {0}\nChoose a model with /model <name>:\n{1}\n/model off\n{2}",
   "Astra/Sol/Terra 支持 max 和 ultra；Luna 支持 max，但不支持 ultra。": "Astra/Sol/Terra support max and ultra; Luna supports max but not ultra.",
   "当前模型: {0}\n用 /model <id> 设置当前 Kimi provider 配置实际提供的模型。\n/model off\n下一轮开始时会通过 ACP 校验该模型 ID。": "Current model: {0}\nUse /model <id> with a model advertised by your Kimi provider configuration.\n/model off\nKimi validates the exact model ID through ACP when the next turn starts.",

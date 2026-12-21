@@ -1153,7 +1153,7 @@ export const HOST_JA: Record<keyof typeof HOST_EN, string> = {
   "群聊模式已关闭": "グループモードは無効",
   "全局已关闭 @bot 要求": "グローバルのメンション必須設定が無効",
   "默认 @bot 模式": "デフォルトのメンションモード",
-  "当前模型: `{0}`\n用 /model <名称> 选择模型：\n{1}\n`/model off`\n跟随最新 Opus 的别名：`/model opus[1m]`": "現在のモデル：`{0}`\n/model <名前> でモデルを選択してください：\n{1}\n`/model off`\n最新 Opus エイリアス：`/model opus[1m]`",
+  "当前模型: `{0}`\n用 /model <名称> 选择模型：\n{1}\n`/model off`\n`opus` 跟随 Claude Code 提供的 Opus 版本。": "現在のモデル：`{0}`\n/model <名前> でモデルを選択してください：\n{1}\n`/model off`\n`opus` は Claude Code が提供する Opus のバージョンに従います。",
   "当前模型: {0}\n用 /model <名称> 选择模型：\n{1}\n/model off\n{2}": "現在のモデル：{0}\n/model <名前> でモデルを選択してください：\n{1}\n/model off\n{2}",
   "Astra/Sol/Terra 支持 max 和 ultra；Luna 支持 max，但不支持 ultra。": "Astra/Sol/Terra は max と ultra に対応しています。Luna は max に対応していますが ultra には非対応です。",
   "当前模型: {0}\n用 /model <id> 设置当前 Kimi provider 配置实际提供的模型。\n/model off\n下一轮开始时会通过 ACP 校验该模型 ID。": "現在のモデル：{0}\nKimi プロバイダー設定で提供されているモデルを /model <id> で指定してください。\n/model off\n次のターン開始時に Kimi が ACP 経由で正確なモデル ID を検証します。",

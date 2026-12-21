@@ -5362,7 +5362,8 @@ describe("core service compatibility profile", () => {
       const rendered = JSON.stringify(channel.send.mock.calls);
       expect(rendered).toContain("Current model: `default`");
       expect(rendered).toContain("`/model claude-opus-5-5[1m]`");
-      expect(rendered).toContain("Latest Opus alias: `/model opus[1m]`");
+      expect(rendered).toContain("`/model opus`");
+      expect(rendered).toContain("`opus` follows the Opus version provided by Claude Code.");
       expect(rendered).not.toContain("claude-opus-5 [1m]");
     } finally {
       await rm(stateDir, { recursive: true, force: true });

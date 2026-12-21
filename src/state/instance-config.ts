@@ -38,9 +38,9 @@ export type { EffortLevel };
 export type InstanceEngine = "codex" | "claude" | "antigravity" | "kimi" | "deepseek" | "pi" | "omp" | "opencode" | "custom-acp";
 
 export const CLAUDE_MODEL_CHOICES = [
+  "opus",
   "claude-opus-5-5[1m]",
   "fable",
-  "opus",
   "sonnet",
   "haiku",
 ] as const;
