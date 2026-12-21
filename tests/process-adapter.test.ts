@@ -1018,6 +1018,30 @@ describe("ProcessCodexAdapter", () => {
     }
   });
 
+  it("drops an inherited max on an unlisted model but still refuses one requested for it", async () => {
+    const children: FakeChildProcess[] = [], calls: string[][] = [];
+    const spawnCodex = (_command: string, args: string[]) => { calls.push(args); const child = new FakeChildProcess(); children.push(child); return child; };
+    const root = await mkdtemp(path.join(os.tmpdir(), "tarobot-codex-inherited-max-"));
+    const configPath = path.join(root, "config.json");
+    try {
+      // An empty CODEX_HOME declares no catalog, so nothing vouches for max on this model.
+      await writeFile(configPath, JSON.stringify({ model: "gpt-5.6-sol", effort: "max" }) + "\n", "utf8");
+      const adapter = new ProcessCodexAdapter("codex", { CODEX_HOME: root, HOME: root }, spawnCodex, undefined, configPath);
+      const send = (engineOverride?: { model?: string; effort?: "max" }) => adapter.sendUserMessage("telegram-12345", { text: "Hello", files: [], ...(engineOverride ? { engineOverride } : {}) });
+      const inherited = send({ model: "example-model" });
+      await Promise.race([waitForLength(calls, 1), inherited]);
+      children[0]!.stdout.emitData('{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}\n');
+      children[0]!.close(0);
+      await inherited;
+      expect(calls[0]).toContain("example-model");
+      expect(calls[0]!.join(" ")).not.toContain("model_reasoning_effort");
+      await expect(send({ model: "example-model", effort: "max" })).rejects.toThrow('example-model has no "max" effort');
+      expect(calls).toHaveLength(1);
+    } finally {
+      await removeTempRoot(root);
+    }
+  });
+
   it("rejects when the overall Codex process turn exceeds the runtime timeout", async () => {
     vi.useFakeTimers();
     const { spawnCodex } = createSpawnHarness();
