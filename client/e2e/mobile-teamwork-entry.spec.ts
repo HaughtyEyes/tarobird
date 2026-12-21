@@ -6,7 +6,7 @@ import { createServer } from "./fixtures/vite.js";
 import type { TeamworkNode, TeamworkWorkflow } from "../../src/client-protocol/teamwork.js";
 import { messageHostId } from "../../src/hub/bot-messages.js";
 import { HubServer } from "../../src/hub/server.js";
-import { mobileHome, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, setListOption, waitForClientOnline } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 
 test.use({ serviceWorkers: "block", hasTouch: true });
@@ -198,6 +198,48 @@ for (const platform of ["ios", "android"]) {
     }
   });
 }
+
+test("a conversation opened from a phone workflow goes back to that workflow", async ({ page }) => {
+  const root = await fixtureDir();
+  const hub = await HubServer.start({ stateDir: root, clientDir: path.resolve("dist") });
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('fixture_bot','Fixture Bot','fixture')");
+    const chat = await hub.store.createConversation("owner", ["fixture_bot"], "Fixture chat", "fixture_chat");
+    const other = await hub.store.createConversation("owner", ["fixture_bot"], "Other chat", "other_chat");
+    await create(hub, "First workflow");
+    await create(hub, "Linked workflow", [{ ...botNode(hub, "Studio", "linked", 30), kind: "conversation", conversationId: chat.id, conversationTitle: chat.title }]);
+    await page.goto(hub.url); await pair(page, hub);
+    const open = async () => {
+      await nav(page).getByRole("button", { name: "工作流", exact: true }).click();
+      await list(page).getByRole("button", { name: /Linked workflow/ }).click();
+      await phoneWorkflow(page).getByRole("button", { name: "对话", exact: true }).click();
+      await expect(page.locator(".conversation-header").getByRole("heading", { name: chat.title })).toBeVisible();
+    };
+    const back = page.locator(".conversation-header").getByRole("button", { name: "打开会话列表", exact: true });
+    const title = phoneWorkflow(page).locator(".teamwork-phone-header strong");
+    await open(); await back.click();
+    await expect(title).toHaveText("Linked workflow");
+    await phoneWorkflow(page).getByRole("button", { name: "对话", exact: true }).click();
+    await expect(back).toBeVisible();
+    expect(await nativeBack(page)).toBe(true);
+    await expect(title).toHaveText("Linked workflow");
+    await phoneWorkflow(page).getByRole("button", { name: "返回工作流列表", exact: true }).click();
+    await expect(list(page)).toBeVisible();
+    // The way back belongs to that one visit: other chats still lead to the messages list.
+    await nav(page).getByRole("button", { name: "消息", exact: true }).click();
+    await setListOption(page, "显示未连接 Bot", true);
+    for (const name of [other.title, chat.title]) {
+      await mobileHome(page).getByText(name, { exact: true }).first().click();
+      await expect(page.locator(".conversation-header").getByRole("heading", { name })).toBeVisible();
+      await back.click();
+      await expect(nav(page).getByRole("button", { name: "消息", exact: true })).toHaveAttribute("aria-current", "page");
+      await expect(phoneWorkflow(page)).toHaveCount(0);
+    }
+  } finally {
+    await page.close(); await hub.close(); await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("workflow tab acknowledges only visible occurrences and keeps the actual rows intact", async ({ page }) => {
   const root = await fixtureDir();

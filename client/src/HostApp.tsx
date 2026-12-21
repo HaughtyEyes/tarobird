@@ -162,6 +162,8 @@ export type ManagedWorkspace = {
   mobileTab: MobileTab;
   mobileTeamwork?: MobileTeamworkListProps;
   openMobileTeamworkList?: () => void;
+  /** Set while the open conversation was entered from a workflow on a phone. */
+  returnToTeamwork?: () => void;
   setMobileTab: (value: MobileTab) => void;
   mobileInboxStore: MobileInboxStore;
   mobileScrollPositions: RefObject<MobileScrollPositions>;
@@ -321,6 +323,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const [busNavigation, setBusNavigation] = useState<AgentBusNavigation>();
   const [teamworkOpen, setTeamworkOpen] = useState(false);
   const [usageOverviewOpen, setUsageOverviewOpen] = useState(false);
+  const [teamworkReturn, setTeamworkReturn] = useState<{ hostId: string; conversationId: string }>();
   const teamworkLeaveGuard = useRef<((action: () => void) => void) | null>(null);
   const leaveTeamworkForNavigation = useCallback((navigate: () => void) => {
     const leave = () => {
@@ -589,6 +592,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     setFilter(current => current === hostId ? current : "");
   }, []);
   const command = (id: string, value: Omit<HostCommand, "serial">) => {
+    setTeamworkReturn(undefined);
     if (value.kind === "select" || value.kind === "search-history") setTeamworkBrowsing(false);
     setUsageOverviewOpen(false);
     if (id !== activeRef.current && value.kind === "select" && value.conversationId) rememberListRow(id, value.conversationId);
@@ -1052,6 +1056,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     setMobileTab("teamwork");
   };
   const closeMobileTeamworkList = () => setMobileTab("messages");
+  const changeMobileTab = useCallback((value: MobileTab) => { setTeamworkReturn(undefined); setMobileTab(value); }, []);
   const mobileTeamwork: MobileTeamworkListProps = {
     sources: teamworkSources,
     open: ({ hostId, target }, workflowId) => {
@@ -1476,7 +1481,10 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       }}
       leaveGuard={teamworkLeaveGuard}
       close={() => setTeamworkOpen(false)}
-      openConversation={(hostId, conversationId) => { setTeamworkOpen(false); setAdhd(false); command(hostId, { kind: "select", conversationId }); }}
+      openConversation={(hostId, conversationId) => {
+        setTeamworkOpen(false); setAdhd(false); command(hostId, { kind: "select", conversationId });
+        if (phoneTeamworkView) setTeamworkReturn({ hostId, conversationId });
+      }}
       openLegacyAgentBus={() => {
         const target = allHosts.find(entry => entry.host.id === activeId && entry.connection && !networkHostBlocked(entry, localHostKey))
           ?? allHosts.find(entry => entry.connection && !networkHostBlocked(entry, localHostKey));
@@ -1515,7 +1523,9 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       }), mobileHosts: (current) => (historyHostId === entry.host.id ? allHosts.filter(other => other.host.id === entry.host.id || !networkHostBlocked(other, localHostKey)) : hosts).flatMap((other) => {
         const data = other.host.id === entry.host.id ? current : directories[other.host.id];
         return other.connection && data ? [{ id: other.host.id, name: other.host.name, connection: other.connection, ...data, viewingHistory: viewingHistory(other) }] : [];
-      }), mobileTab, setMobileTab, mobileTeamwork: !isDesktop() ? mobileTeamwork : undefined, openMobileTeamworkList: nativeTeamworkDevice ? openMobileTeamworkList : undefined, mobileInboxStore, mobileScrollPositions, mobileSelect: (id, action) => {
+      }), mobileTab, setMobileTab: changeMobileTab,
+      returnToTeamwork: teamworkReturn?.hostId === entry.host.id && selected[entry.host.id] === teamworkReturn.conversationId
+        ? () => { setTeamworkReturn(undefined); setMobileTab("teamwork"); setTeamworkOpen(true); } : undefined, mobileTeamwork: !isDesktop() ? mobileTeamwork : undefined, openMobileTeamworkList: nativeTeamworkDevice ? openMobileTeamworkList : undefined, mobileInboxStore, mobileScrollPositions, mobileSelect: (id, action) => {
         if (action.kind === "direct" && phonePicker) {
           const target = hosts.find(item => item.host.id === id);
           if (target && action.botId) quickChat.start(target, action.botId);

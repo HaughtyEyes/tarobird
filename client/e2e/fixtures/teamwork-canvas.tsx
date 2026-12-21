@@ -50,6 +50,8 @@ const pastGoalsMode = query.get("pastGoals");
 const pastGoals = Boolean(pastGoalsMode && pastGoalsMode !== "0");
 const disconnect = query.get("disconnect");
 const failedRun = query.get("failedRun") === "1" || Boolean(disconnect);
+/** The failed step's turn is known to be over, so it may run again in its own chat. */
+const endedTurn = query.get("endedTurn") === "1";
 const groupChat = query.get("groupChat") === "1";
 const stopReceipt = query.get("stopReceipt") === "1";
 const legacyStorage = query.get("legacyStorage") === "1";
@@ -1951,6 +1953,11 @@ if (failedRun) {
     },
     resolvedQuestions: [],
   };
+  if (endedTurn) {
+    const node = workflow.latestRun.nodeStates.node_win_build!;
+    workflow.latestRun.error = node.error = "node_reply_failed";
+    delete node.lastInputClientMsgId;
+  }
   if (disconnect) {
     const run = workflow.latestRun;
     run.error = "node_host_disconnected";

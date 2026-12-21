@@ -82,10 +82,38 @@ test("phone resumes only the confirmed unsent step", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("phone retries a failed step once and keeps the completed one", async ({ page }) => {
+  await page.addInitScript(() => window.addEventListener("teamwork-fixture-retry-claimed", () => {
+    document.body.dataset.claims = String(Number(document.body.dataset.claims ?? 0) + 1);
+  }));
+  await page.goto(url + "failedRun=1&endedTurn=1");
+  const failed = page.locator('.teamwork-node[data-node-id="node_win_build"]');
+  await expect(failed).toHaveClass(/is-failed/);
+  await expect(page.locator('.teamwork-node[data-node-id="node_mac_arch"]').getByRole("button", { name: "重试", exact: true })).toHaveCount(0);
+  const retry = failed.getByRole("button", { name: "重试", exact: true });
+  await expect(retry).toBeVisible();
+  expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+  // Two taps in the same frame, before the button can be disabled.
+  await retry.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  await expect(page.locator(".teamwork-node.is-completed")).toHaveCount(2);
+  await expect(page.locator("body")).toHaveAttribute("data-claims", "1");
+  await expect(page.locator("body")).toHaveAttribute("data-send", '"conv_build"');
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("phone explains why a step whose last turn may still run is not retried", async ({ page }) => {
+  await page.goto(url + "failedRun=1");
+  await page.locator('.teamwork-node[data-node-id="node_win_build"]').getByRole("button", { name: "重试", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("上一轮 Bot 回复尚未确认结束");
+  await expect(page.locator("body")).not.toHaveAttribute("data-send");
+});
+
 test("phone does not replay a delivery with an uncertain outcome", async ({ page }) => {
   await page.goto(url + "disconnect=sent");
   await expect(page.locator(".teamwork-node.is-disconnected")).toBeVisible();
   await expect(page.locator(".teamwork-node-continue")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "重试", exact: true })).toHaveCount(0);
+  await expect(page.locator(".teamwork-node.is-disconnected").getByRole("button", { name: "对话", exact: true })).toBeVisible();
   await expect(page.locator("body")).not.toHaveAttribute("data-send");
 });
 
