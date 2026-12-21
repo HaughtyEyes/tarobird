@@ -70,7 +70,7 @@ test('all slash suggestions remain scrollable through keyboard and candidate-bar
     const menu = page.locator('.command-menu');
     // This Host advertises the App-owned task browser in addition to Gateway
     // slash commands. Keep checking the complete catalog and its ordering.
-    const allCommands = ['/tasks', ...gatewayCommands('codex').filter(({ command }) => command !== 'tasks').map(({ command }) => `/${command}`)];
+    const allCommands = ['/tasks', '/agents', ...gatewayCommands('codex').filter(({ command }) => !['tasks', 'agents'].includes(command)).map(({ command }) => `/${command}`)];
     expect(allCommands.length).toBeGreaterThan(9);
     await expect(menu.locator('strong')).toHaveText(allCommands);
     await expect.poll(() => menu.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
@@ -119,7 +119,10 @@ test('all slash suggestions remain scrollable through keyboard and candidate-bar
     await input.fill('/');
     // Native layout resize and rotation continue to recompute the available area.
     await page.setViewportSize({ width: 390, height: 400 }); await viewport(page, 400); await bounded(page);
-    await page.setViewportSize({ width: 844, height: 300 }); await viewport(page, 300); await bounded(page);
+    await page.setViewportSize({ width: 844, height: 390 }); await viewport(page, 390); await bounded(page);
+    // Below that there is no room for a usable row: typing stays possible and the menu steps aside.
+    await page.setViewportSize({ width: 844, height: 300 }); await viewport(page, 300);
+    await expect(menu).toBeHidden(); await expect(input).toBeInViewport();
   } finally { await page.close(); await gateway?.disconnect(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 

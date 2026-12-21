@@ -314,7 +314,13 @@ test('lost before reaching the Hub recovers the original ID after idle and permi
     await expect(page.locator('.error-banner')).toBeVisible(); await expect(send).toBeEnabled(); expect(f.inputs).toEqual([]);
     await page.unroute('**/steer'); f.finish(); await expect(page.getByText('本轮已完成。', { exact: true })).toBeVisible();
     await expect(page.locator('.claude-send-choice')).toHaveCount(0, { timeout: 10_000 });
-    await send.click(); await expect(input).toHaveValue(''); await expect.poll(() => f.turns.length).toBe(2);
+    // The Host can report the finished task as live for a moment longer. The
+    // App then keeps the text and says so; sending again goes through.
+    await expect(async () => {
+      if (await input.inputValue()) await send.click({ timeout: 1_000 });
+      await expect(input).toHaveValue('', { timeout: 3_000 });
+    }).toPass({ timeout: 20_000 });
+    await expect.poll(() => f.turns.length).toBe(2);
     expect(f.inputs).toEqual([]); expect(f.turns[1]).toContain('这条未到达主机');
   } finally { await page.close(); await f.close(); }
 });

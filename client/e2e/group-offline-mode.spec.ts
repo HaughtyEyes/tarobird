@@ -83,6 +83,8 @@ test("cached parallel mode survives offline cold start and switching, then deliv
     await page.reload({ waitUntil: "domcontentloaded" }); await selectConversation(page, f.group.title);
     await expect(page.locator(".queued-message")).toHaveCount(1);
     await f.online(); await expect(page.locator(".queued-message")).toHaveCount(0);
+    // The queue row gives way to the sending bubble before the Host has stored it.
+    await expect.poll(async () => (await f.hub.store.snapshot("owner", f.group.id)).messages.length).toBe(1);
     const messages = (await f.hub.store.snapshot("owner", f.group.id)).messages;
     expect(messages.map(message => blocksText(message.blocks))).toEqual(["并行离线一次投递"]);
     expect(messages[0]!.mentions).toEqual(["alpha", "beta"]);
@@ -151,6 +153,7 @@ for (const upgraded of [false, true]) test(`legacy ordinary groups queue offline
       expect((await f.hub.store.snapshot("owner", f.group.id)).messages).toEqual([]); expect(f.sent).toEqual([]);
     } else {
       await expect(page.locator(".queued-message")).toHaveCount(0);
+      await expect.poll(async () => (await f.hub.store.snapshot("owner", f.group.id)).messages.length).toBe(1);
       const messages = (await f.hub.store.snapshot("owner", f.group.id)).messages;
       expect(messages).toHaveLength(1); expect(messages[0]!.mentions).toEqual(["alpha"]);
       expect(f.sent).toHaveLength(1); expect(f.sent[0]).not.toHaveProperty("groupReplyGuard");

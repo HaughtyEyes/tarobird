@@ -176,6 +176,8 @@ for (const navigate of [false, true]) test(`Pi editing during confirmed admissio
     }
     await expect(page.locator('.steering-receipt.accepted')).toBeVisible();
     await expect(input).toHaveValue('另一条草稿');
+    // Coming back, the App first reads whether this turn still takes additions.
+    await expect(page.locator('.claude-send-choice [data-mode="current"]')).toBeChecked();
     await input.fill('再次核对'); await page.getByRole('button', { name: '发送消息', exact: true }).click();
     await expect.poll(() => fixture.inputs).toEqual(['再次核对', '再次核对']);
   } finally { await page.close(); await fixture.close(); }
@@ -237,7 +239,7 @@ for (const platform of ['ios', 'android', 'web'] as const) test(`${platform}: ph
             const r = document.querySelector(selector)!.getBoundingClientRect();
             return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
           };
-          return [rect('.pi-session-controls'), rect('.claude-send-choice'), document.querySelector('.pi-session-controls > button > span')!.getBoundingClientRect().width] as const;
+          return [rect('.pi-session-controls'), rect('.claude-send-choice'), document.querySelector('.pi-session-controls > button > span:not(.bot-brand-icon)')!.getBoundingClientRect().width] as const;
         });
         const sameRow = Math.abs(chipRect.y - choiceRect.y) < 16;
         if (sameRow) expect(chipRect.right).toBeLessThanOrEqual(choiceRect.x + 1);
@@ -262,7 +264,7 @@ for (const platform of ['ios', 'android', 'web'] as const) test(`${platform}: ph
           const chipR = document.querySelector('.pi-session-controls')!.getBoundingClientRect();
           const choiceR = document.querySelector('.claude-send-choice')!.getBoundingClientRect();
           const button = document.querySelector('.pi-session-controls > button')!;
-          const spanR = button.querySelector('span')!.getBoundingClientRect();
+          const spanR = button.querySelector('span:not(.bot-brand-icon)')!.getBoundingClientRect();
           return {
             pageOverflow: document.documentElement.scrollWidth > innerWidth,
             chipBottom: chipR.bottom,
@@ -282,7 +284,7 @@ for (const platform of ['ios', 'android', 'web'] as const) test(`${platform}: ph
         const largeText = await page.addStyleTag({ content: '.composer-accessories button { font-size:24px !important; }' });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(await chipButton.evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight)).toBe(true);
-        expect(await chipButton.locator('span').evaluate(n => n.getBoundingClientRect().width)).toBeGreaterThanOrEqual(48);
+        expect(await chipButton.locator('span:not(.bot-brand-icon)').evaluate(n => n.getBoundingClientRect().width)).toBeGreaterThanOrEqual(48);
         for (const control of [choice.locator('[data-mode=current]'), choice.locator('[data-mode=next]'), help]) {
           expect(await control.evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight)).toBe(true);
         }
@@ -311,7 +313,7 @@ for (const platform of ['ios', 'android', 'web'] as const) test(`${platform}: ph
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(await page.locator('.composer-accessories').evaluate(n => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
       expect(await chipButton.evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight)).toBe(true);
-      expect(await chipButton.locator('span').evaluate(n => n.getBoundingClientRect().width)).toBeGreaterThanOrEqual(48);
+      expect(await chipButton.locator('span:not(.bot-brand-icon)').evaluate(n => n.getBoundingClientRect().width)).toBeGreaterThanOrEqual(48);
       const [chipRect, queueRect, choiceRect] = await page.evaluate(() => ['.pi-session-controls', '.prompt-queue-trigger', '.claude-send-choice'].map(selector => {
         const r = document.querySelector(selector)!.getBoundingClientRect();
         return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
@@ -323,10 +325,10 @@ for (const platform of ['ios', 'android', 'web'] as const) test(`${platform}: ph
         if (sameRow) expect(chipRect.right).toBeLessThanOrEqual(choiceRect.x + 1);
         else expect(chipRect.bottom).toBeLessThanOrEqual(choiceRect.y + 1);
       } else {
-        await expect(help).toBeHidden();
+        await expect(help).toBeVisible();
         expect(chipRect.bottom).toBeLessThanOrEqual(queueRect.y + 1);
-        expect(Math.abs(queueRect.y - choiceRect.y)).toBeLessThan(2);
-        expect(queueRect.right).toBeLessThanOrEqual(choiceRect.x + 1);
+        if (Math.abs(queueRect.y - choiceRect.y) < 2) expect(queueRect.right).toBeLessThanOrEqual(choiceRect.x + 1);
+        else expect(queueRect.bottom).toBeLessThanOrEqual(choiceRect.y + 1);
       }
     }
   } finally { await context.close(); await fixture.close(); }

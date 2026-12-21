@@ -10,6 +10,12 @@ import { HubError } from "../../src/hub/store.js";
 import { HubServer } from "../../src/hub/server.js";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jI1EAAAAASUVORK5CYII=", "base64");
+/** The draft leaves the composer when the message is sent, which can be a moment before the Hub has stored it. */
+async function sentMessages(hub: HubServer, conversationId: string) {
+  await expect.poll(async () => (await hub.store.snapshot("owner", conversationId)).messages.length).toBeGreaterThan(0);
+  return (await hub.store.snapshot("owner", conversationId)).messages;
+}
+
 test("desktop files drop onto the conversation body and only into the targeted ADHD pane", async ({ page }, info) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "attachment-drop-")), hub = await HubServer.start({ stateDir: root, clientDir: process.env.TAROBOT_E2E_CLIENT_DIR ?? path.resolve("dist") });
   try {
@@ -82,7 +88,7 @@ test("desktop files drop onto the conversation body and only into the targeted A
     await main.getByRole("button", { name: "移除 empty.txt", exact: true }).click();
     await main.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(main.getByRole("region", { name: "待发送的附件", exact: true })).toHaveCount(0);
-    const messages = (await hub.store.snapshot("owner", first.id)).messages;
+    const messages = await sentMessages(hub, first.id);
     expect(messages).toHaveLength(1); expect(messages[0]!.blocks.filter(block => block.type === "file")).toHaveLength(1);
     await page.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
     for (const chat of [first, second]) await page.getByRole("checkbox", { name: `加入面板：测试主机 · ${chat.title}`, exact: true }).check();
@@ -208,7 +214,7 @@ test("phone plus offers camera, photos and files, preserves cancellation and sen
     await expect(tray.getByRole("listitem")).toHaveCount(3);
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(tray).toHaveCount(0);
-    const messages = (await hub.store.snapshot("owner", conversation.id)).messages;
+    const messages = await sentMessages(hub, conversation.id);
     expect(messages).toHaveLength(1);
     expect(messages[0]!.blocks.map((b) => b.type)).toEqual(["text", "image", "file", "image"]);
     expect(messages[0]!.blocks[0]).toEqual({ type: "text", text: "相机、图片和文档，一起发。无需补发说明。" });
@@ -322,7 +328,7 @@ test("desktop and phone compose text, pictures and documents together and synchr
       await expect(receiver.locator(".message-blocks").getByText(text, { exact: true })).toBeVisible();
       const messages = (await hub.store.snapshot("owner", conversation.id)).messages; expect(messages).toHaveLength(name === "电脑" ? 1 : 2);
       const message = messages.at(-1)!; expect(message.blocks.map((block) => block.type)).toEqual(["text", "image", "image", "file"]);
-      const received = receiver.locator(`[data-message-id="${message.id}"]`); await expect(received.locator("img")).toHaveCount(2);
+      const received = receiver.locator(`[data-message-id="${message.id}"]`); await expect(received.locator(".attachment-image img")).toHaveCount(2);
       await expect(received.getByRole("region", { name: `${name}说明.txt`, exact: true })).toBeVisible();
       await received.locator(".attachment-image button").first().click();
       await expect(receiver.getByRole("dialog", { name: "图片预览" })).toBeVisible();
@@ -364,7 +370,7 @@ test("HTML-only clipboard image becomes one attachment and uploads its exact byt
     await expect(page.getByRole("region", { name: "待发送的附件", exact: true }).getByRole("listitem")).toHaveCount(1);
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(page.getByRole("region", { name: "待发送的附件", exact: true })).toHaveCount(0);
-    const messages = (await hub.store.snapshot("owner", conversation.id)).messages;
+    const messages = await sentMessages(hub, conversation.id);
     expect(messages).toHaveLength(1); expect(messages[0]!.blocks).toHaveLength(1);
     const block = messages[0]!.blocks[0]!; expect(block.type).toBe("image");
     if (block.type !== "image") throw Error("Expected image");
@@ -399,7 +405,7 @@ test("mixed clipboard image and text preserve the caption at the caret, and a fa
     await expect(composer).toHaveValue("说明：粘贴的图片说明请一起分析。"); await expect(page.getByRole("region", { name: "待发送的附件", exact: true }).getByRole("listitem")).toHaveCount(2);
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(page.locator(".message-blocks").getByText("说明：粘贴的图片说明请一起分析。", { exact: true })).toBeVisible();
-    const messages = (await hub.store.snapshot("owner", conversation.id)).messages; expect(messages).toHaveLength(1); expect(messages[0]!.blocks.map((b) => b.type)).toEqual(["text", "image", "file"]);
+    const messages = await sentMessages(hub, conversation.id); expect(messages).toHaveLength(1); expect(messages[0]!.blocks.map((b) => b.type)).toEqual(["text", "image", "file"]);
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -496,8 +502,7 @@ for (const width of [390, 320]) test(`draft attachments show three tappable thum
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('按日期记账');
     await page.getByRole('button', { name: '发送消息', exact: true }).click();
     await expect(tray).toHaveCount(0);
-    const messages = (await hub.store.snapshot('owner', chat.id)).messages;
-    expect(messages).toHaveLength(1); expect(messages[0]!.blocks.map(b => b.type)).toEqual(['text', 'image', 'image', 'image']);
+    await expect.poll(async () => (await hub.store.snapshot('owner', chat.id)).messages.map(message => message.blocks.map(b => b.type))).toEqual([['text', 'image', 'image', 'image']]);
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -580,7 +585,7 @@ test("desktop repeated image paste works after preview restores focus to an atta
     await (await chooser).element().dispatchEvent("cancel"); await expect(input).toBeFocused();
     await main.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(tray).toHaveCount(0);
-    const messages = (await hub.store.snapshot("owner", chat.id)).messages;
+    const messages = await sentMessages(hub, chat.id);
     expect(messages).toHaveLength(1);
     expect(messages[0]!.blocks.filter(block => block.type === "image")).toHaveLength(3);
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }

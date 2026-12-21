@@ -166,9 +166,11 @@ for (const platform of ["ios", "android"]) {
       optimizeDeps: { entries: ["index.html"] },
       plugins: [{
         name: "fixture-native-teamwork-platform", enforce: "pre", transform(code, id) {
-          // Only the shell sees a native form factor. The test browser has no
-          // Capacitor network or secure storage bridge to handle pairing.
+          // The shell and the desktop layout check see a native form factor. The
+          // test browser has no Capacitor network or secure storage bridge to
+          // handle pairing, so everything else stays on the web platform.
           if (id.endsWith("/src/HostApp.tsx")) return code.replaceAll("nativePlatform()", JSON.stringify(platform));
+          if (id.endsWith("/src/App.tsx")) return code.replaceAll("isDesktopDevice(nativePlatform())", `isDesktopDevice(${JSON.stringify(platform)})`);
         },
       }],
       server: { host: "127.0.0.1", port: 0 },

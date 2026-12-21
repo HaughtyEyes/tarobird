@@ -65,7 +65,8 @@ describe("Desktop window chrome lifecycle", () => {
     expect(frames.size).toBe(0); expect(scan).not.toHaveBeenCalled();
     const panel = document.createElement("div"); panel.innerHTML = '<header class="image-preview-toolbar"><div class="image-preview-actions"><button>关闭</button></div><p class="image-export-status">可选择的反馈文字</p></header><header class="adhd-card-header">重排卡片</header>';
     document.body.append(panel); mutated([{ addedNodes: [panel] } as unknown as MutationRecord], {} as MutationObserver);
-    expect(panel.querySelector(".image-preview-actions")!.getAttribute("data-tauri-drag-region")).toBe("deep");
+    // The floating actions of a photo stay plain buttons: dragging there must not move the window.
+    expect(panel.querySelector(".image-preview-actions")!.hasAttribute("data-tauri-drag-region")).toBe(false);
     expect(panel.firstElementChild!.hasAttribute("data-tauri-drag-region")).toBe(false);
     expect(panel.lastElementChild!.hasAttribute("data-tauri-drag-region")).toBe(false); expect(scan).not.toHaveBeenCalled();
     // Team work covers the window: its top bar is the title bar, its permission row and canvas are not.

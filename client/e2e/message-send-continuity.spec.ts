@@ -58,10 +58,14 @@ for (const scenario of ["queued", "history-first", "hidden", "prior-cache-delete
     if (scenario !== "history-first") await send();
     await page.evaluate(async id => {
       const { ClientCache } = await import("/src/storage.ts");
-      const original = ClientCache.prototype.messages;
+      const original = ClientCache.prototype.messages, peek = ClientCache.prototype.peekMessages;
       let release!: () => void; const barrier = new Promise<void>(resolve => { release = resolve; });
       const state = { held: false, hold: true, release: () => { state.hold = false; release(); } };
       Object.assign(window, { sendContinuityFixture: state });
+      // An in-memory copy answers at once. Without one, the App reads the stored history, which is held here.
+      ClientCache.prototype.peekMessages = function(conversationId: string) {
+        return conversationId === id && state.hold ? undefined : peek.call(this, conversationId);
+      };
       ClientCache.prototype.messages = async function(conversationId: string) {
         const values = await original.call(this, conversationId);
         if (conversationId === id && state.hold) { state.held = true; await barrier; }

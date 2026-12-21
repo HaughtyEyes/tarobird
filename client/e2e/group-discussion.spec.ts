@@ -699,8 +699,13 @@ test("settings failure preserves mode draft; latest revision reload resolves con
     await settings(page).getByRole("button", { name: "保存", exact: true }).click();
     await expect(settings(page).getByRole("alert")).toContainText("群组已在其他设备修改");
     await settings(page).getByRole("button", { name: "重新读取群组设置", exact: true }).click();
-    await expect(settings(page).getByRole("radio", { name: /^轮流讨论/ })).toBeChecked();
+    // Reading again takes the other device's changes, but keeps what was edited here.
+    await expect(settings(page).getByRole("alert")).toHaveCount(0);
+    await expect(settings(page).getByRole("radio", { name: /^独立评议/ })).toBeChecked();
     await expect(settings(page).getByLabel("最多讨论轮数", { exact: true })).toHaveValue("1");
+    await settings(page).getByRole("button", { name: "保存", exact: true }).click();
+    await expect(settings(page)).toHaveCount(0);
+    expect((await f.hub.store.groupSettings("owner", f.group.id)).policy).toMatchObject({ mode: "independent", maxRounds: 1 });
     expect(f.calls).toHaveLength(0); expect(f.errors).toEqual([]);
   } finally { await f.close(); }
 });
@@ -709,6 +714,8 @@ test("root group controls its active topic discussion without targeting the wron
   const f = await setup(page), first = gate();
   try {
     const topic = await f.hub.store.createConversation("owner", ["alpha", "beta"], "发布顺序", "topic-controls", { type: "group", parentId: f.group.id });
+    // Written straight to the store, so the App only learns of the topic when it connects again.
+    await page.reload(); await waitForClientOnline(page); await selectConversation(page, "产品讨论组");
     f.respond(async () => { await first.promise; return { text: stance("暂保留观点", { stance: "abstain", summary: "待讨论" }) }; });
     await configure(page, "轮流讨论");
     const snapshot = await f.hub.store.groupSettings("owner", f.group.id);
