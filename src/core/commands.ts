@@ -1674,7 +1674,7 @@ function renderCoreModelSelectionMessage(cfg: InstanceConfig, locale: Locale): s
   if (cfg.engine === "claude") {
     return hostT(
       locale,
-      "当前模型: `{0}`\n用 /model <名称> 选择模型：\n{1}\n`/model off`\n跟随最新 Opus 的别名：`/model opus[1m]`",
+      "当前模型: `{0}`\n用 /model <名称> 选择模型：\n{1}\n`/model off`\n`opus` 跟随 Claude Code 提供的 Opus 版本。",
       current,
       CLAUDE_MODEL_CHOICES.map((model) => `\`/model ${model}\``).join("\n"),
     );
