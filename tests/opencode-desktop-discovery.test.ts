@@ -40,6 +40,9 @@ it.each([
 it("skips the case-insensitive GUI match, including an old cached launcher, without hiding an npm shim", () => {
   const env = { USERPROFILE: "D:\\Test User", Path: path.win32.dirname(gui), PATHEXT: ".exe;.cmd" };
   const files = [gui, electron];
+  const partial = scan("win32", env, [gui], { remembered: gui });
+  expect(partial?.executable).toBeUndefined();
+  expect(partial?.command.toLowerCase()).toBe(electron.toLowerCase());
   const match = scan("win32", env, files, { remembered: gui });
   expect(match?.command.toLowerCase()).toBe(electron.toLowerCase());
   expect(match?.bundled).toBe(true);
@@ -117,7 +120,13 @@ it.runIf(["win32", "darwin"].includes(process.platform))("keeps native settings,
     const override = path.join(home, "custom", "opencode");
     expect(resolveOpenCodeExecutable({ ...env, OPENCODE_EXECUTABLE: override })).toBe(override);
     await rm(file);
-    if (win) await rm(path.resolve(file, "../../OpenCode.exe"));
+    if (win) {
+      // The Electron launcher remains on PATH during a partial install.
+      env.PATH = path.resolve(file, "../..");
+      expect(row().available).toBe(false);
+      expect(inspectEngines(settings.environment()).find(e => e.engine === "opencode")?.installed).toBe(false);
+      expect(resolveEngineLaunchPath("opencode", settings.environment()).resolvedPath).toBeUndefined();
+    }
     expect((await refresh()).available).toBe(false);
   } finally {
     await settings.close();

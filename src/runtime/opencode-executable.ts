@@ -41,7 +41,9 @@ export function resolveOpenCodeLaunchCommand(command: string, env: NodeJS.Proces
   return undefined;
 }
 
-type OpenCodeMatch = { command: string; executable: string; rule: EngineDiscoveryRule; bundled?: true };
+type OpenCodeMatch =
+  | { command: string; executable: string; rule: EngineDiscoveryRule; bundled?: true }
+  | { command: string; executable?: undefined; rule?: undefined; bundled?: undefined };
 type AutoOptions = {
   // Settings already walked PATH for diagnostics. A null hit is a completed miss.
   pathHit?: { executable: string | null; rule: EngineDiscoveryRule | null };
@@ -55,11 +57,14 @@ function lookup(env: NodeJS.ProcessEnv, key: string, platform: NodeJS.Platform) 
 }
 
 /** The Electron GUI on Windows and the packaged Linux GUI share the CLI's
- * name. Only disambiguate them in a matching desktop layout. */
+ * name. A known Electron install root is still a GUI location when its
+ * resources folder is temporarily absent during a Desktop update. */
 export function* openCodeDesktopCompanion(file: string, platform: NodeJS.Platform): ExecutableScan<string | undefined> {
   if (platform === "win32" && /^[A-Za-z]:[\\/].*[\\/]opencode\.exe$/i.test(file)) {
-    const cli = path.win32.join(path.win32.dirname(file), "resources", "opencode-cli.exe");
-    if ((yield { file: cli, platform }) === "ok") return cli;
+    const dir = path.win32.dirname(file);
+    const cli = path.win32.join(dir, "resources", "opencode-cli.exe");
+    if (/[\\/]Programs[\\/](?:OpenCode|ai\.opencode\.desktop|@opencodedesktop)$/i.test(dir)
+      || (yield { file: cli, platform }) === "ok") return cli;
   }
   if (platform === "linux" && (file === "/usr/bin/opencode" || file === "/bin/opencode")) {
     const cli = "/usr/share/opencode/opencode-cli";
@@ -114,8 +119,7 @@ export function* scanOpenCodeAuto(env: NodeJS.ProcessEnv, platform: NodeJS.Platf
     return { command: file, executable: file, rule };
   }
 
-  if (companion) return { command: companion, executable: companion, rule: "known-directory", bundled: true };
-  const bundles: string[] = [];
+  const bundles: string[] = companion ? [companion] : [];
   if (platform === "darwin") {
     for (const root of ["/Applications", ...(home ? [p.join(home, "Applications")] : [])]) {
       bundles.push(p.join(root, "OpenCode.app", "Contents", "Resources", "opencode-cli"));
@@ -129,9 +133,12 @@ export function* scanOpenCodeAuto(env: NodeJS.ProcessEnv, platform: NodeJS.Platf
   } else if (platform === "linux") {
     bundles.push("/usr/share/opencode/opencode-cli", "/opt/OpenCode/resources/opencode-cli");
   }
-  for (const file of bundles) {
+  for (const file of new Set(bundles)) {
     if ((yield { file, platform }) === "ok") return { command: file, executable: file, rule: "known-directory", bundled: true };
   }
+  // Do not fall back to bare "opencode" when that would run the GUI. Report
+  // the missing companion to launchers without marking it installed.
+  if (companion) return { command: companion };
 }
 
 export function openCodeExecutableOverride(env: NodeJS.ProcessEnv, platform = process.platform): string | undefined {
