@@ -24,7 +24,7 @@ import { deepseekExecutableOverride, resolveDeepSeekExecutable } from "./deepsee
 import { enginePlatformSupport } from "./engine-platform-support.js";
 import { scanEngineExecutable } from "./engine-process.js";
 import { resolveOmpExecutable } from "./omp-executable.js";
-import { resolveOpenCodeExecutable } from "./opencode-executable.js";
+import { openCodeDesktopCompanion, scanOpenCodeAuto } from "./opencode-executable.js";
 import { resolvePiExecutable } from "./pi-executable.js";
 import {
   cachedWindowsRegistryPathDirectories,
@@ -302,6 +302,8 @@ function* scanHostEngineEnvironment(directory: string, base: NodeJS.ProcessEnv, 
       if (candidates.length && !(yield* scanBaseline(engine, baselineEnv, platform))) {
         for (const chosen of candidates) {
           if (!(yield* scanEngineExecutable(chosen, probeEnv, platform))) continue;
+          // Older discovery could remember the desktop GUI as "opencode".
+          if (engine === "opencode" && (yield* openCodeDesktopCompanion(chosen, platform))) continue;
           env[envKey] = chosen;
           const binDir = p.dirname(chosen);
           if (isSafeAbsoluteDir(binDir, platform)) extraBinDirs.push(binDir);
@@ -320,6 +322,7 @@ function* scanHostEngineEnvironment(directory: string, base: NodeJS.ProcessEnv, 
 /** Called only for automatic selection (no override). On POSIX a PATH hit
  * outranks every known install location. Never repeat the mounted-path walk. */
 function* scanBaseline(id: HostEngine, env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
+  if (id === "opencode") return (yield* scanOpenCodeAuto(env, platform, { standaloneOnly: true }))?.executable;
   if (platform === "win32") return yield* scanEngineExecutable(engineCommandFor(id, env, platform), env, platform);
   const name = ENGINE_COMMANDS[id];
   const hit = yield* scanEngineExecutable(name, env, platform);
@@ -335,11 +338,9 @@ function engineCommandFor(engine: HostEngine, env: NodeJS.ProcessEnv, platform: 
     ? resolvePiExecutable(env, platform)
     : engine === "omp"
       ? resolveOmpExecutable(env, platform)
-      : engine === "opencode"
-        ? resolveOpenCodeExecutable(env, platform)
-        : engine === "deepseek"
-          ? resolveDeepSeekExecutable(env, platform)
-          : ENGINE_COMMANDS[engine];
+      : engine === "deepseek"
+        ? resolveDeepSeekExecutable(env, platform)
+        : ENGINE_COMMANDS[engine];
 }
 
 export type ResolvedDiscoveredEngine = {
@@ -444,6 +445,7 @@ function* scanDiscoveredEngines(options: DiscoveryResolutionOptions): Executable
       : null;
 
     let command: string;
+    let bundled = false;
     let executable: string | null = null;
     let rule: EngineDiscoveryRule | null = null;
     let danglingLinks: DanglingLinkInfo[] = [];
@@ -462,6 +464,14 @@ function* scanDiscoveredEngines(options: DiscoveryResolutionOptions): Executable
       executable = diagnosed.executable ?? (yield* scanEngineExecutable(command, enhancedEnv, platform)) ?? null;
       rule = executable ? "environment" : null;
       danglingLinks = diagnosed.danglingLinks;
+    } else if (id === "opencode") {
+      const pathHit = yield* scanExecutableCandidates(defaultCmd, mergedDirs, enhancedEnv, platform);
+      const match = yield* scanOpenCodeAuto(enhancedEnv, platform, { pathHit, terminal: terminalExecutable, remembered: rememberedValid });
+      command = match?.command ?? defaultCmd;
+      executable = match?.executable ?? null;
+      rule = match?.rule ?? null;
+      bundled = !!match?.bundled;
+      danglingLinks = pathHit.danglingLinks;
     } else {
       // Always scan mergedDirs for defaultCmd first so fresh discovery outranks stale cache
       // and dangling symlinks remain visible across reads.
@@ -497,7 +507,8 @@ function* scanDiscoveredEngines(options: DiscoveryResolutionOptions): Executable
     }
 
     const support = enginePlatformSupport(id, platform);
-    const cacheablePath = support.supported && !hasManual && !explicit && executable && isSafeAbsoluteFile(executable, platform)
+    // Bundles resolve at launch. Caching one as an override would hide a later standalone CLI.
+    const cacheablePath = support.supported && !bundled && !hasManual && !explicit && executable && isSafeAbsoluteFile(executable, platform)
       ? executable
       : undefined;
     if (cacheablePath) discoveredPaths[id] = cacheablePath;

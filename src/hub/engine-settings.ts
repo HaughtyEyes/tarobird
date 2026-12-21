@@ -1,6 +1,7 @@
 import { resolvePiExecutable } from "../runtime/pi-executable.js";
 import { resolveOmpExecutable } from "../runtime/omp-executable.js";
-import { resolveOpenCodeExecutable } from "../runtime/opencode-executable.js";
+import { scanOpenCodeAuto } from "../runtime/opencode-executable.js";
+import { finishScan } from "../runtime/executable-scan.js";
 import { createHash, randomUUID } from "node:crypto";
 import { open, rename, unlink } from "node:fs/promises";
 import os from "node:os";
@@ -230,9 +231,16 @@ export class HubEngineSettings {
           executable = diagnosed.executable ?? resolveEngineExecutable(command, env, platform) ?? null;
           rule = executable ? "environment" : null;
           danglingLinks = diagnosed.danglingLinks;
+        } else if (id === "opencode") {
+          const pathHit = diagnoseExecutableCandidates(defaultCmd, taggedDirs, env, platform);
+          const match = finishScan(scanOpenCodeAuto(env, platform, { pathHit, remembered }));
+          command = match?.command ?? defaultCmd;
+          executable = match?.executable ?? null;
+          rule = match?.rule ?? null;
+          danglingLinks = pathHit.danglingLinks;
         } else {
           const pathDiagnosed = diagnoseExecutableCandidates(defaultCmd, taggedDirs, env, platform);
-          const autoCmd = id === "pi" ? resolvePiExecutable(baselineEnv, platform) : id === "omp" ? resolveOmpExecutable(baselineEnv, platform) : id === "opencode" ? resolveOpenCodeExecutable(baselineEnv, platform) : id === "deepseek" ? resolveDeepSeekExecutable(baselineEnv, platform) : defaultCmd;
+          const autoCmd = id === "pi" ? resolvePiExecutable(baselineEnv, platform) : id === "omp" ? resolveOmpExecutable(baselineEnv, platform) : id === "deepseek" ? resolveDeepSeekExecutable(baselineEnv, platform) : defaultCmd;
           command = autoCmd;
           if (p.isAbsolute(autoCmd)) {
             const knownDiagnosed = diagnoseExecutableCandidates(autoCmd, taggedDirs, baselineEnv, platform);
