@@ -32,7 +32,7 @@ import { ClientCache, type Route } from "../../src/storage.js";
 // saved identity and the desktop App's own calls are replaced.
 const params = new URLSearchParams(location.search), local = params.has("local"), offline = params.has("offline");
 const key = `MCowBQYDK2VwAyEA${"a".repeat(42)}Y=`, lan: Route = { name: "Direct", url: "https://192.168.1.30:8788" }, vpn: Route = { name: "Tailscale", url: "https://100.64.0.1:8788" };
-const saved: Route[] = local ? [{ name: "Direct", url: "http://127.0.0.1:8788" }] : params.has("many") ? [lan, vpn, { name: "VPS", url: "https://relay-a.example.com" }, { name: "Cloudflare", url: "https://hub.example.com" }, { name: "VPS", url: "https://relay-b.example.com", label: "备用" }] : [lan, vpn];
+const saved: Route[] = local ? [{ name: "Direct", url: "http://127.0.0.1:8788" }] : params.has("lanOnly") ? [lan] : params.has("many") ? [lan, vpn, { name: "VPS", url: "https://relay-a.example.com" }, { name: "Cloudflare", url: "https://hub.example.com" }, { name: "VPS", url: "https://relay-b.example.com", label: "备用" }] : [lan, vpn];
 const state = { saves: [] as Route[][], wakes: [] as string[], reads: [] as string[], hold: false, release: undefined as (() => void) | undefined, resumed: 0,
   view: { v: 1, hostPublicKey: key, routes: [{ source: "managed", route: lan }], local: { lan: { enabled: true, listening: true }, tailscale: { enabled: false, listening: false } }, notices: [], observedAt: 1 } as unknown as HostRoutesView,
   cloudflare: { v: 1, installed: true, version: "cloudflared version 2026.1.0", running: false, mode: "named", protocol: "http2", origins: [] as string[], loopbackTarget: "http://127.0.0.1:8790", commands: cloudflareCommands("http://127.0.0.1:8790") } };

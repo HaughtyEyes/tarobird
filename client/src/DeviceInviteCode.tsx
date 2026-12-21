@@ -10,7 +10,8 @@ import { anySignal, timeoutSignal } from "./abort-signals.js";
 import { DesktopHostInvite } from "./DesktopHostInvite.js";
 import { ConnectionInviteCode } from "./ConnectionInviteCode.js";
 import { WindowsFirewallNotice } from "./WindowsFirewallNotice.js";
-import { describeNetworkCandidate, savePreferredPairingAddress } from "./network-address-label.js";
+import { classifyRouteKind } from "./route-diagnostics.js";
+import { describeNetworkCandidate, routeHostname, savePreferredPairingAddress } from "./network-address-label.js";
 import { nativePlatform } from "./native.js";
 import { connectionPairingPayload } from "./pairing-link.js";
 import { routeSelfCheckCautionMessage, routeSelfCheckConflictMessage } from "./route-self-check.js";
@@ -143,10 +144,14 @@ export function DeviceInviteCode({ connection, localHost, computerInvite, busyCh
   const inviteDirects = chosen ? directs.filter(route => route.url === chosen.url || !conflictedUrls.has(route.url)) : directs;
   const title = (route: Route) => {
     if (isLoopbackHost(route.url)) return t("本机浏览器");
-    return route.name === "Tailscale" ? t("Tailscale") : route.name === "VPS" ? t("VPS 中转") : route.name === "Cloudflare" ? "Cloudflare Tunnel" : t("同一局域网");
+    if (route.name === "VPS") return t("VPS 中转");
+    if (route.name === "Cloudflare") return "Cloudflare Tunnel";
+    const kind = classifyRouteKind(route);
+    return kind === "tailscale" ? t("Tailscale") : kind === "lan" ? t("同一局域网") : t("主机直连");
   };
   const optionLabel = (route: Route) => {
     if (isRelayRoute(route) || isLoopbackHost(route.url)) return title(route);
+    if (route.name === "Direct" && classifyRouteKind(route) === "public") return [title(route), routeHostname(route.url)].join(" · ");
     const candidate = candidateByUrl.get(route.url);
     if (candidate) return describeNetworkCandidate(route, candidate);
     if (route.name === "Tailscale") return describeNetworkCandidate(route);
@@ -215,10 +220,11 @@ export function DeviceInviteCode({ connection, localHost, computerInvite, busyCh
   ];
   const note = !chosen || !showCode ? undefined : targetMode === "browser"
     ? loopbackBrowser ? t("复制上方一次性链接并在这台电脑的浏览器中打开（仅限本机访问，无法用手机扫码），再在已配对设备核对 8 位配对码确认。浏览器会出现在设备列表中，可随时吊销。") : t("用桌面或手机浏览器打开一次性链接（或直接用系统相机扫码），再在已配对设备核对 8 位配对码确认。浏览器会出现在设备列表中，可随时吊销。")
-    : chosen.name === "Tailscale" ? t("新设备和主机都需开启 Tailscale，并允许互相访问。")
+    : isDirectRoute(chosen) && classifyRouteKind(chosen) === "tailscale" ? t("新设备和主机都需开启 Tailscale，并允许互相访问。")
       : chosen.name === "Cloudflare" ? t("新设备联网即可通过你自建的 Cloudflare Tunnel 连接主机。")
         : chosen.name === "VPS" ? t("新设备联网即可通过已配置的中转连接主机。")
-          : t("新设备与主机需连接同一 Wi-Fi 或局域网。");
+          : classifyRouteKind(chosen) === "lan" ? t("新设备与主机需连接同一 Wi-Fi 或局域网。")
+            : t("请确认新设备可以访问这台主机的 HTTPS 地址。");
   const multiOption = canOfferMultiAddress && <label className="pairing-qr-compat"><input type="checkbox" checked={multiAddress} onChange={(e) => setMultiAddress(e.target.checked)}/><span>{t("加入多个候选地址（仅适用于高于 1.6.0 的 App）")}</span></label>;
   const otherWays = localHost && chosen && !loading && !failed;
   return <section className="device-invite" data-columns={columns || undefined} aria-label={t("连接二维码")}>
@@ -238,7 +244,7 @@ export function DeviceInviteCode({ connection, localHost, computerInvite, busyCh
         <p className="settings-note">{localHost ? t("首次设置：选择连接方式并生成二维码。") : t("此主机尚未提供可分享的连接地址。请在主机电脑打开「添加设备」，生成连接二维码。")}</p>
         {localHost && <DesktopHostInvite compact connection={connection} hubKey={key} busyChange={setPreparing} onReady={handleReady}/>}
       </> : untrustedBrowser ? <div role="status" className="settings-warning device-invite-browser-cert">
-        <p>{chosen.name === "Tailscale" ? t("这条 Tailscale 线路使用主机自签名证书（或私有 IP），浏览器不会信任它。请勿绕过浏览器的证书安全警告。") : chosen.name === "VPS" ? t("这条中转线路使用私有证书或非公网受信任地址，浏览器不会信任它。请勿绕过浏览器的证书安全警告。") : t("这条局域网线路使用主机自签名证书，浏览器不会信任它。请勿绕过浏览器的证书安全警告。")}</p>
+        <p>{chosen.name === "Tailscale" ? t("这条 Tailscale 线路使用主机自签名证书（或私有 IP），浏览器不会信任它。请勿绕过浏览器的证书安全警告。") : chosen.name === "VPS" ? t("这条中转线路使用私有证书或非公网受信任地址，浏览器不会信任它。请勿绕过浏览器的证书安全警告。") : t("这条直连线路使用主机自签名证书，浏览器不会信任它。请勿绕过浏览器的证书安全警告。")}</p>
         <p>{localLoopback ? t("要从其他设备的浏览器打开，请切换到具备受信任 HTTPS 证书的线路（如 VPS 中转、Cloudflare Tunnel、Tailscale HTTPS），或在本机直接选择「本机浏览器」。") : t("要从浏览器打开，请切换到具备受信任 HTTPS 证书的线路（如 VPS 中转、Cloudflare Tunnel 或 Tailscale HTTPS 域名），或使用原生 TaroBird App。")}</p>
       </div> : selfCheckPending ? <><div className="pair-qr-placeholder" aria-hidden="true"><LoaderCircle size={34} strokeWidth={1.4} className="spin"/></div><p role="status">{t("正在检查主机线路证书…")}</p></> : chosenBlockedByTlsConflict && chosenSelfCheck ? <div role="alert" className="settings-warning device-invite-tls-warning">
         <p>{routeSelfCheckConflictMessage(chosenSelfCheck)}</p>

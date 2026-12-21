@@ -123,6 +123,13 @@
 .computer-routes .connection-checks { margin: 0 0 22px; }
 .computer-routes .connection-checks > p { margin: 0 0 6px; }
 .computer-routes .connection-checks > button { margin-top: 10px; }
+.network-lan-help.settings-help { margin: 0 0 8px; }
+.network-lan-help.settings-help > summary { min-height: 36px; padding-block: 8px; color: var(--accent); cursor: pointer; }
+.network-lan-help .network-actions { justify-content: flex-start; margin: 4px 0 8px; }
+.network-lan-help .network-text-button { margin: 0; padding-inline: 6px; }
+@media (pointer: coarse) {
+  .network-lan-help.settings-help > summary { min-height: 44px; padding-block: 12px; }
+}
 .computer-routes-help { margin: 8px 2px 0; }
 .computer-routes-help .settings-help { margin: 0; }
 .computer-route .computer-route-repair { margin: 0 0 22px; }

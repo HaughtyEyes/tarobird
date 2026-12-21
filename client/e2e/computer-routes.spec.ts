@@ -123,3 +123,66 @@ test("an address this computer has not confirmed is not called ready", async ({ 
   await read({ ...both, tailscale: { enabled: true, listening: false } }, ["tailscale_not_listening"]); await expectRows("已就绪", "等待网络连接");
   await read({ ...both, tailscale: { enabled: false, listening: false } }, []); await expectRows("已就绪", "去设置");
 });
+
+for (const [name, width, height] of layouts) {
+  test(`LAN-only help opens existing route pages without changing routes (${name})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/computer-routes.html?lanOnly");
+    const member = page.locator(".network-member[data-host-key]");
+    await expect(member).toContainText("仅局域网 · 3 ms");
+    await expect(member.locator(".network-member-status")).toHaveText("已连接");
+    await member.click();
+    const help = page.locator(".network-lan-help"), summary = help.locator("summary");
+    await expect(summary).toBeVisible();
+    await expect(help.locator("p")).toBeHidden();
+    await summary.click();
+    await expect(help.locator("p")).toContainText("不会自动中转");
+    await help.getByRole("button", { name: "暂不需要" }).click();
+    await expect(summary).toBeFocused();
+    await expect(help.locator("p")).toBeHidden();
+    await summary.click();
+    for (const [kind, title] of [["tailscale", "Tailscale"], ["server", "VPS 中转"]] as const) {
+      await expect(help.locator("p")).toBeVisible();
+      await help.getByRole("button", { name: title, exact: true }).click();
+      const route = page.locator(".computer-route");
+      await expect(route).toBeVisible();
+      if (kind === "server") await expect(route).toContainText("点「局域网」填写直连地址即可，无需中转");
+      else await expect(route).toContainText("主机的 Tailscale 连接地址");
+      await backToComputer(page).click();
+      await expect(row(page, kind)).toBeFocused();
+    }
+    expect(await fixture(page, "routesFixture.state.saves")).toEqual([]);
+    expect(await fixture(page, "routesFixture.state.resumed")).toBe(0);
+  });
+}
+
+test("offline status stays independent of saved addresses and follows edits without reconnecting", async ({ page }) => {
+  await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/computer-routes.html?lanOnly&offline");
+  const member = page.locator(".network-member[data-host-key]");
+  const status = member.locator(".network-member-status");
+  await expect(status).toHaveText("离线");
+  await expect(member).toContainText("仅局域网");
+  const change = (url: string) => page.evaluate(url => {
+    const f = (window as any).routesFixture, c = f.connection;
+    c.identity = { ...c.identity, routes: [{ name: "Direct", url }] };
+    f.publish({});
+  }, url);
+  await change("https://host.example.com");
+  await expect(member).not.toContainText(/仅局域网|已存远程线路/);
+  await page.evaluate(() => {
+    const f = (window as any).routesFixture;
+    f.connection.identity = { ...f.connection.identity, deployment: "vps-direct" };
+    f.publish({});
+  });
+  await expect(member).toContainText("已存直连地址");
+  await expect(status).toHaveText("离线");
+  await change("https://100.64.0.1");
+  await expect(member).toContainText("已存远程线路");
+  await expect(status).toHaveText("离线");
+  await member.click();
+  await expect(page.locator(".computer-routes")).toContainText("重新连接");
+  await expect(page.locator(".network-lan-help")).toHaveCount(0);
+  await change("https://192.168.1.30:8788");
+  await expect(page.locator(".network-lan-help")).toBeVisible();
+  expect(await fixture(page, "routesFixture.state.resumed")).toBe(0);
+});

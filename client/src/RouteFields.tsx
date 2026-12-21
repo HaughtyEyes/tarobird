@@ -52,7 +52,7 @@ export function DirectRouteFields({ routes, change, disabled = false, name }: { 
   const shown = entries.length ? entries : [{ route: { name, url: "" } as Route, index: -1 }];
   const update = (index: number, url: string) => change(index < 0 ? [...routes, { name, url }] : routes.map((route, i) => i === index ? { ...route, url } : route));
   return <div className="direct-route-groups"><fieldset className="vps-routes direct-route-group" disabled={disabled}><legend>{name === "Direct" ? t("局域网 / 主机直连") : "Tailscale"}</legend>
-    <p className="route-entry-help">{name === "Direct" ? t("填写这台主机的局域网连接地址，可与 Tailscale 和中转同时保留。") : t("两台设备需连接同一个 Tailscale 网络。地址变了建议用上面的「扫码更新地址」；手动填写只适合 Tailscale 的 HTTPS 域名。")}</p>
+    <p className="route-entry-help">{name === "Direct" ? t("填写这台主机的局域网地址或可直接访问的公网 HTTPS 地址，可与 Tailscale 和中转同时保留。") : t("两台设备需连接同一个 Tailscale 网络。地址变了建议用上面的「扫码更新地址」；手动填写只适合 Tailscale 的 HTTPS 域名。")}</p>
     {shown.map(({ route, index }, position) => <div className="direct-route-entry" key={position}>
       <label>{name === "Direct" ? (position ? t("主机的其他直连地址 {0}", position + 1) : t("主机的直连地址（可选）")) : (position ? t("主机的其他 Tailscale 连接地址 {0}", position + 1) : t("主机的 Tailscale 连接地址（可选）"))}
         <input type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={2048} value={route.url}

@@ -12,6 +12,7 @@ import { LocalConnectionSettings } from "./LocalConnectionSettings.js";
 import { LocalRelaySettings } from "./LocalRelaySettings.js";
 import { RepairHostRoute } from "./RepairHostRoute.js";
 import { DirectRouteFields, privateLanRoute, RelaySetupNote, VpsRouteFields } from "./RouteFields.js";
+import { savedRouteAccess } from "./route-access.js";
 import { routeDiagnosisMessage } from "./route-diagnostics.js";
 import { savedRouteState, unanchoredPrivateDirect, useRoutesDraft } from "./routes-draft.js";
 import { runtimeHostId } from "./runtime-host-id.js";
@@ -91,6 +92,21 @@ function SavedRows({ connection, disabled, busyChange, open }: { connection: Hub
   <RepairHostRoute connection={connection} online={state.status === "online"} busyChange={busyChange} row/></>;
 }
 
+function RemoteAccessHelp({ disabled, open }: { disabled: boolean; open: (kind: ComputerRouteKind) => void }) {
+  return <details className="settings-help network-lan-help">
+    <summary>{t("仅局域网 · 如何配置远程连接？")}</summary>
+    <p>{t("此设备只保存了这台电脑的局域网地址。同一 TaroBird 网络里的其他主机不会自动中转。外出时，可用 Tailscale 或添加已有的中转地址。")}</p>
+    <div className="network-actions">
+      <button type="button" className="network-secondary" disabled={disabled} onClick={() => open("tailscale")}>Tailscale</button>
+      <button type="button" className="network-secondary" disabled={disabled} onClick={() => open("server")}>{t("VPS 中转")}</button>
+      <button type="button" className="network-text-button" onClick={event => {
+        const panel = event.currentTarget.closest("details");
+        if (panel) { panel.open = false; panel.querySelector("summary")?.focus(); }
+      }}>{t("暂不需要")}</button>
+    </div>
+  </details>;
+}
+
 /** The connection part of a computer's details. `refresh` changes when a page
  * opened from here closes, so the rows show what was just saved there. `known`
  * is the reason the page already gives, which is not repeated here. */
@@ -108,12 +124,15 @@ export function ComputerRoutes({ connection, known, refresh, disabled, open, bus
       {problem && problem !== known && <p role="status">{problem}</p>}
       {!local.localHost && <ul>
         <li>{t("确认目标电脑已开机，且 TaroBird 主机正在运行。")}</li>
-        <li>{t("确认两台设备在同一局域网，或 Tailscale 均已登录并连通；外出使用需有可达的 VPS 中转。")}</li>
+        <li>{t("检查当前网络能否访问已保存的地址。外出时可用 Tailscale、可达的 HTTPS 直连地址或中转线路。")}</li>
         <li>{t("看下面每条线路的状态，点开可以核对地址。")}</li>
       </ul>}
       <button type="button" className="network-secondary" disabled={state.status === "connecting"} onClick={() => connection.resume(true)}>{t("重新连接")}</button>
     </div>}
     <h4>{local.localHost ? t("其他设备怎么连到这台电脑") : t("连接线路")}{!local.localHost && local.resolved && <small>{t("自动选择更快的一条")}</small>}</h4>
+    {local.resolved && !local.localHost && !connection.isReadOnly && !connection.identity.pendingPairing
+      && savedRouteAccess(connection.identity.routes, connection.identity.deployment, online ? state.route : undefined) === "lan-only"
+      && <RemoteAccessHelp disabled={disabled} open={openKind}/>}
     {!local.resolved ? <p className="network-note" role="status">{t("正在确认本机身份，暂不修改连接线路。")}{local.failed && <button type="button" className="network-text-button" onClick={local.retry}>{t("重试")}</button>}</p>
       : <div className="network-detail-card">
         {local.localHost ? <LocalRows connection={connection} refresh={refresh} disabled={disabled} open={openKind}/> : <SavedRows connection={connection} disabled={disabled} busyChange={busyChange} open={openKind}/>}
@@ -162,6 +181,7 @@ function SavedRoutePage({ connection, kind, dirtyChange, busyChange }: { connect
   const states = connection.identity.routes.filter(route => route.name === name).map(route => ({ route, state: savedRouteState(state, route) })).filter(item => item.state);
   return <>
     {!relay && <div className="network-detail-card computer-route-repair"><RepairHostRoute connection={connection} online={state.status === "online"} busyChange={setRepairBusy} row/></div>}
+    {kind === "server" && <p className="settings-note">{t("如果 Bot 运行在可通过公网 HTTPS 访问的 VPS 上，返回主机详情，点「{0}」填写直连地址即可，无需中转。", computerRouteTitle("lan", connection.identity.routes))}</p>}
     <form noValidate className="routes-editor" onSubmit={event => { event.preventDefault(); draft.save(); }}>
       {name === "Direct" || name === "Tailscale"
         ? <DirectRouteFields routes={draft.direct} change={draft.changeDirect} disabled={draft.busy} name={name}/>
