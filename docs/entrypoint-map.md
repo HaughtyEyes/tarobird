@@ -4759,6 +4759,11 @@ host/CLI network suites. [Behavior and acceptance boundaries](client/local-conne
   For this computer the pages are the Host's own entries
   (`LocalConnectionSettings`, `LocalRelaySettings`, `LocalCloudflareSettings`);
   for another one they edit the addresses saved on this device.
+- `route-access.ts` summarizes those saved addresses separately from live status.
+  A LAN-only computer offers optional remote setup help. `DeviceInviteCode.tsx`
+  distinguishes direct HTTPS from LAN invitations. These are App-only labels,
+  covered by the computer-routes and device-invite browser suites. No changes
+  to CLI, pairing payloads, permissions or route selection.
 - `routes-draft.ts` holds the draft, checks and save. A page edits one kind and
   keeps every other address, its order and its certificate. Host APIs and the
   CLI are unchanged.

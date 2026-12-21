@@ -10,6 +10,7 @@ import { hasScreenViewer } from "./mobile-screen-viewer-transport.js";
 import { hostWakeSupported } from "./host-wake.js";
 import { RuntimeHostContext } from "./RuntimeHost.js";
 import { projectNetworkSyncRoutes } from "./network-routes.js";
+import { savedRouteAccess } from "./route-access.js";
 import { connectedRouteTitle } from "./RouteFields.js";
 import { isDirectRoute } from "../../src/client-protocol/routes.js";
 import { canOfferDesktopJoin } from "./desktop-join-intent.js";
@@ -139,7 +140,8 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
   localHostStop?: LocalHostStopControl;
 }) {
   useLocale();
-  const snapshot = useSyncExternalStore(notify => { const cleanups = entries.map(entry => entry.connection?.subscribe(notify)); return () => cleanups.forEach(cleanup => cleanup?.()); }, () => JSON.stringify(entries.map(entry => { const state = connectionOf(entry)?.state; return [state?.status, state?.network, state?.hostProfile, state?.networkAvailable, state?.networkRecoveryAvailable, state?.user?.role, state?.networkChange, state?.route, state?.latency]; })));
+  const snapshot = useSyncExternalStore(notify => { const cleanups = entries.map(entry => entry.connection?.subscribe(notify)); return () => cleanups.forEach(cleanup => cleanup?.()); }, () => JSON.stringify(entries.map(entry => { const state = connectionOf(entry)?.state; return [state?.status, state?.network, state?.hostProfile, state?.networkAvailable, state?.networkRecoveryAvailable, state?.user?.role, state?.networkChange, state?.route, state?.latency,
+    entry.connection?.identity.deployment, entry.connection?.identity.routes.map(({ name, url }) => [name, url])]; })));
   const [confirmedNames, setConfirmedNames] = useState<Record<string, HostProfileState>>({});
   const hostName = (entry: ConnectedHost) => { const confirmed = confirmedNames[entry.host.publicKey], current = connectionOf(entry)?.state.hostProfile; return confirmed && (!current || current.revision < confirmed.revision) ? confirmed.name : entryName(entry); };
   const [selectedNetwork, setSelectedNetwork] = useState("");
@@ -622,10 +624,24 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
   </>;
   // How this device reaches an online host, and its delay. It says nothing about
   // the links between hosts, and this computer's own host needs no route.
-  const routeText = (entry?: ConnectedHost) => {
+  const routeText = (entry?: ConnectedHost, overview = false) => {
     const c = entry && connectionOf(entry), route = c?.state.status === "online" ? c.state.route : undefined;
-    if (!c || !route || entry.host.publicKey === localHostKey) return "";
-    return [connectedRouteTitle(route, c.identity.routes), ...(typeof c.state.latency === "number" ? [`${Math.round(c.state.latency)} ms`] : [])].join(" · ");
+    if (!entry || !c || entry.host.publicKey === localHostKey) return "";
+    const { routes, deployment } = c.identity;
+    const access = overview ? savedRouteAccess(routes, deployment) : undefined;
+    // Keep the current path and latency. A LAN connection may have a remote
+    // fallback. Conversely a saved path is not evidence of an online host.
+    let title = route && connectedRouteTitle(route, routes, deployment);
+    let hint = access === "lan-only" ? t("仅局域网") : access === "remote" ? t("已存远程线路") : access === "direct" ? t("主机直连") : "";
+    if (route && hint) {
+      if (access === "lan-only" && savedRouteAccess([route]) !== "lan-only") hint = "";
+      else if (access === "remote" && route.name !== "Direct" && !route.label) hint = "";
+      else if (access !== "remote" && route.name === "Direct" && !route.label && savedRouteAccess([route], deployment) === access) {
+        title = hint;
+        hint = "";
+      }
+    }
+    return [title, route && typeof c.state.latency === "number" && `${Math.round(c.state.latency)} ms`, hint].filter(Boolean).join(" · ");
   };
   const joinReason = (entry: ConnectedHost) => {
     const c = connectionOf(entry);
@@ -645,7 +661,8 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
     if (localStopped) note = t("本机主机已停用，App 不会自动重新启用。");
     const issue = entry && !online && !localStopped ? savedHostIssue(entry, localHostKey) : undefined;
     const waiting = !issue ? pairingState(entry?.connection?.identity) : undefined;
-    const line = [online ? routeText(entry) : "", note].filter(Boolean).join(" · ");
+    const describe = !blocked && !issue && !waiting && !browserUnavailable && host.state === "active" && entry?.host.state === "ready";
+    const line = [describe ? routeText(entry, true) : online ? routeText(entry) : "", note].filter(Boolean).join(" · ");
     const member = <button type="button" className="network-member" key={host.publicKey} data-host-key={host.publicKey} disabled={busy} onClick={() => openDetails(host.publicKey)}>
       <span className="network-member-icon"><Monitor size={18} aria-hidden="true"/></span>
       <span className="network-member-name"><span className="network-member-title"><strong>{name}</strong>{tags(host.publicKey)}</span>{duplicateName(name) && <small>{fingerprint(host.publicKey)}</small>}{line && <small className="network-member-note">{line}</small>}</span>

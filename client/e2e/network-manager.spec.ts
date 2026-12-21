@@ -730,7 +730,7 @@ test("a member row says how this device reaches an online host, and only that", 
   try {
     await page.evaluate(() => {
       const fixture = (window as any).networkFixture; fixture.overview(); fixture.localController(true);
-      fixture.reach(0, { name: "Direct", url: "http://127.0.0.1:8788" }); fixture.reach(1, { name: "Tailscale", url: "https://100.80.1.20:8788" });
+      fixture.reach(0, { name: "Direct", url: "http://127.0.0.1:8788" }); fixture.reach(1, { name: "Tailscale", url: "https://100.64.0.1:8788" });
     });
     const [local, other] = [computers(page).first(), computers(page).nth(1)];
     const reach = other.locator(".network-member-note");
@@ -1127,11 +1127,11 @@ test("multiple local paths remain shareable through the legacy single-direct dir
     const join = page.getByRole("dialog", { name: /加入同一网络$/ });
     await join.getByRole("button", { name: "准备「同名主机」的连接线路", exact: true }).click();
     const routes = page.getByRole("dialog", { name: "同步主机地址", exact: true });
-    await expect(routes).toContainText("https://100.80.1.20:8788");
+    await expect(routes).toContainText("https://100.64.0.1:8788");
     await expect(routes).toContainText("https://relay.example");
     await routes.getByRole("button", { name: "确认同步", exact: true }).click();
     const command = (await inspectCalls(page)).find(call => call.command.operation === "routes")!.command;
-    expect(command).toMatchObject({ operation: "routes", routes: [{ name: "Tailscale", url: "https://100.80.1.20:8788" }, { name: "VPS", url: "https://relay.example" }] });
+    expect(command).toMatchObject({ operation: "routes", routes: [{ name: "Tailscale", url: "https://100.64.0.1:8788" }, { name: "VPS", url: "https://relay.example" }] });
     await expect(join.getByRole("checkbox")).toBeEnabled();
   } finally { await page.close(); await vite.close(); }
 });
@@ -1304,5 +1304,27 @@ test("a 1.6.0 coordinator without recovery capability blocks reinstatement clean
     await expect(recover.getByRole("checkbox")).toBeDisabled();
     await expect(recover.getByRole("button", { name: "确认恢复加入", exact: true })).toBeDisabled();
     expect((await inspectCalls(page)).map(call => call.command.operation)).toEqual(["leave"]);
+  } finally { await page.close(); await vite.close(); }
+});
+
+test("remote hints follow this device's saved routes for one host without changing the other", async ({ page }) => {
+  const vite = await fixture(page);
+  try {
+    await page.evaluate(() => {
+      const f = (window as any).networkFixture;
+      f.overview();
+      f.reach(1, { name: "Direct", url: "https://192.168.10.21:8788" });
+    });
+    const first = computers(page).first(), other = computers(page).nth(1);
+    await expect(other.locator(".network-member-note")).toHaveText("局域网");
+    const original = await first.innerText();
+    await page.evaluate(() => (window as any).networkFixture.multipleRoutes(1));
+    await expect(other.locator(".network-member-note")).toHaveText("局域网 · 已存远程线路");
+    await expect(other.locator(".network-member-status")).toHaveText("已连接");
+    await page.evaluate(() => (window as any).networkFixture.sourceOnline(false));
+    await expect(other.locator(".network-member-note")).toHaveText("已存远程线路");
+    await expect(other.locator(".network-member-status")).toHaveText("离线");
+    expect(await first.innerText()).toBe(original);
+    expect(await inspectCalls(page)).toEqual([]);
   } finally { await page.close(); await vite.close(); }
 });

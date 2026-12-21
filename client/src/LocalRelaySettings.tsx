@@ -85,6 +85,7 @@ export function LocalRelaySettings({ connection, dirtyChange, busyChange }: { co
   return <section className="local-relay-settings" aria-label={t("本机 VPS 中转")}>
     <SettingsGroupHeading>{t("本机 VPS 中转")}</SettingsGroupHeading>
     <p className="settings-note">{t("在这台电脑填写自己的 VPS 入口，供手机和其他电脑访问本机。")}</p>
+    <p className="settings-note">{t("如果运行 Bot 的 VPS 已有可直连的公网 HTTPS 地址，就不需要额外中转。")}</p>
     {!available ? <p role="status">{state.status !== "online" ? t("请等待本机连接恢复后设置中转。") : !state.user ? t("正在读取网络管理权限…") : state.user.role !== "owner" ? t("需要主机所有者权限才能设置本机中转。") : state.networkAvailable === false ? t("此主机需要更新后才能设置本机中转。") : t("正在读取网络管理能力…")}</p> : loading ? <p role="status">{t("正在读取本机中转配置…")}</p> : editing ? <form className="routes-editor" noValidate onSubmit={event => { event.preventDefault(); void save(); }}>
       <VpsRouteFields routes={relays} change={value => { setRelays(value); setError(""); }} disabled={busy} allowCloudflare={false}/>
       <div className="route-save-bar"><button type="button" disabled={busy} onClick={() => { setEditing(false); setError(""); setAttempt(value => value + 1); }}>{t("取消")}</button><button type="submit" className="primary" disabled={busy || !dirty}>{busy ? t("正在验证并保存…") : t("验证并保存中转")}</button></div>

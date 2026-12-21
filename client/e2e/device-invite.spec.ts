@@ -811,3 +811,15 @@ test("useDesktopHostAccess surfaces conflict with port recovery and preserves pa
   await selector.selectOption(tsIpv6Url);
   await expect(page.getByRole("alert")).toContainText("8788");
 });
+
+test("a direct HTTPS host does not require the same LAN in the invitation", async ({ page }) => {
+  const route = { name: "Direct" as const, url: "https://hub.example.com" };
+  await add(page, "A", { key: keyA, identityRoutes: [route], view: { routes: [managed(route)] } });
+  await show(page, "A");
+  const payload = await scanned(page);
+  expect(payload.routes).toEqual([route]);
+  const card = page.locator(".device-invite");
+  await expect(card).toContainText("主机直连");
+  await expect(card).toContainText("请确认新设备可以访问这台主机的 HTTPS 地址");
+  await expect(card).not.toContainText(/同一局域网|同一 Wi-Fi/);
+});
