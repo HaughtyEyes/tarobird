@@ -502,6 +502,14 @@ export class DeepSeekHarnessAdapter implements CodexAdapter {
     }
   }
 
+  supportsSessionSteering(sessionId: string): boolean {
+    const pending = this.pendingTurns.get(sessionId);
+    if (!pending?.inputSeen || pending.abortController.signal.aborted || pending.settled
+      || this.recoveringTransport || !this.gateway.steerPrompt) return false;
+    const expectedTurn = this.routingFor(sessionId).openTurn;
+    return expectedTurn !== undefined && pending.activeTurns.has(expectedTurn);
+  }
+
   async steerActiveTurn(sessionId: string, input: { text: string; throwOnError?: boolean }): Promise<boolean> {
     using _operation = this.useHarness();
     this.assertUsable();

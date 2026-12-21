@@ -81,6 +81,8 @@ export function verifyMinisignSignature(options: {
   encodedSignature: string;
   encodedPublicKey: string;
   requiredTrustedFields?: Readonly<Record<string, string>>;
+  /** For runtimes whose crypto library has no BLAKE2, such as Electron. */
+  blake2b512?: (data: Uint8Array) => Uint8Array;
 }): VerifiedMinisignSignature {
   const parsedKey = parseMinisignPublicKey(options.encodedPublicKey);
   const sigTrimmed = options.encodedSignature.trim();
@@ -125,7 +127,7 @@ export function verifyMinisignSignature(options: {
   // Minisign ED signs BLAKE2b-512(data); Ed signs raw data.
   // The global signature covers rawSignature || trustedComment without packet header.
   const message = algorithm === "ED"
-    ? createHash("blake2b512").update(dataBuffer).digest()
+    ? options.blake2b512?.(dataBuffer) ?? createHash("blake2b512").update(dataBuffer).digest()
     : dataBuffer;
   if (!verify(null, message, parsedKey.key, rawSignature)) {
     throw new Error("catalog_signature_invalid");

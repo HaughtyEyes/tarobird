@@ -1,10 +1,14 @@
 import { isTauri, invoke as tauriInvoke, Channel as TauriChannel } from "@tauri-apps/api/core";
 
-export type DesktopEvent = "focus" | "window-state" | "deep-link" | "native-state" | "tarocub-notification-action" | "github-update-progress" | "workbench-browser" | "tray-conversation";
+export type DesktopEvent = "focus" | "window-state" | "deep-link" | "native-state" | "tarocub-notification-action" | "github-update-progress" | "workbench-browser" | "tray-conversation" | "native-plugins";
 type ElectronBridge = {
   version: 1; engine: "electron"; platform: "darwin" | "win32" | "linux";
   isMemoryPressure?(): Promise<boolean>;
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+  // Signed native plugins. Absent in Apps before this feature.
+  installNativePlugin?(file: File): Promise<unknown>;
+  hostPlugins?(receive: (request: unknown) => void): () => void;
+  answerPlugin?(id: string, response: Record<string, unknown>): void;
   openSocket(args: Record<string, unknown>, receive: (event: unknown) => void): Promise<void>;
   on(event: DesktopEvent, receive: (payload: unknown) => void): () => void;
 };

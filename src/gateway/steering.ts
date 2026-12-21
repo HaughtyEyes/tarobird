@@ -214,7 +214,10 @@ export function gatewaySteering(bridge: ReviewTargetBridge, runtime: CoreService
         if (targetId && !current(conversationId)) return { supported: true, targetId, targetKind: "background-review", sendBehavior: "steer", nativeInput: { ...nativeInput, sendNow: false } };
       }
       const runInput = nativeInput && run && reviewTurns.has(conversationId) ? { ...nativeInput, sendNow: false } : nativeInput;
-      return run ? { supported: true, targetId: token(run), ...behavior, ...(runInput ? { nativeInput: runInput } : {}) } : { supported: true, reason: "idle", ...behavior, ...(nativeInput ? { nativeInput } : {}) };
+      const turnSource = run?.sourceMessageId
+        && await bridge.sessionSteerReady?.({ chatId: stableCoreNumericId(conversationKey), conversationKey })
+        && current(conversationId) === run ? run.sourceMessageId : undefined;
+      return run ? { supported: true, targetId: token(run), ...(turnSource ? { sourceMessageId: turnSource } : {}), ...behavior, ...(runInput ? { nativeInput: runInput } : {}) } : { supported: true, reason: "idle", ...behavior, ...(nativeInput ? { nativeInput } : {}) };
     }
     if (method === "input.control") {
       const p = nativeInputControlRequestSchema.extend({ conversationId: idSchema, userId: idSchema, inputId: idSchema }).parse(raw);

@@ -1,0 +1,15 @@
+.plugin-conversation-picker { width: min(520px, 94vw); }
+.plugin-conversation-picker > .plugin-conversation-search { flex-direction: row; align-items: center; }
+.plugin-conversation-picker .plugin-conversation-search > input[type="search"] {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.plugin-conversation-picker .conversation-list { min-height: 130px; max-height: 360px; overflow-y: auto; }
+.plugin-conversation-picker > footer { display: flex; justify-content: flex-end; }

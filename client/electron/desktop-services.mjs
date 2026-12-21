@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { canvasNetworkRequest } from './canvas-network.mjs';
 import { z } from 'zod';
 import { WINDOWS_CAPTION_HEIGHT } from './window-options.mjs';
-import { DESKTOP_EVENT, DESKTOP_MEMORY_PRESSURE } from './contract.mjs';
+import { DESKTOP_EVENT, DESKTOP_MEMORY_PRESSURE, NATIVE_PLUGIN_INSTALL } from './contract.mjs';
 import { DesktopFiles, FILE_COMMANDS } from './files.mjs';
 import { DesktopNotifications, NOTIFICATION_COMMANDS } from './notifications.mjs';
 import { MIGRATION_COMMANDS } from './migration-service.mjs';
@@ -18,6 +18,7 @@ import { readClipboardImage } from './clipboard-image.mjs';
 import { DesktopCloudAccount } from './cloud-account.mjs';
 import { DesktopHostWake, HOST_WAKE_COMMAND } from './host-wake.mjs';
 import { QUIT_HOST_COMMANDS } from './quit-host.mjs';
+import { nativePluginId } from './native-plugin-package.mjs';
 
 import { projectStarService } from './project-star.mjs';
 
@@ -46,6 +47,9 @@ const schemas = {
   desktop_open_url: z.object({ url: z.string().max(8192) }).strict(),
   desktop_launch_links: empty, desktop_autostart_get: empty, desktop_autostart_set: enabled,
   desktop_set_global_shortcut: z.object({ action: z.enum(['show_app']), accelerator: z.string().min(1).max(80) }).strict(),
+  native_plugins_read: empty, [NATIVE_PLUGIN_INSTALL]: z.object({ path: z.string().min(1).max(4096) }).strict(),
+  native_plugin_open: z.object({ id: nativePluginId }).strict(), native_plugin_remove: z.object({ id: nativePluginId }).strict(),
+  native_plugin_enable: z.object({ id: nativePluginId, enabled: z.boolean() }).strict(),
   desktop_tray_activity: z.object({ rows: z.array(trayRow).max(64), more: z.number().int().nonnegative() }).strict(),
   unread_count: z.object({ count: z.number().int().min(0).max(1000000) }).strict(), desktop_notification_settings: empty, desktop_network_settings: empty,
 };
@@ -99,8 +103,8 @@ const readMemoryPressure = createMemoryPressureProbe();
 /** Main-owned OS operations. No renderer-selected executable, IPC channel,
  * filesystem root, arbitrary shell, or BrowserWindow object crosses the bridge. */
 export class DesktopServices {
-  constructor(window, electron, { platform = process.platform, launchLinks = () => [], addon, badgeChanged = () => {}, trayActivityChanged, migration, autostart, setGlobalShortcut, updater, restart, reveal, devTools = false, screenService, cloudAccountOrigin, icon, quitHost } = {}) {
-    this.window = window; this.electron = electron; this.platform = platform; this.launchLinks = launchLinks; this.quitHost = quitHost;
+  constructor(window, electron, { platform = process.platform, launchLinks = () => [], addon, badgeChanged = () => {}, trayActivityChanged, migration, autostart, setGlobalShortcut, updater, restart, reveal, devTools = false, screenService, cloudAccountOrigin, icon, quitHost, nativePlugins } = {}) {
+    this.window = window; this.electron = electron; this.platform = platform; this.launchLinks = launchLinks; this.quitHost = quitHost; this.nativePlugins = nativePlugins;
     this.files = new DesktopFiles(window, electron, { platform, ...(addon ? { mark: file => addon.markSavedFile(file) } : {}) });
     this.addon = addon; this.screenService = screenService; this.screenEpoch = 0;
     this.badgeChanged = badgeChanged; this.migration = migration; this.autostart = autostart; this.setGlobalShortcut = setGlobalShortcut;
@@ -223,6 +227,16 @@ export class DesktopServices {
     if (!schema) throw new Error('unknown_desktop_command');
     const checked = schema.safeParse(input);
     if (!checked.success) throw new Error('invalid_desktop_args');
+    if (command.startsWith('native_plugin')) {
+      if (this.migration && !this.migration.ready) throw new Error('migration_not_complete');
+      const plugins = this.nativePlugins, { id } = checked.data;
+      if (!plugins) throw new Error('native_plugin_verifier_unavailable');
+      if (command === NATIVE_PLUGIN_INSTALL) return plugins.install(this.window, checked.data.path, active);
+      if (command === 'native_plugin_open') return plugins.open(id);
+      if (command === 'native_plugin_enable') return plugins.setEnabled(id, checked.data.enabled);
+      if (command === 'native_plugin_remove') return plugins.remove(this.window, id, active);
+      return plugins.snapshot();
+    }
     const args = checked.data, w = this.window, { screen, app, shell, Menu } = this.electron;
     switch (command) {
       case DESKTOP_MEMORY_PRESSURE: return readMemoryPressure();

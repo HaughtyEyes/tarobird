@@ -1184,6 +1184,23 @@ confirmations. Each execution uses a fresh trusted Worker hosting QuickJS
 with constrained inputs and outputs. The guest cannot create that Worker.
 Browser-frame code and CSS have no per-plugin OS CPU or memory quota.
 
+## Signed native desktop plugins
+
+These are not sandboxed. A native plugin runs in the desktop main process with
+the App's own rights, so the boundary is publication: Main installs and loads
+only packages whose manifest is signed by the desktop updater key for the
+`tarobird-native-plugin-v1` purpose, and checks every pinned file again before
+each load. The signing key therefore grants code execution on every desktop that
+installs the package. Third-party native plugins are not supported.
+
+The App page can offer a picked file but cannot approve it: Main shows the
+confirmation, and the page never receives a path. The displayed permissions are
+information, not run-time enforcement. The plugin page has its own Electron
+session and origin; it reaches chats only through the App page, with the
+signed-in person's access, and only for the direct chat they chose in the App's
+own picker. Development builds may trust a test key; production builds refuse
+that option. See [native plugins](client/native-plugins.md).
+
 ## Host terminal
 
 Host Terminal (`host.terminal.v1`) is disabled by default (`terminal-policy:v1`).

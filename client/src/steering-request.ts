@@ -40,7 +40,7 @@ export async function clearNativeInputDraft(connection: HubConnection, conversat
 const pending = new WeakMap<HubConnection, Map<string, Attempt>>();
 /** An uncertain HTTP send is checked with the original ID and target, even
  * after navigation. It is never retried as a fresh instruction or queued turn. */
-export async function sendSteering(connection: HubConnection, conversationId: string, botId: string, text: string, current: () => boolean, ordinary = false, immediately = false, workbench?: WorkbenchContext, expectedTargetId?: string, timing?: SendTimingTrace): Promise<Message | undefined> {
+export async function sendSteering(connection: HubConnection, conversationId: string, botId: string, text: string, current: () => boolean, ordinary = false, immediately = false, workbench?: WorkbenchContext, expectedTargetId?: string, timing?: SendTimingTrace, requestId?: string): Promise<Message | undefined> {
   let store = pending.get(connection); if (!store) { store = new Map(); pending.set(connection, store); }
   const key = `${conversationId}:${botId}`, route = `/api/conversations/${conversationId}/steer`;
   const persistedKey = ordinary ? draftKey(conversationId, botId) : steeringDraftKey(conversationId, botId);
@@ -49,8 +49,10 @@ export async function sendSteering(connection: HubConnection, conversationId: st
     const raw = savedRaw = await connection.cache.operationRecord(persistedKey);
     if (raw) attempt = attemptSchema.parse(JSON.parse(raw));
   }
+  const differentRequest = !!requestId && attempt?.text === text && attempt.requestId !== requestId;
+  if (differentRequest && !attempt?.settled && attempt?.targetId === expectedTargetId) throw new SteeringNotDeliveredError("uncertain", ordinary);
   if (immediately && attempt?.text === text && !attempt.mode) throw new SteeringNotDeliveredError("unsupported", true);
-  if (!attempt || attempt.text !== text) {
+  if (!attempt || attempt.text !== text || differentRequest) {
     const request = queueRequest([], 15_000);
     try {
       let status;
@@ -74,7 +76,7 @@ export async function sendSteering(connection: HubConnection, conversationId: st
       if (attempt?.targetId === status.targetId && !attempt.settled) throw new Error(t("上一条消息结果待确认，请先核对对话中的回执。"));
       // A different live target permits a genuinely new instruction. Keep the
       // old uncertain receipt in history; it must not lock future turns forever.
-      attempt = { botId, requestId: randomNonce(), targetId: status.targetId, text, ...(ordinary && status.nativeInput ? { mode: "message" as const } : {}), ...(workbench ? { workbench: workbenchContextSchema.parse(workbench) } : {}) };
+      attempt = { botId, requestId: requestId ?? randomNonce(), targetId: status.targetId, text, ...(ordinary && status.nativeInput ? { mode: "message" as const } : {}), ...(workbench ? { workbench: workbenchContextSchema.parse(workbench) } : {}) };
     } finally { request.dispose(); }
     if (!current()) return;
     // Codex and Pi composers opt run-bound input into durable draft recovery.

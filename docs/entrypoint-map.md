@@ -5842,6 +5842,17 @@ Local plugin file installs enter through the desktop plugin marketplace in
   endpoint and the desktop updater public key. See the
   [file installation and packaging guide](client/official-plugin-catalog-publishing.md#install-a-plugin-received-as-a-file).
 
+### Signed native desktop plugins
+
+`client/electron/native-plugins.mjs` and `native-plugin-package.mjs` install,
+verify and load signed packages that run in the desktop main process;
+`client/src/NativePluginCards.tsx` shows them in the Plugin Center and
+`PluginConversationBridge.tsx` / `plugin-conversations.ts` answer their chat
+requests. Steering status adds `sourceMessageId` only for `turnSource=1`
+(`src/gateway/steering.ts`, `src/hub/server.ts`, `src/runtime/bridge.ts`).
+Format, API, signing and tests: [native plugins](client/native-plugins.md).
+The HTML sandbox and catalog are separate and unchanged. No CLI operation.
+
 ### Desktop plugin panel sessions
 
 - `client/src/App.tsx` and `HostApp.tsx` own tab identity and visibility.

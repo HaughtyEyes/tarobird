@@ -8,7 +8,7 @@ import { workbenchContextSchema } from "./workbench.js";
 export const steerReasonSchema = z.enum(["unsupported", "idle", "stale", "binding_changed", "queued", "not_ready", "uncertain", "control_forbidden"]);
 /** `background-review` is only an input target: Claude is reviewing a finished
  * background task and no foreground run exists. It carries no Stop authority. */
-export const steerStatusSchema = z.object({ supported: z.boolean(), targetId: idSchema.optional(), targetKind: z.literal("background-review").optional(), reason: steerReasonSchema.optional(), sendBehavior: z.literal("steer").optional(), nativeInput: nativeInputCapabilitySchema.optional() });
+export const steerStatusSchema = z.object({ supported: z.boolean(), targetId: idSchema.optional(), sourceMessageId: idSchema.optional(), targetKind: z.literal("background-review").optional(), reason: steerReasonSchema.optional(), sendBehavior: z.literal("steer").optional(), nativeInput: nativeInputCapabilitySchema.optional() });
 /** Re-exported from steering-outcome.ts so client-protocol/index.ts stays acyclic. */
 export { STEERING_WORKBENCH_CAPABILITY } from "./steering-outcome.js";
 /** `workbench`: opener-only context for native inputs (`mode: "message"`), or

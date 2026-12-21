@@ -1031,6 +1031,14 @@ export class Bridge {
       && !this.historyMutations.has(current.sessionId) && !this.adapter.isSessionInputBlocked?.(current.sessionId);
   }
 
+  async sessionSteerReady(input: { chatId: number; conversationKey: string }): Promise<boolean> {
+    if (!this.supportsSteering()) return false;
+    const scope = this.conversationScope(input), mayUse = await this.sessionTurnAccess(scope);
+    const session = await this.sessionManager.getExistingSession?.(scope);
+    return !!session && mayUse(session.sessionId) && !this.historyMutations.has(session.sessionId)
+      && (this.adapter.supportsSessionSteering?.(session.sessionId) ?? true);
+  }
+
   async inFlightSendBehavior(input: { chatId: number; conversationKey: string }): Promise<"steer" | undefined> {
     if (!this.supportsSteering() || this.adapter.inFlightSendBehavior !== "steer") return undefined;
     if (!this.adapter.supportsSessionSteering) return undefined;

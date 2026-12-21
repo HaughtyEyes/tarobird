@@ -4258,8 +4258,10 @@ export class HubServer {
           // older Gateway's strict status call would reject the extra field.
           const backgroundReview = url.searchParams.get("review") === "1" && this.bots.get(botId)?.nativeReviewInput === true;
           const status = steerStatusSchema.parse(await this.callBot(botId, "steer.status", { conversationId, ...(backgroundReview ? { backgroundReview: true } : {}) }));
-          const { nativeInput, targetKind: _targetKind, ...legacy } = status;
-          await reply(200, this.bots.get(botId)?.nativeInput ? status : legacy); return;
+          const { sourceMessageId, ...capability } = status;
+          const scoped = url.searchParams.get("turnSource") === "1" && sourceMessageId ? { ...capability, sourceMessageId } : capability;
+          const { nativeInput, targetKind: _targetKind, ...legacy } = scoped;
+          await reply(200, this.bots.get(botId)?.nativeInput ? scoped : legacy); return;
         }
         // A new native input (`mode: "message"`) freezes only the sender's visible
         // opener; an explicit in-turn steer may also freeze an open Workbench tab

@@ -9,7 +9,19 @@ export const NATIVE_BOOTSTRAP = 'tarobot:native-bootstrap:v1';
 export const NATIVE_EVENT = 'tarobot:native-event:v1';
 export const DESKTOP_EVENT = 'tarobot:desktop-event:v1';
 export const DESKTOP_MEMORY_PRESSURE = 'desktop_memory_pressure';
-export const DESKTOP_EVENTS = Object.freeze(['focus', 'window-state', 'deep-link', 'native-state', 'tarocub-notification-action', 'github-update-progress', 'workbench-browser', 'tray-conversation']);
+// Signed native plugins: the App page publishes its resolved theme and answers
+// chat requests for plugins; both directions carry data only.
+export const NATIVE_PLUGIN_SCHEME = 'tarobird-plugin';
+export const NATIVE_PLUGIN_FORMAT = 'tarobird-native-plugin';
+export const NATIVE_PLUGIN_INSTALL = 'native_plugin_install';
+export const PLUGIN_APPEARANCE = 'tarobird:plugin-appearance:v1';
+export const PLUGIN_HOST_READY = 'tarobird:plugin-host-ready:v1';
+export const PLUGIN_HOST_REQUEST = 'tarobird:plugin-host-request:v1';
+export const PLUGIN_HOST_REPLY = 'tarobird:plugin-host-reply:v1';
+export const PLUGIN_HOST_KINDS = Object.freeze(['pick', 'inspect', 'dispatch', 'open', 'upload']);
+export const PLUGIN_THEME_TOKENS = Object.freeze(['bg', 'canvas', 'surface', 'surface-alt', 'hover', 'text', 'muted', 'border',
+  'accent', 'focus', 'primary-bg', 'primary-hover', 'on-primary', 'selected', 'green', 'orange', 'red', 'font-sans', 'font-mono']);
+export const DESKTOP_EVENTS = Object.freeze(['focus', 'window-state', 'deep-link', 'native-state', 'tarocub-notification-action', 'github-update-progress', 'workbench-browser', 'tray-conversation', 'native-plugins']);
 export const DESKTOP_COMMANDS = Object.freeze([
   'screen_service_status', 'screen_service_retry', 'screen_service_permission', 'screen_service_stop', 'screen_viewer_open', 'screen_viewer_close', 'screen_viewer_visibility',
   'screen_viewer_shortcut_status', 'screen_viewer_shortcut_permission',
@@ -37,6 +49,8 @@ export const DESKTOP_COMMANDS = Object.freeze([
   'workbench_browser_reset',
   // The person's Chrome extensions for workbench pages; trusted UI only, never Bot-reachable.
   'workbench_browser_extensions',
+  // Signed native plugins; main verifies the package and asks before it runs.
+  NATIVE_PLUGIN_INSTALL, 'native_plugins_read', 'native_plugin_open', 'native_plugin_enable', 'native_plugin_remove',
 ]);
 export const VIEW_COMMANDS = Object.freeze([
   'device_create', 'device_sign', 'device_sign_action', 'device_forget', 'canvas_credentials',

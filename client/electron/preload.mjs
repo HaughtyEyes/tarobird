@@ -1,6 +1,7 @@
-import { contextBridge, ipcRenderer } from 'electron';
-import { BRIDGE_VERSION, SCREEN_PORT, APP_ORIGIN, NATIVE_REQUEST, NATIVE_BOOTSTRAP, NATIVE_EVENT, DESKTOP_EVENT, DESKTOP_EVENTS, DESKTOP_COMMANDS, DESKTOP_MEMORY_PRESSURE, VIEW_COMMANDS, isEntryURL, isObject } from './contract.mjs';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { BRIDGE_VERSION, SCREEN_PORT, APP_ORIGIN, NATIVE_REQUEST, NATIVE_BOOTSTRAP, NATIVE_EVENT, DESKTOP_EVENT, DESKTOP_EVENTS, DESKTOP_COMMANDS, DESKTOP_MEMORY_PRESSURE, VIEW_COMMANDS, NATIVE_PLUGIN_INSTALL, PLUGIN_APPEARANCE, PLUGIN_HOST_KINDS, PLUGIN_HOST_READY, PLUGIN_HOST_REPLY, PLUGIN_HOST_REQUEST, isEntryURL, isObject } from './contract.mjs';
 import { installExternalLinks } from './external-links.mjs';
+import { publishPluginAppearance } from './plugin-appearance.mjs';
 
 // Built as one CJS file for a sandboxed preload. Never expose ipcRenderer,
 // Electron event objects, require, filesystem paths or child process handles.
@@ -56,6 +57,11 @@ if (process.isMainFrame && isEntryURL(location.href)) {
     return response.result;
   };
   installExternalLinks(addEventListener, url => send({ command: 'desktop_open_url', args: { url } }));
+  publishPluginAppearance(value => { if (!retired) ipcRenderer.send(PLUGIN_APPEARANCE, value); });
+  let pluginHost;
+  ipcRenderer.on(PLUGIN_HOST_REQUEST, (_event, request) => {
+    if (!retired && pluginHost && isObject(request) && typeof request.id === 'string' && PLUGIN_HOST_KINDS.includes(request.kind)) pluginHost(request);
+  });
   contextBridge.exposeInMainWorld('tarobotDesktop', {
     version: BRIDGE_VERSION, engine: 'electron', platform: process.platform,
     isMemoryPressure: async () => await send({ command: DESKTOP_MEMORY_PRESSURE, args: {} }) === true && !retired,
@@ -68,13 +74,32 @@ if (process.isMainFrame && isEntryURL(location.href)) {
     },
     invoke: async (command, args = {}) => {
       if (![...VIEW_COMMANDS, ...DESKTOP_COMMANDS].includes(command) || command === 'net_socket_open'
-        || command === DESKTOP_MEMORY_PRESSURE || !isObject(args)) throw new Error('unknown_native_command');
+        || command === DESKTOP_MEMORY_PRESSURE || command === NATIVE_PLUGIN_INSTALL || !isObject(args)) throw new Error('unknown_native_command');
       if (command === 'desktop_project_star' && args.login && !globalThis.navigator?.userActivation?.isActive) throw new Error('user_gesture_required');
       if (command === 'net_document') { subscriptions.clear(); socketSubscriptions.clear(); }
       if (command === 'net_cancel') {
         subscriptions.delete(socketSubscriptions.get(args.id)); socketSubscriptions.delete(args.id);
       }
       return send({ command, args });
+    },
+    // The page passes the picked File itself; its path stays on this side.
+    installNativePlugin: async file => {
+      const path = webUtils.getPathForFile(file);
+      if (!path) throw new Error('native_plugin_unreadable');
+      return send({ command: NATIVE_PLUGIN_INSTALL, args: { path } });
+    },
+    hostPlugins: receive => {
+      if (retired || pluginHost || typeof receive !== 'function') throw new Error('invalid_plugin_host');
+      pluginHost = receive;
+      ipcRenderer.send(PLUGIN_HOST_READY, true);
+      return () => {
+        if (pluginHost !== receive) return;
+        pluginHost = undefined;
+        ipcRenderer.send(PLUGIN_HOST_READY, false);
+      };
+    },
+    answerPlugin: (id, response) => {
+      if (!retired && typeof id === 'string' && isObject(response)) ipcRenderer.send(PLUGIN_HOST_REPLY, id, response);
     },
     openSocket: async (args, receive) => {
       if (!isObject(args) || typeof args.id !== 'string' || typeof receive !== 'function' || socketSubscriptions.has(args.id)

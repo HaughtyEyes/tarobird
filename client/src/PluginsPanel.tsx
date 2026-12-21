@@ -60,6 +60,8 @@ import {
 } from "./plugin-marketplace.js";
 import { useBackAction } from "./back-navigation.js";
 import { formatList, t, useLocale } from "./i18n.js";
+import { installNativePlugin, isNativePluginFile, nativePluginStore } from "./native-plugins.js";
+import { NativePluginCards, nativePluginError, nativePluginTitle } from "./NativePluginCards.js";
 import "./plugins.css";
 
 export {
@@ -315,6 +317,7 @@ export function PluginsView({
     useCallback((listener) => (connection ? connection.subscribe(listener) : noopSubscribe()), [connection]),
     () => connection?.state,
   );
+  const nativePlugins = useSyncExternalStore(nativePluginStore.subscribe, nativePluginStore.getSnapshot).plugins;
   const [tab, setTab] = useState<MarketplaceTab>("discover");
   const [category, setCategory] = useState<MarketplaceCategory>("all");
   const [query, setQuery] = useState("");
@@ -531,6 +534,9 @@ export function PluginsView({
     [localDevInstalled, needle],
   );
 
+  const shownNativePlugins = activeCategory !== "all" ? [] : nativePlugins.filter((plugin) => !needle
+    || [plugin.id, ...Object.values(plugin.name ?? {}), ...Object.values(plugin.description ?? {})].some((text) => text.toLocaleLowerCase().includes(needle.toLocaleLowerCase())));
+
   const selectedEntry = selectedPluginId
     ? allEntries.find((entry) => entry.manifest.id === selectedPluginId)
     : undefined;
@@ -571,6 +577,18 @@ export function PluginsView({
     setFeedback(undefined);
     setConsentError(undefined);
     try {
+      if (await isNativePluginFile(file)) {
+        // Main verifies this package and shows its own confirmation.
+        const result = await installNativePlugin(file).catch((error: unknown) => {
+          if (mountedRef.current) setFeedback({ text: nativePluginError(error), error: true });
+        });
+        if (!mountedRef.current || !result?.installed) return;
+        const plugin = nativePluginStore.getSnapshot().plugins.find((item) => item.id === result.id);
+        const title = plugin ? nativePluginTitle(plugin, locale) : result.id;
+        showInstalledPlugins();
+        setFeedback({ text: result.action === "update" ? t("已更新插件「{0}」至 v{1}", title, plugin?.version ?? "") : t("已安装插件「{0}」", title) });
+        return;
+      }
       const entry = await activeRegistry.prepareFilePackage(file, verifyLocalPluginProof, { compatibilityContext });
       if (!mountedRef.current || activeRegistryRef.current !== activeRegistry) return;
       const current = activeRegistry.getSnapshot().installed[entry.manifest.id];
@@ -1338,7 +1356,7 @@ export function PluginsView({
             onClick={() => setTab("installed")}
           >
             {t("已安装")}
-            <span className="plugins-tab-count">{installedList.length}</span>
+            <span className="plugins-tab-count">{installedList.length + nativePlugins.length}</span>
           </button>
           {platform === "desktop" && (
             <button
@@ -1430,7 +1448,7 @@ export function PluginsView({
           </div>
           <span className="plugins-storage-note">
             <HardDrive size={13} aria-hidden="true"/>
-            {t("运行在独立隔离沙箱内")}
+            {tab === "installed" && nativePlugins.length > 0 ? t("网页插件运行在独立隔离沙箱内") : t("运行在独立隔离沙箱内")}
           </span>
         </div>
       )}
@@ -1594,8 +1612,9 @@ export function PluginsView({
 
       {tab === "installed" && (
         <section className="plugins-section" aria-label={t("已安装插件")}>
-          {installedEntries.length > 0 ? (
+          {installedEntries.length + shownNativePlugins.length > 0 ? (
             <div className="plugins-grid">
+              <NativePluginCards plugins={shownNativePlugins} locale={locale} report={setFeedback}/>
               {installedEntries.map((entry) => renderCard(entry, "grid"))}
             </div>
           ) : (

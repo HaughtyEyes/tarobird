@@ -148,7 +148,9 @@ export async function buildElectronDesktop(options, env = process.env) {
     for (const file of [addon, helper, updater, exporter].filter(Boolean)) stripMacBinary(file, plan.strip);
   }
   if (plan.platform === 'darwin') normalizeMacAddonIdentity(addon);
-  const updateConfig = path.join(out, 'update-config.json'); await writeFile(updateConfig, JSON.stringify(plan.updateConfig));
+  if (options.pluginPublicKey && plan.production) throw new Error('A test plugin key is only for development builds');
+  const updateConfig = path.join(out, 'update-config.json'); await writeFile(updateConfig, JSON.stringify(options.pluginPublicKey
+    ? { ...plan.updateConfig, updater: { ...plan.updateConfig.updater, pubkey: (await readFile(options.pluginPublicKey, 'utf8')).trim() } } : plan.updateConfig));
   const packageOut = await preparePackageOutputDir(out);
   const packaged = await packageDesktop({ ...options, platform: plan.platform, arch: plan.arch, production: plan.production,
     disableUpdateCheck: plan.disableUpdateCheck === true,
@@ -185,7 +187,7 @@ export function resolveElectronBuildCLIOptions(args = process.argv.slice(2), def
   const { values } = parseArgs({ args, options: {
     platform: { type: 'string' }, arch: { type: 'string' }, production: { type: 'boolean' }, development: { type: 'boolean' },
     'unsigned-development': { type: 'boolean' }, 'signed-updates': { type: 'boolean' },
-    'disable-update-check': { type: 'boolean' }, 'no-appimage': { type: 'boolean' },
+    'disable-update-check': { type: 'boolean' }, 'no-appimage': { type: 'boolean' }, 'plugin-public-key': { type: 'string' },
     out: { type: 'string' }, cache: { type: 'string' },
     targetDir: { type: 'string' }, sourceCommit: { type: 'string' }, 'package-only': { type: 'boolean' }, 'signed-acceptance': { type: 'boolean' },
   } });
@@ -204,6 +206,7 @@ export function resolveElectronBuildCLIOptions(args = process.argv.slice(2), def
     skipAppImage: values['no-appimage'] === true || defaults.skipAppImage === true,
     packageOnly: values['package-only'] ?? defaults.packageOnly,
     signedAcceptance: values['signed-acceptance'] === true,
+    ...(values['plugin-public-key'] ? { pluginPublicKey: values['plugin-public-key'] } : {}),
     out: values.out ?? env.TAROBOT_DESKTOP_OUTPUT ?? (linuxDefaultBase ? path.join(linuxDefaultBase, 'out') : undefined),
     cache: values.cache ?? env.TAROBOT_ELECTRON_CACHE ?? (linuxDefaultBase ? path.join(repository, '.desktop-build.noindex', 'cache') : undefined),
     targetDir: values.targetDir ?? env.TAROBOT_DESKTOP_TARGET ?? (linuxDefaultBase ? path.join(linuxDefaultBase, 'target') : undefined),

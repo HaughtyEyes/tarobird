@@ -1,7 +1,7 @@
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { APP_ORIGIN } from './contract.mjs';
+import { APP_ORIGIN, NATIVE_PLUGIN_SCHEME } from './contract.mjs';
 
 export const APP_CSP = "default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src blob: data: tarobot-widget://sandbox; font-src 'self' data:";
 export const WIDGET_CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src about:; base-uri 'none'; form-action 'none'";
@@ -14,6 +14,8 @@ export const SCHEMES = [
   { scheme: 'tarobot-widget', privileges: { standard: true, secure: true } },
   // Remote screen capture renderer only (separate in-memory session, no network).
   { scheme: 'tarobot-screen', privileges: { standard: true, secure: true } },
+  // Pages of installed native plugins, one origin each, served in their own sessions.
+  { scheme: NATIVE_PLUGIN_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ];
 const mimeTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream' };
 const inside = (root, value) => { const relative = path.relative(root, value); return relative && !relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative); };
