@@ -175,6 +175,35 @@ export async function readParticipantDetail(
   return { workflow: detail.workflow, runs: detail.runs.filter(run => run.workflowId === route.workflowId && isParticipantRun(run)) };
 }
 
+/** A retry is not listed among participant runs, but its Host still has it. */
+export function holdsRun(detail: TeamworkDetail | undefined, runId: string): boolean {
+  return !!detail && (detail.workflow.latestRun?.id === runId || detail.runs.some(run => run.id === runId));
+}
+
+/** Moving the entry step changes which Host coordinates the next run, never the
+ * one that coordinates an earlier run. Only that Host returns it. The origin
+ * holds a copy of every run, so it is the answer only when no other Host can be. */
+export async function locateParticipantRun(
+  workflowId: string, origin: TeamworkStorageTarget, getHosts: GetHosts, runId: string,
+): Promise<ParticipantRoute | undefined> {
+  const originKey = teamworkOriginKey(origin);
+  if (!originKey || !origin.key) return;
+  let unanswered = false;
+  const routes = await Promise.all(getHosts().filter(({ host }) => host.publicKey !== originKey).map(async ({ host, connection }) => {
+    const coordinatorScope = participantOwner(host.publicKey, getHosts())?.key;
+    if (!coordinatorScope) {
+      if (connection?.state.status !== "online") unanswered = true;
+      return;
+    }
+    const route = { originKey, workflowId, coordinatorKey: host.publicKey, coordinatorScope };
+    try {
+      if (holdsRun(await readParticipantDetail(route, origin, getHosts), runId)) return route;
+    } catch { unanswered = true; }
+  }));
+  return routes.find(route => !!route)
+    ?? (unanswered ? undefined : { originKey, workflowId, coordinatorKey: originKey, coordinatorScope: origin.key });
+}
+
 export async function stopParticipantRun(
   route: ParticipantRoute, origin: TeamworkStorageTarget, getHosts: GetHosts, run: TeamworkRun,
 ): Promise<TeamworkRun> {
