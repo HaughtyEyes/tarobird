@@ -9,6 +9,8 @@ describe("connection hints describe saved addresses only", () => {
     expect(savedRouteAccess([lan, direct("https://host.local"), direct("https://[fd00::1]")])).toBe("lan-only");
     expect(savedRouteAccess([lan], "vps-direct")).toBe("lan-only");
     expect(savedRouteAccess([])).toBeUndefined();
+    expect(savedRouteAccess([lan], undefined, lan)).toBe("lan-only");
+    expect(savedRouteAccess([lan], undefined, direct("https://host.example.com"))).toBeUndefined();
     for (const url of ["https://pc", "https://host.example.com", "https://[2001:db8::12]", "https://127.0.0.1", "https://[::1]", "http://localhost", "https://0.0.0.0", "unresolved"]) {
       expect(savedRouteAccess([direct(url)])).toBeUndefined();
       expect(savedRouteAccess([lan, direct(url)])).toBeUndefined();

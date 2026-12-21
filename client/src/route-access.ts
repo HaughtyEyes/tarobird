@@ -8,7 +8,7 @@ type Access = "lan-only" | "remote" | "direct";
 /** A description of addresses saved on this device, never a reachability probe.
  * A Direct route can be a private address, a VPN, or an arbitrary DNS name.
  * A public-looking name alone does not tell us where the host runs. */
-export function savedRouteAccess(routes: readonly Address[], deployment?: Deployment): Access | undefined {
+export function savedRouteAccess(routes: readonly Address[], deployment?: Deployment, active?: Address): Access | undefined {
   let onlyLan = routes.length > 0, remote = false, direct = false;
   for (const route of routes) {
     let url: URL;
@@ -27,5 +27,7 @@ export function savedRouteAccess(routes: readonly Address[], deployment?: Deploy
     // Keep the direct label neutral even when that address has changed.
     else if (deployment === "vps-direct") direct = true;
   }
+  // A connection can still be using the previous route while edits propagate.
+  if (onlyLan && active && (active.name !== "Direct" || classifyRouteKind(active) !== "lan")) return undefined;
   return remote ? "remote" : direct ? "direct" : onlyLan ? "lan-only" : undefined;
 }

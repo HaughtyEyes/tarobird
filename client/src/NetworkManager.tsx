@@ -628,18 +628,18 @@ export function NetworkManager({ page, savedHosts, entries, browserUnavailablePe
     const c = entry && connectionOf(entry), route = c?.state.status === "online" ? c.state.route : undefined;
     if (!entry || !c || entry.host.publicKey === localHostKey) return "";
     const { routes, deployment } = c.identity;
-    const access = overview ? savedRouteAccess(routes, deployment) : undefined;
+    const access = overview ? savedRouteAccess(routes, deployment, route) : undefined;
     // Keep the current path and latency. A LAN connection may have a remote
     // fallback. Conversely a saved path is not evidence of an online host.
     let title = route && connectedRouteTitle(route, routes, deployment);
-    let hint = access === "lan-only" ? t("仅局域网") : access === "remote" ? t("已存远程线路") : access === "direct" ? t("主机直连") : "";
-    if (route && hint) {
-      if (access === "lan-only" && savedRouteAccess([route]) !== "lan-only") hint = "";
-      else if (access === "remote" && route.name !== "Direct" && !route.label) hint = "";
-      else if (access !== "remote" && route.name === "Direct" && !route.label && savedRouteAccess([route], deployment) === access) {
-        title = hint;
-        hint = "";
-      }
+    let hint = "";
+    if (access === "lan-only") {
+      if (route && !route.label) title = t("仅局域网");
+      else hint = t("仅局域网");
+    } else if (access === "remote" && (!route || route.name === "Direct" || route.label)) {
+      hint = t("已存远程线路");
+    } else if (access === "direct" && (!route || savedRouteAccess([route], deployment) !== "direct")) {
+      hint = t("已存直连地址");
     }
     return [title, route && typeof c.state.latency === "number" && `${Math.round(c.state.latency)} ms`, hint].filter(Boolean).join(" · ");
   };

@@ -146,7 +146,7 @@ for (const [name, width, height] of layouts) {
       await help.getByRole("button", { name: title, exact: true }).click();
       const route = page.locator(".computer-route");
       await expect(route).toBeVisible();
-      if (kind === "server") await expect(route).toContainText("无需中转");
+      if (kind === "server") await expect(route).toContainText("点「局域网」填写直连地址即可，无需中转");
       else await expect(route).toContainText("主机的 Tailscale 连接地址");
       await backToComputer(page).click();
       await expect(row(page, kind)).toBeFocused();
@@ -169,6 +169,13 @@ test("offline status stays independent of saved addresses and follows edits with
   }, url);
   await change("https://host.example.com");
   await expect(member).not.toContainText(/仅局域网|已存远程线路/);
+  await page.evaluate(() => {
+    const f = (window as any).routesFixture;
+    f.connection.identity = { ...f.connection.identity, deployment: "vps-direct" };
+    f.publish({});
+  });
+  await expect(member).toContainText("已存直连地址");
+  await expect(status).toHaveText("离线");
   await change("https://100.64.0.1");
   await expect(member).toContainText("已存远程线路");
   await expect(status).toHaveText("离线");

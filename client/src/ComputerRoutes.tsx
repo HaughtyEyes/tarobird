@@ -131,7 +131,7 @@ export function ComputerRoutes({ connection, known, refresh, disabled, open, bus
     </div>}
     <h4>{local.localHost ? t("其他设备怎么连到这台电脑") : t("连接线路")}{!local.localHost && local.resolved && <small>{t("自动选择更快的一条")}</small>}</h4>
     {local.resolved && !local.localHost && !connection.isReadOnly && !connection.identity.pendingPairing
-      && savedRouteAccess(connection.identity.routes, connection.identity.deployment) === "lan-only"
+      && savedRouteAccess(connection.identity.routes, connection.identity.deployment, online ? state.route : undefined) === "lan-only"
       && <RemoteAccessHelp disabled={disabled} open={openKind}/>}
     {!local.resolved ? <p className="network-note" role="status">{t("正在确认本机身份，暂不修改连接线路。")}{local.failed && <button type="button" className="network-text-button" onClick={local.retry}>{t("重试")}</button>}</p>
       : <div className="network-detail-card">
@@ -181,7 +181,7 @@ function SavedRoutePage({ connection, kind, dirtyChange, busyChange }: { connect
   const states = connection.identity.routes.filter(route => route.name === name).map(route => ({ route, state: savedRouteState(state, route) })).filter(item => item.state);
   return <>
     {!relay && <div className="network-detail-card computer-route-repair"><RepairHostRoute connection={connection} online={state.status === "online"} busyChange={setRepairBusy} row/></div>}
-    {kind === "server" && <p className="settings-note">{t("如果 Bot 就运行在有公网 HTTPS 地址的 VPS 上，可在「局域网 / 主机直连」填写能直接访问的地址，无需中转。")}</p>}
+    {kind === "server" && <p className="settings-note">{t("如果 Bot 运行在可通过公网 HTTPS 访问的 VPS 上，返回主机详情，点「{0}」填写直连地址即可，无需中转。", computerRouteTitle("lan", connection.identity.routes))}</p>}
     <form noValidate className="routes-editor" onSubmit={event => { event.preventDefault(); draft.save(); }}>
       {name === "Direct" || name === "Tailscale"
         ? <DirectRouteFields routes={draft.direct} change={draft.changeDirect} disabled={draft.busy} name={name}/>
