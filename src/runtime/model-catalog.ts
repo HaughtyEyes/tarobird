@@ -5,7 +5,9 @@ import { readKimiModelConfig } from "../codex/kimi-models.js";
 import { EFFORT_LEVELS } from "../state/config-file-schema.js";
 import { CLAUDE_MODEL_CHOICES, getEngineEffortValidationError, type InstanceEngine } from "../state/instance-config.js";
 import type { ModelSettings } from "../client-protocol/model.js";
-import { discoverCliModels } from "./cli-model-discovery.js";
+import { resolveDefaultCodexExecutable } from "../config.js";
+import { codexCatalogCwd, codexCatalogFile, declaredCodexMaxModels, isCustomCodexMax } from "../codex/custom-catalog-max.js";
+import { discoverCliModels, type DiscoveredModel } from "./cli-model-discovery.js";
 import { discoverPiModels } from "./pi-model-discovery.js";
 import { discoverOmpModels } from "./omp-model-discovery.js";
 import { discoverOpenCodeModels } from "./opencode-model-discovery.js";
@@ -24,6 +26,21 @@ export function modelEffortChoices(engine: InstanceEngine, model: string, discov
   if (engine === "pi" || engine === "omp" || engine === "opencode") return [""];
   return engine === "antigravity" ? antigravityEffortChoices(discovered, model) : ["", ...EFFORT_LEVELS.filter(effort => !getEngineEffortValidationError(engine, effort, model || undefined))];
 }
+/** Both the complete native response and the explicit file must name the
+ * same custom model. Never infer intermediate levels or extend a built-in. */
+export async function discoveredChoicesForModels(engine: "codex" | "claude", models: DiscoveredModel[], env: NodeJS.ProcessEnv): Promise<ModelSettings["choices"]> {
+  const declared = engine === "codex" && models.some(row => row.efforts.includes("max") && isCustomCodexMax(row.id, "max"))
+    ? await declaredCodexMaxModels(env) : undefined;
+  const choices: ModelSettings["choices"] = [];
+  for (const { id, label, efforts } of models) {
+    if (!id || choices.some(choice => choice.id === id)) continue;
+    const allowed = modelEffortChoices(engine, id);
+    if (declared?.has(id)) allowed.push("max");
+    choices.push({ id, ...(label ? { label } : {}), efforts: allowed.filter(level => level === "" || efforts.includes(level)) });
+  }
+  return choices;
+}
+
 export type ModelCatalogRead = {
   choices: ModelSettings["choices"]; status?: "ready" | "no-models" | "unavailable";
   /** False when the engine did not answer and the choices are this release's fallback. */
@@ -71,14 +88,14 @@ export async function readModelCatalogAnswer(engine: InstanceEngine, env = proce
     const result = await (reread ? discoverOpenCodeModels(env, cwd, true) : discoverOpenCodeModels(env, cwd)), selected = result.models.find(model => model.id === result.defaultModel);
     return { choices: [{ id: "", ...(selected ? { label: selected.label ?? selected.id } : {}), efforts: selected?.efforts ?? [""] }, ...result.models], status: result.status, answered: result.status !== "unavailable" };
   }
-  return legacyModelCatalog(engine, env, reread);
+  return legacyModelCatalog(engine, env, reread, cwd);
 }
 
 export async function modelCatalog(engine: InstanceEngine, env = process.env, cwd?: string): Promise<ModelSettings["choices"]> {
   return (await readModelCatalog(engine, env, cwd)).choices;
 }
 
-async function legacyModelCatalog(engine: InstanceEngine, env: NodeJS.ProcessEnv, reread: boolean): Promise<ModelCatalogRead> {
+async function legacyModelCatalog(engine: InstanceEngine, env: NodeJS.ProcessEnv, reread: boolean, cwd?: string): Promise<ModelCatalogRead> {
   if (engine === "antigravity") {
     const models = await discoverAntigravityModels(env, reread);
     return { choices: [{ id: "", efforts: [""] }, ...models], status: models.length ? "ready" : "unavailable", answered: models.length > 0 };
@@ -94,15 +111,12 @@ async function legacyModelCatalog(engine: InstanceEngine, env: NodeJS.ProcessEnv
   // Ask the installed CLI first, so a model it gained since this release is
   // offered and an alias shows the version it resolves to. Without an answer
   // the built-in list stands unchanged.
-  const discovered = await (reread ? discoverCliModels(engine, env, true) : discoverCliModels(engine, env));
+  const custom = engine === "codex" && await codexCatalogFile(env);
+  const discovered = custom
+    ? await discoverCliModels(engine, { ...env, CODEX_EXECUTABLE: resolveDefaultCodexExecutable(env) }, reread, await codexCatalogCwd(cwd))
+    : await (reread ? discoverCliModels(engine, env, true) : discoverCliModels(engine, env));
   if (!discovered) return { choices: fixed, answered: false };
-  const discoveredChoices: ModelSettings["choices"] = [];
-  for (const model of discovered.models) {
-    if (!model.id || discoveredChoices.some(choice => choice.id === model.id)) continue;
-    // Offer only levels TaroBird will also run, so a choice is never dropped later.
-    const allowed = modelEffortChoices(engine, model.id);
-    discoveredChoices.push({ id: model.id, ...(model.label ? { label: model.label } : {}), efforts: allowed.filter(level => level === "" || model.efforts.includes(level)) });
-  }
+  const discoveredChoices = await discoveredChoicesForModels(engine, discovered.models, env);
   const defaultDiscovered = discovered.defaultModel
     ? discoveredChoices.find((choice) => choice.id === discovered.defaultModel)
     : undefined;

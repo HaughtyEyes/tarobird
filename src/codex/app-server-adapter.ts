@@ -58,6 +58,8 @@ import {
   renderThreadWriterLockDiagnosis,
   resolveCodexHome,
 } from "./thread-writer-lock.js";
+import { declaresCodexMax, isCustomCodexMax } from "./custom-catalog-max.js";
+import { CodexModelPages, modelDiscoveryEnabled } from "../runtime/cli-model-discovery.js";
 import { getEngineEffortValidationError, readValidatedConfigFile, resolveEngineOverride, unsupportedEngineEffortError, type EffortLevel, type EngineOverride } from "../state/instance-config.js";
 import { DEFAULT_APPROVAL_MODE, normalizeApprovalMode, type ApprovalMode } from "../state/approval-mode.js";
 import { codexManagedSearchConfig, searchMcpBlocksManaged, type NativeSearchMcpPlan, type NativeSearchMcpPlanner } from "../runtime/native-search-mcp.js";
@@ -655,6 +657,10 @@ async function readCodexConfigTomlDefaults(
  * Codex CLI 0.165.0+ TurnStartParams). The shared app-server keeps the Bot's
  * `-c` defaults and is never restarted for an override. */
 function codexTurnSettings(configured: { model?: string; effort?: string }, override: EngineOverride | undefined): { model?: string; effort?: string } {
+  // An unlisted model's max belongs only to this turn, never to the shared
+  // app-server process or a different thread being restored in it.
+  const target = override?.model || configured.model;
+  if (isCustomCodexMax(target, override?.effort || configured.effort)) return { model: target, effort: "max" };
   if (!override?.model && !override?.effort) return {};
   const { model, effort } = resolveEngineOverride("codex", configured, override);
   // turn/start cannot clear the child's configured effort for one thread.
@@ -1282,6 +1288,11 @@ export class CodexAppServerAdapter implements CodexAdapter {
               }
             }
           }
+        }
+        // Only a user-selected max needs the catalog extension. Restoring
+        // the CLI's own default after a temporary override still follows Codex.
+        if (effectiveModel && isCustomCodexMax(effectiveModel, turnSettings.effort) && !await this.supportsCustomMax(effectiveModel)) {
+          throw unsupportedEngineEffortError("codex", "max", effectiveModel);
         }
         // turn/start can steer an already running native turn. Wait for this
         // thread's delivery review so new user input keeps its own reply target.
@@ -2018,7 +2029,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
     if (!this.configPath) {
       const effort = committedConfig?.effort ? committedConfig.effort : undefined;
       const model = committedConfig?.model?.trim() ? committedConfig.model.trim() : undefined;
-      const initializeArgs = ["app-server", ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : [])];
+      const initializeArgs = ["app-server", ...(effort && !isCustomCodexMax(model, effort) ? ["-c", `model_reasoning_effort="${effort}"`] : [])];
       return {
         approvalMode: "normal",
         ...(effort ? { effort } : {}),
@@ -2028,7 +2039,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
       };
     }
 
-    const parsed = await readValidatedConfigFile(this.configPath, { forExecution: true });
+    const parsed = await readValidatedConfigFile(this.configPath, { forExecution: true, codexEnv: this.childEnv });
     const approvalMode: ApprovalMode = normalizeApprovalMode(parsed.approvalMode) ?? DEFAULT_APPROVAL_MODE;
     const effort = committedConfig !== undefined
       ? (committedConfig.effort ? committedConfig.effort : undefined)
@@ -2045,7 +2056,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
       initializeArgs.push("-c", 'sandbox_mode="workspace-write"');
     }
 
-    if (effort) {
+    if (effort && !isCustomCodexMax(model, effort)) {
       initializeArgs.push("-c", `model_reasoning_effort="${effort}"`);
     }
 
@@ -2165,7 +2176,11 @@ export class CodexAppServerAdapter implements CodexAdapter {
     if (!this.initializePromise) {
       hooks?.assertBeforeChildSpawn?.();
       this.currentApprovalMode = runtimeOptions.approvalMode;
-      this.currentModelSettings = { model: runtimeOptions.model, effort: runtimeOptions.effort, serviceTier: runtimeOptions.codexServiceTier };
+      this.currentModelSettings = {
+        model: runtimeOptions.model,
+        effort: isCustomCodexMax(runtimeOptions.model, runtimeOptions.effort) ? undefined : runtimeOptions.effort,
+        serviceTier: runtimeOptions.codexServiceTier,
+      };
       this.initializeKey = runtimeOptions.initializeKey;
       // A rejected initialize must NOT be sticky. An `initialize` JSON-RPC *error*
       // response (as opposed to a timeout) leaves the child alive, so neither the
@@ -5048,6 +5063,21 @@ export class CodexAppServerAdapter implements CodexAdapter {
     this.notifyIdleWaitersIfIdle();
   }
 
+  // Check the actual running CLI, including resumed threads. Reuse its
+  // connection rather than launching a second app-server for every turn.
+  private async supportsCustomMax(model: string): Promise<boolean> {
+    if (!modelDiscoveryEnabled(this.childEnv) || !await declaresCodexMax(model, "max", this.childEnv)) return false;
+    const pages = new CodexModelPages();
+    const deadline = Date.now() + 4000;
+    for (;;) {
+      const timeoutMs = deadline - Date.now();
+      if (timeoutMs <= 0) throw new Error("model_list_incomplete");
+      const page = await this.request("model/list", pages.params(), { timeoutMs, idleBlocking: false });
+      const result = pages.accept(page);
+      if (result) return result.models.some(row => row.id === model && row.efforts.includes("max"));
+    }
+  }
+
   private async resolveNativeCodexDefaults(
     cwd: string,
     effectiveModel?: string,
@@ -5055,7 +5085,8 @@ export class CodexAppServerAdapter implements CodexAdapter {
     const fromToml = await readCodexConfigTomlDefaults(cwd, this.engineHomePath, this.childEnv);
     let model = fromToml.model;
     let effort = fromToml.effort;
-    if (effort && effectiveModel && getEngineEffortValidationError("codex", effort as EffortLevel, effectiveModel)) {
+    if (effort && effectiveModel && getEngineEffortValidationError("codex", effort as EffortLevel, effectiveModel)
+      && !(isCustomCodexMax(effectiveModel, effort) && await this.supportsCustomMax(effectiveModel))) {
       effort = undefined;
     }
     if (!model || !effort) {

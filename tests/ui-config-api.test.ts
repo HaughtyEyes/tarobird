@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 /** Raw HTTP GET so a custom Host header actually reaches the server (fetch forbids it). */
 function rawGet(port: number, pathName: string, headers: Record<string, string>): Promise<number> {
@@ -197,6 +197,26 @@ describe("UI config API", () => {
     } finally {
       await rm(home, { recursive: true, force: true });
     }
+  });
+
+  it("validates a Codex catalog max in the legacy settings API without trusting a different model", async () => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "custom-effort-"));
+    vi.stubEnv("CODEX_HOME", home);
+    vi.stubEnv("TAROBOT_MODEL_DISCOVERY", "1");
+    vi.stubEnv("CODEX_EXECUTABLE", path.resolve("tests/fixtures/codex-models.mjs"));
+    try {
+      const model = "gpt-6.2-fixture-sol";
+      await makeInstance(home, "example", { engine: "codex", model, effort: "high" });
+      const set = (body: object) => handleUiApiRequest("POST", "/api/instances/example/config", body, { HOME: home });
+      await writeFile(path.join(home, "config.toml"), 'model_catalog_json = "models.json"');
+      await writeFile(path.join(home, "models.json"), JSON.stringify({ models: [
+        { slug: model, visibility: "list", supported_reasoning_levels: [{ effort: "max" }] },
+      ] }));
+      expect((await set({ effort: "max" })).status).toBe(200);
+      expect((await set({ model: "unlisted" })).status).toBe(400);
+      expect((await set({ effort: "ultra" })).status).toBe(400);
+      expect(JSON.parse(await readFile(path.join(home, ".cctb", "example", "config.json"), "utf8"))).toMatchObject({ model, effort: "max" });
+    } finally { vi.unstubAllEnvs(); await rm(home, { recursive: true, force: true }); }
   });
 
   it("rejects unsupported Antigravity effort and accepts native xhigh and max levels", async () => {

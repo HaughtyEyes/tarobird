@@ -33,6 +33,7 @@ import { createBotSchema, type CreateBotInput, type BotCatalog } from "../client
 import { defaultDispatcherSettings } from "../client-protocol/dispatch.js";
 import { saveDispatcherSettingsInTransaction } from "./dispatch.js";
 import type { RemoteTicketWorkspace } from "./dispatch-remote.js";
+import { isCustomCodexMax, declaresCodexMax, verifyCustomCodexMax } from "../codex/custom-catalog-max.js";
 import { CODEX_MODEL_CHOICES } from "../codex/model-capabilities.js";
 import { deepseekCatalogHome, fallbackModelCatalog, type ModelCatalogRead } from "../runtime/model-catalog.js";
 import { ModelCatalogCache, type CachedModelCatalog, type ModelCatalogRequest } from "./model-catalog-cache.js";
@@ -346,6 +347,7 @@ export class BotManager {
   }
   create(userId: string, input: CreateBotInput, validate?: TransactionGuard, options: { internal?: true; dispatcherId?: string; includeCatalogFailureReason?: boolean; interactiveDeepSeek?: boolean } = {}): Promise<Bot> {
     const authorize = async () => { await validate?.(); await this.store.requireOwner(userId); };
+    let verifiedMax: string | undefined;
     const attempt = async (checked?: DeepSeekCreationCheck): Promise<Bot | DeepSeekCreationProbe> => {
       if (this.stopping || this.draining || checked?.signal.aborted) throw new HubError("hub_draining", 503);
       await this.store.db.serial(authorize);
@@ -353,7 +355,9 @@ export class BotManager {
       if (spec.role === "worker" && !options.internal) throw new HubError("bot_role_forbidden", 403);
       if (spec.permission && !permissionOptions(spec.engine).some(option => option.id === spec.permission)) throw new HubError("permissions_incompatible");
       const incompatible = getEngineEffortValidationError(spec.engine, spec.effort || undefined, spec.model || undefined);
-      if (incompatible) throw new HubError("bot_effort_incompatible");
+      if (incompatible && !(spec.engine === "codex" && verifiedMax === spec.model && await declaresCodexMax(spec.model, spec.effort, this.env))) {
+        throw new HubError("bot_effort_incompatible");
+      }
       if ((spec.engine === "pi" || spec.engine === "omp") && spec.model && !decodePiModel(spec.model)) throw new HubError("model_id_invalid");
       if (spec.engine === "opencode" && spec.model && !isValidOpenCodeModelId(spec.model)) throw new HubError("model_id_invalid");
       const botId = `client_${createHash("sha256").update(`${userId}:${spec.requestId}`).digest("hex").slice(0, 24)}`;
@@ -454,6 +458,17 @@ export class BotManager {
       if (!catalog) throw new HubError("hub_draining", 503);
       return createInQueue({ catalog, signal: result.signal });
     };
+    if (input?.engine === "codex" && isCustomCodexMax(input.model, input.effort)) {
+      // Keep CLI discovery outside both the Host database and creation queues.
+      // The queued attempt rechecks authorization and the declaration.
+      return (async () => {
+        await this.store.db.serial(authorize);
+        const spec = createBotSchema.parse(input);
+        await this.refreshEnvironment();
+        if (await verifyCustomCodexMax(spec.model, spec.effort, this.env, spec.workspace)) verifiedMax = spec.model;
+        return createInQueue();
+      })();
+    }
     return createInQueue();
   }
   private async requireCurrentDeepSeekCreation(spec: CreateBotInput, check: DeepSeekCreationCheck): Promise<void> {

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { codexCatalogFile, codexUserConfig } from "../codex/custom-catalog-max.js";
 import { raceAbort } from "../runtime/abort-race.js";
 import { DEEPSEEK_CATALOG_PASSIVE_DEADLINE_MS, DEEPSEEK_CATALOG_REFRESH_DEADLINE_MS } from "../runtime/deepseek-model-discovery.js";
 import { resolveDeepSeekConfigHome } from "../runtime/deepseek-config-source.js";
@@ -119,6 +121,13 @@ export class ModelCatalogCache {
     return createHash("sha256").update(JSON.stringify([engine, workspace, source, sortedEnv(env), executableSignature(executable, env), engineStateFiles(engine, env, workspace, source, deepseekHome, this.platform).map(fileSignature)])).digest("hex");
   }
 
+  private async customCodexKey(env: NodeJS.ProcessEnv, cwd: string | undefined, base: string): Promise<string> {
+    const file = await codexCatalogFile(env);
+    if (!file) return base;
+    const version = await stat(file).then(s => [s.size, s.mtimeMs, s.ctimeMs, s.ino], () => null);
+    return "custom:" + createHash("sha256").update(JSON.stringify([base, cwd, file, version])).digest("hex");
+  }
+
   async get(engine: InstanceEngine, env: NodeJS.ProcessEnv, executable: string, cwd: string | undefined, request: ModelCatalogRequest = {}): Promise<CachedModelCatalog> {
     // Kimi reads one local file and starts no process: nothing to save.
     if (engine === "kimi") return { ...await this.read(engine, env, cwd, false, {}), readAt: this.now() };
@@ -128,7 +137,11 @@ export class ModelCatalogCache {
       try { deepseekHome = await resolveDeepSeekConfigHome(env, source); }
       catch { return { ...fallbackModelCatalog(engine), deepseekSourceUnavailable: true, readAt: this.now() }; }
     }
-    const key = this.key(engine, env, executable, cwd, source, deepseekHome), entry = this.pending.get(key) ?? this.entries.get(key) ?? { readAt: 0, retryAt: 0 };
+    // A custom catalog is a separate input. A sign-in refresh can reuse an
+    // ordinary result, but an edited catalog must be read again.
+    const base = this.key(engine, env, executable, cwd, source, deepseekHome);
+    const key = engine === "codex" && existsSync(codexUserConfig(env)) ? await this.customCodexKey(env, cwd, base) : base;
+    const entry = this.pending.get(key) ?? this.entries.get(key) ?? { readAt: 0, retryAt: 0 };
     const now = this.now(), answer = (): CachedModelCatalog => ({ ...entry.value!, readAt: entry.readAt });
     const interactive = engine === "deepseek" && request.interactiveDeepSeek === true;
     const shortTimeout = interactive && !entry.inflight && entry.latest?.interactive === false
@@ -233,7 +246,7 @@ export class ModelCatalogCache {
       // answer under the state it left too, so the next request still finds it.
       if (this.pending.get(key) === entry) {
         this.pending.delete(key);
-        if (engine !== "deepseek" && after && after !== key && !this.entries.has(after) && !this.pending.has(after)) this.file(after, entry);
+        if (engine !== "deepseek" && !key.startsWith("custom:") && after && after !== key && !this.entries.has(after) && !this.pending.has(after)) this.file(after, entry);
       }
       return result;
     });

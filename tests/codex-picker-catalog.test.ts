@@ -34,6 +34,28 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+it("intersects explicit custom max with the picker response and invalidates old scopes", async () => {
+  await writeHome("config.toml", 'model_catalog_json = "owner-models.json"');
+  await writeHome("probe-mode", "explicit");
+  const row = { slug: accountRow, visibility: "list", supported_reasoning_levels: [{ effort: "max" }] };
+  await writeHome("owner-models.json", { models: [
+    { ...row, efforts: ["low", "high", "max", "ultra", "persistent"] },
+    { ...row, slug: "unadvertised", efforts: ["low"] },
+    { ...row, slug: "gpt-5.5", efforts: ["max"] },
+  ] });
+  const source = await catalog.get("owner", { refresh: true });
+  expect(source?.choices).toEqual([{ id: "", efforts: [""] },
+    { id: accountRow, efforts: ["", "low", "high", "max"] },
+    { id: "unadvertised", efforts: ["", "low"] }, { id: "gpt-5.5", efforts: [""] }]);
+  const before = await modelSettings(bot, "codex", 0, undefined, source);
+  if (!before.ok) throw new Error(before.error);
+  const patch = { revision: before.settings.revision, model: accountRow, effort: "max" };
+  expect(await modelSettings(bot, "codex", 0, patch, source)).toMatchObject({ ok: true, settings: { effort: "max" } });
+  await writeHome("owner-models.json", { models: [] });
+  expect(await source?.current()).toBe(false);
+  expect(await modelSettings(bot, "codex", 0, patch, source)).toMatchObject({ ok: false, error: "model_conflict" });
+});
+
 it("uses the CLI's explicit catalog without a native cache and invalidates file edits", async () => {
   await writeHome("config.toml", 'model_catalog_json = "owner-models.json"\n');
   await writeHome("owner-models.json", { models: [

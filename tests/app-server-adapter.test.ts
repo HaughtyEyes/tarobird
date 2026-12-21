@@ -2358,6 +2358,58 @@ describe("CodexAppServerAdapter", () => {
     }
   });
 
+  it("keeps custom max on its own turn and rejects a changed live catalog before sending", async () => {
+    const { child, calls, spawnFn } = createSpawnHarness();
+    const root = await mkdtemp(path.join(os.tmpdir(), "codex-local-model-"));
+    const configPath = path.join(root, "config.json"), model = "custom-test";
+    await writeFile(configPath, JSON.stringify({ model, effort: "max" }));
+    await writeFile(path.join(root, "config.toml"), 'model_catalog_json = "models.json"');
+    await writeFile(path.join(root, "models.json"), JSON.stringify({ models: [
+      { slug: model, visibility: "list", supported_reasoning_levels: [{ effort: "max" }] },
+    ] }));
+    const adapter = new CodexAppServerAdapter("codex", root, { CODEX_HOME: root, TAROBOT_MODEL_DISCOVERY: "1" }, spawnFn, undefined, root, configPath);
+    const sent = (method: string) => child.stdin.lines.map(line => JSON.parse(line)).filter(line => line.method === method);
+    const write = child.stdin.write.bind(child.stdin);
+    let list = ["high", "max"];
+    child.stdin.write = (text, cb) => {
+      const request = JSON.parse(text);
+      if (request.method !== "model/list") return write(text, cb);
+      const result = { data: [{ model, supportedReasoningEfforts: list }] };
+      queueMicrotask(() => child.stdout.emitData(JSON.stringify({ id: request.id, result }) + "\n"));
+      cb?.(null);
+      return true;
+    };
+    const reply = (method: string, result: unknown) => child.stdout.emitData(JSON.stringify({ id: sent(method).at(-1).id, result }) + "\n");
+    const send = (id: string, high = false) => adapter.sendUserMessage(id, {
+      text: "test", files: [], ...(high ? { engineOverride: { effort: "high" as const } } : {}),
+    });
+    try {
+      for (const [index, effort] of ["max", "high"].entries()) {
+        const threadId = "thread-" + index;
+        const pending = send("telegram-" + index, index === 1);
+        if (!index) {
+          await waitFor(() => sent("initialize").length === 1);
+          reply("initialize", { platformOs: "macos" });
+        }
+        await waitFor(() => sent("thread/start").length > index);
+        reply("thread/start", { thread: { id: threadId } });
+        await waitFor(() => sent("turn/start").length > index);
+        expect(sent("turn/start").at(-1).params.effort).toBe(effort);
+        child.stdout.emitData(JSON.stringify({ method: "item/completed", params: { threadId, item: { type: "agentMessage", text: "ok" } } }) + "\n");
+        child.stdout.emitData(JSON.stringify({ method: "turn/completed", params: { threadId, turn: { id: "turn-" + index, items: [], status: "completed" } } }) + "\n");
+        await pending;
+      }
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.args).not.toContain('model_reasoning_effort="max"');
+      list = ["high"];
+      await expect(send("thread-0")).rejects.toThrow('has no "max" effort');
+      expect(sent("turn/start")).toHaveLength(2);
+    } finally {
+      await adapter.destroy();
+      await removeTempRoot(root);
+    }
+  });
+
   it("sends a ticket model/effort on turn/start without restarting the shared app-server", async () => {
     const { child, calls, spawnFn } = createSpawnHarness();
     const root = await mkdtemp(path.join(os.tmpdir(), "tarobot-app-server-override-"));
@@ -2462,12 +2514,27 @@ describe("CodexAppServerAdapter", () => {
     }
   });
 
-  it("restores CLI baseline reasoningEffort from thread/start when Bot default effort is unset (#343)", async () => {
+  it.each([
+    { model: "gpt-5.4", expected: "medium" },
+    { model: "native-unlisted", expected: "max" },
+  ])("restores the CLI baseline for $model when Bot effort is unset (#343, #556)", async ({ model, expected }) => {
     const { child, spawnFn } = createSpawnHarness();
     const root = await mkdtemp(path.join(os.tmpdir(), "tarobot-app-server-cli-baseline-"));
     const configPath = path.join(root, "config.json");
-    await writeFile(configPath, JSON.stringify({ approvalMode: "bypass", model: "gpt-5.4" }) + "\n", "utf8");
-    const adapter = new CodexAppServerAdapter("codex", process.cwd(), undefined, spawnFn, undefined, undefined, configPath);
+    await writeFile(configPath, JSON.stringify({ approvalMode: "bypass", model }) + "\n", "utf8");
+    const adapter = new CodexAppServerAdapter("codex", root, { CODEX_HOME: root }, spawnFn, undefined, root, configPath);
+    if (model === "native-unlisted") {
+      // New CLI-native models may default to max without a user catalog.
+      const write = child.stdin.write.bind(child.stdin);
+      child.stdin.write = (text, cb) => {
+        const request = JSON.parse(text);
+        if (request.method !== "model/list") return write(text, cb);
+        const result = { data: [{ id: model, defaultReasoningEffort: "max" }] };
+        queueMicrotask(() => child.stdout.emitData(JSON.stringify({ id: request.id, result }) + "\n"));
+        cb?.(null);
+        return true;
+      };
+    }
     const sent = (method: string) => child.stdin.lines.map(line => JSON.parse(line)).filter(line => line.method === method);
     let initialized = false;
     let started = false;
@@ -2496,7 +2563,7 @@ describe("CodexAppServerAdapter", () => {
       const t1 = await runTurn("telegram-cli", { effort: "high" });
       expect(t1).toMatchObject({ threadId: "thread-cli", effort: "high" });
       const t2 = await runTurn("thread-cli");
-      expect(t2).toMatchObject({ threadId: "thread-cli", effort: "medium" });
+      expect(t2).toMatchObject({ threadId: "thread-cli", effort: expected });
       expect(t2).not.toHaveProperty("model");
     } finally {
       await adapter.destroy();

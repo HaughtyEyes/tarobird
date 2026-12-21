@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { codexCatalogFile, isCustomCodexMax } from "../codex/custom-catalog-max.js";
 import { modelErrorSchema, modelPatchSchema, modelValueSchema, type ModelSettings } from "../client-protocol/model.js";
 import { ConfigFileSchema, type ConfigFile } from "../state/config-file-schema.js";
 import { withFileMutex } from "../state/file-mutex.js";
@@ -48,7 +49,8 @@ export async function modelSettings(
   try {
     assertNotCancelled();
     const file = path.join(stateDir, "config.json");
-    const initial = engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek" ? await readConfig(file) : undefined;
+    const customCatalog = engine === "codex" && !verifiedCatalog && !!await codexCatalogFile(process.env);
+    const initial = customCatalog || engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek" ? await readConfig(file) : undefined;
     const workspace = initial?.workspacePath ?? initial?.resume?.workspacePath ?? path.join(stateDir, "workspace");
     const update = patch === undefined ? undefined : modelPatchSchema.parse(patch);
     // An unchanged DeepSeek save can use the passive catalog. Changed settings
@@ -70,7 +72,7 @@ export async function modelSettings(
       : prepared?.catalog ?? await readModelCatalog(engine, process.env, workspace, fresh, {
         deepseekConfigSource: initial?.deepseekConfigSource,
         interactiveDeepSeek: engine === "deepseek" && prepared !== null,
-        reread: engine === "antigravity" && refresh,
+        reread: (engine === "antigravity" && refresh) || (customCatalog && !!update && isCustomCodexMax(update.model, update.effort ?? initial?.effort)),
       });
     const choices = catalog.choices;
     assertNotCancelled();
@@ -81,7 +83,7 @@ export async function modelSettings(
       if (prepared && !await prepared.current(workspace, config.deepseekConfigSource)) throw new Error("model_conflict");
       const before = snapshot(config, engine, activeCount(), choices, verifiedCatalog?.revision);
       if (verifiedCatalog && !await verifiedCatalog.current()) throw new Error("model_conflict");
-      if ((engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && (config.workspacePath ?? config.resume?.workspacePath ?? path.join(stateDir, "workspace")) !== workspace) throw new Error("model_conflict");
+      if ((customCatalog || engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && (config.workspacePath ?? config.resume?.workspacePath ?? path.join(stateDir, "workspace")) !== workspace) throw new Error("model_conflict");
       if (catalog.status) before.catalogStatus = catalog.status;
       if (verifiedCatalog?.needsRefresh) before.catalogNeedsRefresh = true;
       if (!update) return before;

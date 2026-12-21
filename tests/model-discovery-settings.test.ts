@@ -70,6 +70,49 @@ describe("discovered model settings", () => {
     expect(await effortSettings(dir, engine, 0, { revision: effort.settings.revision, effort: accepted })).toMatchObject({ ok: true, settings: { effort: accepted, choices: allowed } });
   });
 
+  it("keeps max only for an exact visible Codex catalog entry also advertised by the CLI", async () => {
+    const model = "gpt-6.2-fixture-sol";
+    vi.stubEnv("TAROBOT_MODEL_DISCOVERY", "1");
+    vi.stubEnv("CODEX_HOME", root);
+    vi.stubEnv("CODEX_EXECUTABLE", path.resolve("tests/fixtures/codex-models.mjs"));
+    await writeFile(path.join(root, "config.toml"), 'model_catalog_json = "models.json"');
+    const row = { slug: model, visibility: "list", supported_reasoning_levels: [{ effort: "high" }, { effort: "max" }] };
+    const catalog = (models: unknown[]) => writeFile(path.join(root, "models.json"), JSON.stringify({ models }));
+    await catalog([row]);
+    const dir = await state("bot", { engine: "codex", model, effort: "high", codexServiceTier: "fast" });
+    const read = async () => {
+      const settings = await modelSettings(dir, "codex", 0);
+      if (!settings.ok) throw new Error(settings.error);
+      return settings.settings;
+    };
+    const before = await read();
+    const levels = before.choices.find(item => item.id === model)!.efforts;
+    expect(levels).toContain("max");
+    expect(levels).not.toContain("ultra");
+    expect(levels).not.toContain("persistent");
+    expect(before.customEfforts).not.toContain("max");
+    const updated = await modelSettings(dir, "codex", 0, { revision: before.revision, model, effort: "max" });
+    expect(updated).toMatchObject({ ok: true, settings: { effort: "max" } });
+    resetModelDiscoveryCacheForTest();
+    expect(await loadInstanceConfig(dir)).toMatchObject({ model, effort: "max", codexServiceTier: "fast" });
+    const effort = await effortSettings(dir, "codex", 0);
+    if (!effort.ok) throw new Error(effort.error);
+    expect(effort.settings.choices).toContain("max");
+    const file = path.join(dir, "config.json"), saved = await readFile(file, "utf8");
+    for (const rows of [[{ ...row, slug: model + "-other" }], [{ ...row, visibility: "hide" }],
+      [{ ...row, supported_reasoning_levels: [{ effort: "high" }] }], [row, row], []]) {
+      await catalog(rows);
+      expect((await read()).choices.find(item => item.id === model)?.efforts).not.toContain("max");
+      expect((await loadInstanceConfig(dir)).effort).toBeUndefined();
+      expect(await effortSettings(dir, "codex", 0, { revision: effort.settings.revision, effort: "max" })).toMatchObject({ ok: false, error: "effort_incompatible" });
+    }
+    expect(await readFile(file, "utf8")).toBe(saved);
+    await catalog([row]);
+    expect((await loadInstanceConfig(dir)).effort).toBe("max");
+    vi.stubEnv("TAROBOT_MODEL_DISCOVERY", "0");
+    expect(await modelSettings(dir, "codex", 0, { revision: (await read()).revision, model, effort: "max" })).toMatchObject({ ok: false });
+  });
+
   it.each(["1", "0"] as const)("persists only supported Codex efforts with discovery set to %s", async discovery => {
     vi.stubEnv("TAROBOT_MODEL_DISCOVERY", discovery);
     vi.stubEnv("CODEX_EXECUTABLE", path.resolve("tests/fixtures/codex-models.mjs"));

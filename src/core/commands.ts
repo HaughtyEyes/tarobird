@@ -1,4 +1,5 @@
 import { isGoalClearAction } from "./shared/goal-clear-command.js";
+import { isCustomCodexMax, verifyCustomCodexMax } from "../codex/custom-catalog-max.js";
 import { getEngineEffortValidationError } from "../state/instance-config.js";
 import { decodePiModel, PI_THINKING_LEVELS } from "../codex/pi-models.js";
 import { isValidOpenCodeModelId, OPENCODE_EFFORT_LEVELS } from "../runtime/opencode-model-discovery.js";
@@ -1780,7 +1781,8 @@ async function handleCoreModelCommand(
     cfg.engine === "codex" &&
     cfg.effort &&
     (knownCodexModelSupportsEffort(normalizedModel, cfg.effort) === false ||
-      (knownCodexModelSupportsEffort(normalizedModel, cfg.effort) === undefined && isExtendedCodexEffort(cfg.effort)))
+      (knownCodexModelSupportsEffort(normalizedModel, cfg.effort) === undefined && isExtendedCodexEffort(cfg.effort))) &&
+    !await verifyCustomCodexMax(normalizedModel, cfg.effort, process.env, resolveInstanceWorkspacePath(cfg))
   ) {
     const maxEffort = knownCodexModelMaxEffort(normalizedModel);
     return maxEffort
@@ -1798,9 +1800,13 @@ async function handleCoreModelCommand(
   if (cfg.engine === "opencode" && !isValidOpenCodeModelId(normalizedModel)) {
     return hostT(locale, "OpenCode 模型必须包含提供商前缀，例如 /model provider/model（或 /model off）。");
   }
-  await updateInstanceConfig(stateDir, (config) => {
+  const saved = await updateInstanceConfig(stateDir, (config) => {
+    if (cfg.engine === "codex" && isCustomCodexMax(normalizedModel, cfg.effort) &&
+      ((config.engine ?? "codex") !== cfg.engine || config.model !== cfg.model || config.effort !== cfg.effort)) return false;
     config.model = normalizedModel;
+    return true;
   });
+  if (!saved) return hostT(locale, "设置已变化，请重新读取后再试。");
   return hostT(locale, "模型已设为 `{0}`。", normalizedModel);
 }
 
@@ -1895,16 +1901,20 @@ async function handleCoreEffortCommand(
   if (cfg.engine === "codex") {
     const effort = level as EffortLevel;
     const support = knownCodexModelSupportsEffort(cfg.model, effort);
-    if (support === false || (support === undefined && isExtendedCodexEffort(effort))) {
+    if (support === false || (support === undefined && isExtendedCodexEffort(effort) && !await verifyCustomCodexMax(cfg.model, effort, process.env, resolveInstanceWorkspacePath(cfg)))) {
       const maxEffort = knownCodexModelMaxEffort(cfg.model);
       return maxEffort
         ? hostT(locale, "{0} 不支持 {1}；最高可用 {2}。", cfg.model ?? "", level, maxEffort)
         : hostT(locale, "请先选择明确兼容的模型再设置 {0}（例如 /model gpt-5.6-sol）。", level);
     }
   }
-  await updateInstanceConfig(stateDir, (config) => {
+  const saved = await updateInstanceConfig(stateDir, (config) => {
+    if (cfg.engine === "codex" && isCustomCodexMax(cfg.model, level) &&
+      ((config.engine ?? "codex") !== cfg.engine || config.model !== cfg.model || config.effort !== cfg.effort)) return false;
     config.effort = level;
+    return true;
   });
+  if (!saved) return hostT(locale, "设置已变化，请重新读取后再试。");
   return hostT(locale, "Effort 已设为 {0}。", level);
 }
 
