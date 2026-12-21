@@ -36,6 +36,7 @@ export async function publishDesktopUpdate(options, dependencies = {}) {
   for (const file of extraArtifacts) {
     const name = typeof file === 'string' ? path.basename(file) : '';
     if (!name || /[<>:"/\\|?*\x00-\x1f\x7f]/.test(name) || /[. ]$/.test(name) || names.has(name) || !(await lstat(file)).isFile()) throw new Error('Expected unique regular additional release artifacts');
+    if (/^tarob(?:ird|ot)-.*[.]tgz$/i.test(name)) throw new Error('Publish the standalone CLI only on the canonical release. Remove the CLI --file argument.');
     names.add(name);
   }
   const tag = `${channel.prefix}${version}`;

@@ -84,8 +84,10 @@ as `macos-tarobot-v1.2.0`, `windows-tarobot-v1.2.0`,
 New distribution filenames come from `scripts/release-artifact-names.mjs` and
 use TaroBird. Compatibility update-manifest names retain their current spelling.
 
-A canonical `vX.Y.Z` Release page may collect all platform downloads and the
-TestFlight link. The repository homepage points to `/releases/latest`. This
+The [canonical download index](release-checklist.md#single-upload-release-index)
+at `vX.Y.Z` links directly to platform assets and the store and TestFlight
+entries. Upload only the CLI and aggregate checksums to that page. Keep
+platform installers, signatures and update manifests on their original tags. The repository homepage points to `/releases/latest`. This
 presentation does not replace the platform update channels: released clients
 through 1.3.1 only recognize their platform tag prefix. Keep their compatibility
 releases and original assets available until a separately tested updater

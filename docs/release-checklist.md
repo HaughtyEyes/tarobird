@@ -97,6 +97,53 @@ After discussing owner trial, RC publication and explicit stable promotion:
 
 > 好的，按照个先来
 
+## Single-upload release index
+
+For desktop releases with a new or retained Android APK, use one owner for
+each file. This applies to drafts, candidates and stable releases going
+forward. Keep already published files and their URLs intact.
+
+| Release | Upload here | Used by |
+| --- | --- | --- |
+| `macos-tarobot-vX.Y.Z` | DMG, App update archive, its signature, macOS manifest and checksums | Mac download and automatic updates |
+| `windows-tarobot-vX.Y.Z` | Setup EXE, signature, Windows manifest and checksums | Windows download and automatic updates |
+| `android-tarobot-vA.B.C` | GitHub APK and checksums | Android download and GitHub updates |
+| `vX.Y.Z` | Standalone CLI archive and aggregate `SHA256SUMS` only | Latest page, download table and CLI |
+
+1. Verify local signatures and exact bytes as usual. Use the platform
+   publishers without a CLI `--file`. Pass the DMG as a Mac extra file. Keep
+   both desktop manifests bound to the actual platform release asset IDs.
+   Use the last stable Android release ID and version for a desktop-only patch.
+2. After checking each platform upload against its local receipt, use their
+   numeric GitHub release IDs and the verified CLI. The helper reads only
+   GitHub metadata, signatures, checksums and manifests. It stages two files
+   in a fresh directory and prints the English installation table separately.
+
+   ```sh
+   tarobird_release_index() {
+     node scripts/release-index.mjs --version "$VERSION" --commit "$COMMIT" \
+       --macos "$MAC_ID" --windows "$WIN_ID" --android "$APK_ID" \
+       --android-version "$APK_VERSION" --cli "$CLI_FILE" "$@"
+   }
+   tarobird_release_index --output "$STAGE/canonical" > "$STAGE/installation.md"
+   ```
+
+3. Append the generated section once to the reviewed release notes. Retain
+   accurate store availability and region details. Upload **only** the two
+   staged files to the canonical draft by numeric ID. Scan text and artifacts
+   before upload. Do not reuse historical staging scripts that mirror files.
+   Run `tarobird_release_index --verify "$CANONICAL_ID"` on the complete draft and again after
+   promotion. A mismatched manifest, signature, inventory, source, checksum,
+   link, visibility or stable latest pointer blocks sign-off. Keep the normal
+   downloaded-byte, signing and actual updater discovery checks in place.
+4. Promote the platform releases first. Only the stable canonical page gets
+   generic latest. Update the website's desktop and Android versions separately.
+   Check all three languages with and without the GitHub API. Follow each
+   manual download, the release notes, aggregate checksums and Android checksum
+   links. Confirm that an older desktop client resolves each manifest to the
+   same release's installer ID, and that Android skips an unchanged APK.
+   Leave Google Play, App Store and TestFlight on their own channels.
+
 ## Scoped patch releases
 
 Use this profile only when the owner explicitly authorizes a small patch release.

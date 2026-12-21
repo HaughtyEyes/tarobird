@@ -17,8 +17,8 @@ async function fixture(platform: string, change: { arch?: string; publicRepo?: b
   const targetKey = platform === 'macos' ? (change.arch === 'x64' ? 'darwin-x86_64' : 'darwin-aarch64') : 'windows-x86_64';
   const installer = path.join(directory, platform === 'macos' ? (change.arch === 'x64' ? 'TaroBird_x64.app.tar.gz' : 'TaroBot.app.tar.gz') : 'TaroBot_1.2.3_x64-setup.exe');
   await writeFile(installer, 'MZ disposable signed-payload fixture'); await writeFile(installer + '.sig', 'signature fixture');
-  const extraArtifacts = change.extraArtifact ? [path.join(directory, 'tarobot-0.1.1.tgz')] : [];
-  for (const file of extraArtifacts) await writeFile(file, 'matching CLI fixture');
+  const extraArtifacts = change.extraArtifact ? [path.join(directory, 'bootstrap.bin')] : [];
+  for (const file of extraArtifacts) await writeFile(file, 'additional release file');
   const calls: string[][] = [], commit = 'a'.repeat(40), repository = 'example/private-repo', version = '1.2.3', tag = `${channelPrefix}-tarobot-v1.2.3`;
   let published = false, prerelease = false, repositoryReads = 0;
   const payloads: Record<string, unknown>[] = [];
@@ -188,11 +188,18 @@ describe.each(['windows', 'macos'])('%s update publication', platform => {
     const value = await fixture(platform, { publicationLost: true });
     await expect(publishDesktopUpdate(value.options, value.dependencies)).rejects.toThrow('publication state');
   });
-  it('verifies matching CLI/bootstrap assets before publication and includes their checksums', async () => {
+  it('verifies additional platform assets before publication and includes their checksums', async () => {
     const value = await fixture(platform, { extraArtifact: true });
     await publishDesktopUpdate(value.options, value.dependencies);
     expect(value.calls.filter(args => args.includes('POST') || args.includes('PATCH'))).toHaveLength(7);
-    expect(await readFile(path.join(value.directory, 'SHA256SUMS'), 'utf8')).toContain('  tarobot-0.1.1.tgz\n');
+    expect(await readFile(path.join(value.directory, 'SHA256SUMS'), 'utf8')).toContain('  bootstrap.bin\n');
+  });
+  it.each(['tarobird-1.2.3.tgz', 'tarobot-1.2.3.tgz'])('rejects duplicate CLI uploads of %s before creating a draft', async name => {
+    const value = await fixture(platform);
+    const cli = path.join(value.directory, name);
+    await writeFile(cli, 'CLI fixture');
+    await expect(publishDesktopUpdate({ ...value.options, extraArtifacts: [cli] }, value.dependencies)).rejects.toThrow('canonical release');
+    expect(value.calls).toEqual([]);
   });
   it('rejects additional files that collide with the updater before any GitHub request', async () => {
     const value = await fixture(platform);
