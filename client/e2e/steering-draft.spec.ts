@@ -52,7 +52,9 @@ for (const phone of [false, true]) for (const delayedMethod of ['GET', 'POST']) 
       await text.fill('仅把这条文字补充到当前任务');
       await page.getByRole('button', { name: '发送消息', exact: true }).click();
       await expect.poll(() => intercepted).toBe(true);
-      await expect(page.getByRole('button', { name: '发送消息', exact: true })).toBeDisabled();
+      // Once the message is in the chat its text has left the composer.
+      if (delayedMethod === 'POST') await expect(text).toHaveValue('');
+      else await expect(page.getByRole('button', { name: '发送消息', exact: true })).toBeDisabled();
       // The text-only request is already in flight. These attachments belong
       // to the next message and must survive its eventual success receipt.
       let originalAudio: number[] = [];

@@ -16,10 +16,20 @@ export class SteeringNotDeliveredError extends Error {
   get canQueue() { return ["unsupported", "idle", "stale", "queued", "not_ready"].includes(this.reason ?? ""); }
 }
 
+/** The Host may have delivered the input; only its receipt can tell. */
+export class SteeringUncertainError extends Error {}
+
 const attemptSchema = z.object({ botId: z.string(), requestId: z.string(), targetId: z.string(), text: z.string(), mode: z.literal("message").optional(), settled: z.boolean().optional(), workbench: workbenchContextSchema.optional() });
 type Attempt = z.infer<typeof attemptSchema>;
 const draftKey = (conversationId: string, botId: string) => `native-input:${conversationId}:${botId}`;
 const steeringDraftKey = (conversationId: string, botId: string) => `steering-input:${conversationId}:${botId}`;
+/** The stored request ID of this exact text, whether or not its receipt came. */
+export async function savedDirectInput(connection: HubConnection, conversationId: string, botId: string, text: string): Promise<string | undefined> {
+  for (const key of [draftKey(conversationId, botId), steeringDraftKey(conversationId, botId)]) {
+    const raw = await connection.cache.operationRecord(key), attempt = raw ? attemptSchema.parse(JSON.parse(raw)) : undefined;
+    if (attempt?.text === text) return attempt.requestId;
+  }
+}
 export async function hasSteeringDraft(connection: HubConnection, conversationId: string, botId: string, text: string): Promise<boolean> {
   const raw = await connection.cache.operationRecord(steeringDraftKey(conversationId, botId));
   return !!raw && attemptSchema.parse(JSON.parse(raw)).text === text;
@@ -40,7 +50,7 @@ export async function clearNativeInputDraft(connection: HubConnection, conversat
 const pending = new WeakMap<HubConnection, Map<string, Attempt>>();
 /** An uncertain HTTP send is checked with the original ID and target, even
  * after navigation. It is never retried as a fresh instruction or queued turn. */
-export async function sendSteering(connection: HubConnection, conversationId: string, botId: string, text: string, current: () => boolean, ordinary = false, immediately = false, workbench?: WorkbenchContext, expectedTargetId?: string, timing?: SendTimingTrace): Promise<Message | undefined> {
+export async function sendSteering(connection: HubConnection, conversationId: string, botId: string, text: string, current: () => boolean, ordinary = false, immediately = false, workbench?: WorkbenchContext, expectedTargetId?: string, timing?: SendTimingTrace, posting?: (requestId: string) => void): Promise<Message | undefined> {
   let store = pending.get(connection); if (!store) { store = new Map(); pending.set(connection, store); }
   const key = `${conversationId}:${botId}`, route = `/api/conversations/${conversationId}/steer`;
   const persistedKey = ordinary ? draftKey(conversationId, botId) : steeringDraftKey(conversationId, botId);
@@ -87,6 +97,9 @@ export async function sendSteering(connection: HubConnection, conversationId: st
   timing?.mark("steeringPreflightDoneAt");
   timing?.setRoute(ordinary && attempt.mode ? "native_message" : "steer");
   timing?.setClientMsgId(attempt.requestId);
+  // The Host stores this ID before it asks the Bot, so the composer can tell
+  // the stored message apart from an identical older one.
+  posting?.(attempt.requestId);
   const receipt = await deliverAttempt(connection, conversationId, attempt, ordinary);
   const steeringOutcome = receipt.blocks.find(block => block.type === "steering")?.outcome;
   if (steeringOutcome !== "rejected") {
@@ -138,7 +151,7 @@ async function deliverAttempt(connection: HubConnection, conversationId: string,
       if (!ordinary) await clearSteeringDraft(connection, conversationId, botId, attempt.requestId);
       throw new SteeringNotDeliveredError("not_ready", ordinary);
     }
-    throw new Error(ordinary ? nativeInputReason("uncertain") : steerReason("uncertain"));
+    throw new SteeringUncertainError(ordinary ? nativeInputReason("uncertain") : steerReason("uncertain"));
   }
   finally { request.dispose(); }
 }

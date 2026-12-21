@@ -30,7 +30,7 @@ for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'}: visible
     await expect(current).toHaveAttribute('title', '由 CLI 适时读入，不主动打断当前任务');
     await expect(hint).toBeEmpty();
     await input.fill('我觉得时间可以延长，比 11 秒长。'); await send.click(); await expect(input).toHaveValue('');
-    expect(f.inputs.map(x => x.text)).toEqual(['我觉得时间可以延长，比 11 秒长。']);
+    await expect.poll(() => f.inputs.map(x => x.text)).toEqual(['我觉得时间可以延长，比 11 秒长。']);
     await expect(page.locator('.native-input-receipt')).toContainText('CLI 已接收 · 待处理');
     await input.fill('这一版完成后，再做一个竖屏版本。');
     const width = (await input.boundingBox())!.width;

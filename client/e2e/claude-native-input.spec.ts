@@ -102,7 +102,7 @@ for (const phone of [false, true]) test(`${phone ? "phone" : "desktop"}: native 
     await composer.fill("撤回时发送的另一条"); await send.click();
     await expect.poll(() => received.some(item => item.text === "撤回时发送的另一条")).toBe(true);
     releaseCancel(); await expect(receipts.nth(3).getByRole("button", { name: "编辑已撤回内容", exact: true })).toBeEnabled();
-    await expect(composer).toHaveValue("撤回时发送的另一条");
+    await expect(composer).toHaveValue("");
     releaseOther(); await expect(composer).toHaveValue("重复发送");
     // Lost HTTP with confirmed websocket admission is not a forever-uncertain
     // lock. Editing that known draft allows a fresh identical instruction.
@@ -114,9 +114,9 @@ for (const phone of [false, true]) test(`${phone ? "phone" : "desktop"}: native 
     });
     await composer.fill("确认后再次发送"); await send.click();
     await expect.poll(() => received.filter(item => item.text === "确认后再次发送").length).toBe(1);
-    await expect(receipts.last()).toContainText("CLI 已接收 · 待处理"); await expect(send).toBeEnabled();
+    await expect(receipts.last()).toContainText("CLI 已接收 · 待处理"); await expect(composer).toHaveValue("");
     await composer.fill("不同草稿"); await composer.fill("确认后再次发送"); await send.click(); await expect(composer).toHaveValue("");
-    expect(received.filter(item => item.text === "确认后再次发送")).toHaveLength(2);
+    await expect.poll(() => received.filter(item => item.text === "确认后再次发送").length).toBe(2);
     sendNowSupported = false;
     const beforeUnavailable = received.length;
     await composer.fill("旧 CLI 不支持立即发送"); await composer.press("Control+Enter");

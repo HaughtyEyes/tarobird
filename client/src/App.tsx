@@ -37,7 +37,7 @@ import { selectionAfterArchive } from "./conversation-bulk.js";
 import { NativeInputContext } from "./NativeInput.js";
 import { controlNativeInput } from "./native-input-request.js";
 import { nativeInputReason, nativeControlReason } from "./steering-reason.js";
-import { clearNativeInputDraft, hasNativeInputDraft, retireEditedNativeInputDraft, hasSteeringDraft, clearSteeringDraft, retireEditedSteeringDraft, recoverSteeringDraft } from "./steering-request.js";
+import { savedDirectInput, clearNativeInputDraft, hasNativeInputDraft, retireEditedNativeInputDraft, hasSteeringDraft, clearSteeringDraft, retireEditedSteeringDraft, recoverSteeringDraft } from "./steering-request.js";
 import { useSceneMotion } from "./use-scene-motion.js";
 import { focusComposerBackground, useComposerPaste } from "./composer-paste.js";
 import { ComposerVoiceButton, ComposerVoiceRecording } from "./ComposerVoice.js";
@@ -106,7 +106,7 @@ import { useComposerSize } from "./useComposerSize.js";
 import { ComposerSuggestions } from "./ComposerSuggestions.js";
 import { useBackAction } from "./back-navigation.js";
 import { steerReason } from "./Steering.js";
-import { sendSteering, SteeringNotDeliveredError } from "./steering-request.js";
+import { sendSteering, SteeringNotDeliveredError, SteeringUncertainError } from "./steering-request.js";
 import { beginSendTiming, hasPendingBubbleTiming, hasPendingComposerTiming, markSendTimingBubbleVisible, markSendTimingComposerCleared, type SendTimingTrace } from "./send-timing.js";
 import { applyAppearance } from "./appearance.js";
 import { isDispatcher, isTicketNotice, listedConversations, setTicketConversationsVisible, useTicketConversationsVisible } from "./dispatcher.js";
@@ -527,8 +527,22 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       return { scope, values };
     });
   }, [connection]);
+  const copyMessages = useRef(messages); copyMessages.current = messages;
   const draftRevision = useRef(0), draftVersions = useRef(new Map<string, number>()), pendingDraftWrites = useRef(0), unsavedDrafts = useRef(new Map<string, string>());
   const lastDraftEdits = useRef(new Map<string, { version: number; text: string }>());
+  // The latest direct input, kept until its Bot receipt is known. The saved
+  // draft stays until then as well, so a reload cannot lose or repeat the text.
+  type DirectSend = { conversationId: string; botId: string; text: string; version: number; requestId?: string; cleared?: boolean; uncertain?: string;
+    retireEdited?: boolean; timing?: SendTimingTrace; clearRich?: () => void };
+  const directSend = useRef<DirectSend | undefined>(undefined);
+  // Its message is in the chat and out of the composer; `next` is the draft
+  // version the user has already asked to send after it.
+  const openDirectSend = useRef<{ conversationId: string; next?: { version: number; immediately: boolean } } | undefined>(undefined);
+  const draftVersion = (conversationId: string) => draftVersions.current.get(conversationId) ?? 0;
+  const clearedDirectSend = (conversationId: string) => {
+    const sent = directSend.current;
+    return sent?.cleared && sent.conversationId === conversationId && sent.version === draftVersion(conversationId) ? sent : undefined;
+  };
   type GroupDraftEntry = { intent?: GroupComposerIntent; savedId?: string; invalidIntent?: string; text?: string; loading: Promise<void>; error?: unknown };
   const groupDrafts = useRef(new Map<string, GroupDraftEntry>());
   const groupDraft = (id: string): GroupDraftEntry => {
@@ -1430,11 +1444,67 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     const entry = groupDraft(selected);
     void entry.loading.then(() => {
       if (!active || draftRevision.current !== revision) return;
-      setDraft(unsavedDrafts.current.get(selected) ?? entry.text ?? "");
+      setDraft(clearedDirectSend(selected) ? "" : unsavedDrafts.current.get(selected) ?? entry.text ?? "");
       setDraftScope(selected);
     });
     return () => { active = false; };
   }, [selected, adhdOwnsDrafts]);
+  const settleDirectSend = async (sent: DirectSend, receipt: Message) => {
+    const { conversationId, botId, text, timing } = sent, cleared = sent.cleared, latestEdit = lastDraftEdits.current.get(conversationId);
+    const edited = draftVersion(conversationId) !== sent.version;
+    try {
+      // Settle the originating draft even after navigation. A confirmed send
+      // must not leave a text-only retry identity that swallows a future
+      // identical message. Preserve edits made while admission was in flight.
+      if (!edited) {
+        sent.cleared = true;
+        if (currentSelection.current === conversationId) { if (text) timing?.expectComposerClear(); setDraft(""); }
+        else timing?.skipComposerClear();
+        sent.clearRich?.(); await clearSentDraft(conversationId, text);
+      } else timing?.skipComposerClear();
+    } finally { sent.cleared = false; if (directSend.current === sent) directSend.current = undefined; }
+    if (!receipt.clientMsgId) return;
+    if (receipt.blocks.some(block => block.type === "steering" && block.mode === "message")) await clearNativeInputDraft(connection, conversationId, botId, receipt.clientMsgId);
+    // Use the edited draft's own version/text, even after navigation; never
+    // the new chat. Keep that draft, but retire this receipt so a later
+    // intentional repeat is a new send. An uncertain attempt never gets here.
+    else if (!edited || cleared || sent.retireEdited && latestEdit && latestEdit.version === draftVersion(conversationId) && latestEdit.version > sent.version && latestEdit.text !== text)
+      await clearSteeringDraft(connection, conversationId, botId, receipt.clientMsgId);
+  };
+  // The Host stores a direct input before it asks the Bot, whose receipt may
+  // take seconds. Once the message is in the chat its text leaves the composer,
+  // so whatever is typed next is a draft of its own.
+  const followDirectSend = () => {
+    const sent = directSend.current;
+    if (!sent?.requestId || sent.cleared || sent.conversationId !== currentSelection.current || sent.version !== draftVersion(sent.conversationId)) return;
+    const message = copyMessages.current.find(item => item.clientMsgId === sent.requestId);
+    const receipt = message?.blocks.find(block => block.type === "steering");
+    if (!message || receipt?.outcome === "rejected") return;
+    if (sent.uncertain === undefined) {
+      sent.cleared = true; sent.timing?.expectComposerClear(); setDraft("");
+      openDirectSend.current = { conversationId: sent.conversationId };
+    } else if (receipt?.outcome === "accepted") {
+      // The reply was lost, but the Bot did receive this message. Once another
+      // task runs, the text may be meant for that one: sending it then explains
+      // where it went instead of clearing it here.
+      if (!receipt.mode && steeringCapability.targetId && steeringCapability.targetId !== receipt.targetId) return;
+      const notice = sent.uncertain; setError(shown => shown === notice ? "" : shown);
+      report(settleDirectSend(sent, message));
+    }
+  };
+  useLayoutEffect(followDirectSend, [messages, selected]);
+  // The App was closed before the receipt came. Its saved text is still here,
+  // but a message the Bot confirmed since then needs no second look.
+  const directDraftBot = current?.type === "direct" && current.botIds.length === 1 ? current.botIds[0] : undefined;
+  useEffect(() => {
+    if (!selected || draftScope !== selected || !directDraftBot || !draft.trim() || connection.isReadOnly || directSend.current?.conversationId === selected) return;
+    let active = true; const sent: DirectSend = { conversationId: selected, botId: directDraftBot, text: draft, version: draftVersion(selected), uncertain: "" };
+    void savedDirectInput(connection, selected, directDraftBot, draft).then(requestId => {
+      if (!active || !requestId || sendBusy.current || directSend.current?.conversationId === selected) return;
+      directSend.current = { ...sent, requestId }; followDirectSend();
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [draftScope, selected, directDraftBot]);
   useEffect(() => {
     setCommands(previous => previous.length ? [] : previous);
     if (!keyboardActive || !draft.startsWith("/") || draft.includes(" ") || !activeBot || state.status !== "online") return;
@@ -1812,7 +1882,6 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     }
   };
   const copyRequest = useRef<object | undefined>(undefined);
-  const copyMessages = useRef(messages); copyMessages.current = messages;
   // Each request owns its feedback. Leaving a scope invalidates it even if the
   // reader returns before the clipboard promise settles; unmount does too.
   useLayoutEffect(() => {
@@ -1855,7 +1924,22 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     const explicit = checkedMentions();
     const targets = explicit.length ? explicit : current.type === "group" ? recipients : current.botIds;
     if (targets.length !== 1 || targets[0]!.includes(":")) throw new Error(t("请先选中一个要引导的 Bot。"));
-    const conversationId = current.id, text = draft, revision = draftRevision.current, textVersion = draftVersions.current.get(current.id) ?? 0;
+    const conversationId = current.id, text = draft, revision = draftRevision.current, textVersion = draftVersion(current.id);
+    const sent: DirectSend = { conversationId, botId: targets[0]!, text, version: textVersion, retireEdited: retainedSteerDirect, timing, clearRich: () => clearSentRichDraft(true) };
+    // Put unsent text back. A draft written meanwhile keeps its place after it.
+    const restoreSent = (join: boolean) => {
+      if (!sent.cleared) return;
+      sent.cleared = false;
+      const here = currentSelection.current === conversationId;
+      if (draftVersion(conversationId) === textVersion) { if (here) setDraft(text); return; }
+      if (!join) return;
+      const next = [text, lastDraftEdits.current.get(conversationId)?.text].filter(Boolean).join("\n\n");
+      if (here) draftRevision.current++;
+      draftVersions.current.set(conversationId, draftVersion(conversationId) + 1);
+      lastDraftEdits.current.set(conversationId, { version: draftVersion(conversationId), text: next });
+      groupDraft(conversationId).text = next; queueDraftText(conversationId, next);
+      if (here) setDraft(next);
+    };
     sendBusy.current = true; setSteeringBusy(true);
     try {
       if (!text.trim()) throw new Error(t("请先输入要补充给当前任务的文字。"));
@@ -1866,44 +1950,34 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       const inOrigin = () => currentSelection.current === conversationId && (!codexDirect || connection.state.user?.id === state.user?.id && draftRevision.current === revision);
       if (!inOrigin()) { timing?.fail("conversation_changed"); return; }
       const boundTarget = expectedTargetId ?? (codexDirect ? steeringCapability.targetId : undefined);
-      const receipt = await sendSteering(connection, conversationId, targets[0]!, text, inOrigin, ordinarySend, immediately, openContext, boundTarget, timing);
+      const receipt = await sendSteering(connection, conversationId, targets[0]!, text, inOrigin, ordinarySend, immediately, openContext, boundTarget, timing, requestId => {
+        // Checking an older uncertain message again leaves the draft alone
+        // until its own answer arrives. A group composer is locked meanwhile.
+        directSend.current = current.type !== "direct" || copyMessages.current.some(message => message.clientMsgId === requestId) ? undefined : Object.assign(sent, { requestId });
+      });
       if (!receipt) { timing?.fail("conversation_changed"); return; }
       const result = receipt.blocks.find((block) => block.type === "steering");
       if (result?.outcome === "rejected") throw new SteeringNotDeliveredError(result.reason, ordinarySend);
-      if (result?.outcome !== "accepted") throw new Error(ordinarySend ? nativeInputReason(result?.reason) : steerReason(result?.reason));
+      if (result?.outcome !== "accepted") throw new SteeringUncertainError(ordinarySend ? nativeInputReason(result?.reason) : steerReason(result?.reason));
       timing?.mark("steeringStateDoneAt");
-      const latestEdit = lastDraftEdits.current.get(conversationId);
-      if (result.mode === "message") {
-        // Settle the originating draft even after navigation. A confirmed send
-        // must not leave a text-only retry identity that swallows a future
-        // identical message. Preserve edits made while admission was in flight.
-        if ((draftVersions.current.get(conversationId) ?? 0) === textVersion) {
-          await clearSentDraft(conversationId, text);
-          if ((draftVersions.current.get(conversationId) ?? 0) === textVersion) {
-            clearSentRichDraft(true);
-            if (currentSelection.current === conversationId) { if (text) timing?.expectComposerClear(); setDraft(""); }
-            else timing?.skipComposerClear();
-          } else timing?.skipComposerClear();
-        } else timing?.skipComposerClear();
-        if (receipt.clientMsgId) await clearNativeInputDraft(connection, conversationId, targets[0]!, receipt.clientMsgId);
-      } else if (inOrigin() && draftRevision.current === revision) {
-        if (text) timing?.expectComposerClear();
-        setDraft(""); clearSentRichDraft(true); await clearSentDraft(conversationId, text);
-        if (receipt.clientMsgId) await clearSteeringDraft(connection, conversationId, targets[0]!, receipt.clientMsgId);
-      } else if (retainedSteerDirect && receipt.clientMsgId && latestEdit && latestEdit.version === draftVersions.current.get(conversationId) && latestEdit.version > textVersion && latestEdit.text !== text) {
-        timing?.skipComposerClear();
-        // Admission is confirmed and the originating draft has been edited.
-        // Use its own version/text, even after navigation; never the new chat.
-        // Keep that draft, but retire only this receipt so a later intentional
-        // repeat is a new send. An uncertain attempt never reaches this branch.
-        await clearSteeringDraft(connection, conversationId, targets[0]!, receipt.clientMsgId);
-      } else timing?.skipComposerClear();
+      await settleDirectSend(sent, receipt);
       if (immediately && result.mode === "message") {
         const control = await controlNativeInput(connection, conversationId, receipt.id, "send-now");
         if (control.outcome === "unknown") throw new Error(t("消息已投递，但立即发送结果待确认。请在消息下方核对，勿重复发送。"));
         if (control.outcome === "rejected") throw new Error(control.result === "not_queued" ? t("消息已开始处理或已不在原生队列，本次未改变任务。") : nativeControlReason(control.reason));
       }
     } catch (error) {
+      if (error instanceof SteeringUncertainError && directSend.current === sent) {
+        const confirmed = copyMessages.current.find(message => message.clientMsgId === sent.requestId && message.blocks.some(block => block.type === "steering" && block.outcome === "accepted"));
+        if (confirmed) {
+          await settleDirectSend(sent, confirmed);
+          if (immediately) throw new Error(t("消息已投递，但立即发送结果待确认。请在消息下方核对，勿重复发送。"));
+          return;
+        }
+        sent.uncertain = error.message;
+      } else if (directSend.current === sent) directSend.current = undefined;
+      openDirectSend.current = undefined;
+      restoreSent(error instanceof SteeringNotDeliveredError);
       // A normal send should still work if the observed turn just ended. Never
       // requeue uncertain delivery, a changed binding or a newly edited draft.
       const unchanged = currentSelection.current === conversationId && draftRevision.current === revision && composerContent.current.files === files && composerContent.current.reply === reply;
@@ -1922,7 +1996,15 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     } finally { sendBusy.current = false; setSteeringBusy(false); }
     } catch (error) { if (!parentTiming) timing?.fail(error); throw error; }
   };
+  // The previous message left the composer but still waits for its receipt:
+  // this one is sent right after it, in order.
+  const sendAfterReceipt = (immediately: boolean) => {
+    const open = openDirectSend.current;
+    if (!sendBusy.current || open?.conversationId !== selected) return false;
+    open.next = { version: draftVersion(selected), immediately }; return true;
+  };
   const sendImmediately = async () => {
+    if (sendAfterReceipt(true)) return;
     const useOrdinarySend = draft.trimStart().startsWith("/") || workbenchVisible || !!workbenchDraft;
     if (useOrdinarySend
       ? (!selected || !richDraftReady || recording || (!draft.trim() && !files.length) || sendBusy.current)
@@ -2421,14 +2503,14 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // Share only the presentation. Codex also uses this row when the queue is shown by itself.
   const capsuleRow = codexDirect || (!phone && showSendChoice);
   const composerQueues = queueChosen || (claudeChoice || piChoice || agyChoice || opencodeChoice || codexChoice) && richNextTurn;
-  const sendFromComposer = () => send(queueChosen);
+  const sendFromComposer = async () => { if (!sendAfterReceipt(false)) await send(queueChosen); };
   const deferredNativeRestores = useRef(new Map<string, Message>());
   const nativeRestoreState = useRef({ draft, ready: richDraftReady && draftScope === selected, archived: archivedHere, change: changeDraft });
   nativeRestoreState.current = { draft, ready: richDraftReady && draftScope === selected, archived: archivedHere, change: changeDraft };
   const nativeContext = useMemo(() => ({
     capability: current?.type === "direct" && !connection.isReadOnly && !archivedHere ? nativeInput : undefined,
     editable: richDraftReady && draftScope === selected && !connection.isReadOnly && !archivedHere,
-    draftText: (conversationId: string) => currentSelection.current === conversationId && nativeRestoreState.current.ready ? nativeRestoreState.current.draft : undefined,
+    draftText: (conversationId: string) => currentSelection.current === conversationId && nativeRestoreState.current.ready ? clearedDirectSend(conversationId)?.text ?? nativeRestoreState.current.draft : undefined,
     restore: (message: Message) => {
       if (sendBusy.current) { deferredNativeRestores.current.set(message.id, message); return; }
       const latest = nativeRestoreState.current;
@@ -2446,6 +2528,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     latest.change([...restored.map(message => blocksText(message.blocks)), latest.draft].filter(Boolean).join("\n\n"));
     composer.current?.focus({ preventScroll: true });
   }, [steeringBusy, sending, uploadProgress, selected, draftScope, richDraftReady, connection.isReadOnly, archivedHere]);
+  useEffect(() => {
+    if (steeringBusy) return;
+    const open = openDirectSend.current; openDirectSend.current = undefined;
+    if (open?.next && open.conversationId === selected && open.next.version === draftVersion(selected)) report(open.next.immediately ? sendImmediately() : sendFromComposer());
+  }, [steeringBusy]);
   const directBotName = directBotId ? labels.get(directBotId) ?? directBotId : undefined;
   const nativeWorkOnline = live && nativeWorkingAuthors.some(id => state.bots.some(bot => bot.id === id && bot.online));
   const streamingBots = live ? workingAuthors.map(id => labels.get(id) ?? botDirectory.find(bot => bot.id === id)?.name ?? "") : [];
@@ -3301,7 +3388,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const stopButton = !phone && canStopRoom && <button className="icon-button composer-stop is-live" title={composerStopLabel} aria-label={composerStopLabel} disabled={discussionStopping} onClick={() => report(requestComposerStop())}><CircleStop size={joinedActions ? 15 : 19}/></button>;
   const sendButton = <button aria-busy={groupSending || undefined} key="send" className={`send-button${discussionPaused ? " has-discussion-action" : ""}`} aria-label={pane ? t("发送到 {0} · {1}", pane.host.name, current?.title ?? selected) : t("发送消息")}
     title={groupSending ? t("正在发送…") : composerQueues || nativeWorkOnline && state.promptQueueAvailable ? t("等待当前任务结束后再处理") : discussionComposer ? discussionSendHint : codexSupplement ? t("补充到当前任务，不改变待执行顺序") : continueCurrent ? nativeInput ? nativeInput.sendNow ? t("普通发送，不打断当前任务；Ctrl+Enter 立即发送") : t("普通发送，不打断当前任务") : t("补充当前任务，不停止子代理") : canStopActive ? t("发送消息，任务执行中会排队") : t("发送消息")}
-    disabled={!richDraftReady || sending || steeringBusy || recording || !hasMessage || uploadProgress !== undefined
+    disabled={!richDraftReady || sending || steeringBusy && openDirectSend.current?.conversationId !== selected || recording || !hasMessage || uploadProgress !== undefined
       || (temporaryMentionActive ? !canAssignTemporary : connection.isReadOnly || history.sendBlocked || !replyReady || discussionTransitioning || !discussionSendActionAllowed)}
     onClick={() => report(sendFromComposer())}>
     {discussionPaused && <span>{discussionSendHint}</span>}
