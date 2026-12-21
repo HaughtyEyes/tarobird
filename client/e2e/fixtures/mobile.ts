@@ -73,6 +73,8 @@ export async function mobileChatAction(page: Page, name: string) {
 }
 
 export async function openMobileSearch(page: Page) {
+  // The loading fallback has no search button yet, so wait for the real page.
+  await expect(mobileHome(page)).toHaveAttribute('data-tab', /^(messages|bots|me)$/);
   const trigger = mobileHome(page).getByRole('button', { name: '搜索会话或 Bot', exact: true });
   if (await trigger.isVisible()) await trigger.click();
 }

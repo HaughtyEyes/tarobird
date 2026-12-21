@@ -345,28 +345,29 @@ test("desktop conversation search scopes every page, supports keyboard navigatio
     await page.screenshot({ path: info.outputPath("conversation-search-results.png"), animations: "disabled" });
     await items.last().click(); await expect(page.locator(`[data-message-id="${oldest}"].focused-message`)).toBeVisible();
     await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("搜索时保留这份草稿");
-    for (const modifier of ["Meta", "Control"]) {
-      await page.getByRole("textbox", { name: "消息", exact: true }).focus(); await page.keyboard.press(`${modifier}+f`);
-      await expect(page.getByRole("heading", { name: "搜索当前对话", exact: true })).toBeVisible(); await expect(input).toBeFocused();
-      await input.fill("其他会话独有内容"); await input.press("Enter");
-      await expect(results).toContainText("没有找到匹配的消息"); await expect(items).toHaveCount(0);
-      await page.keyboard.press("Escape"); await expect(composer).toBeFocused();
-      await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("搜索时保留这份草稿");
-    }
+    // ⌘F on a Mac, Ctrl+F elsewhere; the other modifier stays with the browser.
+    await composer.focus(); await page.keyboard.press("ControlOrMeta+f");
+    await expect(page.getByRole("heading", { name: "搜索当前对话", exact: true })).toBeVisible(); await expect(input).toBeFocused();
+    await input.fill("其他会话独有内容"); await input.press("Enter");
+    await expect(results).toContainText("没有找到匹配的消息"); await expect(items).toHaveCount(0);
+    await page.keyboard.press("Escape"); await expect(composer).toBeFocused();
+    await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("搜索时保留这份草稿");
     // The sidebar always searches all chats; Cmd+F switches back to this one.
     await openSearch(); await search(page, "其他会话独有内容");
     await expect(page.locator(".conversation-header")).toContainText("搜索范围：搜索测试主机 · 全部对话");
     await expect(items).toHaveCount(1); await expect(items.first()).toContainText("另一个项目");
-    await page.keyboard.press("Meta+f");
+    await page.keyboard.press("ControlOrMeta+f");
     await expect(page.getByRole("heading", { name: "搜索当前对话", exact: true })).toBeVisible(); await expect(input).toBeFocused();
     await page.keyboard.press("Escape");
+    // The sidebar box keeps filtering the list until it is cleared.
+    await page.getByRole("textbox", { name: "查找会话或搜索消息" }).fill("");
     await page.locator(".conversation-row").filter({ hasText: "另一个项目" }).click();
     await openSearch(); await input.fill("其他会话独有内容"); await input.press("Enter");
     await expect(items).toHaveCount(1); await expect(page.locator(".conversation-header")).toContainText("搜索范围：搜索测试主机 · 另一个项目");
     await results.getByRole("button", { name: "关闭搜索", exact: true }).click(); await expect(composer).toBeFocused();
     await openSettings(page, "connection");
     const route = page.locator(".computer-route"); await expect(route).toBeVisible();
-    await page.keyboard.press("Meta+f");
+    await page.keyboard.press("ControlOrMeta+f");
     await expect(route).toBeVisible(); await expect(results).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally { await context.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
@@ -386,7 +387,7 @@ test("conversation search refuses unsupported host filters instead of showing ot
       await page.route("**/api/search/page?*", route => route.fulfill(mode === "rejected"
         ? { status: 400, json: { error: "invalid_request" } }
         : { json: { items: [{ id: "other_message", conversationId: "other_chat", createdAt: 1, excerpt: "不应显示的其他对话" }], nextCursor: null } }));
-      await page.keyboard.press("Meta+f");
+      await page.keyboard.press("ControlOrMeta+f");
       await expect(page.locator(".search-results").getByRole("alert")).toHaveText("主机尚不支持当前对话搜索，请更新 TaroBird 主机后重试。");
       await expect(page.locator(".search-results")).not.toContainText("不应显示的其他对话");
       await page.keyboard.press("Escape"); await page.unroute("**/api/search/page?*");

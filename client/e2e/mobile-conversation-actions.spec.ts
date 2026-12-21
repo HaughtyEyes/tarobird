@@ -180,8 +180,10 @@ test("mobile actions target the held host even with matching conversation IDs", 
     await mobileHome(page).getByRole("button", { name: "设备与网络", exact: true }).tap();
     await page.getByRole("button", { name: "连接另一台电脑", exact: true }).tap();
     await pair(page, b, "主机乙");
-    const target = row(page, "周末计划").filter({ hasText: "主机甲" });
-    const other = row(page, "周末计划").filter({ hasText: "主机乙" });
+    // The Host is named by the section heading, not by each row.
+    const hostSection = (name: string) => mobileHome(page).locator(".mh-folder-host").filter({ hasText: name });
+    const planRow = (name: string) => hostSection(name).locator(".mh-row").filter({ has: page.getByText("周末计划", { exact: true }) });
+    const target = planRow("主机甲"), other = planRow("主机乙");
     await hold(page, target);
     await expect(sheet(page)).toContainText("运行于 主机甲");
     await sheet(page).getByRole("button", { name: "分组置顶", exact: true }).tap();

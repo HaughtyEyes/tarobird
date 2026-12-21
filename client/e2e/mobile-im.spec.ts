@@ -417,7 +417,8 @@ test('mobile host switching keeps same-ID chats and drafts separate; search and 
 test.describe('legacy computer names', () => {
 test.use({ serviceWorkers: 'block' });
 test('Me labels an old default pairing as a computer without inventing its name', async ({page}, info) => {
-  await page.context().route('**/api/host-profile', route => route.fulfill({status:404, contentType:'application/json', body:'{}'}));
+  // An old Host reports its name neither in a profile nor in a network.
+  await page.context().route(url => ['/api/host-profile', '/api/network'].includes(url.pathname), route => route.fulfill({status:404, contentType:'application/json', body:'{}'}));
   const root = await mkdtemp(path.join(os.tmpdir(), 'mobile-legacy-host-'));
   const hub = await HubServer.start({stateDir:root, clientDir:path.resolve('dist')});
   try {
@@ -533,7 +534,8 @@ test('compact inbox search opens from the title bar and closes without hidden fi
     await openMobileSearch(page); await search.fill('研究'); expect(await back(page)).toBe(true);
     await expect(search).toHaveCount(0); await expect(home(page).locator('.mh-row')).toHaveCount(2);
     await home(page).getByRole('navigation', {name:'主导航'}).getByRole('button',{name:'Bot',exact:true}).click();
-    expect(await noLines()).toBe(true); await expect(home(page).locator('.mh-search')).toHaveCount(0);
+    // The Bot list has separators since 2f0eb4ac; the inbox above has none.
+    await expect(home(page).locator('.mh-bot-row')).toHaveCount(2); await expect(home(page).locator('.mh-search')).toHaveCount(0);
     await openMobileSearch(page); await search.fill('产品'); await expect(home(page).locator('.mh-bot-row')).toHaveCount(1);
   } finally { await page.close(); await hub.close(); await rm(root,{recursive:true,force:true}); }
 });

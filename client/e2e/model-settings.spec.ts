@@ -35,10 +35,10 @@ test("Kimi native catalog and default effort work on desktop and phone", async (
       await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
       await waitForClientOnline(page); await selectConversation(page, "Kimi 模型设置");
       if (width === 1360) {
-        await page.locator(".host-workspace:not([hidden]) .composer-model-controls").getByRole("button", { name: /^模型设置：/ }).click();
-        const menu = page.getByRole("group", { name: "快捷选择模型", exact: true });
-        await expect(menu.getByRole("button", { name: /^引擎默认模型 · K3.1 Pro/ })).toBeVisible();
-        await expect(menu.getByRole("button", { name: /^K3.1 Pro / })).toBeVisible();
+        await page.locator(".host-workspace:not([hidden]) .composer-model-controls").getByRole("button", { name: /^此对话模型：/ }).click();
+        const menu = page.getByRole("group", { name: "此对话模型", exact: true });
+        await expect(menu.getByRole("button", { name: /^使用 Bot 默认 引擎默认模型/ })).toBeVisible();
+        await expect(menu.getByRole("button", { name: "K3.1 Pro", exact: true })).toBeVisible();
         await page.screenshot({ path: info.outputPath("kimi-desktop-quick-models.png"), animations: "disabled" });
         await page.keyboard.press("Escape");
       }
