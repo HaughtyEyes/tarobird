@@ -238,11 +238,31 @@ function discoverClaude(env: NodeJS.ProcessEnv): Promise<DiscoveredModels> {
     });
 }
 
+/** Only a complete, bounded model/list answer can grant an extra level. */
+export class CodexModelPages {
+  private readonly rows: unknown[] = [];
+  private readonly cursors = new Set<string>();
+  private cursor?: string;
+  params() { return this.cursor ? { cursor: this.cursor } : {}; }
+  accept(page: unknown): DiscoveredModels | undefined {
+    const { data, nextCursor } = (page ?? {}) as { data?: unknown; nextCursor?: unknown };
+    if (!Array.isArray(data) || data.some(row => !row || typeof row !== "object" || !validId(row.model ?? row.id)) ||
+      (nextCursor != null && (typeof nextCursor !== "string" || !nextCursor))) throw new Error("model_list_failed");
+    if (this.rows.length + data.length > 512) throw new Error("model_list_incomplete");
+    this.rows.push(...data);
+    if (typeof nextCursor !== "string") return parseCodexModels(this.rows);
+    if (this.cursors.size >= 10 || this.cursors.has(nextCursor)) throw new Error("model_list_incomplete");
+    this.cursors.add(nextCursor);
+    this.cursor = nextCursor;
+    return undefined;
+  }
+}
+
 export function discoverCodex(env: NodeJS.ProcessEnv, cwd?: string): Promise<DiscoveredModels> {
-  const rows: unknown[] = [], cursors = new Set<string>();
+  const pages = new CodexModelPages();
   let expected = 1;
-  const list = (write: (message: unknown) => void, cursor?: string) =>
-    write({ jsonrpc: "2.0", id: ++expected, method: "model/list", params: cursor === undefined ? {} : { cursor } });
+  const list = (write: (message: unknown) => void) =>
+    write({ jsonrpc: "2.0", id: ++expected, method: "model/list", params: pages.params() });
   return exchange(executable("codex", env), ["app-server"], env,
     write => write({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "tarocub", title: "TaroCub", version: "0.1.0" }, capabilities: { experimentalApi: true } } }),
     (message, write) => {
@@ -253,18 +273,9 @@ export function discoverCodex(env: NodeJS.ProcessEnv, cwd?: string): Promise<Dis
         list(write);
         return undefined;
       }
-      const { data, nextCursor } = message.result as { data?: unknown; nextCursor?: unknown };
-      if (!Array.isArray(data) || data.some(row => !row || typeof row !== "object" || !validId(row.model ?? row.id)) ||
-        (nextCursor != null && (typeof nextCursor !== "string" || !nextCursor))) throw new Error("model_list_failed");
-      if (rows.length + data.length > 512) throw new Error("model_list_incomplete");
-      rows.push(...data);
-      if (typeof nextCursor === "string") {
-        if (expected >= 12 || cursors.has(nextCursor)) throw new Error("model_list_incomplete");
-        cursors.add(nextCursor);
-        list(write, nextCursor);
-        return undefined;
-      }
-      return parseCodexModels(rows);
+      const result = pages.accept(message.result);
+      if (!result) list(write);
+      return result;
     }, cwd);
 }
 
@@ -278,13 +289,13 @@ const cache = new Map<string, { expires: number; settled: boolean; result: Promi
 /** The models the installed Claude Code or Codex CLI offers right now, or
  * undefined when it cannot say (missing, too old, signed out, timed out).
  * `reread` skips a settled answer but still joins a read in progress. */
-export function discoverCliModels(engine: DiscoveryEngine, env: NodeJS.ProcessEnv = process.env, reread = false): Promise<DiscoveredModels | undefined> {
+export function discoverCliModels(engine: DiscoveryEngine, env: NodeJS.ProcessEnv = process.env, reread = false, cwd?: string): Promise<DiscoveredModels | undefined> {
   if (!modelDiscoveryEnabled(env)) return Promise.resolve(undefined);
-  const key = createHash("sha256").update(JSON.stringify([engine, env])).digest("hex");
+  const key = createHash("sha256").update(JSON.stringify([engine, env, cwd])).digest("hex");
   const current = cache.get(key);
   if (current && (reread ? !current.settled : current.expires > Date.now())) return current.result;
   const entry = { expires: Date.now() + SUCCESS_TTL_MS, settled: false, result: Promise.resolve<DiscoveredModels | undefined>(undefined) };
-  entry.result = (engine === "claude" ? discoverClaude(env) : discoverCodex(env))
+  entry.result = (engine === "claude" ? discoverClaude(env) : discoverCodex(env, cwd))
     .then(found => found.models.length ? found : undefined, () => undefined)
     .then(found => { entry.settled = true; if (!found) entry.expires = Date.now() + FAILURE_TTL_MS; return found; });
   if (cache.size >= 16 && !current) cache.delete(cache.keys().next().value!);

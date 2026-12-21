@@ -28,7 +28,8 @@ import { codexManagedSearchCliOverrides, collectCodexSearchMcpEntries, searchMcp
 import { prependPrivateTurnInstructions } from "./turn-instructions.js";
 import { DEFAULT_APPROVAL_MODE, normalizeApprovalMode, type ApprovalMode } from "../state/approval-mode.js";
 import { normalizeCodexServiceTier } from "../client-protocol/speed.js";
-import { readValidatedConfigFile, resolveEngineOverride } from "../state/instance-config.js";
+import { isCustomCodexMax, verifyCustomCodexMax } from "./custom-catalog-max.js";
+import { readValidatedConfigFile, resolveEngineOverride, unsupportedEngineEffortError } from "../state/instance-config.js";
 
 type SpawnOptions = {
   stdio: ["pipe", "pipe", "pipe"];
@@ -573,7 +574,7 @@ export class ProcessCodexAdapter implements CodexAdapter {
   private async loadEngineOptions(): Promise<{ approvalMode: ApprovalMode; effort?: string; model?: string; codexServiceTier?: "priority" | "ultrafast" | "flex" | "default" }> {
     if (!this.configPath) return { approvalMode: "normal" };
     // Permissions and model settings must come from the same file snapshot.
-    const parsed = await readValidatedConfigFile(this.configPath, { forExecution: true });
+    const parsed = await readValidatedConfigFile(this.configPath, { forExecution: true, codexEnv: this.childEnv });
     return {
       approvalMode: normalizeApprovalMode(parsed.approvalMode) ?? DEFAULT_APPROVAL_MODE,
       effort: typeof parsed.effort === "string" ? parsed.effort : undefined,
@@ -768,7 +769,18 @@ export class ProcessCodexAdapter implements CodexAdapter {
     const committedBase = input.committedConfig !== undefined
       ? { ...configured, model: input.committedConfig.model, effort: input.committedConfig.effort as typeof configured.effort }
       : configured;
-    const engineOptions = resolveEngineOverride("codex", committedBase, input.engineOverride);
+    const model = input.engineOverride?.model || committedBase.model;
+    const effort = input.engineOverride?.effort || committedBase.effort;
+    let engineOptions = committedBase;
+    if (isCustomCodexMax(model, effort)) {
+      const env = { ...this.childEnv, CODEX_EXECUTABLE: this.codexExecutable };
+      if (!await verifyCustomCodexMax(model, effort, env, input.workspaceOverride ?? this.workspacePath)) {
+        throw unsupportedEngineEffortError("codex", "max", model);
+      }
+      engineOptions = { ...committedBase, model, effort };
+    } else {
+      engineOptions = resolveEngineOverride("codex", committedBase, input.engineOverride);
+    }
     input.onTurnConfigCaptured?.();
     const approvalMode = engineOptions.approvalMode;
     const approvalFlags: string[] =

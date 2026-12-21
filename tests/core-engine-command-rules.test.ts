@@ -107,6 +107,29 @@ describe("shared engine command rules", () => {
     });
   });
 
+  it("uses the explicit native catalog for /effort max and /model in both directions", async () => {
+    const model = "gpt-6.2-fixture-sol";
+    await withCommandInstance({ engine: "codex", model, effort: "high" }, async (send, stateDir) => {
+      vi.stubEnv("CODEX_HOME", stateDir);
+      vi.stubEnv("TAROBOT_MODEL_DISCOVERY", "1");
+      vi.stubEnv("CODEX_EXECUTABLE", path.resolve("tests/fixtures/codex-models.mjs"));
+      try {
+        await writeFile(path.join(stateDir, "config.toml"), 'model_catalog_json = "custom.json"');
+        const row = { slug: model, visibility: "list", supported_reasoning_levels: [{ effort: "max" }] };
+        await writeFile(path.join(stateDir, "custom.json"), JSON.stringify({ models: [row, { ...row, slug: "missing" }] }));
+        await send("/effort max");
+        expect(await readConfig(stateDir)).toMatchObject({ model, effort: "max" });
+        await send("/model gpt-6-astra");
+        expect(await readConfig(stateDir)).toMatchObject({ model: "gpt-6-astra", effort: "max" });
+        await send("/model missing");
+        expect(await readConfig(stateDir)).toMatchObject({ model: "gpt-6-astra", effort: "max" });
+        await send("/model " + model);
+        await send("/effort ultra");
+        expect(await readConfig(stateDir)).toMatchObject({ model, effort: "max" });
+      } finally { vi.unstubAllEnvs(); }
+    });
+  });
+
   it("sets persistent only on GPT-6.3-Astra and keeps it when switching would drop it", async () => {
     await withCommandInstance({ engine: "codex" }, async (send, stateDir) => {
       await send("/model gpt-6-astra");

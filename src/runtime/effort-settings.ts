@@ -1,3 +1,4 @@
+import { codexCatalogFile, isCustomCodexMax } from "../codex/custom-catalog-max.js";
 import { readModelCatalog, modelEffortChoices } from "./model-catalog.js";
 import type { PreparedDeepSeekCatalog } from "./deepseek-settings-catalog.js";
 import { findDeepSeekModel } from "../codex/deepseek-models.js";
@@ -37,11 +38,13 @@ export async function effortSettings(
   try {
     assertSettingsWriteActive(cancel);
     const file = path.join(stateDir, "config.json");
-    const initial = engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek" ? await readConfig(file) : undefined;
-    const workspace = initial?.workspacePath ?? initial?.resume?.workspacePath ?? path.join(stateDir, "workspace");
     const update = patch === undefined ? undefined : effortPatchSchema.parse(patch);
+    const customCatalog = engine === "codex" && !!await codexCatalogFile(process.env);
+    const initial = customCatalog || engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek" ? await readConfig(file) : undefined;
+    const workspace = initial?.workspacePath ?? initial?.resume?.workspacePath ?? path.join(stateDir, "workspace");
     const fresh = !!update && (engine !== "deepseek" || update.effort !== (initial?.effort ?? ""));
     const catalog = prepared?.catalog ?? await readModelCatalog(engine, process.env, workspace, fresh, {
+      reread: engine === "codex" && isCustomCodexMax(initial?.model, update?.effort),
       deepseekConfigSource: initial?.deepseekConfigSource, interactiveDeepSeek: engine === "deepseek" && prepared !== null,
     });
     const models = catalog.choices;
@@ -53,7 +56,7 @@ export async function effortSettings(
       if (prepared && !await prepared.current(workspace, config.deepseekConfigSource)) throw new Error("effort_conflict");
       const before = snapshot(config, engine, activeCount(), models);
       if (engine === "deepseek") before.catalogStatus = catalog.status;
-      if ((engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && (config.workspacePath ?? config.resume?.workspacePath ?? path.join(stateDir, "workspace")) !== workspace) throw new Error("effort_conflict");
+      if ((customCatalog || engine === "pi" || engine === "omp" || engine === "opencode" || engine === "deepseek") && (config.workspacePath ?? config.resume?.workspacePath ?? path.join(stateDir, "workspace")) !== workspace) throw new Error("effort_conflict");
       if (!update) return before;
       if (update.revision !== before.revision) throw new Error("effort_conflict");
       if (engine === "deepseek" && update.effort === before.effort) return before;

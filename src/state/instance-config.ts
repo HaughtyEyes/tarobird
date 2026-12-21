@@ -30,6 +30,7 @@ import { withFileMutex } from "../state/file-mutex.js";
 import { STATE_FILE_MODE } from "../state/state-permissions.js";
 import { normalizeLocale, type Locale } from "../runtime/locale.js";
 import { EngineConfigError } from "../state/engine-config-error.js";
+import { declaresCodexMax } from "../codex/custom-catalog-max.js";
 import { isExtendedCodexEffort, knownCodexModelSupportsEffort } from "../codex/model-capabilities.js";
 import { normalizeCodexServiceTier, normalizeOmpServiceTier } from "../client-protocol/speed.js";
 
@@ -215,11 +216,13 @@ export const DEFAULT_MEETING_CONFIG: MeetingConfig = {
   summaryOnEnd: false,
 };
 
-function sanitizeConfigCompatibility(config: ConfigFile, configPath: string): ConfigFile {
+async function sanitizeConfigCompatibility(config: ConfigFile, configPath: string, env?: NodeJS.ProcessEnv): Promise<ConfigFile> {
   const effort = config.effort as EffortLevel | undefined;
   const engine = config.engine ?? "codex";
   const reason = getEngineEffortValidationError(engine, effort, config.model);
-  if (!reason) {
+  // Recheck the explicit catalog on reload without spawning an engine on
+  // every config read. Never erase the saved choice if a file disappears.
+  if (!reason || (engine === "codex" && await declaresCodexMax(config.model, effort, env))) {
     return config;
   }
 
@@ -501,7 +504,7 @@ export function applyEngineSelection(
   return { clearedModel, enabledFullAuto: false };
 }
 
-export async function readValidatedConfigFile(configPath: string, options: { forExecution?: boolean; requireValidBudget?: boolean } = {}): Promise<ConfigFile> {
+export async function readValidatedConfigFile(configPath: string, options: { forExecution?: boolean; requireValidBudget?: boolean; codexEnv?: NodeJS.ProcessEnv } = {}): Promise<ConfigFile> {
   let raw: string;
   try {
     raw = await readFile(configPath, "utf8");
@@ -571,10 +574,10 @@ export async function readValidatedConfigFile(configPath: string, options: { for
     console.error(
       `Malformed ${configPath} (${formatSchemaError(result.error)}); dropped invalid field(s) [${droppedFields.join(", ")}] and kept the rest until this is repaired.`,
     );
-    return sanitizeConfigCompatibility(salvaged as ConfigFile, configPath);
+    return sanitizeConfigCompatibility(salvaged as ConfigFile, configPath, options.codexEnv);
   }
 
-  return sanitizeConfigCompatibility(result.data, configPath);
+  return sanitizeConfigCompatibility(result.data, configPath, options.codexEnv);
 }
 
 export async function loadInstanceConfig(stateDir: string): Promise<InstanceConfig> {

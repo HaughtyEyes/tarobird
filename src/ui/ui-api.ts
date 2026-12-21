@@ -3,6 +3,7 @@
 // the loopback + token transport.
 
 import path from "node:path";
+import { verifyCustomCodexMax } from "../codex/custom-catalog-max.js";
 import { decodePiModel } from "../codex/pi-models.js";
 import { isValidOpenCodeModelId } from "../runtime/opencode-model-discovery.js";
 
@@ -72,6 +73,7 @@ function configEngine(config: Record<string, unknown>): InstanceConfig["engine"]
 function applyUiConfigPatch(
   config: Record<string, unknown>,
   applied: Partial<Record<EditableField, unknown>>,
+  verifiedMax?: string,
 ): void {
   const targetEngine = typeof applied.engine === "string"
     ? applied.engine as InstanceConfig["engine"]
@@ -108,7 +110,9 @@ function applyUiConfigPatch(
     config.effort as EffortLevel,
     typeof config.model === "string" ? config.model : undefined,
   );
-  if (effortError) throw new UiConfigValidationError(effortError);
+  if (effortError && !(configEngine(config) === "codex" && config.effort === "max" && verifiedMax && verifiedMax === config.model)) {
+    throw new UiConfigValidationError(effortError);
+  }
 }
 
 function ok(json: unknown): UiApiResult {
@@ -251,12 +255,17 @@ export async function handleUiApiRequest(
           ...(currentConfig.model ? { model: currentConfig.model } : {}),
           ...(currentConfig.effort ? { effort: currentConfig.effort } : {}),
         };
-        applyUiConfigPatch(prospectiveConfig, applied);
+        const model = "model" in applied ? applied.model : currentConfig.model;
+        const effort = "effort" in applied ? applied.effort : currentConfig.effort;
+        const verifiedMax = ("engine" in applied || "model" in applied || "effort" in applied)
+          && (applied.engine ?? currentConfig.engine) === "codex" && typeof model === "string" && effort === "max"
+          && await verifyCustomCodexMax(model, effort, process.env, currentConfig.workspacePath ?? currentConfig.resume?.workspacePath) ? model : undefined;
+        applyUiConfigPatch(prospectiveConfig, applied, verifiedMax);
 
         const targetEngine = configEngine(prospectiveConfig);
         const persistConfig = async (): Promise<void> => {
           await (deps.updateInstanceConfig ?? updateInstanceConfig)(stateDir, (config) => {
-            applyUiConfigPatch(config, applied);
+            applyUiConfigPatch(config, applied, verifiedMax);
           });
         };
         if (targetEngine !== currentConfig.engine) {

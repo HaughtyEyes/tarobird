@@ -11,7 +11,7 @@ import { readValidatedConfigFile } from "../state/instance-config.js";
 import { JsonStore } from "../state/json-store.js";
 import { discoverCodex, modelDiscoveryEnabled } from "./cli-model-discovery.js";
 import { resolveEngineExecutable } from "./engine-process.js";
-import { modelEffortChoices } from "./model-catalog.js";
+import { discoveredChoicesForModels } from "./model-catalog.js";
 
 const FRESH_MS = 5 * 60_000;
 const MAX_AGE_MS = 24 * 60 * 60_000;
@@ -66,7 +66,7 @@ export class CodexPickerCatalog {
   constructor(private readonly stateDir: string, secret: string, private readonly env: () => NodeJS.ProcessEnv, private readonly invalidate: () => void) {
     this.file = path.join(stateDir, "codex-picker-catalog.json");
     this.store = new JsonStore(this.file, value => savedSchema.parse(value));
-    this.key = createHmac("sha256", secret).update("codex-picker-catalog.v2").digest();
+    this.key = createHmac("sha256", secret).update("codex-picker-catalog.v3").digest();
   }
 
   private async context(owner: string, view: string | undefined): Promise<CatalogContext | undefined> {
@@ -224,11 +224,7 @@ export class CodexPickerCatalog {
       }
       const choices: ModelSettings["choices"] = [
         { id: "", efforts: [""] },
-        ...discovered.models.map(({ id, label, efforts }) => ({
-          id,
-          ...(label ? { label } : {}),
-          efforts: modelEffortChoices("codex", id).filter(effort => efforts.includes(effort)),
-        })),
+        ...await discoveredChoicesForModels("codex", discovered.models, context.env),
       ];
       const revision = previous && JSON.stringify(previous.choices) === JSON.stringify(choices) ? previous.revision : randomUUID();
       const next = savedSchema.parse({ scope, revision, choices, readAt: Date.now() });

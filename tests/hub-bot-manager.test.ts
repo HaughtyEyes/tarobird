@@ -17,6 +17,24 @@ describe("client-created TaroCub instances", () => {
   const spec = { requestId: "create_once", name: "研究助手", engine: "codex" as const, model: "gpt-6-astra", effort: "high" as const, workspace: "" };
   beforeEach(async () => { root = await mkdtemp(path.join(os.tmpdir(), "hub-bots-")); hub = await HubServer.start({ stateDir: root }); manager = new BotManager(hub.store, root, { entrypoint: path.resolve("tests/fixtures/managed-bot-worker.mjs"), env: { ...process.env, CODEX_EXECUTABLE: process.execPath, ANTIGRAVITY_EXECUTABLE: path.resolve("tests/fixtures/agy-models.mjs") } }, () => hub.instanceUrl, async () => {}); });
   afterEach(async () => { await manager.close(); await hub.close(); await rm(root, { recursive: true, force: true }); });
+  it("only creates custom Codex max Bots while both catalogs support it", async () => {
+    const model = "gpt-6.2-fixture-sol";
+    manager.options.env = { ...manager.options.env, CODEX_HOME: root, TAROBOT_MODEL_DISCOVERY: "1",
+      CODEX_EXECUTABLE: path.resolve("tests/fixtures/codex-models.mjs") };
+    await writeFile(path.join(root, "config.toml"), 'model_catalog_json = "models.json"');
+    const file = path.join(root, "models.json");
+    const row = { slug: model, visibility: "list", supported_reasoning_levels: [{ effort: "max" }] };
+    await writeFile(file, JSON.stringify({ models: [row, { ...row, slug: "absent" }] }));
+    const choices = async () => (await manager.engineCatalog("codex")).models.find(item => item.id === model)?.efforts;
+    expect(await choices()).toContain("max");
+    await expect(manager.create("owner", { ...spec, model: "absent", effort: "max" })).rejects.toThrow("bot_effort_incompatible");
+    const bot = await manager.create("owner", { ...spec, model, effort: "max" });
+    const stored = path.join(root, "bots", bot.id, "config.json");
+    expect(await readValidatedConfigFile(stored, { codexEnv: manager.options.env })).toMatchObject({ model, effort: "max" });
+    await writeFile(file, '{"models":[]}');
+    expect(await choices()).not.toContain("max");
+    await expect(manager.create("owner", { ...spec, requestId: "create_again", model, effort: "max" })).rejects.toThrow("bot_effort_incompatible");
+  });
   it("creates Kimi Bots following native defaults or preserving explicit effort", async () => {
     manager.options.env = { ...manager.options.env, KIMI_EXECUTABLE: process.execPath, KIMI_CODE_HOME: root };
     await writeFile(path.join(root, "config.toml"), kimiModelConfig);
