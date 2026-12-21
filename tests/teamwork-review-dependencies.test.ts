@@ -91,6 +91,40 @@ async function launchHost(config: TeamworkWorkflowConfig, turn: Turn) {
 }
 
 describe.each([["App", launchApp], ["Host", launchHost]] as const)("%s review dependencies", (_name, launch) => {
+  it("keeps the only rework of a reviewer whose verdict arrives while the author is revising", async () => {
+    const config = workflow(["author", "first", "second"], [
+      edge("author", "first"), edge("author", "second"),
+      edge("first", "author", "review_loop"), { ...edge("second", "author", "review_loop"), maxRounds: 1 } as ReturnType<typeof edge>,
+    ]);
+    const verdict = deferred<string>(), revision = deferred<string>();
+    const turns: Array<{ id: string; prompt: string }> = [];
+    const count = (id: string) => turns.filter(turn => turn.id === id).length;
+    const run = await launch(config, async (node, prompt) => {
+      turns.push({ id: node.id, prompt });
+      if (node.id === "first") return prompt.includes("Draft one") ? "Needs changes: add a source" : "LGTM";
+      if (node.id === "second") return count("second") === 1 ? verdict.promise : prompt.includes("Draft three") ? "LGTM" : "Needs changes: fix the title";
+      return count("author") === 1 ? "Draft one" : count("author") === 2 ? revision.promise : "Draft three";
+    });
+    try {
+      await expect.poll(() => count("author"), { timeout: 5_000 }).toBe(2);
+      verdict.resolve("Needs changes: fix the title");
+      await expect.poll(async () => (await run.snapshot())?.nodeStates.second?.status, { timeout: 5_000 }).toBe("completed");
+      revision.resolve("Draft two");
+      await expect.poll(async () => (await run.snapshot())?.finishedAt, { timeout: 5_000 }).toBeTruthy();
+      const final = await run.snapshot();
+      const drafts = turns.filter(turn => turn.id === "author");
+      expect(drafts).toHaveLength(3);
+      expect(drafts[1]?.prompt).not.toContain("fix the title");
+      expect(drafts[2]?.prompt).toContain("fix the title");
+      expect(final).toMatchObject({ status: "completed", edgeStates: { second_author: { status: "completed", transfers: 1 } } });
+      expect(final?.error).toBeUndefined();
+    } finally {
+      verdict.resolve("LGTM");
+      revision.resolve("Draft two");
+      await run.close();
+    }
+  });
+
   it.each(["forward only", "legacy pair", "ordinary forward"] as const)("waits for a deliverable in the %s graph", async layout => {
     const forward = edge("merge", "review", layout === "ordinary forward" ? "handoff" : "review_loop");
     const feedback = edge("review", "merge", "review_loop");
