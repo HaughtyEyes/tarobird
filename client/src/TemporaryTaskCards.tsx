@@ -11,7 +11,8 @@ import { useConversationMessages } from "./conversation-messages.js";
 import type { HubConnection } from "./connection.js";
 import { t, useLocale } from "./i18n.js";
 import {
-  readTemporaryReceipt, rememberTemporaryTask, subscribeTemporaryTasks, temporaryNetwork, temporaryNetworkHosts, temporaryOwner, temporaryTaskRecords,
+  readTemporaryReceipt, rememberTemporaryTask, retireTemporaryTaskRecord, subscribeTemporaryTasks, temporaryHostLeft, temporaryNetworkHosts, temporaryOwner,
+  temporaryRecoveryHost, temporaryTaskRecords,
   type TemporaryHost, type TemporaryTaskRecord,
 } from "./temporary-tasks.js";
 
@@ -39,9 +40,7 @@ export function TemporaryTaskCards({ origin, hosts, conversationId, open, phone 
   }, [origin.connection, hostKey]);
   if (!records.length || !temporaryOwner(origin.connection, false)) return null;
   return <section className="temporary-task-cards" aria-label={t("指派的临时任务")}>{records.map(record => {
-    const target = visibleHosts.find(host => host.connection.identity.hubPublicKey === record.destinationKey
-      && host.connection.state.user?.id === record.destinationOwner
-      && (host.connection === origin.connection && !temporaryNetwork(host.connection) || temporaryNetwork(host.connection) === record.networkId));
+    const target = temporaryRecoveryHost(origin, visibleHosts, record);
     return <TemporaryTaskCard key={record.requestId} record={record} origin={origin.connection} originId={conversationId} target={target} open={open} phone={phone}/>;
   })}</section>;
 }
@@ -67,16 +66,20 @@ function TemporaryTaskCard({ record, target, open, phone, origin, originId }: {
       .finally(() => { if (!stop.signal.aborted) setChecking(false); });
     return () => stop.abort();
   }, [connection, online, record.requestId, record.conversationId, record.botId, record.confirmed, origin, originId, retry]);
+  // An unconfirmed task keeps its record: it is what prevents assigning the same task twice.
+  const remove = record.confirmed ? () => retireTemporaryTaskRecord(origin, originId, record.requestId) : undefined;
+  const left = !target && temporaryHostLeft(origin, record);
   if (!target || !online || !receipt?.messageId) return <article className="temporary-task-card">
     <div className="temporary-task-card-title"><ListChecks size={16}/><strong>{t("临时任务")}</strong></div>
-    <p>{!online ? t("等待原接单主机恢复连接") : checking ? t("正在核对任务…") : t("任务尚未确认")}</p>
+    <p>{left ? t("接单主机已不在当前网络中") : !online ? t("等待原接单主机恢复连接") : checking ? t("正在核对任务…") : t("任务尚未确认")}</p>
     {online && <button type="button" className="secondary" disabled={checking} onClick={() => setRetry(value => value + 1)}>{t("核对任务")}</button>}
+    {left && remove && <button type="button" className="secondary" onClick={remove}>{t("移除")}</button>}
   </article>;
-  return <ConfirmedTemporaryTask key={receipt.conversationId} target={target} receipt={receipt} open={open} phone={phone}/>;
+  return <ConfirmedTemporaryTask key={receipt.conversationId} target={target} receipt={receipt} open={open} phone={phone} remove={remove}/>;
 }
 
-function ConfirmedTemporaryTask({ target, receipt, open, phone }: {
-  phone: boolean; target: TemporaryHost; receipt: TemporaryReceipt; open: (host: TemporaryHost, conversationId: string, messageId?: string) => void;
+function ConfirmedTemporaryTask({ target, receipt, open, phone, remove }: {
+  phone: boolean; remove?: () => void; target: TemporaryHost; receipt: TemporaryReceipt; open: (host: TemporaryHost, conversationId: string, messageId?: string) => void;
 }) {
   const { connection } = target;
   const access = connection.hasLiveConversation(receipt.conversationId);
@@ -98,6 +101,7 @@ function ConfirmedTemporaryTask({ target, receipt, open, phone }: {
   }, [connection, receipt.conversationId, receipt.messageId, access, reply, readRevision]);
   const status = question ? t("待你回答") : reply?.status === "complete" ? t("已完成") : reply?.status === "error" ? t("执行失败")
     : reply?.status === "pending" || reply?.status === "streaming" ? t("进行中") : cancelled ? t("已取消") : t("等待执行");
+  const finished = !question && (reply ? reply.status === "complete" || reply.status === "error" : cancelled);
   const locale = useLocale();
   const summary = reply && (reply.status === "complete" || reply.status === "error" || question)
     ? messageAnswerExcerpt(reply, locale)
@@ -127,6 +131,7 @@ function ConfirmedTemporaryTask({ target, receipt, open, phone }: {
     <div className="temporary-task-card-actions">
       <button type="button" className="secondary" onClick={() => open(target, receipt.conversationId, question ? reply?.id : undefined)}>{question ? t("前往回答") : t("查看执行对话")}</button>
       <button type="button" className="text-button" disabled={!access || cancelled} onClick={() => setFollowup(value => !value)}>{t("补充要求")}</button>
+      {finished && remove && <button type="button" className="text-button" title={t("只从这里移除，执行对话会保留")} onClick={remove}>{t("移除")}</button>}
     </div>
     {!reply && !cancelled && access && connection.state.promptQueueAvailable && <PromptQueue connection={connection} conversationId={receipt.conversationId} botId={receipt.botId}
       phone={phone} active online available cacheRevision={connection.conversationRevision(receipt.conversationId)} messageCount={messages.length}

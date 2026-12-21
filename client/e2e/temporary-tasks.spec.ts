@@ -177,6 +177,13 @@ test("requires selecting @自动 and recovers an unconfirmed receipt on the same
     await expect.poll(() => reported.filter(item => item.text.includes("只追加给原任务"))).toHaveLength(1);
     await card.getByRole("button", { name: "查看执行对话", exact: true }).click();
     await expect(page.getByRole("heading", { name: "回执验收任务", exact: true, level: 1 })).toBeVisible();
+    await selectConversation(page, originalTitle);
+    await card.getByRole("button", { name: "移除", exact: true }).click();
+    await expect(page.getByRole("region", { name: "指派的临时任务" })).toHaveCount(0);
+    await page.reload(); await waitForClientOnline(page);
+    await selectConversation(page, originalTitle);
+    await expect(page.locator(".message-blocks").first()).toBeVisible();
+    await expect(page.getByRole("region", { name: "指派的临时任务" })).toHaveCount(0);
     const rows = await hub.store.db.all("SELECT id FROM conversations WHERE title=?", ["回执验收任务"]);
     expect(rows).toHaveLength(1);
   } finally { await page.close(); await close(); }
@@ -241,6 +248,24 @@ test("sends a high-effort task only to the eligible Host in the same private net
     await expect.poll(() => delivered).toEqual(["b"]);
     expect(posted).toEqual([b.url]);
     expect(await a.store.db.get("SELECT id FROM conversations WHERE title=?", ["网络隔离验收正文"])).toBeUndefined();
+    const composer = page.getByRole("textbox", { name: "消息", exact: true }).filter({ visible: true });
+    await page.locator(".host-workspace").getByRole("button", { name: "网络来源对话", exact: true }).filter({ visible: true }).click();
+    await composer.fill("@");
+    await page.getByRole("group", { name: "临时任务", exact: true }).getByRole("button", { name: /^@自动 按模型/ }).click();
+    await composer.fill(`@自动 用 ${model} effort 选 high，整理旧资料`);
+    await page.getByRole("button", { name: "发送消息", exact: true }).filter({ visible: true }).click();
+    const matching = page.getByRole("dialog", { name: "自动匹配", exact: true });
+    await matching.getByRole("button", { name: "提交临时任务", exact: true }).click();
+    await expect(matching).toBeHidden();
+    const cards = page.getByRole("region", { name: "指派的临时任务" }).filter({ visible: true });
+    await expect(cards.getByText("已完成", { exact: true })).toBeVisible();
+    await b.close();
+    await expect(cards.getByText("等待原接单主机恢复连接", { exact: true })).toBeVisible();
+    await expect(cards.getByRole("button", { name: "移除", exact: true })).toHaveCount(0);
+    await ownerA.network({ operation: "remove", networkId: manifest.id, publicKey: b.auth.publicKey, expectedState: "active" });
+    await expect(cards.getByText("接单主机已不在当前网络中", { exact: true })).toBeVisible();
+    await cards.getByRole("button", { name: "移除", exact: true }).click();
+    await expect(cards).toHaveCount(0);
   } finally {
     await page.close(); await Promise.all(gateways.map(gateway => gateway.disconnect()));
     await b.close(); await a.close(); await rm(root, { recursive: true, force: true });

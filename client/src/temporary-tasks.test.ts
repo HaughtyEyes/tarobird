@@ -4,7 +4,7 @@ import { matchTemporaryTasks, type TemporaryDirectory } from "../../src/client-p
 import type { HubConnection } from "./connection.js";
 import {
   inferTemporaryTaskModel, temporaryMentionQuery, temporaryMentionSelected, temporaryNetworkHosts, temporaryTaskModels, temporaryTaskPrompt,
-  verifyTemporaryDestination, temporaryRecoveryHost, readTemporaryDirectory, type TemporaryHost,
+  verifyTemporaryDestination, temporaryHostLeft, temporaryRecoveryHost, readTemporaryDirectory, type TemporaryHost,
 } from "./temporary-tasks.js";
 
 function host(id: string, networkId?: string, role = "owner", supported = true): TemporaryHost {
@@ -70,6 +70,25 @@ describe("temporary task recovery", () => {
     expect(temporaryRecoveryHost(origin, [host("b", "other")], record)).toBeUndefined();
     expect(temporaryRecoveryHost(origin, [replacement], { ...record, destinationOwner: "other" })).toBeUndefined();
     expect(temporaryRecoveryHost(origin, [host("c", "network")], record)).toBeUndefined();
+  });
+
+  it("still finds this Host after it joins or leaves a network", () => {
+    const record = { destinationKey: "a", destinationOwner: "owner", networkId: "a" };
+    for (const origin of [host("a"), host("a", "network")]) expect(temporaryRecoveryHost(origin, [], record)).toBe(origin);
+  });
+
+  it("tells a Host that has left the network from one that is offline", () => {
+    const origin = (hosts: object[], sync = "current") => ({ identity: { hubPublicKey: "a" },
+      state: { network: { sync, membership: { manifest: { id: "network", hosts } } } } }) as unknown as HubConnection;
+    const record = { destinationKey: "b", networkId: "network" };
+    const member = { publicKey: "b", state: "active" };
+    expect(temporaryHostLeft(origin([member]), record)).toBe(false);
+    expect(temporaryHostLeft(origin([]), record)).toBe(true);
+    expect(temporaryHostLeft(origin([{ ...member, revoked: true }]), record)).toBe(true);
+    expect(temporaryHostLeft(origin([member]), { ...record, networkId: "previous" })).toBe(true);
+    expect(temporaryHostLeft(origin([], "waiting"), record)).toBe(false);
+    expect(temporaryHostLeft(host("a").connection, record)).toBe(true);
+    expect(temporaryHostLeft(host("a", "network").connection, { ...record, destinationKey: "a" })).toBe(false);
   });
 
   it("normalizes clock skew without reviving stale samples or counting two efforts twice", async () => {

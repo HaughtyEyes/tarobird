@@ -78,8 +78,18 @@ export function temporaryRecoveryHost(source: TemporaryHost, hosts: readonly Tem
   return temporaryNetworkHosts(source, hosts, false).find(host =>
     !!record.destinationKey && host.connection.identity.hubPublicKey === record.destinationKey
     && host.connection.state.user?.id === record.destinationOwner
-    && (host.connection === source.connection && !temporaryNetwork(source.connection)
-      || temporaryNetwork(host.connection) === record.networkId));
+    // This Host stays the same one when it joins or leaves a network.
+    && (host.connection === source.connection || temporaryNetwork(host.connection) === record.networkId));
+}
+
+/** Only the verified member list tells a Host that has left from one that is just offline. */
+export function temporaryHostLeft(origin: HubConnection, record: Pick<TemporaryTaskRecord, "destinationKey" | "networkId">): boolean {
+  const view = origin.state.network;
+  if (!view || record.destinationKey === origin.identity.hubPublicKey) return false;
+  if (view.sync === "standalone") return true;
+  if (view.sync !== "current" || !view.membership) return false;
+  const { id, hosts } = view.membership.manifest;
+  return id !== record.networkId || !hosts.some(host => host.publicKey === record.destinationKey && host.state === "active" && !host.revoked);
 }
 
 export async function readTemporaryDirectory(host: TemporaryHost, signal?: AbortSignal) {
