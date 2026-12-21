@@ -51,6 +51,11 @@ privacy, signatures or affected-runtime checks. See the
 
 ## Official homepage and release updates
 
+Use the [single-upload release index](docs/release-checklist.md#single-upload-release-index).
+Stage and verify the canonical page with `scripts/release-index.mjs`. Upload
+the CLI once there. Keep each installer and update manifest on its platform
+release and link to it from the page and site. Preserve old downloads.
+
 The official homepage is <https://cloveric.github.io/tarobird-site/>; its source
 repository is **cloveric/tarobird-site**. For every owner-authorized stable release,
 update and deploy the homepage to reflect the published version, platform

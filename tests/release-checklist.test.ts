@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 describe("release checklist", () => {
   it("defines independent product and forbids retired fleet release actions", async () => {
@@ -14,6 +15,17 @@ describe("release checklist", () => {
     expect(checklist).toContain("npm run pack:standalone");
     expect(checklist).toContain("Do not call a release complete");
     expect(checklist).toContain("external package-registry publishing");
+  });
+
+  it("preserves the verified CLI for the canonical page while publishing the DMG with the Mac update", async () => {
+    const workflow = await readFile(path.join(process.cwd(), ".github/workflows/macos-updates.yml"), "utf8");
+    expect(workflow).toContain("verify-standalone-package.mjs");
+    const steps = parse(workflow).jobs["publish-private-update"].steps as { run?: string }[];
+    const publish = steps.map(step => step.run ?? "").join("\n");
+    expect(publish).toContain('test -s "test-results/macos-extra/$cli"');
+    expect(publish).toContain('--file "test-results/macos-extra/$dmg"');
+    expect(publish).not.toContain("macos-extra/*");
+    expect(publish.match(/--file\b/g)).toHaveLength(1);
   });
 
   it("keeps package metadata out of registry publishing", async () => {

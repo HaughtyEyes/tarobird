@@ -57,7 +57,8 @@ jobs:
           TAROBOT_GITHUB_CLIENT_ID: ${{ vars.TAROBOT_GITHUB_CLIENT_ID }}
           TAROBOT_UPDATE_PUBLIC_KEY: ${{ vars.TAROBOT_UPDATE_PUBLIC_KEY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: node --input-type=module -e 'import {macosBuildPlan} from "./client/scripts/macos-build-plan.mjs"; macosBuildPlan({ arch: process.env.MACOS_ARCH });'
+        run: |
+          node --input-type=module -e 'import {macosBuildPlan} from "./client/scripts/macos-build-plan.mjs"; macosBuildPlan({ arch: process.env.MACOS_ARCH });'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin,x86_64-pc-windows-msvc
@@ -159,9 +160,10 @@ jobs:
           MACOS_ARCH: ${{ inputs.arch || 'arm64' }}
           RELEASE_STAGE: ${{ inputs.release_stage || 'draft' }}
         run: |
-          files=(test-results/macos-extra/*)
-          test "${#files[@]}" = 2
-          args=()
-          for file in "${files[@]}"; do args+=(--file "$file"); done
-          archive=$(node --input-type=module -e 'import {releaseArtifactNames} from "./scripts/release-artifact-names.mjs"; console.log(releaseArtifactNames(process.env.APP_VERSION,{macosArch:process.env.MACOS_ARCH}).macosUpdate);')
-          node client/scripts/publish-macos-update.mjs --arch "$MACOS_ARCH" --installer "test-results/macos-signed/$archive" --repository "$GITHUB_REPOSITORY" --version "$APP_VERSION" --commit "$GITHUB_SHA" --stage "$RELEASE_STAGE" --output test-results/private-macos-update-bundle "${args[@]}"
+          # Retain the verified CLI for the canonical release. Only the DMG
+          # accompanies the signed update on the architecture-specific tag.
+          names=$(node --input-type=module -e 'import {releaseArtifactNames} from "./scripts/release-artifact-names.mjs"; const n=releaseArtifactNames(process.env.APP_VERSION,{macosArch:process.env.MACOS_ARCH}); console.log(n.macosUpdate,n.macos,n.cli);')
+          read -r archive dmg cli <<< "$names"
+          test -s "test-results/macos-extra/$dmg"
+          test -s "test-results/macos-extra/$cli"
+          node client/scripts/publish-macos-update.mjs --arch "$MACOS_ARCH" --installer "test-results/macos-signed/$archive" --repository "$GITHUB_REPOSITORY" --version "$APP_VERSION" --commit "$GITHUB_SHA" --stage "$RELEASE_STAGE" --output test-results/private-macos-update-bundle --file "test-results/macos-extra/$dmg"
