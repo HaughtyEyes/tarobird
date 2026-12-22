@@ -130,18 +130,34 @@ export class HubTeamworkWorkflows {
   }
 
   detail(userId: string, id: string, validate?: TransactionGuard): Promise<TeamworkDetail> {
+    return this.db.serial(() => this.readDetail(userId, id, validate));
+  }
+
+  /** Also names the participant runs this Host carries out itself. Any other
+   * participant run stored here is a copy saved from its coordinator. */
+  participantDetail(userId: string, id: string, validate?: TransactionGuard): Promise<{ detail: TeamworkDetail; coordinatedRunIds: string[] }> {
     return this.db.serial(async () => {
-      await validate?.();
-      await this.store.requireOwner(userId);
-      const row = await this.findRow(userId, id);
-      const runs = await this.db.all<RunRow>(
-        "SELECT * FROM teamwork_runs WHERE workflow_id=? AND owner_id=? ORDER BY started_at DESC, id DESC LIMIT ?",
-        [id, userId, DETAIL_RUNS],
+      const detail = await this.readDetail(userId, id, validate);
+      const own = await this.db.all<{ id: string }>(
+        `SELECT id FROM teamwork_runs WHERE workflow_id=? AND owner_id=?
+         AND id GLOB 'twp_*' AND headless=1 AND retry_claim_id IS NULL ORDER BY started_at DESC, id DESC`,
+        [id, userId],
       );
-      return teamworkDetailSchema.parse({
-        workflow: await this.toWorkflow(row),
-        runs: runs.map(item => teamworkRunSchema.parse(JSON.parse(item.run_json))),
-      });
+      return { detail, coordinatedRunIds: own.map(run => run.id) };
+    });
+  }
+
+  private async readDetail(userId: string, id: string, validate?: TransactionGuard): Promise<TeamworkDetail> {
+    await validate?.();
+    await this.store.requireOwner(userId);
+    const row = await this.findRow(userId, id);
+    const runs = await this.db.all<RunRow>(
+      "SELECT * FROM teamwork_runs WHERE workflow_id=? AND owner_id=? ORDER BY started_at DESC, id DESC LIMIT ?",
+      [id, userId, DETAIL_RUNS],
+    );
+    return teamworkDetailSchema.parse({
+      workflow: await this.toWorkflow(row),
+      runs: runs.map(item => teamworkRunSchema.parse(JSON.parse(item.run_json))),
     });
   }
 
@@ -367,6 +383,11 @@ export class HubTeamworkWorkflows {
       if (!run) throw new HubError("teamwork_run_not_found", 404);
       if (attempt !== run.cancellationAttempt) throw new HubError("teamwork_stop_stale", 409);
       if (run.status !== "running" && run.status !== "watching") return run;
+      // Marking a copy would hide a run that its coordinator still works on.
+      // An App that claimed a retry works on that run itself and can stop it.
+      if (await this.db.get(
+        "SELECT 1 FROM teamwork_runs WHERE id=? AND id GLOB 'twp_*' AND headless=0 AND retry_claim_id IS NULL", [runId],
+      )) throw new HubError("teamwork_run_on_another_host", 409);
       const stopped = {
         ...settleStoppedTeamworkRun(run, Date.now()),
         snapshotSequence: (run.snapshotSequence ?? 0) + 1,

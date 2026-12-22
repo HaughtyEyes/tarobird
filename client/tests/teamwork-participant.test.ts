@@ -344,7 +344,8 @@ it("stops a run its own Host coordinates after the entry step moved away", async
   const { source, coordinator, runtime, target } = movedRig(() => live);
   coordinator.http.mockResolvedValue({});
   const read = source.http.getMockImplementation()!;
-  source.http.mockImplementation(async (path, init) => path.includes("/stop") ? { ...live, status: "stopped", finishedAt: 30 } : read(path, init));
+  source.http.mockImplementation(async (path, init) => path.includes("/stop") ? { ...live, status: "stopped", finishedAt: 30 }
+    : path.startsWith(`${route}?`) ? { detail: { workflow: movedEntry, runs: [live] }, coordinatedRunIds: [live.id] } : read(path, init));
   await expect(runtime.stop(target, movedEntry, live)).resolves.toMatchObject({ status: "stopped" });
   expect(posts(source.http)).toEqual([expect.stringContaining(`/runs/${live.id}/stop`)]);
   expect(posts(coordinator.http)).toEqual([]);

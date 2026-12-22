@@ -182,7 +182,11 @@ export class TeamworkParticipants {
       const observedRun = () => {
         const seen = this.runs.get(key)?.get(id);
         if (seen && seen.route.coordinatorScope === route.coordinatorScope &&
-            teamworkOriginKey(target) === route.originKey && ownsParticipantRoute(route, this.getHosts())) return seen.run;
+            teamworkOriginKey(target) === route.originKey && ownsParticipantRoute(route, this.getHosts())) {
+          // Only this Host was ever asked to start this ID.
+          this.rememberHome(target, seen.run, route);
+          return seen.run;
+        }
       };
       const prepared = pending && observedRun();
       if (prepared) return prepared;
@@ -429,9 +433,10 @@ export class TeamworkParticipants {
   }
 
   async stop(target: TeamworkStorageTarget, workflow: TeamworkWorkflow, run: TeamworkRun): Promise<TeamworkRun> {
-    // Stopping only a copy would leave the real run working.
-    await this.findHome(target, run, true).catch(() => undefined);
-    const route = this.routeFor(target, workflow, run);
+    // Stopping only a copy would leave the real run working and hide it. The
+    // entry step says nothing certain about an earlier run, so never guess.
+    const route = await this.findHome(target, run, true);
+    if (!route || teamworkOriginKey(target) !== route.originKey) throw new HubHttpError(0, "teamwork_run_host_unknown");
     const stopped = route.originKey === route.coordinatorKey
       ? await stopRemoteTeamworkRun(workflow.id, run.id, target, run.cancellationAttempt)
       : await stopParticipantRun(route, target, this.getHosts, run);
