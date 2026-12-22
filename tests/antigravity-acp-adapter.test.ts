@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promi
 import os from "node:os";
 import path from "node:path";
 
+import * as agySide from "../src/codex/antigravity-side.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { blocksText } from "../src/client-protocol/index.js";
@@ -364,6 +365,38 @@ function promptBlocks(server: FakeAgyServer, index = 0): Array<Record<string, un
 }
 
 describe("Antigravity native conversation history", () => {
+  it("keeps a busy source alive when stopping and closing its separate side worker", async () => {
+    const destination = "3dc54fa6-0000-4000-8000-00000000000c";
+    const clean = vi.spyOn(agySide, "agyCleanupCommand").mockImplementation(async (_exe, _cwd, _env, args) =>
+      args[0] === "--help" ? "clean [id...] --dry-run --yes" : "Matched 1 conversation(s) to delete (1 KB on disk):\n  " + destination + " 1 KB");
+    try {
+      const harness = createHarness(server => { server.supportsFork = true; server.forkSessionId = destination; });
+      const adapter = track(await adapterFor(harness));
+      const main = adapter.sendUserMessage(SESSION_A, { text: "main", files: [] });
+      await waitFor(() => harness.children[0]?.server.prompts.length === 1);
+      const owner = harness.children[0]!.server;
+      const side = await adapter.openSideSession({ sourceSessionId: SESSION_A, tools: "inherited" });
+      const turn = new AbortController();
+      const sent = expect(side.send({ text: "side", onEngineEvent() {}, abortSignal: turn.signal })).rejects.toThrow(/cancelled/);
+      await waitFor(() => harness.children[2]?.server.prompts.length === 1);
+      turn.abort();
+      await sent;
+      await side.dispose();
+      expect(harness.children[2]!.server.requests("session/cancel").map(request => request.params?.sessionId)).toEqual([destination]);
+      for (const call of harness.spawnCalls.slice(1)) {
+        expect(call.args).toContain("--sandbox");
+        expect(call.args).not.toContain("--dangerously-skip-permissions");
+      }
+      expect(clean.mock.calls.at(-1)?.[3]).toEqual(["--yes", destination]);
+      expect(owner.requests("session/cancel")).toHaveLength(0);
+      expect(owner.requests("session/close")).toHaveLength(0);
+      expect(owner.prompts).toHaveLength(1);
+      owner.text("uninterrupted");
+      owner.respondPrompt();
+      expect((await main).text).toBe("uninterrupted");
+    } finally { clean.mockRestore(); }
+  });
+
   it("verifies a durable whole fork without sending replay, config writes or a prompt to the live source", async () => {
     const harness = createHarness(server => { server.supportsFork = true; });
     const adapter = track(await adapterFor(harness));
