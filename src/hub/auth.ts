@@ -1,3 +1,4 @@
+import { proofText as mobilePushProof } from "./push/gateway-protocol.js";
 import { botPassportProof, botChallengeProof, botReplyProof, type BotPassport } from "../client-protocol/bot-messages.js";
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomInt, sign, verify, type KeyObject } from "node:crypto";
 import { isIP } from "node:net";
@@ -56,6 +57,10 @@ export function rateSource(source: string): string {
   return `${prefix}${groups.slice(0, 4).map(group => parseInt(group, 16).toString(16)).join(":")}::/64`;
 }
 
+// Exists only for the lifetime of a local transaction. Never included in
+// network membership, ordinary revoke events or audit records.
+export type DeviceRevocations = Map<string, string | null>;
+
 export class HubAuth {
   readonly publicKey: string;
   private readonly privateKey: KeyObject;
@@ -68,6 +73,11 @@ export class HubAuth {
   private knownLimits = new Map<string, { count: number; until: number }>();
   private trustedLimits = new Map<string, { count: number; until: number }>();
   private nextLimitExpiry = Infinity;
+  private pushRevocation?: (deviceId: string, raw: string) => void;
+  onPushRevocation(listener: (deviceId: string, raw: string) => void): () => void {
+    this.pushRevocation = listener;
+    return () => { if (this.pushRevocation === listener) this.pushRevocation = undefined; };
+  }
   private revocationListeners = new Set<(deviceId: string) => void>();
   private approvalListeners = new Set<(deviceId: string) => void>();
   private readonly invites: PairingInviteRegistry;
@@ -94,6 +104,7 @@ export class HubAuth {
     return new HubAuth(store, identity, now, monotonic);
   }
   signBotPassport(p: BotPassport): string { return sign(null, Buffer.from(botPassportProof(p)), this.privateKey).toString("base64"); }
+  signMobilePush(request: string): string { return sign(null, mobilePushProof(request), this.privateKey).toString("base64"); }
   signBotChallenge(nonce: string): string { return sign(null, Buffer.from(botChallengeProof(this.publicKey, nonce)), this.privateKey).toString("base64"); }
   signBotReply(nonce: string, result: unknown): string { return sign(null, Buffer.from(botReplyProof(nonce, result)), this.privateKey).toString("base64"); }
   signScreenRtcAnswer(payload: string): string { return sign(null, Buffer.from(payload), this.privateKey).toString("base64"); }
@@ -599,18 +610,35 @@ export class HubAuth {
     if (value.publicKey !== this.publicKey || value.host.publicKey !== this.publicKey) throw new HubError("network_host_mismatch", 403);
     return sign(null, Buffer.from(networkPeerProof(value)), this.privateKey).toString("base64");
   }
+  /** Capture a gateway receipt before clearing a device. Only a committed
+   * revocation may invalidate the grant outside the database. */
+  async revokeInTransaction(deviceId: string, revoked: DeviceRevocations, source: "owner" | "network"): Promise<void> {
+    const push = await this.store.db.get<{ push_json: string | null }>(
+      "SELECT d.push_json FROM devices d JOIN push_bindings b ON b.device_id=d.id WHERE d.id=? AND b.provider LIKE 'apns@%'", [deviceId]);
+    const guard = source === "network" ? " AND revoked=0" : "";
+    const result = await this.store.db.run("UPDATE devices SET revoked=1,push_json=NULL WHERE id=?" + guard, [deviceId]);
+    if (!result.changes && source === "owner") throw new HubError("device_not_found", 404);
+    await this.store.db.run("DELETE FROM push_bindings WHERE device_id=?", [deviceId]);
+    await this.store.db.run("DELETE FROM device_muted_bots WHERE device_id=?", [deviceId]);
+    await this.store.db.run("UPDATE push_outbox SET status='cancelled' WHERE device_id=? AND status='pending'", [deviceId]);
+    if (result.changes) revoked.set(deviceId, push?.push_json ?? null);
+  }
   /** Membership callers have already revoked device rows in one transaction.
    * Notify only after commit, so sockets and bearer tokens observe durable state. */
-  notifyRevokedDevices(deviceIds: string[]): void {
-    for (const deviceId of new Set(deviceIds)) {
+  notifyRevokedDevices(devices: DeviceRevocations): void {
+    for (const [deviceId, push] of devices) {
       this.invites.closeCreator(deviceId);
       for (const [hash, session] of this.tokens) if (session.deviceId === deviceId) this.tokens.delete(hash);
       for (const [id, c] of this.challenges) if (c.deviceId === deviceId) this.challenges.delete(id);
       for (const [id, a] of this.actions) if (a.session.deviceId === deviceId) this.actions.delete(id);
       for (const listener of this.revocationListeners) { try { listener(deviceId); } catch { /* A listener cannot undo committed revocation. */ } }
+      if (push) {
+        try { this.pushRevocation?.(deviceId, push); } catch { /* The local revocation already committed. */ }
+      }
     }
   }
   async revoke(deviceId: string, approver: string, session?: AuthSession, proof?: DeviceActionProof): Promise<void> {
+    const revoked: DeviceRevocations = new Map();
     await this.store.db.transaction(async () => {
       if (session) {
         if (session.userId !== approver) throw new HubError("device_revoked", 401);
@@ -620,13 +648,9 @@ export class HubAuth {
         await this.store.requireOwner(approver);
         await this.consumeDeviceAction(session, { operation: "revoke", target: deviceId }, proof);
       }
-      const result = await this.store.db.run("UPDATE devices SET revoked=1,push_json=NULL WHERE id=?", [deviceId]);
-      if (!result.changes) throw new HubError("device_not_found", 404);
-      await this.store.db.run("DELETE FROM push_bindings WHERE device_id=?", [deviceId]);
-      await this.store.db.run("DELETE FROM device_muted_bots WHERE device_id=?", [deviceId]);
-      await this.store.db.run("UPDATE push_outbox SET status='cancelled' WHERE device_id=? AND status='pending'", [deviceId]);
+      await this.revokeInTransaction(deviceId, revoked, "owner");
     });
-    this.notifyRevokedDevices([deviceId]);
+    this.notifyRevokedDevices(revoked);
     await this.store.audit("device.revoked", session?.deviceId ?? approver, { deviceId });
   }
   forgetConnection(id: string): void { this.challenges.delete(id); }

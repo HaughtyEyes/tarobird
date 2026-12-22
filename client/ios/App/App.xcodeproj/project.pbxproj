@@ -38,6 +38,8 @@
 		AA1200000000000000000010 /* CloudStorePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000010 /* CloudStorePlugin.swift */; };
 		AA1200000000000000000012 /* HostWakeCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000012 /* HostWakeCore.swift */; };
 		AA1200000000000000000013 /* HostWakePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000013 /* HostWakePlugin.swift */; };
+		AA1200000000000000000014 /* OfficialPushCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000014 /* OfficialPushCore.swift */; };
+		AA1200000000000000000015 /* OfficialPushPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000015 /* OfficialPushPlugin.swift */; };
 		AA1200000000000000000011 /* RevenueCat in Frameworks */ = {isa = PBXBuildFile; productRef = AA1300000000000000000001 /* RevenueCat */; };
 		AA1200000000000000000005 /* WidgetMessageGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000005 /* WidgetMessageGuard.swift */; };
 		AA1200000000000000000006 /* KeyboardInsets.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000006 /* KeyboardInsets.swift */; };
@@ -78,6 +80,8 @@
 		AA1100000000000000000010 /* CloudStorePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudStorePlugin.swift; sourceTree = "<group>"; };
 		AA1100000000000000000012 /* HostWakeCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostWakeCore.swift; sourceTree = "<group>"; };
 		AA1100000000000000000013 /* HostWakePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostWakePlugin.swift; sourceTree = "<group>"; };
+		AA1100000000000000000014 /* OfficialPushCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficialPushCore.swift; sourceTree = "<group>"; };
+		AA1100000000000000000015 /* OfficialPushPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficialPushPlugin.swift; sourceTree = "<group>"; };
 		AA1100000000000000000005 /* WidgetMessageGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetMessageGuard.swift; sourceTree = "<group>"; };
 		AA1100000000000000000006 /* KeyboardInsets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardInsets.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -140,6 +144,8 @@
 				AA1100000000000000000010 /* CloudStorePlugin.swift */,
 				AA1100000000000000000012 /* HostWakeCore.swift */,
 				AA1100000000000000000013 /* HostWakePlugin.swift */,
+				AA1100000000000000000014 /* OfficialPushCore.swift */,
+				AA1100000000000000000015 /* OfficialPushPlugin.swift */,
 				AA1100000000000000000004 /* AttachmentSaverPlugin.swift */,
 				AA1100000000000000000005 /* WidgetMessageGuard.swift */,
 				AA1100000000000000000006 /* KeyboardInsets.swift */,
@@ -282,6 +288,8 @@
 				AA1200000000000000000010 /* CloudStorePlugin.swift in Sources */,
 				AA1200000000000000000012 /* HostWakeCore.swift in Sources */,
 				AA1200000000000000000013 /* HostWakePlugin.swift in Sources */,
+				AA1200000000000000000014 /* OfficialPushCore.swift in Sources */,
+				AA1200000000000000000015 /* OfficialPushPlugin.swift in Sources */,
 				AA1200000000000000000004 /* AttachmentSaverPlugin.swift in Sources */,
 				AA1200000000000000000005 /* WidgetMessageGuard.swift in Sources */,
 				AA1200000000000000000006 /* KeyboardInsets.swift in Sources */,

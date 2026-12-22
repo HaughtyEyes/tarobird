@@ -7,8 +7,40 @@ import { createDesktopNotificationShortcut, desktopNotificationDenied, desktopNo
 import { PUSH_FOREGROUND_EVENT } from "./push-maintenance.js";
 import type { HubConnection } from "./connection.js";
 import type { NotificationState } from "./notifications.js";
+import { officialApns } from "./official-push.js";
 
-function copy(result: Readiness): [string, string] {
+/** Reasons the TaroBird push service, the Host or this phone gives while the
+ * phone is being verified. Undefined for every other error. */
+export function officialPushErrorText(error: unknown): string | undefined {
+  switch (error instanceof Error ? error.message : "") {
+    case "push_gateway_unavailable": return t("暂时连不上推送服务，请稍后再试。");
+    case "push_gateway_busy": return t("验证次数过多，请过一会儿再试。");
+    case "push_verification_timeout": return t("没有等到 Apple 送达的验证，iOS 可能暂时限制了静默推送。请过一会儿再试；提醒尚未接通。");
+    case "push_challenge_expired": return t("这次验证已失效，请重新试一次。");
+    case "push_verification_cancelled": return t("验证已取消，提醒尚未接通。");
+    case "push_binding_changed": return t("这台设备的通知设置已变更，请重新检查。");
+    case "push_token_rejected": return officialAppHelp().detail;
+    case "push_clock_skew": return t("主机的时间不准。请在主机上校准日期和时间，然后重试。");
+    case "push_subscription_not_allowed": return t("这台主机的推送方式已变更，请重新检查。");
+    case "push_client_outdated": return t("请更新 iOS 客户端后重试系统推送注册。");
+    default: return undefined;
+  }
+}
+export function notificationErrorText(error: unknown): string {
+  return officialPushErrorText(error) ?? (error instanceof Error ? error.message : t("设置失败"));
+}
+/** iPhone and iPad: the Host offers neither its own APNs key nor the TaroBird
+ * push service. An older Host and one with the service turned off look the same. */
+export function iosPushUnavailable(): { title: string; detail: string } {
+  return { title: t("此主机还不能向 iPhone / iPad 发送提醒"), detail: t("请将主机更新到最新版，再重新检查。如果已是最新版，请联系主机管理员。消息仍会正常同步。") };
+}
+/** The TaroBird push service reaches only the released App. */
+export function officialAppHelp(): { title: string; detail: string } {
+  return { title: t("此 App 版本无法接收推送"), detail: t("请从 App Store 或 TestFlight 安装 TaroBird，再重试。消息仍会正常同步。") };
+}
+
+function copy(result: Readiness, state: NotificationState): [string, string] {
+  const official = result.provider === "apns" && !!officialApns(state);
   const browser = nativePlatform() === "web", windows = nativePlatform() === "windows";
   switch (result.reason) {
     case "ready": return [t("接收条件已就绪"), t("权限与接收设置检查通过；实际提醒仍取决于网络、系统和勿扰设置。")];
@@ -20,9 +52,9 @@ function copy(result: Readiness): [string, string] {
     case "channel-disabled": return [t("消息通知类别已关闭"), t("请在 Android 的 TaroBird 通知设置中开启消息通知类别，返回后重新检查。")];
     case "channel-missing": return [t("等待首次消息提醒"), t("权限与推送已连接，Android 会在首次提醒时创建通知类别；当前还无法检查该类别。")];
     case "unconfigured": return [t("主机推送尚未配置"), t("请让主机管理员恢复当前推送方式的配置，再重新检查。消息仍会正常同步。")];
-    case "apns-topic": return [t("主机无法向此 App 推送"), result.apnsTopic === "apns_topic_unsupported" ? t("请先更新主机，再重新检查。消息仍会正常同步。") : t("请让主机管理员在 APNs 配置中允许此 App 的标识，再重新检查。消息仍会正常同步。")];
+    case "apns-topic": if (official) { const { title, detail } = officialAppHelp(); return [title, detail]; } return [t("主机无法向此 App 推送"), result.apnsTopic === "apns_topic_unsupported" ? t("请先更新主机，再重新检查。消息仍会正常同步。") : t("请让主机管理员在 APNs 配置中允许此 App 的标识，再重新检查。消息仍会正常同步。")];
     case "unbound": return [t("推送尚未连接"), t("请关闭后重新开启消息提醒，完成此设备与当前主机的推送连接。")];
-    case "subscription": return [t("推送连接需要恢复"), result.provider === "unifiedpush" ? t("请在下方重新连接原来的 UnifiedPush 分发器。") : result.provider === "webpush" ? t("请关闭后重新开启消息提醒，重新连接浏览器推送。") : t("提醒开关已保留。重新连接会恢复当前推送方式，不更改勿扰时段。")];
+    case "subscription": return [t("推送连接需要恢复"), official ? t("提醒开关已保留。重新连接时会再验证一次此设备，不更改勿扰时段。") : result.provider === "unifiedpush" ? t("请在下方重新连接原来的 UnifiedPush 分发器。") : result.provider === "webpush" ? t("请关闭后重新开启消息提醒，重新连接浏览器推送。") : t("提醒开关已保留。重新连接会恢复当前推送方式，不更改勿扰时段。")];
     case "unifiedpush": return [t("分发器连接需要恢复"), t("请检查原分发器是否已安装并正常运行，然后在下方重新连接。")];
     case "browser-subscription": return [t("浏览器推送需要恢复"), t("请关闭后重新开启消息提醒，重新连接浏览器推送。")];
     case "unsupported": return [t("此环境不支持后台提醒"), t("打开 TaroBird 时，新消息仍会实时显示。")];
@@ -30,8 +62,8 @@ function copy(result: Readiness): [string, string] {
   }
 }
 
-export function NotificationReadiness({ connection, state, online, working, refresh, repair, renderDiagnostics, openSystemSettings, openingSystem = false }: {
-  connection: HubConnection; state: NotificationState; online: boolean; working: boolean;
+export function NotificationReadiness({ connection, state, online, working, verifying = false, refresh, repair, renderDiagnostics, openSystemSettings, openingSystem = false }: {
+  connection: HubConnection; state: NotificationState; online: boolean; working: boolean; /** The phone is waiting for the TaroBird push service. */ verifying?: boolean;
   refresh: () => Promise<unknown>; repair: (work: () => Promise<void>) => Promise<void>;
   renderDiagnostics: (value: DesktopNotificationDiagnostics) => ReactNode;
   openSystemSettings?: () => void; openingSystem?: boolean;
@@ -55,7 +87,8 @@ export function NotificationReadiness({ connection, state, online, working, refr
   }, [connection, state, online, working, check]);
   const value = !online ? undefined : !working && result?.connection === connection && result.state === state && result.check === check ? result.value : undefined;
   const [title, detail] = !online ? [t("连接主机后检查接收状态"), t("提醒开关已保留，当前无法确认接收条件。")]
-    : value ? copy(value) : [t("正在检查接收状态…"), t("只读取权限与连接状态，不发送测试通知。")];
+    : verifying ? [t("正在验证此设备…"), t("正在等待 Apple 送达静默验证，通常只需几秒，最长约 2 分钟。")]
+    : value ? copy(value, state) : [t("正在检查接收状态…"), t("只读取权限与连接状态，不发送测试通知。")];
   const provider = value?.provider, canRepair = value?.reason === "subscription" && (provider === "apns" || provider === "fcm");
   const windows = nativePlatform() === "windows", reRegister = windows && (value?.reason === "prompt" || value?.reason === "shortcut");
   const openSettingsAction = !!openSystemSettings && (value?.reason === "denied" || value?.reason === "channel-disabled");
@@ -78,7 +111,7 @@ export function NotificationReadiness({ connection, state, online, working, refr
     // a user change should override that default, including closing a warning.
     if (event.currentTarget.open !== open) setExpanded(event.currentTarget.open);
   }}>
-    <summary className="notification-readiness-summary">
+    <summary className="notification-readiness-summary" data-disclosure-icon={nativePlatform() === "ios" || undefined}>
       {value?.reason === "ready" ? <Check size={18} aria-hidden="true"/> : !value && online ? <RefreshCw size={18} aria-hidden="true"/> : <Info size={18} aria-hidden="true"/>}
       <strong role="status">{title}</strong><ChevronRight size={16} aria-hidden="true"/>
     </summary>
@@ -90,16 +123,22 @@ export function NotificationReadiness({ connection, state, online, working, refr
     <div className="notification-readiness-actions">
       {canRepair && <button className="primary" disabled={working || !online} onClick={() => {
         if (action.current || working) return;
-        const controller = new AbortController(); action.current = controller; setRepairFailed(false);
-        const timeout = setTimeout(() => controller.abort(), 45_000);
+        const controller = new AbortController(); action.current = controller; setRepairFailed(false); setRepairError(undefined);
+        // The TaroBird push service waits for a push to arrive on this phone.
+        const official = provider === "apns" && !!officialApns(state);
+        const timeout = setTimeout(() => controller.abort(), official ? 180_000 : 45_000);
         void repair(async () => {
           try { await reconnectSystemNotifications(connection, provider, controller.signal); }
-          catch { if (action.current === controller) setRepairFailed(true); }
+          catch (error) {
+            if (action.current !== controller) return;
+            const reason = official ? officialPushErrorText(error) : undefined;
+            if (reason) setRepairError(reason); else setRepairFailed(true);
+          }
         }).finally(() => { clearTimeout(timeout); if (action.current === controller) { action.current = undefined; if (!controller.signal.aborted) setCheck(n => n + 1); } });
       }}>{t("重新连接推送")}</button>}
       {reRegister && <button className="primary" disabled={working || !online} onClick={register}>{value?.reason === "shortcut" ? t("创建快捷方式并开启") : t("重新启用通知")}</button>}
       {openSettingsAction && <button type="button" className="primary" disabled={openingSystem || working} onClick={openSystemSettings}>{openingSystem ? t("正在打开…") : t("前往系统设置")}</button>}
-      <button className="secondary" disabled={!online || working} aria-disabled={!value || working || !online} onClick={() => { if (!value || working || !online) return; setCheck(n => n + 1); setRepairFailed(false); void refresh(); }}>{t("检查接收状态")}</button>
+      <button className="secondary" disabled={!online || working} aria-disabled={!value || working || !online} onClick={() => { if (!value || working || !online) return; setCheck(n => n + 1); setRepairFailed(false); setRepairError(undefined); void refresh(); }}>{t("检查接收状态")}</button>
     </div>
     {value?.reason === "windows-unverified" && value.diagnostics && renderDiagnostics(value.diagnostics)}
     {repairFailed && <p role="alert" className="error-text">{t("恢复未完成，请重新检查后重试。不会更改你选择的推送方式。")}</p>}

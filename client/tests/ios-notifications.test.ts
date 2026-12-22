@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MobileHost } from "../src/MobileHome.js";
 import type { RuntimeHost } from "../src/host-registry.js";
@@ -12,6 +13,7 @@ const mockState = vi.hoisted(() => ({
   unregisterError: undefined as unknown,
   removeAllCalls: 0,
   removeAllError: undefined as unknown,
+  revokes: [] as unknown[],
 }));
 
 vi.mock("@capacitor/core", () => ({
@@ -29,6 +31,7 @@ vi.mock("@capacitor/core", () => ({
         },
       };
     }
+    if (name === "TaroBirdOfficialPush") return { revoke: async (input: unknown) => { mockState.revokes.push(input); throw new Error("offline"); } };
     return new Proxy({}, { get: () => async () => { throw { code: "UNIMPLEMENTED" }; } });
   },
 }));
@@ -76,6 +79,8 @@ import { clearHostPush, clearLocalPush } from "../src/notifications.js";
 import { clearIOSDeliveredNotifications } from "../src/notification-system-settings.js";
 import { notificationSummary } from "../src/MobileHome.js";
 import { enableBlocker } from "../src/NotificationSettings.js";
+import { flushOfficialRevocations } from "../src/official-push.js";
+import { allGrants, forgetGrant, saveGrant } from "../src/official-push-store.js";
 
 const HOST_ID = "hub_" + "a".repeat(64);
 
@@ -140,13 +145,39 @@ describe("iOS delivered notification cleanup", () => {
   });
 });
 
+describe("iOS push service permission cleanup", () => {
+  const OTHER = "hub_" + "b".repeat(64);
+  const grant = (id: string, hostId: string) => saveGrant({ grant: id.repeat(43), hostId, revoke: "R".repeat(43), phase: "live", tokenHash: "hash", until: Date.now() + 1e9, liveAt: 1, tries: 0, nextAt: 0 });
+  const phases = async () => Object.fromEntries((await allGrants()).map(item => [item.grant[0], item.phase]));
+  beforeEach(async () => { mockState.platform = "ios"; mockState.isNative = true; mockState.clearDeliveredError = undefined; await flushOfficialRevocations(); for (const item of await allGrants()) await forgetGrant(item.grant); mockState.revokes = []; });
+
+  it("removing a Host withdraws only its permission and never waits for the network", async () => {
+    await grant("A", HOST_ID); await grant("B", OTHER);
+    await clearHostPush({ id: HOST_ID } as RuntimeHost);
+    expect(await phases()).toEqual({ A: "revoking", B: "live" });
+    await vi.waitFor(() => expect(mockState.revokes).toEqual([{ hostId: HOST_ID, grant: "A".repeat(43), revoke: "R".repeat(43) }]));
+    expect(await phases()).toEqual({ A: "revoking", B: "live" });
+  });
+
+  it("a local reset withdraws every permission and keeps the unfinished requests", async () => {
+    await grant("A", HOST_ID); await grant("B", OTHER);
+    await clearLocalPush();
+    expect(await phases()).toEqual({ A: "revoking", B: "revoking" });
+  });
+
+  it("Android cleanup does not touch the iOS push service", async () => {
+    await grant("A", HOST_ID); mockState.platform = "android";
+    await clearHostPush({ id: HOST_ID } as RuntimeHost); expect(await phases()).toEqual({ A: "live" }); expect(mockState.revokes).toEqual([]);
+  });
+});
+
 describe("MobileHome platform-aware notificationSummary", () => {
   it("checks only APNs on iOS so UnifiedPush/FCM/WebPush do not mask missing APNs", () => {
     const unifiedOnly = makeHost({
       preferences: basePreferences,
       providers: { apns: false, fcm: false, webpush: false, unifiedpush: true },
     });
-    expect(notificationSummary(unifiedOnly, "ios")).toBe("后台推送尚未配置");
+    expect(notificationSummary(unifiedOnly, "ios")).toBe("主机还不能发送提醒 · 点此查看");
     expect(notificationSummary(unifiedOnly, "android")).toBe("未开启 · 点此设置");
 
     const fcmAndWebpush = makeHost({
@@ -154,7 +185,7 @@ describe("MobileHome platform-aware notificationSummary", () => {
       providers: { apns: false, fcm: true, webpush: true, unifiedpush: false },
       vapidPublicKey: "AQID",
     });
-    expect(notificationSummary(fcmAndWebpush, "ios")).toBe("后台推送尚未配置");
+    expect(notificationSummary(fcmAndWebpush, "ios")).toBe("主机还不能发送提醒 · 点此查看");
     expect(notificationSummary(fcmAndWebpush, "android")).toBe("未开启 · 点此设置");
     expect(notificationSummary(fcmAndWebpush, "web")).toBe("未开启 · 点此设置");
 
@@ -165,6 +196,13 @@ describe("MobileHome platform-aware notificationSummary", () => {
     expect(notificationSummary(apnsOnly, "ios")).toBe("未开启 · 点此设置");
     expect(notificationSummary(apnsOnly, "android")).toBe("后台推送尚未配置");
     expect(notificationSummary(apnsOnly, "web")).toBe("后台推送尚未配置");
+  });
+
+  it("treats the TaroBird push service as an iOS route only", () => {
+    const official = makeHost({ preferences: basePreferences, providers: { apns: false, fcm: false, webpush: false, unifiedpush: false }, officialPush: { apns: { v: 1, state: "off" } } });
+    expect(notificationSummary(official, "ios")).toBe("未开启 · 点此设置");
+    expect(notificationSummary(official, "android")).toBe("后台推送尚未配置");
+    expect(notificationSummary(official, "web")).toBe("后台推送尚未配置");
   });
 
   it("requires vapidPublicKey on web and never claims unconfigured on desktop", () => {

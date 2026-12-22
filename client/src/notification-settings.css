@@ -43,6 +43,9 @@
 }
 @media (max-width: 760px) {
   .notification-settings .notification-option { min-height: 76px; }
+  /* The fix is always readable here: align it with the switch label, under one divider. */
+  .notification-settings .notification-master .notification-ios-blocker { margin: 0; gap: 12px; padding: 12px 0 16px; border-top: 0; }
+  .notification-settings .notification-master .notification-ios-blocker > svg { width: 20px; }
   .notification-settings .notification-bots-list > .notification-bot-option { min-height: 60px; }
   .notification-system-value { display: none; }
 }

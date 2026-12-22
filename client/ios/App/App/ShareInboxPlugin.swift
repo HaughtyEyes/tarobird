@@ -65,6 +65,7 @@ class TaroCubBridgeViewController: CAPBridgeViewController, UIGestureRecognizerD
         bridge?.registerPluginInstance(CloudAccountPlugin())
         bridge?.registerPluginInstance(CloudStorePlugin())
         bridge?.registerPluginInstance(HostWakePlugin())
+        bridge?.registerPluginInstance(OfficialPushPlugin())
         NotificationLaunchBridge.shared.flush(to: bridge)
     }
 

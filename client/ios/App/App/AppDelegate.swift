@@ -158,6 +158,11 @@ final class NotificationLaunchBridge: NSObject, UNUserNotificationCenterDelegate
                                  to bridge: CAPBridgeProtocol,
                                  completion: (() -> Void)? = nil) {
         let forward = {
+            // A verification is not a reminder: nothing to open or navigate to.
+            if OfficialPushInbox.shared.intercept(response.notification.request.content.userInfo) {
+                completion?()
+                return
+            }
             if shouldForwardToPushHandler(response) {
                 bridge.notificationRouter.pushNotificationHandler?.didReceive(response: response)
             } else {
@@ -175,6 +180,11 @@ final class NotificationLaunchBridge: NSObject, UNUserNotificationCenterDelegate
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        // Never shown, even if the service sent it as a visible push.
+        if OfficialPushInbox.shared.intercept(notification.request.content.userInfo) {
+            completionHandler([])
+            return
+        }
         if let bridge = core.activeBridge() as? CAPBridgeProtocol {
             bridge.notificationRouter.userNotificationCenter(center,
                                                              willPresent: notification,
@@ -255,6 +265,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         Self.pushToken = nil
         Self.pushFailed = true
         NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
+    }
+    /// Receives the push service's silent verification, in the foreground or
+    /// woken in the background. Reminders keep their UNUserNotificationCenter
+    /// route above; anything else here is reported as no new data, as before.
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        completionHandler(OfficialPushInbox.shared.intercept(userInfo) ? .newData : .noData)
     }
 
 }

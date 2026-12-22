@@ -200,6 +200,8 @@ import { genericNotificationBody } from "../client-protocol/notification-content
 import { allowedApnsTopics, assertApnsTopicAllowed, createPushSender, validatePushDestination, type PushConfig, type PushSender } from "./push/providers.js";
 import { RELAY_CERT_ALERTS_PATH, RELAY_CERT_ALERT_CONVERSATION_ID, formatRelayCertPushBody, type RelayCertAlert } from "../client-protocol/relay-cert-alerts.js";
 import { RelayCertMonitor, type RelayCertMonitorOptions } from "./relay-cert-monitor.js";
+import { MobileGateway } from "./push/gateway.js";
+import { startSchema, confirmSchema, storedPush } from "./push/gateway-protocol.js";
 import { PushWorker } from "./push/worker.js";
 import { effectivePreferences, parseNotificationOptions, parsePreferences } from "./push/model.js";
 import type { GoogleDocs } from "../gdocs/client.js";
@@ -232,7 +234,7 @@ type BotConnection = { groupWorkspaces: boolean; teamworkStop: boolean; teamwork
 type QueueTakeResult = { payload: { message: Message } & Record<string, unknown>; peerProjectTask?: true; reviewResume?: true };
 type Rpc = { resolve: (value: Json) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; ws: WebSocket };
 export interface HubTlsListener { exposure?: ListenerExposure; host: string; port: number; tls: TlsOptions; managed?: boolean }
-export interface HubServerOptions { pluginArtifactsDir?: string; officialPluginCatalog?: OfficialPluginCatalogOptions; voiceSettings?: HubVoiceSettings; asrSetup?: QwenAsrSetup; /** Internal lease duration override for isolated tests. */ drainLeaseMs?: number; /** Max silence before a foreground client socket stops suppressing pushes. */ foregroundTimeoutMs?: number; pushSender?: PushSender; relayCertMonitor?: Omit<RelayCertMonitorOptions, "db" | "stateDir" | "hubPublicKey" | "getHostName" | "getSharedRoutes" | "onAlertsChanged" | "onAlertTriggered" | "onAudit" | "onWarning">; relaySources?: RelaySources; screenUdpRelay?: ConstructorParameters<typeof HubRemoteScreen>[4]; exposure?: ListenerExposure; maxFileBytes?: number; managedBots?: BotManagerOptions; hostResourcesSampler?: () => Promise<OsProcessSample[]>; hostResourcesBotPids?: () => Map<string, number>; hostResourcesTurnPids?: (botId: string) => ReadonlyMap<string, readonly number[]> | undefined; hostResourcesKillPid?: (pid: number) => Promise<void>; hostResourcesStopBotTurn?: (botId: string, conversationId: string, userId: string) => Promise<boolean>; hostResourcesDesktopAppPid?: number | (() => number | undefined); hostResourcesSampleCacheTtlMs?: number; hostResourcesNow?: () => number; hostTerminalSpawner?: (options: { cwd: string; cols: number; rows: number }) => Promise<TerminalProcessHandle>; hostTerminalDefaultWorkspace?: string; hostTerminalIdleTimeoutMs?: number; stateDir: string; host?: string; port?: number; tls?: TlsOptions; instancePort?: number; edgePort?: number; tlsListeners?: HubTlsListener[]; push?: PushConfig; origins?: string[]; clientDir?: string; googleDocs?: () => Promise<GoogleDocs>; onWarning?: (code: string) => void; networkExchange?: typeof exchangeNetworkPeer; selfCheckRoute?: HostRoutesOptions["selfCheckRoute"] }
+export interface HubServerOptions { pluginArtifactsDir?: string; officialPluginCatalog?: OfficialPluginCatalogOptions; voiceSettings?: HubVoiceSettings; asrSetup?: QwenAsrSetup; /** Internal lease duration override for isolated tests. */ drainLeaseMs?: number; /** Max silence before a foreground client socket stops suppressing pushes. */ foregroundTimeoutMs?: number; pushSender?: PushSender; /** Loopback integration tests only. */ pushTestOrigin?: string; relayCertMonitor?: Omit<RelayCertMonitorOptions, "db" | "stateDir" | "hubPublicKey" | "getHostName" | "getSharedRoutes" | "onAlertsChanged" | "onAlertTriggered" | "onAudit" | "onWarning">; relaySources?: RelaySources; screenUdpRelay?: ConstructorParameters<typeof HubRemoteScreen>[4]; exposure?: ListenerExposure; maxFileBytes?: number; managedBots?: BotManagerOptions; hostResourcesSampler?: () => Promise<OsProcessSample[]>; hostResourcesBotPids?: () => Map<string, number>; hostResourcesTurnPids?: (botId: string) => ReadonlyMap<string, readonly number[]> | undefined; hostResourcesKillPid?: (pid: number) => Promise<void>; hostResourcesStopBotTurn?: (botId: string, conversationId: string, userId: string) => Promise<boolean>; hostResourcesDesktopAppPid?: number | (() => number | undefined); hostResourcesSampleCacheTtlMs?: number; hostResourcesNow?: () => number; hostTerminalSpawner?: (options: { cwd: string; cols: number; rows: number }) => Promise<TerminalProcessHandle>; hostTerminalDefaultWorkspace?: string; hostTerminalIdleTimeoutMs?: number; stateDir: string; host?: string; port?: number; tls?: TlsOptions; instancePort?: number; edgePort?: number; tlsListeners?: HubTlsListener[]; push?: PushConfig; origins?: string[]; clientDir?: string; googleDocs?: () => Promise<GoogleDocs>; onWarning?: (code: string) => void; networkExchange?: typeof exchangeNetworkPeer; selfCheckRoute?: HostRoutesOptions["selfCheckRoute"] }
 export class HubServer {
   private readonly relaySources: RelaySources;
   private readonly fragmentSockets = new WeakSet<WebSocket>();
@@ -442,6 +444,16 @@ export class HubServer {
     await this.dispatchPending();
   }); }
   private pushWorker: PushWorker;
+  private async clearOfficialPush(deviceId: string) {
+    const row = await this.store.db.get<{push_json:string|null}>(
+      "SELECT d.push_json FROM devices d JOIN push_bindings b ON b.device_id=d.id WHERE d.id=? AND b.provider=?", [deviceId, this.mobilePush.binding]);
+    if (!row) return;
+    await this.store.db.run("UPDATE devices SET push_json=NULL WHERE id=?", [deviceId]);
+    await this.store.db.run("DELETE FROM push_bindings WHERE device_id=?", [deviceId]);
+    await this.store.db.run("UPDATE push_outbox SET status='cancelled' WHERE device_id=? AND status='pending'", [deviceId]);
+    return this.mobilePush.read(row.push_json,deviceId);
+  }
+  private readonly mobilePush: MobileGateway;
   private disposers: (() => void)[] = [];
   private syncLineage?: string;
   private readonly conversationFolders: ConversationFolders;
@@ -811,6 +823,8 @@ export class HubServer {
       }
       return result;
     });
+    if (options.pushTestOrigin && !/^http:\/\/127\.0\.0\.1:\d+$/.test(options.pushTestOrigin)) throw new Error("invalid_push_test_origin");
+    this.mobilePush = new MobileGateway(auth, options.push, options.pushTestOrigin);
     const ownedPushSender = options.pushSender ? undefined : createPushSender(options.push ?? {});
     const pushSender: PushSender = options.pushSender ?? ownedPushSender!;
     const pushHostId = `hub_${createHash("sha256").update(Buffer.from(this.auth.publicKey, "base64")).digest("hex")}`;
@@ -823,7 +837,7 @@ export class HubServer {
     this.pushWorker = new PushWorker(store, (subscription, payload) => pushSender(subscription, { ...payload, hostId: pushHostId }), (deviceId) => {
       const now = Date.now();
       return [...this.clients].some((c) => c.session?.deviceId === deviceId && c.foreground && c.ws.readyState === WebSocket.OPEN && now - c.lastSeenAt <= foregroundTimeoutMs);
-    });
+    }, Date.now, this.mobilePush);
     const deliverOwnerSystemPush = async (alert: RelayCertAlert): Promise<void | { deferred?: boolean }> => {
       if (this.stopping) return { deferred: true };
       const rows = await this.store.db.serial(() => this.store.db.all<{
@@ -843,7 +857,7 @@ export class HubServer {
         if (this.stopping) return { deferred: true };
         let rawSub: unknown;
         try { rawSub = JSON.parse(row.push_json); } catch { continue; }
-        const sub = pushSubscriptionSchema.safeParse(rawSub);
+        const sub = storedPush.safeParse(rawSub);
         if (!sub.success) continue;
         const prefs = effectivePreferences(row.preferences_json, row.options_json);
         if (!prefs.enabled) continue;
@@ -864,7 +878,14 @@ export class HubServer {
         };
         const attemptDelivery = async (attempt: number): Promise<void> => {
           if (this.stopping) return;
-          const result = await pushSender(sub.data, payload).catch(() => "retry" as const);
+          let result;
+          if ("ticket" in sub.data) {
+            const valid = await this.store.db.serial(() => this.store.db.get(
+              "SELECT 1 FROM devices d JOIN push_bindings b ON b.device_id=d.id WHERE d.id=? AND d.revoked=0 AND d.push_json=? AND b.revision=?",
+              [row.id, row.push_json, row.binding_revision]));
+            if (!valid || this.stopping) return;
+            result = await this.mobilePush.send(sub.data, payload, row.id);
+          } else result = await pushSender(sub.data, payload).catch(() => "retry" as const);
           if (result === "gone") {
             await this.store.db.transaction(async () => {
               await this.store.db.run(
@@ -930,7 +951,12 @@ export class HubServer {
       this.trackTask(this.crossHostGroups.deliverQueuedQuestions(dispatch).catch(() => options.onWarning?.("cross_host_group_dispatch_failed")));
     }));
     this.disposers.push(auth.onRevoke((deviceId) => { this.trackTask(this.hostTerminal.revokeDevice(deviceId)); for (const c of this.clients) if (c.session?.deviceId === deviceId) this.endClientSession(c, "device_revoked"); }));
+    this.disposers.push(auth.onPushRevocation((deviceId, raw) => {
+      const prior = this.mobilePush.read(raw, deviceId);
+      if (prior) this.trackTask(this.mobilePush.cancel(prior));
+    }));
     this.disposers.push(auth.onRevoke((deviceId) => {
+      this.mobilePush.invalidate(deviceId);
       this.sideSessions.revoke(deviceId);
       this.canvasAgent.revokeForDevice(deviceId);
       this.pluginAgent.revokeForDevice(deviceId);
@@ -5596,13 +5622,16 @@ export class HubServer {
       }
       if (route === "/api/notifications" && req.method === "GET") {
         const { preferences, mutedConversations, mutedBots } = await serial(async () => ({
-          preferences: await this.store.db.get<{ preferences_json: string | null; options_json: string | null }>("SELECT p.preferences_json,o.options_json FROM devices d LEFT JOIN device_preferences p ON p.device_id=d.id LEFT JOIN device_notification_options o ON o.device_id=d.id WHERE d.id=?", [session.deviceId]),
+          preferences: await this.store.db.get<{ preferences_json: string | null; options_json: string | null; platform: string; push_json: string | null }>("SELECT p.preferences_json,o.options_json,d.platform,d.push_json FROM devices d LEFT JOIN device_preferences p ON p.device_id=d.id LEFT JOIN device_notification_options o ON o.device_id=d.id WHERE d.id=?", [session.deviceId]),
           mutedConversations: (await this.store.db.all<{ conversation_id: string }>("SELECT conversation_id FROM conversation_members WHERE member_type='user' AND member_id=? AND muted=1", [userId])).map((m) => m.conversation_id),
           mutedBots: (await this.store.db.all<{ bot_id: string }>("SELECT bot_id FROM device_muted_bots WHERE device_id=? ORDER BY bot_id", [session.deviceId])).map((b) => b.bot_id),
         }));
         // `customization` tells clients this Hub stores per-topic and preview options;
         // `botFilter` tells clients this Hub stores per-device muted Bots.
-        await reply(200, { customization: true, botFilter: true, preferences: effectivePreferences(preferences?.preferences_json, preferences?.options_json), mutedConversations, mutedBots, providers: { apns: !!this.options.push?.apns, fcm: !!this.options.push?.fcm, webpush: !!this.options.push?.webpush, unifiedpush: !!this.options.push?.unifiedpush }, vapidPublicKey: this.options.push?.webpush?.publicKey,
+        // Keep legacy providers and topics restricted to self-managed delivery.
+        const officialPush = preferences?.platform === "ios" && this.mobilePush.active
+          ? { apns: this.mobilePush.capability(preferences.push_json, session.deviceId) } : undefined;
+        await reply(200, { customization: true, botFilter: true, officialPush, preferences: effectivePreferences(preferences?.preferences_json, preferences?.options_json), mutedConversations, mutedBots, providers: { apns: !!this.options.push?.apns, fcm: !!this.options.push?.fcm, webpush: !!this.options.push?.webpush, unifiedpush: !!this.options.push?.unifiedpush }, vapidPublicKey: this.options.push?.webpush?.publicKey,
           // Capability: clients declare their own APNs topic only to Hubs listing it.
           ...(this.options.push?.apns ? { apnsTopics: allowedApnsTopics(this.options.push) } : {}) }); return;
       }
@@ -5622,7 +5651,8 @@ export class HubServer {
         const preferences = notificationPreferencesSchema.parse(await this.jsonBody(req));
         const { enabled, quietStart, quietEnd, timeZone } = preferences;
         const options = Object.fromEntries(NOTIFICATION_OPTION_KEYS.flatMap(key => preferences[key] === undefined ? [] : [[key, preferences[key]]]));
-        await transaction(async () => {
+        const removed = await transaction(async () => {
+          this.mobilePush.invalidate(session.deviceId);
           // device_preferences keeps only fields a same-schema older Hub can parse.
           await this.store.db.run("INSERT INTO device_preferences VALUES(?,?) ON CONFLICT(device_id) DO UPDATE SET preferences_json=excluded.preferences_json", [session.deviceId, JSON.stringify({ enabled, quietStart, quietEnd, timeZone })]);
           // A writer that omits an option (including older clients) keeps its saved value.
@@ -5633,17 +5663,55 @@ export class HubServer {
           // Even disable/re-enable must fence a refresh that started before the
           // user's change. A random receipt prevents an ABA match after DELETE.
           await this.store.db.run("UPDATE push_bindings SET revision=? WHERE device_id=?", [randomUUID(), session.deviceId]);
+          if (!enabled) return this.clearOfficialPush(session.deviceId);
         });
+        if (removed) this.trackTask(this.mobilePush.cancel(removed));
         for (const client of this.clients) if (client.session?.deviceId === session.deviceId) this.publishClient(client, { v: 1, type: "notifications.changed" });
         await reply(200, { ok: true }); return;
+      }
+      if (route === "/api/push/official/start" && req.method === "POST") {
+        const input = startSchema.parse(await this.jsonBody(req));
+        const begin = await serial(async () => {
+          const row = await this.store.db.get<{platform:string; revision:string|null; provider:string|null; preferences_json:string|null}>(
+            "SELECT d.platform,b.revision,b.provider,p.preferences_json FROM devices d LEFT JOIN push_bindings b ON b.device_id=d.id LEFT JOIN device_preferences p ON p.device_id=d.id WHERE d.id=? AND d.revoked=0", [session.deviceId]);
+          if (row?.platform !== "ios") throw new HubError("push_subscription_not_allowed");
+          if (input.expectedRevision && (input.expectedRevision !== row.revision || row.provider !== this.mobilePush.binding ||
+              !parsePreferences(row.preferences_json).enabled)) throw new HubError("push_binding_changed",409);
+          return this.mobilePush.prepare(session.deviceId, row.revision, input);
+        });
+        await begin();
+        await reply(200, {ok:true}); return;
+      }
+      if (route === "/api/push/official/confirm" && req.method === "POST") {
+        const input = confirmSchema.parse(await this.jsonBody(req));
+        await validate();
+        const id = session.deviceId;
+        const {record, check} = await this.mobilePush.confirm(id, input);
+        try {
+          const prior = await transaction(async () => {
+            const row = await this.store.db.get<{revision:string|null; push_json:string|null}>(
+              "SELECT b.revision,d.push_json FROM devices d LEFT JOIN push_bindings b ON b.device_id=d.id WHERE d.id=? AND d.revoked=0 AND d.platform='ios'",[id]);
+            if (!row) throw new HubError("push_subscription_not_allowed");
+            check(row.revision);
+            await this.store.db.run("UPDATE devices SET push_json=? WHERE id=?", [JSON.stringify(record), id]);
+            await this.store.db.run("INSERT INTO push_bindings VALUES(?,?,?) ON CONFLICT(device_id) DO UPDATE SET provider=excluded.provider,revision=excluded.revision", [id,this.mobilePush.binding,randomUUID()]);
+            return this.mobilePush.read(row.push_json, id);
+          });
+          if (prior) this.trackTask(this.mobilePush.cancel(prior));
+        } catch (error) {
+          this.trackTask(this.mobilePush.cancel(record));
+          throw error;
+        }
+        await this.store.audit("push.registered", id, { provider: "apns" });
+        await reply(200, {ok:true,leaseUntil:record.leaseUntil}); return;
       }
       if (route === "/api/push" && req.method === "GET") {
         const binding = await serial(async () => {
           const row = await this.store.db.get<{ provider: string; revision: string; push_json: string | null }>("SELECT b.provider,b.revision,d.push_json FROM push_bindings b JOIN devices d ON d.id=b.device_id WHERE b.device_id=?", [session.deviceId]);
           const prefs = await this.store.db.get<{ preferences_json: string }>("SELECT preferences_json FROM device_preferences WHERE device_id=?", [session.deviceId]);
-          let subscribed = false;
-          try { const subscription = pushSubscriptionSchema.safeParse(JSON.parse(row?.push_json ?? "null")); subscribed = subscription.success && subscription.data.provider === row?.provider; } catch { /* Invalid legacy subscriptions need explicit recovery. */ }
-          return { provider: row?.provider ?? null, revision: row?.revision ?? null, enabled: parsePreferences(prefs?.preferences_json).enabled, subscribed };
+          const binding = row && this.mobilePush.describe(row.provider, row.push_json, session.deviceId);
+          return { provider: binding?.provider ?? null, revision: binding ? row!.revision : null,
+            enabled: parsePreferences(prefs?.preferences_json).enabled, subscribed: !!binding?.subscribed };
         });
         await reply(200, binding); return;
       }
@@ -5664,19 +5732,27 @@ export class HubServer {
       if (route === "/api/push" && req.method === "PUT") {
         const input = await this.jsonBody(req);
         let subscription; try { subscription = validatePushDestination(input, this.options.push ?? {}); } catch { throw new HubError("push_subscription_not_allowed"); }
-        await transaction(async () => {
+        const prior = await transaction(async () => {
+          this.mobilePush.invalidate(session.deviceId);
+          const previous = await this.clearOfficialPush(session.deviceId);
           await this.store.db.run("UPDATE devices SET push_json=? WHERE id=? AND revoked=0", [JSON.stringify(subscription), session.deviceId]);
           await this.store.db.run("INSERT INTO push_bindings VALUES(?,?,?) ON CONFLICT(device_id) DO UPDATE SET provider=excluded.provider,revision=excluded.revision", [session.deviceId, subscription.provider, randomUUID()]);
+          return previous;
         });
+        if (prior) this.trackTask(this.mobilePush.cancel(prior));
         for (const client of this.clients) if (client.session?.deviceId === session.deviceId) this.publishClient(client, { v: 1, type: "notifications.changed" });
         await this.store.audit("push.registered", session.deviceId, { provider: subscription.provider }); await reply(200, { ok: true }); return;
       }
       if (route === "/api/push" && req.method === "DELETE") {
-        await transaction(async () => {
+        const prior = await transaction(async () => {
+          this.mobilePush.invalidate(session.deviceId);
+          const previous = await this.clearOfficialPush(session.deviceId);
           await this.store.db.run("UPDATE devices SET push_json=NULL WHERE id=?", [session.deviceId]);
           await this.store.db.run("DELETE FROM push_bindings WHERE device_id=?", [session.deviceId]);
           await this.store.db.run("UPDATE push_outbox SET status='cancelled' WHERE device_id=? AND status='pending'", [session.deviceId]);
+          return previous;
         });
+        if (prior) this.trackTask(this.mobilePush.cancel(prior));
         for (const client of this.clients) if (client.session?.deviceId === session.deviceId) this.publishClient(client, { v: 1, type: "notifications.changed" });
         await reply(200, { ok: true }); return;
       }

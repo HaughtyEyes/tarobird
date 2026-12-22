@@ -11,7 +11,7 @@ import {
 import { deviceActionProofText, type DeviceActionProof } from "../client-protocol/device-actions.js";
 import { isDirectRoute, isRelayRoute, type Route } from "../client-protocol/routes.js";
 import { wireDevicePlatform } from "../client-protocol/device-platform.js";
-import { hashSecret, HubAuth, parsePublicKey, type AuthSession } from "./auth.js";
+import { hashSecret, HubAuth, parsePublicKey, type AuthSession, type DeviceRevocations } from "./auth.js";
 import { HubError, type Device, type HubStore } from "./store.js";
 import type { HostProfile } from "./host-profile.js";
 import { syncImportedDeviceName } from "./network-device-name.js";
@@ -251,7 +251,7 @@ export class PrivateNetwork {
    * network I/O: an authority signs one revision, a peer publishes on tick. */
   async replaceManagedRoutes(expected: readonly Route[], next: readonly Route[]): Promise<boolean> {
     this.checkOpen();
-    const routes = sharedRoutesSchema.parse(next), { name } = await this.profile.read(), revoked: string[] = [];
+    const routes = sharedRoutesSchema.parse(next), { name } = await this.profile.read(), revoked: DeviceRevocations = new Map();
     const changed = await this.store.db.transaction(async () => {
       this.checkOpen();
       const state = await this.load(), own = state.membership?.manifest.hosts.find(host => host.publicKey === this.auth.publicKey);
@@ -468,14 +468,7 @@ export class PrivateNetwork {
     manifest.devices.push({ ...device, platform: wireDevicePlatform(device.platform), ...(targetGen > 1 ? { generation: targetGen } : {}), ...(originGen > 1 ? { originGeneration: originGen } : {}), ...(attestedGen > 1 ? { attestedGeneration: attestedGen } : {}), memberId: source.memberId, originHost: source.originHost, attestedBy: sourceHost, ...(source.scope ? { scope: source.scope } : {}), revoked: false });
     networkManifestSchema.parse(manifest);
   }
-  private async revokeRow(id: string, revoked: string[]): Promise<void> {
-    const result = await this.store.db.run("UPDATE devices SET revoked=1,push_json=NULL WHERE id=? AND revoked=0", [id]);
-    await this.store.db.run("DELETE FROM push_bindings WHERE device_id=?", [id]);
-    await this.store.db.run("DELETE FROM device_muted_bots WHERE device_id=?", [id]);
-    await this.store.db.run("UPDATE push_outbox SET status='cancelled' WHERE device_id=? AND status='pending'", [id]);
-    if (result.changes) revoked.push(id);
-  }
-  private async materialize(state: NetworkState, revoked: string[]): Promise<void> {
+  private async materialize(state: NetworkState, revoked: DeviceRevocations): Promise<void> {
     const manifest = state.membership!.manifest;
     const names = originNames(manifest);
     const self = manifest.hosts.find(host => host.publicKey === this.auth.publicKey);
@@ -492,7 +485,7 @@ export class PrivateNetwork {
       if (manifest.blockedBindings.some(slot => slot.host === binding.host && slot.id === binding.id)) {
         // A recovered fork cannot replace either identity occupying this slot.
         // Disable its old local row and preserve the key for an explicit repair.
-        await this.revokeRow(binding.id, revoked);
+        await this.auth.revokeInTransaction(binding.id, revoked, "network");
         continue;
       }
       if (row && (row.public_key !== binding.publicKey || row.role !== "owner" || (origin ? origin.publicKey !== binding.publicKey || origin.memberId !== binding.memberId || origin.networkId !== manifest.id : binding.memberId !== networkMemberId(this.auth.publicKey, binding.id, deviceOriginGeneration(binding))))) throw new HubError("network_device_conflict", 409);
@@ -510,10 +503,10 @@ export class PrivateNetwork {
           { networkId: manifest.id, memberId: binding.memberId, name: source.name }, !row);
       }
       if ((binding.revoked || self.revoked || state.revokedMembers.includes(binding.memberId))
-        && (deviceGeneration(binding) >= selfGen || !!origin || blockedKeys.has(hashSecret(binding.publicKey)))) await this.revokeRow(binding.id, revoked);
+        && (deviceGeneration(binding) >= selfGen || !!origin || blockedKeys.has(hashSecret(binding.publicKey)))) await this.auth.revokeInTransaction(binding.id, revoked, "network");
     }
   }
-  private async importMembership(state: NetworkState, signed: SignedNetworkManifest, revoked: string[]): Promise<void> {
+  private async importMembership(state: NetworkState, signed: SignedNetworkManifest, revoked: DeviceRevocations): Promise<void> {
     const prior = state.membership?.manifest, manifest = signed.manifest;
     if (!prior || prior.id !== manifest.id || prior.authorityKey !== manifest.authorityKey) throw new HubError("network_identity_mismatch", 403);
     if (prior.v === 2 && manifest.v !== 2) throw new HubError("network_revocation_rollback", 409);
@@ -569,7 +562,7 @@ export class PrivateNetwork {
       throw new HubError("network_recovery_upgrade_required", 409);
     }
   }
-  private async refreshAuthority(state: NetworkState, name: string, revoked: string[]): Promise<void> {
+  private async refreshAuthority(state: NetworkState, name: string, revoked: DeviceRevocations): Promise<void> {
     const manifest = structuredClone(this.authority(state));
     this.upgradeProtocol(state, manifest);
     this.recordPeerCapabilities(state, manifest);
@@ -634,7 +627,7 @@ export class PrivateNetwork {
   }
   private async applyCommand(raw: unknown, session: AuthSession, proof?: DeviceActionProof, includeCapabilities = false): Promise<NetworkCommandResult> {
     this.checkOpen();
-    const command = networkCommandSchema.parse(raw), { name } = await this.profile.read(), revoked: string[] = [];
+    const command = networkCommandSchema.parse(raw), { name } = await this.profile.read(), revoked: DeviceRevocations = new Map();
     if (!same(command, raw)) throw new HubError("network_noncanonical", 400);
     let outgoing: { state: NetworkState; request: SignedNetworkPeerRequest } | undefined, intentNonce: string | undefined;
     const result = await this.store.db.transaction(async (): Promise<NetworkCommandResult> => {
@@ -825,7 +818,7 @@ export class PrivateNetwork {
     this.auth.notifyRevokedDevices(revoked);
     if (!outgoing) return result;
     const returned = await this.exchange(outgoing.state, outgoing.request);
-    const afterRevoked: string[] = []; let denied = false;
+    const afterRevoked: DeviceRevocations = new Map(); let denied = false;
     const final = await this.store.db.transaction(async () => {
       this.checkOpen(); const row = await this.auth.validateSessionInTransaction(session); await this.store.requireOwner(session.userId);
       const state = await this.load(), manifest = command.operation === "leave" ? state.membership?.manifest : this.active(state, true), intent = state.intents[intentNonce!];
@@ -854,11 +847,11 @@ export class PrivateNetwork {
   }
   /** A removal is applied once. A later local pairing is a new grant and must
    * survive re-reading the same receipt or clearing the removed network. */
-  private async retireLocalAccess(state: NetworkState, network: string, revoked: string[]): Promise<void> {
+  private async retireLocalAccess(state: NetworkState, network: string, revoked: DeviceRevocations): Promise<void> {
     if (state.retiredAccessNetworks.includes(network)) return;
     const trusted = await this.auth.localDesktopControllersInTransaction();
     const rows = await this.store.db.all<Device>("SELECT * FROM devices WHERE revoked=0");
-    for (const row of rows) if (trusted.get(row.id) !== row.public_key) await this.revokeRow(row.id, revoked);
+    for (const row of rows) if (trusted.get(row.id) !== row.public_key) await this.auth.revokeInTransaction(row.id, revoked, "network");
     await this.store.db.run("DELETE FROM pairing_requests WHERE status='pending'");
     state.retiredAccessNetworks.push(network);
   }
@@ -868,7 +861,7 @@ export class PrivateNetwork {
     const continued = new Set(manifest.devices.filter(device => !device.revoked && remaining.has(device.host)).map(device => device.memberId));
     for (const device of manifest.devices) if (device.host === departing && !device.revoked && (device.scope === undefined || device.scope === "network" && !continued.has(device.memberId))) throw new HubError("network_devices_not_ready", 409);
   }
-  private async leave(state: NetworkState, revoked: string[]): Promise<void> {
+  private async leave(state: NetworkState, revoked: DeviceRevocations): Promise<void> {
     const own = state.membership?.manifest.hosts.find(host => host.publicKey === this.auth.publicKey);
     if (state.membership && own?.state === "active") {
       await this.retireLocalAccess(state, state.membership.manifest.id, revoked);
@@ -943,7 +936,7 @@ export class PrivateNetwork {
   }
   async peer(raw: unknown, _source: string): Promise<SignedNetworkManifest> {
     this.checkOpen();
-    const signed = signedNetworkPeerRequestSchema.parse(raw), request = signed.request, { name } = await this.profile.read(), revoked: string[] = [];
+    const signed = signedNetworkPeerRequestSchema.parse(raw), request = signed.request, { name } = await this.profile.read(), revoked: DeviceRevocations = new Map();
     if (!same(signed, raw)) throw new HubError("network_noncanonical", 400);
     this.validDeadline(request.expiresAt);
     if (request.host.publicKey !== request.publicKey || !verify(null, Buffer.from(networkPeerProof(request)), parsePublicKey(request.publicKey), Buffer.from(signed.signature, "base64"))) throw new HubError("network_signature_invalid", 403);
@@ -1019,7 +1012,7 @@ export class PrivateNetwork {
     this.auth.notifyRevokedDevices(revoked); return result;
   }
   async enroll(raw: unknown): Promise<NetworkView> {
-    this.checkOpen(); const signed = this.verifyMembership(raw), { name } = await this.profile.read(), revoked: string[] = [];
+    this.checkOpen(); const signed = this.verifyMembership(raw), { name } = await this.profile.read(), revoked: DeviceRevocations = new Map();
     const result = await this.store.db.transaction(async () => {
       this.checkOpen(); const state = await this.load(), current = state.membership?.manifest;
       if (!current || current.id !== signed.manifest.id || current.authorityKey !== signed.manifest.authorityKey) throw new HubError("network_identity_mismatch", 403);
@@ -1047,7 +1040,7 @@ export class PrivateNetwork {
     return this.ticking;
   }
   private async synchronize(): Promise<void> {
-    const { name } = await this.profile.read(), revoked: string[] = [];
+    const { name } = await this.profile.read(), revoked: DeviceRevocations = new Map();
     let outgoing: { state: NetworkState; request: SignedNetworkPeerRequest } | undefined;
     try {
       await this.store.db.transaction(async () => {
@@ -1059,7 +1052,7 @@ export class PrivateNetwork {
       });
       this.auth.notifyRevokedDevices(revoked);
       if (!outgoing) return;
-      const signed = await this.exchange(outgoing.state, outgoing.request), incomingRevoked: string[] = [];
+      const signed = await this.exchange(outgoing.state, outgoing.request), incomingRevoked: DeviceRevocations = new Map();
       await this.store.db.transaction(async () => {
         this.checkOpen(); const state = await this.load();
         if (!state.membership || state.membership.manifest.id !== outgoing!.state.membership!.manifest.id) return;

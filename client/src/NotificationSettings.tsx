@@ -1,10 +1,11 @@
 import { writeClipboardText } from "./clipboard-write.js";
 import { ExplanationList } from "./ExplanationList.js";
-import { NotificationReadiness } from "./NotificationReadiness.js";
+import { iosPushUnavailable, NotificationReadiness, notificationErrorText, officialAppHelp } from "./NotificationReadiness.js";
+import { OFFICIAL_PUSH_TOPIC, officialApns } from "./official-push.js";
 import { UnifiedPushSettings } from "./UnifiedPushSettings.js";
 import { t, useLocale } from "./i18n.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Info, MessageCircle, FileText, CircleAlert, Bell, Eye, Volume2, ChevronRight, Copy } from "lucide-react";
+import { Info, MessageCircle, FileText, CircleAlert, Bell, Eye, EyeOff, Volume2, ChevronRight, Copy } from "lucide-react";
 import { openSystemNotificationSettings, supportsSystemNotificationSettings } from "./notification-system-settings.js";
 import { createDesktopNotificationShortcut, DesktopNotificationPermissionError, DesktopNotificationShortcutError, type DesktopNotificationDiagnostics } from "./desktop-notifications.js";
 import { nativePlatform, autostartEnabled, setAutostart } from "./native.js";
@@ -21,7 +22,8 @@ import { version } from "../package.json";
 import "./notification-settings.css";
 
 type Platform = ReturnType<typeof nativePlatform>;
-type NotificationWork = "toggle" | "choice" | "bots" | "quiet" | "repair";
+/** `verify`: this phone waits for the TaroBird push service, up to two minutes. */
+type NotificationWork = "toggle" | "verify" | "choice" | "bots" | "quiet" | "repair";
 type NotificationAccepted =
   | { kind: "preferences"; preferences: NotificationState["preferences"] }
   | { kind: "mutedBots"; mutedBots: string[] };
@@ -39,7 +41,8 @@ function apnsTopicIssue(state: NotificationState, topic?: string): ApnsTopicIssu
 export function enableBlocker(platform: Platform, state: NotificationState, unifiedActive?: boolean, iosTopic?: string): Blocker | undefined {
   if (platform === "macos" || platform === "windows" || platform === "linux") return undefined;
   if (platform === "ios") {
-    if (!state.providers.apns) return { title: t("此主机尚未配置 iPhone / iPad 推送"), detail: t("需要主机管理员在 Hub 配置中启用 APNs，此设备才能在后台收到提醒。配置完成后点「重新检查」。"), recheck: true };
+    if (officialApns(state)) return iosTopic && iosTopic !== OFFICIAL_PUSH_TOPIC ? { ...officialAppHelp(), recheck: false } : undefined;
+    if (!state.providers.apns) return { ...iosPushUnavailable(), recheck: true };
     const issue = apnsTopicIssue(state, iosTopic);
     if (issue) return {
       title: t("主机无法向此 App 推送"),
@@ -121,14 +124,16 @@ export function NotificationSettings({ connection, dirtyChange, busyChange }: { 
   const quietStart = quietDraft?.quietStart ?? preferences?.quietStart ?? "", quietEnd = quietDraft?.quietEnd ?? preferences?.quietEnd ?? "";
   const quietDirty = !!quietDraft && (quietDraft.quietStart !== preferences?.quietStart || quietDraft.quietEnd !== preferences?.quietEnd);
   const working = !!busy || unifiedBusy;
-  const saving = busy !== "permission" && working;
+  // Leaving the page must stay possible while the phone waits to be verified;
+  // the switch the user pressed still finishes on its own.
+  const saving = busy !== "permission" && busy !== "verify" && working;
   useLayoutEffect(() => { dirtyChange?.(quietDirty); }, [quietDirty, dirtyChange]);
   useLayoutEffect(() => { busyChange?.(saving); }, [saving, busyChange]);
   const act = async (kind: NotificationWork, work: () => Promise<NotificationAccepted | void>, authorize?: (active: () => boolean) => Promise<void>) => {
     if (busyRef.current || unifiedBusy || connection.state.status !== "online") return;
     busyRef.current = true; request.current++; setLoading(false); const epoch = lifetime.current;
     setBusy(authorize ? "permission" : kind); setError(undefined); setSaved(false);
-    if (kind === "toggle") setSystemError(undefined);
+    if (kind === "toggle" || kind === "verify") setSystemError(undefined);
     try {
       if (authorize) {
         const session = connection.sessionEpoch;
@@ -148,7 +153,7 @@ export function NotificationSettings({ connection, dirtyChange, busyChange }: { 
       // Refresh failures have their own retry state, never a false write failure.
       void load();
     } catch (e) {
-      if (epoch === lifetime.current) setError({ area: kind === "quiet" ? "quiet" : kind === "bots" ? "bots" : "status", text: e instanceof Error ? e.message : t("设置失败"),
+      if (epoch === lifetime.current) setError({ area: kind === "quiet" ? "quiet" : kind === "bots" ? "bots" : "status", text: notificationErrorText(e),
         systemPermission: e instanceof DesktopNotificationPermissionError && e.systemSettings || e instanceof SystemNotificationPermissionError, shortcut: e instanceof DesktopNotificationShortcutError,
         diagnostics: e instanceof DesktopNotificationPermissionError || e instanceof DesktopNotificationShortcutError ? e.diagnostics : undefined });
     } finally { if (epoch === lifetime.current) { busyRef.current = false; setBusy(undefined); } }
@@ -169,6 +174,8 @@ export function NotificationSettings({ connection, dirtyChange, busyChange }: { 
   const mutedBots = new Set((state.mutedBots ?? []).filter(id => activeBotIds.has(id)));
   const selectedBotCount = activeBots.length - mutedBots.size;
   const desktop = platform === "macos" || platform === "windows" || platform === "linux";
+  // Generic reminders only: the push service never receives names or content.
+  const official = platform === "ios" && !!officialApns(currentState);
   const toggleAlerts = () => {
     if (platform === "macos" && !enabled) {
       void act("toggle", async () => {
@@ -181,7 +188,7 @@ export function NotificationSettings({ connection, dirtyChange, busyChange }: { 
       }, authorizeDesktopNotifications);
       return;
     }
-    void act("toggle", async () => {
+    void act(official && !enabled ? "verify" : "toggle", async () => {
       const next = { ...preferences, enabled: !enabled };
       if (enabled) await updateNotificationPreferences(connection, next); else await enableNotifications(connection, currentState);
       return { kind: "preferences", preferences: next };
@@ -230,13 +237,15 @@ export function NotificationSettings({ connection, dirtyChange, busyChange }: { 
     <div className="settings-group notification-master">
       <div className="settings-row notification-option">
         <Bell size={20} aria-hidden="true"/>
-        <div className="settings-row-text"><span id="notification-master-label">{t("消息提醒")}</span><small id="notification-master-detail" aria-live="polite">{busy === "permission" ? t("正在等待系统通知授权…") : busy === "toggle" ? t("正在保存…") : enabled ? t("已开启") : blocker ? t("暂不可用") : t("已关闭")}</small></div>
-        <button type="button" className="model-brand-toggle" role="switch" aria-labelledby="notification-master-label" aria-describedby="notification-master-detail" aria-checked={enabled} disabled={working || !online || !enabled && !!blocker} onClick={toggleAlerts}><span className="model-brand-toggle-track" aria-hidden="true"/></button>
+        <div className="settings-row-text"><span id="notification-master-label">{t("消息提醒")}</span><small id="notification-master-detail" aria-live="polite">{busy === "permission" ? t("正在等待系统通知授权…") : busy === "verify" && !enabled ? t("正在验证此设备，通常只需几秒，最长约 2 分钟…") : busy === "toggle" ? t("正在保存…") : enabled ? t("已开启") : blocker ? t("暂不可用") : t("已关闭")}</small></div>
+        <button type="button" className="model-brand-toggle" role="switch" aria-labelledby="notification-master-label" aria-describedby={`notification-master-detail${blocker && platform === "ios" ? " notification-master-blocker" : ""}`} aria-checked={enabled} disabled={working || !online || !enabled && !!blocker} onClick={toggleAlerts}><span className="model-brand-toggle-track" aria-hidden="true"/></button>
       </div>
-      {blocker && <div className="settings-callout" role="note"><Info size={16} aria-hidden="true"/><div><strong>{blocker.title}</strong><details className="settings-help"><summary>{t("如何开启提醒")}</summary><p>{blocker.detail}</p></details>{blocker.recheck && !loadFailed && retry}</div></div>}
+      {blocker && platform === "ios" ? <div className="settings-callout notification-ios-blocker" role="note"><Info size={16} aria-hidden="true"/><div><div id="notification-master-blocker"><strong>{blocker.title}</strong><p>{blocker.detail}</p></div>{blocker.recheck && !loadFailed && retry}</div></div>
+        : blocker && <div className="settings-callout" role="note"><Info size={16} aria-hidden="true"/><div><strong>{blocker.title}</strong><details className="settings-help"><summary>{t("如何开启提醒")}</summary><p>{blocker.detail}</p></details>{blocker.recheck && !loadFailed && retry}</div></div>}
     </div>
     <p className="settings-note muted">{desktop ? t("使用其他应用时接收系统通知；点按通知回到对应对话。完全退出 TaroBird 后不再提醒。") : t("离开 TaroBird 或锁屏后接收系统通知；点按通知回到对应对话。")}</p>
-    {enabled && <NotificationReadiness connection={connection} state={state} online={online} working={working} refresh={load} repair={(work) => act("repair", work)} renderDiagnostics={value => <NotificationDiagnostics value={value}/>} openSystemSettings={platform !== "web" && supportsSystemNotificationSettings() ? () => void systemSettings() : undefined} openingSystem={openingSystem}/>}
+    {official && <p className="settings-note muted">{t("提醒经 TaroBird 推送服务和 Apple 发送，只含通用提示，不含聊天内容。关闭提醒会同时撤销登记。")}</p>}
+    {enabled && <NotificationReadiness connection={connection} state={state} online={online} working={working} verifying={busy === "verify"} refresh={load} repair={(work) => act(official ? "verify" : "repair", work)} renderDiagnostics={value => <NotificationDiagnostics value={value}/>} openSystemSettings={platform !== "web" && supportsSystemNotificationSettings() ? () => void systemSettings() : undefined} openingSystem={openingSystem}/>}
     {loadNotice}
     {error?.area === "status" && <>
       <p role="alert" className="error-text">{error.text}</p>
@@ -263,11 +272,14 @@ export function NotificationSettings({ connection, dirtyChange, busyChange }: { 
     {custom && <>
       <p className="settings-note muted">{enabled ? t("同时包含回复和文件时，任一对应提醒开启即可通知；需确认或出错时按「需要处理」设置。") : t("消息提醒关闭时不会通知；以上选择会保留。")}</p>
       <SettingsGroupHeading>{t("通知显示内容")}</SettingsGroupHeading>
-      <div className="settings-group"><div className="settings-row notification-option">
+      {official ? <div className="settings-group"><div className="settings-row notification-option">
+        <EyeOff size={20} aria-hidden="true"/>
+        <div className="settings-row-text"><span>{t("只显示通用提醒")}</span><small>{t("通知不含对话名称、Bot 名称、回复内容和文件名，点按后在 App 中查看。")}</small></div>
+      </div></div> : <div className="settings-group"><div className="settings-row notification-option">
         <Eye size={20} aria-hidden="true"/>
         <div className="settings-row-text"><span id="notification-preview-label">{t("显示消息详情")}</span><small id="notification-preview-detail">{t("关闭后隐藏对话名称、Bot 名称、回复内容和文件名。")}</small></div>
         <button type="button" className="model-brand-toggle" role="switch" aria-labelledby="notification-preview-label" aria-describedby="notification-preview-detail" aria-checked={preferences.showPreview !== false} disabled={working || !online} onClick={() => editPreference("showPreview")}><span className="model-brand-toggle-track" aria-hidden="true"/></button>
-      </div></div>
+      </div></div>}
     </>}
     <SettingsGroupHeading>{t("接收通知的 Bot")}</SettingsGroupHeading>
     {!botFilter ? (
@@ -315,7 +327,7 @@ export function NotificationSettings({ connection, dirtyChange, busyChange }: { 
       {systemError && !error?.systemPermission && <p role={systemError === "failed" ? "alert" : "status"} className={systemError === "failed" ? "error-text" : "settings-note muted"}>{systemError === "failed" ? systemFallback : t("也可手动打开系统设置，选择「通知 → TaroBird」。")}</p>}
     </>}
     <details className="notification-quiet">
-      <summary><span>{t("勿扰时段")}</span><small>{activeQuiet ? t("{0}–{1}", quietStart, quietEnd) : t("未开启")}{quietDirty ? ` · ${t("有未保存的修改")}` : ""}</small><ChevronRight size={18} aria-hidden="true"/></summary>
+      <summary data-disclosure-icon={platform === "ios" || undefined}><span>{t("勿扰时段")}</span><small>{activeQuiet ? t("{0}–{1}", quietStart, quietEnd) : t("未开启")}{quietDirty ? ` · ${t("有未保存的修改")}` : ""}</small><ChevronRight size={18} aria-hidden="true"/></summary>
     <form className="settings-quiet" onSubmit={(event) => { event.preventDefault(); if (!quietDirty && !zoneDirty) return; void act("quiet", async () => { const next = { ...preferences, quietStart, quietEnd, timeZone: deviceZone }; await updateNotificationPreferences(connection, next); return { kind: "preferences", preferences: next }; }); }}>
       <div className="settings-group quiet-card" role="group" aria-label={t("勿扰时段")}>
         <div className="quiet-times">
@@ -332,7 +344,7 @@ export function NotificationSettings({ connection, dirtyChange, busyChange }: { 
     <details className="settings-help notification-policy"><summary>{t("哪些消息会提醒我")}</summary><ExplanationList items={[
       { label: t("提醒时机"), description: t("Bot 完成回复、发来文件、出错或等待你确认时提醒；正在生成的内容不会逐条打扰。") },
       { label: t("不提醒时"), description: t("TaroBird 在前台、对应 Bot 未勾选提醒，或对话已开启免打扰。") },
-      { label: t("通知内容"), description: desktop ? t("通知显示方式与声音由电脑系统设置控制。") : t("锁屏是否显示通知内容，由手机系统设置控制。") },
+      { label: t("通知内容"), description: desktop ? t("通知显示方式与声音由电脑系统设置控制。") : official ? t("只含通用提示，不含对话名称或聊天内容；锁屏是否显示由手机系统设置控制。") : t("锁屏是否显示通知内容，由手机系统设置控制。") },
       { label: t("设置范围"), description: t("仅此设备；设置保存在当前主机，其他设备各自设置。") },
     ]}/></details>
     {platform === "android" && <details className="settings-help notification-connection-options"><summary>{t("通知连接选项")}</summary><UnifiedPushSettings connection={connection} state={currentState} disabled={!!busy || !online} busyChange={setUnifiedBusy} changed={async (accepted) => { if (accepted) { connection.acceptNotificationPreferences(accepted); setReceipt(connection.state.notifications); } await load(); }} registrationChange={(registration?: UnifiedRegistration) => setUnifiedActive(registration ? registration.phase === "active" && !!registration.registrationId && !!registration.distributor : undefined)}/></details>}

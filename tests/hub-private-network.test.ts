@@ -258,6 +258,21 @@ it("rejects expired or replaced join proposals without turning a cancelled host 
   await expect(mutation(b, { operation: "join", membership: admitted, nonce: second.proposal.nonce })).rejects.toThrow("network_request_expired");
 });
 
+it("retires the destination Host push ticket after a phone is unpaired on another Host", async () => {
+  const a = await host("a"), b = await host("b"), phone = await device(a, "phone_a");
+  await create(a); await join(a, b);
+  const publicKey = generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  await b.network.enroll((await mutation(a, { operation: "attest", device: { id: "phone_b", host: b.auth.publicKey, name: "phone", platform: "ios", publicKey } }, phone)).membership);
+  await a.store.db.run("UPDATE devices SET push_json=? WHERE id=?", ["isolated-ticket", phone.id]);
+  await a.store.db.run("INSERT INTO push_bindings VALUES(?,?,?)", [phone.id, "apns@test", "test-revision"]);
+  const cancelled: string[][] = [];
+  a.auth.onPushRevocation((id, ticket) => cancelled.push([id, ticket]));
+  await b.auth.revoke("phone_b", "local-owner");
+  await b.network.tick(); await a.network.tick();
+  expect((await a.store.device(phone.id))?.revoked).toBe(1);
+  expect(cancelled).toEqual([[phone.id, "isolated-ticket"]]);
+});
+
 it("propagates revocation across a member's host-specific keys and closes active authentication", async () => {
   const a = await host("a"), b = await host("b"), phone = await device(a, "phone_a"); await create(a); await join(a, b);
   const keys = generateKeyPairSync("ed25519"), publicKey = keys.publicKey.export({ format: "der", type: "spki" }).toString("base64");
