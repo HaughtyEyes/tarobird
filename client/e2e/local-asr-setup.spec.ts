@@ -234,3 +234,18 @@ test('unsupported Windows host loads ASR status once without 5s auto-polling and
     expect(urls.at(-1)).toBe('/api/integrations/asr?refresh=1');
   }finally{await f.close();}
 });
+
+test("shows the chosen QingYu engine even beside a running built-in service and explains when offline", async ({page})=>{
+  const share=await shareLocal(page,{sharedLocal:"qingyu-xasr",qingYuSelected:true,ffmpegPresent:true});
+  const f=await fixture(page,false,{installed:true,running:true,managed:true}), p=page.locator(".local-asr-setup");
+  try {
+    await expect(p.getByText("X-ASR",{exact:true})).toBeVisible();
+    await expect(p).toContainText("下一条录音生效");
+    await expect(p.locator(".asr-own-install")).toHaveCount(0);
+    share({qingYuUnavailable:true});
+    await p.getByRole("button",{name:"刷新语音服务状态"}).click();
+    await expect(p.getByRole("alert")).toContainText("清语选中的本机语音服务暂不可用");
+    await expect(p).not.toContainText("本地语音已启用");
+    expect(f.runs()).toBe(0);
+  } finally { await f.close(); }
+});

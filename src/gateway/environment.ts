@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseCoreEnvFile, parseCoreEnvExtras, CORE_BRIDGE_RUNTIME_ENV_KEYS } from "../core/env-parser.js";
+import { canShareLocalAsr, isDefaultAsrInstall } from "../runtime/shared-local-asr.js";
 import { parseIntegrationEnvironment } from "../runtime/integration-environment.js";
 
 export const GATEWAY_LEGACY_IDENTITY_KEYS = ["CCTB_LARK_STATE_DIR", "CODEX_TELEGRAM_STATE_DIR", "CCTB_LARK_INSTANCE", "CODEX_TELEGRAM_INSTANCE", "TAROCUB_INSTANCE", "CCTB_LARK_ACTIVE_TURN", "CCTB_LARK_ACTIVE_INSTANCE", "CCTB_LARK_ACTIVE_STATE_DIR"] as const;
@@ -13,6 +14,11 @@ function canonicalSettings<T extends Record<string, string | undefined>>(source:
 
 /** Explicit Bot state only. Historical lark.env and shared credentials remain read-compatible. */
 export async function loadGatewayEnvironment(stateDir: string, botId: string, base: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
+ return (await loadGatewayConfiguration(stateDir, botId, base)).env;
+}
+
+export async function loadGatewayConfiguration(stateDir: string, botId: string, base: NodeJS.ProcessEnv) {
+ let defaultAsrInstall = false;
  const identity = { TAROBOT_STATE_DIR: stateDir, TAROBOT_INSTANCE: botId };
  const result: NodeJS.ProcessEnv = { ...canonicalSettings(base), ...identity };
  // Never inherit another Bot or optional adapter's identity into an App worker.
@@ -25,8 +31,9 @@ export async function loadGatewayEnvironment(stateDir: string, botId: string, ba
   const values = parseCoreEnvExtras(text);
   // These are operator-owned runtime settings, never arbitrary process controls.
   if (index < 3) Object.assign(values, parseIntegrationEnvironment(text));
+  if (index === 2 && home && canShareLocalAsr(result)) defaultAsrInstall = await isDefaultAsrInstall(home, values);
   if (index < 2) { const settings = parseCoreEnvFile(text); for (const key of CORE_BRIDGE_RUNTIME_ENV_KEYS) if (settings[key] !== undefined) values[key] = settings[key]; }
   for (const [key, value] of Object.entries(canonicalSettings(values))) if (result[key] === undefined) result[key] = value;
  }
- return result;
+ return { env: result, defaultAsrInstall };
 }

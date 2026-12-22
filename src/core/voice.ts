@@ -1,4 +1,4 @@
-import { NoLocalSpeechError, canShareLocalAsr, defaultAsrUrl, findSharedLocalAsr, transcribeSharedWav, type SharedLocalAsr } from "../runtime/shared-local-asr.js";
+import { NoLocalSpeechError, canShareLocalAsr, defaultAsrUrl, findSharedLocalAsr, qingYuPort, transcribeSharedWav, type SharedLocalAsr } from "../runtime/shared-local-asr.js";
 import { standardAsrReady } from "../runtime/qwen-asr-paths.js";
 import { reuseMediaTranscript } from "../runtime/media-transcript-cache.js";
 import { existsSync } from "node:fs";
@@ -191,6 +191,8 @@ async function splitAudioIntoChunks(inputPath: string, options: {
 }
 
 export function createDefaultTranscribeVoice(options: {
+  /** Verified installer-generated shared settings with no Bot/process override. */
+  defaultAsrInstall?: boolean;
   httpUrl?: string;
   cliPython?: string;
   cliScript?: string;
@@ -239,7 +241,7 @@ export function createDefaultTranscribeVoice(options: {
   const ASR_MAX_AUDIO_SECONDS = parsePositiveNumber(env.ASR_MAX_AUDIO_SECONDS, 300);
   const httpUrl = options.httpUrl ?? ASR_HTTP_URL;
   const shareLocal = options.httpUrl === undefined && options.cliPython === undefined && options.cliScript === undefined
-    && canShareLocalAsr(env);
+    && (canShareLocalAsr(env) || options.defaultAsrInstall === true);
   const cliPython = options.cliPython ?? ASR_CLI_PYTHON;
   // A default home directory alone is not a cold CLI installation. In
   // particular, don't spend a second retry window after QingYu cold starts.
@@ -539,7 +541,10 @@ export function createDefaultTranscribeVoice(options: {
       // A manually installed HTTP service can recover without a CLI. Give
       // discovery and the first HTTP attempt a single retry window.
       const httpOnlyDeadline = asrHome && !cliScript ? Date.now() + httpRetryWindowMs : undefined;
-      const shared = await findSharedLocalAsr({ signal: abortSignal, waitMs: httpRetryWindowMs, retryMs: httpRetryDelayMs });
+      const selected = await qingYuPort(env);
+      abortSignal?.throwIfAborted();
+      if (options.defaultAsrInstall && !selected) return { shared: undefined };
+      const shared = await findSharedLocalAsr({ selected, signal: abortSignal, waitMs: httpRetryWindowMs, retryMs: httpRetryDelayMs });
       const httpOnlyWindowMs = httpOnlyDeadline === undefined ? undefined : Math.max(0, httpOnlyDeadline - Date.now());
       return { shared, httpOnlyWindowMs };
     };

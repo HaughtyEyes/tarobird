@@ -40,7 +40,8 @@ export function renderCoreTurnPoolWait(locale: Locale): string {
   return hostT(locale, "当前 AI worker 名额已满，这条消息已排队；有空位后会继续处理。");
 }
 
-export function renderCoreAudioTranscriptionFailure(locale: Locale, reason: false | "converter" | "failed" | "empty" | "audio" = false): string {
+export function renderCoreAudioTranscriptionFailure(locale: Locale, reason: false | "qingyu" | "converter" | "failed" | "empty" | "audio" = false): string {
+  if (reason === "qingyu") return hostT(locale, "清语选中的本机语音服务暂不可用。请在 Bot 所在电脑上启动服务或切换引擎后重试，原录音仍保留。");
   if (reason === "converter") return hostT(locale, "Bot 所在主机缺少 ffmpeg，无法转换录音格式。请在那台电脑上安装 ffmpeg 后重试，原录音仍保留。");
   if (reason === "empty") return hostT(locale, "云端未返回转写文字，可能是静音录音或结果格式变化，原录音仍保留。");
   if (reason === "audio") return hostT(locale, "未能确认或提取可用音频，原文件未上传云端。请检查主机的音频处理组件（ffprobe / ffmpeg）后重试。");
