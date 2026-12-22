@@ -21,6 +21,7 @@ import App from "./Bootstrap.js";
 import { NativeBackNavigation } from "./NativeBackNavigation.js";
 import { MobileViewport } from "./MobileViewport.js";
 import { setLocale, syncSystemLocale } from "./i18n.js";
+import { installOfficialRevocations } from "./official-push.js";
 import "./styles.css";
 // Component skin followed by the selected colour family.
 import "./brand-theme.css";
@@ -57,7 +58,8 @@ const stopMessageActionHover = installMessageActionHover();
 const stopMessageSelectionCopy = installMessageSelectionCopy();
 const stopFileNavigation = installAttachmentDropGuard();
 const stopModalHistory = installModalHistoryGuard();
-if (import.meta.hot) import.meta.hot.dispose(() => { stopMotion(); stopWindowChrome(); stopContextMenu(); stopFocusIntent(); stopMessageActionHover(); stopMessageSelectionCopy(); stopFileNavigation(); stopModalHistory(); });
+const stopPushRevocations = installOfficialRevocations();
+if (import.meta.hot) import.meta.hot.dispose(() => { stopMotion(); stopWindowChrome(); stopContextMenu(); stopFocusIntent(); stopMessageActionHover(); stopMessageSelectionCopy(); stopFileNavigation(); stopModalHistory(); stopPushRevocations(); });
 // Scratch from a crashed window must also clear before pairing/reset recovery.
 // Web Locks keep other windows' active transfers and previews safe.
 void sweepTemporaryDownloads().catch(() => undefined);

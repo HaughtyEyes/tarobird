@@ -54,6 +54,7 @@ import { MobileConversationActions } from './MobileConversationActions.js';
 import { mobileListAvatarSizes, type LayoutDensity } from './layout-density.js';
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from './plugin-registry.js';
 import { nativePlatform } from './native.js';
+import { officialApns } from './official-push.js';
 import { MobileTeamworkList, useMobileTeamworks, type MobileTeamworkListProps } from './teamwork/MobileTeamworkList.js';
 import './sidebar-layout.css';
 
@@ -967,7 +968,7 @@ function BotsPane({ hosts, needle, browseBot, botCounts, newChat, settingsBot, c
 
 function platformPushConfigured(notifications: NonNullable<HubConnection['state']['notifications']>, platform = nativePlatform()): boolean {
   switch (platform) {
-    case 'ios': return notifications.providers.apns;
+    case 'ios': return notifications.providers.apns || !!officialApns(notifications);
     case 'android': return notifications.providers.fcm || notifications.providers.unifiedpush;
     case 'macos':
     case 'windows':
@@ -980,7 +981,7 @@ export function notificationSummary(host: MobileHost | undefined, platform = nat
   const state = host?.connection.state;
   if (!state || state.status !== 'online') return t('连接主机后可设置');
   if (!state.notifications) return t('查看通知权限与接收状态');
-  if (!platformPushConfigured(state.notifications, platform)) return t('后台推送尚未配置');
+  if (!platformPushConfigured(state.notifications, platform)) return platform === 'ios' ? t('主机还不能发送提醒 · 点此查看') : t('后台推送尚未配置');
   return state.notifications.preferences.enabled ? t('已请求提醒 · 点此检查接收状态') : t('未开启 · 点此设置');
 }
 

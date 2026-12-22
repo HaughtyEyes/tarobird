@@ -5,7 +5,10 @@ import * as webpush from "web-push";
 import { z } from "zod";
 import { apnsTopicSchema, pushSubscriptionSchema, type PushPayload, type PushSubscription } from "../../client-protocol/push.js";
 
+import type { PushVerification } from "./gateway-protocol.js";
+
 export const pushConfigSchema = z.object({
+  officialApns: z.boolean().optional(),
   // `topic` stays the route for subscriptions without one (older clients).
   // `topics` adds bundle IDs that newer clients may declare for themselves.
   apns: z.object({ teamId: z.string().regex(/^[A-Z0-9]{10}$/), keyId: z.string().regex(/^[A-Z0-9]{10}$/), keyFile: z.string().min(1), topic: z.string().min(1).max(200), topics: z.array(apnsTopicSchema).max(8).optional(), sandbox: z.boolean().default(false) }).strict().optional(),
@@ -69,7 +72,7 @@ export function validatePushDestination(raw: unknown, config: PushConfig): PushS
   }
   return subscription;
 }
-export function createPushSender(config: PushConfig, request: typeof fetch = fetch): PushSender & { close(): void } {
+export function createPushSender(config: PushConfig, request: typeof fetch = fetch): PushSender & { close(): void; verifyPhone(token: string, topic: string, proof: PushVerification): Promise<PushResult> } {
   let apnsToken: { value: string; until: number } | undefined; let fcmToken: { value: string; until: number } | undefined; let refresh: Promise<string> | undefined;
   let apnsSession: ClientHttp2Session | undefined;
   const apnsSessions = new Set<ClientHttp2Session>();
@@ -108,7 +111,7 @@ export function createPushSender(config: PushConfig, request: typeof fetch = fet
     })().finally(() => { refresh = undefined; });
     return refresh;
   };
-  const send: PushSender = async (subscription, payload) => {
+  const deliver = async (subscription: PushSubscription, payload: PushPayload, verification?: PushVerification): Promise<PushResult> => {
     try {
       // A declared topic later removed from the allowlist waits for the
       // configuration; it is never sent under another topic or discarded.
@@ -126,7 +129,7 @@ export function createPushSender(config: PushConfig, request: typeof fetch = fet
           await opening;
           if (!apnsAuthenticated.has(session) || session.closed || session.destroyed) return "retry";
         }
-        const stream = session.request({ ":method": "POST", ":path": `/3/device/${subscription.token}`, authorization: `bearer ${token.value}`, "apns-topic": topic, "apns-push-type": "alert", "apns-priority": "10", "apns-expiration": String(Math.floor(payload.at / 1000) + 86400), "apns-collapse-id": payload.id.slice(-64), [sensitiveHeaders]: ["authorization", ":path"] });
+        const stream = session.request({ ":method": "POST", ":path": `/3/device/${subscription.token}`, authorization: `bearer ${token.value}`, "apns-topic": topic, "apns-push-type": verification ? "background" : "alert", "apns-priority": verification ? "5" : "10", "apns-expiration": String(Math.floor(payload.at / 1000) + (verification ? 120 : 86400)), "apns-collapse-id": payload.id.slice(-64), [sensitiveHeaders]: ["authorization", ":path"] });
         const result = new Promise<PushResult>((resolve) => {
           const finish = (result: PushResult) => { clearTimeout(timer); resolve(result); };
           const cancel = () => { finish("retry"); stream.close(constants.NGHTTP2_CANCEL); };
@@ -146,7 +149,7 @@ export function createPushSender(config: PushConfig, request: typeof fetch = fet
             if (status === 403 && apnsToken === token) apnsToken = undefined;
             finish(status === 200 ? "sent" : status === 400 && /DeviceTokenNotForTopic/.test(body) ? "rejected" : status === 410 || status === 400 && /BadDeviceToken/.test(body) ? "gone" : "retry");
           });
-          try { stream.end(JSON.stringify({ aps: { alert: { title: "TaroBird", body: payload.body }, sound: "default" }, ...payload })); }
+          try { stream.end(JSON.stringify(verification ? { aps: { "content-available": 1 }, tbVerify: verification } : { aps: { alert: { title: "TaroBird", body: payload.body }, sound: "default" }, ...payload })); }
           catch { cancel(); }
         });
         if (apnsAuthenticated.has(session)) return await result;
@@ -174,7 +177,13 @@ export function createPushSender(config: PushConfig, request: typeof fetch = fet
       return response.ok ? "sent" : response.status === 404 || response.status === 410 ? "gone" : "retry";
     } catch { return "retry"; } // Provider bodies/errors can contain credentials.
   };
-  return Object.assign(send, { close() {
+  const send: PushSender = (sub, payload) => deliver(sub, payload);
+  const verifyPhone = (token: string, topic: string, proof: PushVerification) =>
+    deliver({ provider: "apns", token, topic }, {
+      id: proof.attempt, at: Date.now(), title: "TaroCub", body: "", kind: "action",
+      conversationId: "verification", messageId: proof.attempt,
+    }, proof);
+  return Object.assign(send, { verifyPhone, close() {
     apnsSession = undefined;
     for (const session of apnsSessions) session.destroy();
     apnsSessions.clear();

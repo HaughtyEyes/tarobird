@@ -14,6 +14,11 @@ export type SystemPushDevice = {
   /** Builds the Hub write; may refuse (for example an unroutable APNs topic).
    * Its own Hub reads use the loop's cancellation and timeout signal. */
   subscription?(token: string, signal: AbortSignal): Promise<PushSubscription>;
+  /** Called before each binding read; its result runs if alerts are off there. */
+  reading?(): () => Promise<void>;
+  /** iOS: settles a Host that uses the TaroBird push service, which verifies
+   * the phone instead of receiving its token here. False: rotate as usual. */
+  official?(token: string, revision: string, signal: () => AbortSignal, stopped: AbortSignal): Promise<boolean>;
 };
 /** Each host owns its loop and cancellation. No host waits for another host's
  * network, and no token is retained in client storage or notification settings. */
@@ -31,13 +36,16 @@ export function maintainPushBinding(connection: PushMaintenanceConnection, devic
     // A conflict permits one fresh read, including a fresh native token. Never
     // replay an old token under a newer consent revision or use PUT as fallback.
     for (let attempt = 0; attempt < 2 && current(); attempt++) {
+      const off = device.reading?.();
       const binding = pushBindingSchema.parse(await connection.http("/api/push", { signal: signal() }));
+      if (current() && !binding.enabled) await off?.();
       if (!current() || !binding.enabled || binding.provider !== device.provider || !binding.revision) return;
       const token = await device.token(refresh || attempt > 0);
       if (!current()) return;
-      const subscription = device.subscription ? await device.subscription(token, signal()) : pushSubscriptionSchema.parse({ provider: device.provider, token });
-      if (!current()) return;
       try {
+        if (await device.official?.(token, binding.revision, signal, controller.signal) || !current()) return;
+        const subscription = device.subscription ? await device.subscription(token, signal()) : pushSubscriptionSchema.parse({ provider: device.provider, token });
+        if (!current()) return;
         await connection.http("/api/push", { method: "PATCH", signal: signal(), body: JSON.stringify({ ...subscription, expectedRevision: binding.revision }) });
         return;
       } catch (error) {

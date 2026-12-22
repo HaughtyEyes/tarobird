@@ -9,6 +9,7 @@ import { runtimeHostId } from "./host-registry.js";
 import type { HubConnection } from "./connection.js";
 import type { NotificationState } from "./notifications.js";
 import { apnsTopicFor, ApnsTopicError, nativeApnsTopic, systemPushSubscription, type ApnsTopicIssue } from "./apns-topic.js";
+import { OFFICIAL_PUSH_TOPIC, officialApns, officialPushUsable, reconnectOfficialPush } from "./official-push.js";
 
 /** `shortcut`: Windows only, no Start Menu shortcut carries TaroBird's identity. */
 export type ReadinessReason = "ready" | "denied" | "prompt" | "shortcut" | "windows-unverified" | "channel-disabled" | "channel-missing" | "unconfigured" | "unbound" | "subscription" | "unifiedpush" | "browser-subscription" | "unsupported" | "unknown" | "apns-topic";
@@ -60,6 +61,13 @@ export async function checkNotificationReadiness(connection: HubConnection, _sav
   const provider = binding.provider ?? undefined;
   if (!provider) return issue("unbound");
   if (platform === "ios" && provider !== "apns" || platform === "android" && provider !== "fcm" && provider !== "unifiedpush" || platform === "web" && provider !== "webpush") return issue("unknown");
+  const official = provider === "apns" ? officialApns(state) : undefined;
+  if (official) {
+    if (await nativeApnsTopic() !== OFFICIAL_PUSH_TOPIC) return { ...issue("apns-topic", provider), apnsTopic: "apns_topic_not_allowed" };
+    // The Host's ticket and this phone's own record must both still be good.
+    const usable = await officialPushUsable(runtimeHostId(connection.identity.hubPublicKey!)); signal.throwIfAborted();
+    return issue(binding.subscribed && official.state !== "off" && usable ? "ready" : "subscription", provider);
+  }
   if (!state.providers[provider] || provider === "webpush" && !state.vapidPublicKey) return issue("unconfigured", provider);
   // A stored subscription is not deliverable if this Host (older, or with a
   // changed allowlist) cannot route this installation's own APNs topic.
@@ -98,7 +106,9 @@ export async function reconnectSystemNotifications(connection: HubConnection, pr
     // currentSystemPushToken checks permission without prompting. Recovery
     // cannot convert a system denial into an apparent successful reconnect.
     const token = await currentSystemPushToken(); current();
-    const subscription = await systemPushSubscription(provider, token, () => connection.http("/api/notifications", { signal })); current();
+    const state = provider === "apns" ? await connection.http("/api/notifications", { signal }) : undefined; current();
+    if (officialApns(state)) { await reconnectOfficialPush(connection, token, binding.revision, signal); return; }
+    const subscription = await systemPushSubscription(provider, token, async () => state); current();
     await connection.http("/api/push", { method: "PATCH", signal, body: JSON.stringify({ ...subscription, expectedRevision: binding.revision }) });
   };
   if (provider === "fcm") await withUnifiedChange(pushScopeFor(connection), recover); else await recover();

@@ -13,6 +13,7 @@ import { apnsTopicFor, ApnsTopicError, nativeApnsTopic } from "./apns-topic.js";
 import { runtimeHostId, type RuntimeHost } from "./host-registry.js";
 import { clearDesktopNotifications, desktopNotificationDenied, desktopNotificationPermission, desktopNotificationsSupported, listenDesktopNotifications, observeDesktopNotificationIntent, showDesktopNotification, type DesktopNotificationIntent, type TeamworkNotificationTarget } from "./desktop-notifications.js";
 import { clearIOSDeliveredNotifications } from "./notification-system-settings.js";
+import { enableOfficialPush, officialApns, retireOfficialPush, type OfficialApns } from "./official-push.js";
 
 const pushScope = (id: string) => `/push-host/${id}/`;
 // Retain only in-flight work, not a permanent map of removed host identities.
@@ -38,11 +39,15 @@ export class SystemNotificationPermissionError extends Error {
   readonly systemSettings = true;
 }
 
-/** `apnsTopics`: present only on Hubs that route APNs per declared App topic. */
-export type NotificationState = { customization?: boolean; botFilter?: boolean; preferences: NotificationPreferences; mutedConversations?: string[]; mutedBots?: string[]; providers: Record<"apns" | "fcm" | "webpush" | "unifiedpush", boolean>; vapidPublicKey?: string; apnsTopics?: string[] };
+/** `apnsTopics`: present only on Hubs that route APNs per declared App topic.
+ * `officialPush`: present only while the Hub uses the TaroBird push service. */
+export type NotificationState = { officialPush?: { apns?: OfficialApns }; customization?: boolean; botFilter?: boolean; preferences: NotificationPreferences; mutedConversations?: string[]; mutedBots?: string[]; providers: Record<"apns" | "fcm" | "webpush" | "unifiedpush", boolean>; vapidPublicKey?: string; apnsTopics?: string[] };
 export async function updateNotificationPreferences(connection: HubConnection, preferences: NotificationPreferences): Promise<void> {
   const write = () => connection.http("/api/notifications", { method: "PUT", body: JSON.stringify(preferences) }).then(() => undefined);
   if (hasUnifiedPush()) await withUnifiedChange(pushScopeFor(connection), write); else await write();
+  // The Host drops its own ticket; this also withdraws the phone's permission.
+  // If saving that fails, the next look at the Host's settings finishes it.
+  if (preferences.enabled === false && connection.identity?.hubPublicKey) await retireOfficialPush(runtimeHostId(connection.identity.hubPublicKey)).catch(() => undefined);
 }
 export async function updateNotificationMutedBots(connection: HubConnection, mutedBotIds: string[]): Promise<string[]> {
   const normalized = [...new Set(mutedBotIds)].sort();
@@ -79,6 +84,13 @@ export async function enableNotifications(connection: HubConnection, state: Noti
       if (current.phase === "active" && current.registrationId && current.distributor) {
         await enableUnifiedPush(connection, current.distributor, state.preferences); return;
       }
+    }
+    if (provider === "apns" && officialApns(state)) {
+      const { PushNotifications } = await import("@capacitor/push-notifications"); stillCurrent();
+      const permission = await PushNotifications.requestPermissions(); stillCurrent();
+      if (permission.receive !== "granted") throw new SystemNotificationPermissionError(t("通知权限未开启。"));
+      await enableOfficialPush(connection, () => currentSystemPushToken(), () => connection.http("/api/notifications", { method: "PUT", body: JSON.stringify({ ...state.preferences, enabled: true }) }).then(() => undefined));
+      return;
     }
     if (!state.providers[provider]) throw new Error(provider === "apns" ? t("Hub 尚未配置 APNs。") : t("Hub 尚未配置 FCM；无谷歌服务设备可使用下方 UnifiedPush 配置。"));
     // Before any permission prompt or token: never register an APNs token
@@ -224,6 +236,7 @@ export async function clearLocalPush(): Promise<void> {
   else if (Capacitor.isNativePlatform()) {
     const { PushNotifications } = await import("@capacitor/push-notifications");
     if (Capacitor.getPlatform() === "ios") {
+      await retireOfficialPush();
       await PushNotifications.unregister().catch(() => undefined);
       await clearIOSDeliveredNotifications();
     } else {
@@ -254,6 +267,7 @@ export async function clearHostPush(host: RuntimeHost): Promise<void> {
       await clearUnifiedPush(pushScopeForHost(host));
       await UnifiedPush.clearHostNotifications?.({ hostId: host.id }).catch(() => undefined);
     } else if (Capacitor.getPlatform() === "ios") {
+      await retireOfficialPush(host.id);
       await clearIOSDeliveredNotifications(host.id).catch(() => undefined);
     }
     return;

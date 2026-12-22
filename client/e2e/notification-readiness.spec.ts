@@ -189,7 +189,6 @@ for (const [topics, detail] of [["none", "请先更新主机"], ["com.tarocub.cl
  await open(page, `?platform=ios&permission=granted&enabled=false&apnsTopics=${topics}`);
  await expect(page.getByText("主机无法向此 App 推送", { exact: true })).toBeVisible();
  await expect(page.getByRole("switch", { name: "消息提醒", exact: true })).toBeDisabled();
- await page.getByText("如何开启提醒", { exact: true }).click();
  await expect(page.getByText(detail, { exact: false })).toBeVisible();
  expect(await page.evaluate(() => window.readinessFixture.fixture.writes)).toEqual([]);
  expect(await page.evaluate(() => window.readinessFixture.nativeState.calls)).not.toContain("TOKEN");

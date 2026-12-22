@@ -23,6 +23,7 @@ async function fixture(holdFirst = false) {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   await writeFile(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }));
   const sessions: ServerHttp2Session[] = [];
+  const frames: {type: string; priority: string; body:string}[]=[];
   let requests = 0;
   const tokens = new Set<string>();
   let firstSeen!: () => void, releaseFirst!: () => void;
@@ -38,6 +39,9 @@ async function fixture(holdFirst = false) {
     const first = ++requests === 1;
     tokens.add(String(headers.authorization));
     stream.on("error", () => {});
+    const frame = { type: String(headers["apns-push-type"]), priority:String(headers["apns-priority"]),body:"" };
+    frames.push(frame);
+    stream.on("data", chunk => { frame.body += chunk.toString(); });
     stream.resume();
     if (first) {
       firstSeen();
@@ -62,7 +66,7 @@ async function fixture(holdFirst = false) {
     await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(root, { recursive: true, force: true });
   };
-  return { sessions, send, close, started, releaseFirst, tokens, get requests() { return requests; } };
+  return { frames, sessions, send, close, started, releaseFirst, tokens, get requests() { return requests; } };
 }
 
 const payload = { id: "msg_local_123", title: "TaroCub" as const, body: "example", conversationId: "conv_local_123", messageId: "msg_local_123", kind: "answer" as const, at: Date.now() };
@@ -102,5 +106,18 @@ it("cancels an oversized response on its stream and lets another send complete",
     const closed = once(f.sessions[0]!, "close");
     f.send.close();
     await closed;
+  } finally { await f.close(); }
+});
+
+it("sends a silent, low-priority verification without a banner or routing data; ordinary APNs stays unchanged", async () => {
+  const f = await fixture();
+  try {
+    const proof = {v:1 as const,hostId:"hub_"+"a".repeat(64),grant:"b".repeat(43),attempt:"c".repeat(43),code:"d".repeat(43),revoke:"e".repeat(43)};
+    expect(await f.send.verifyPhone(subscription.token, "com.example.test",proof)).toBe("sent");
+    expect(await f.send(subscription,payload)).toBe("sent");
+    expect(f.frames[0]).toMatchObject({type:"background",priority:"5"});
+    expect(JSON.parse(f.frames[0].body)).toEqual({aps:{"content-available":1},tbVerify:proof});
+    expect(f.frames[1]).toMatchObject({type:"alert",priority:"10"});
+    expect(JSON.parse(f.frames[1].body)).toEqual({...payload,aps:{alert:{title:"TaroBird",body:payload.body},sound:"default"}});
   } finally { await f.close(); }
 });

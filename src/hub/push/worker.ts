@@ -1,4 +1,6 @@
-import { notificationAllowed, notificationShowsPreview, pushPayloadSchema, pushSubscriptionSchema } from "../../client-protocol/push.js";
+import { storedPush } from "./gateway-protocol.js";
+import type { MobileGateway } from "./gateway.js";
+import { notificationAllowed, notificationShowsPreview, pushPayloadSchema } from "../../client-protocol/push.js";
 import type { HubStore } from "../store.js";
 import { classifyNotification, decodeNotificationClass, genericNotificationBody } from "../../client-protocol/notification-content.js";
 import { HubError } from "../errors.js";
@@ -13,7 +15,7 @@ export class PushWorker {
   private selection?: Promise<Promise<void>[]>;
   private readonly inFlight = new Map<string, Promise<void>>();
   private stopped = false;
-  constructor(private store: HubStore, private send: PushSender, private foreground: (deviceId: string) => boolean = () => false, private now: () => number = Date.now) {}
+  constructor(private store: HubStore, private send: PushSender, private foreground: (deviceId: string) => boolean = () => false, private now: () => number = Date.now, private gateway?: MobileGateway) {}
 
   start(): void {
     if (this.timer) return;
@@ -51,7 +53,7 @@ export class PushWorker {
   private async deliver(row: Row): Promise<void> {
     if (this.stopped) return;
     const update = (status: string) => this.store.db.serial(() => this.store.db.run("UPDATE push_outbox SET status=? WHERE id=? AND status='pending'", [status, row.id]));
-    const parsed = pushPayloadSchema.safeParse(readJson(row.payload_json)); const sub = pushSubscriptionSchema.safeParse(readJson(row.push_json)); const prefs = effectivePreferences(row.preferences_json, row.options_json);
+    const parsed = pushPayloadSchema.safeParse(readJson(row.payload_json)); const sub = storedPush.safeParse(readJson(row.push_json)); const prefs = effectivePreferences(row.preferences_json, row.options_json);
     // Preferences can change while a row waits or retries: re-check the topic
     // and never send an excerpt queued before previews were hidden.
     const notice = parsed.success ? decodeNotificationClass(row.notice_class, parsed.data.kind) : undefined;
@@ -76,7 +78,7 @@ export class PushWorker {
         ) return undefined;
         // The wire preview has two lines. Previously queued generic notices
         // stay generic even if previews have since been enabled.
-        const showPreview = notificationShowsPreview(prefs) && parsed.data.body.includes("\n");
+        const showPreview = !("ticket" in sub.data) && notificationShowsPreview(prefs) && parsed.data.body.includes("\n");
         if (showPreview) return pushPreviewForMessage(this.store.db, message, current);
         // Older outbox rows without a stored class used a neutral fallback.
         return genericNotificationBody(notice.generic === "message" ? "message" : current.generic);
@@ -87,7 +89,15 @@ export class PushWorker {
       }
       if (this.stopped) return;
       const payload = { ...parsed.data, body };
-    const result = await this.send(sub.data, payload).catch(() => "retry" as const);
+    if ("ticket" in sub.data) {
+      const valid = await this.store.db.serial(() => this.store.db.get(
+        "SELECT 1 FROM devices d JOIN push_bindings b ON b.device_id=d.id WHERE d.id=? AND d.revoked=0 AND d.push_json=? AND b.revision=?",
+        [row.device_id, row.push_json, row.binding_revision]));
+      if (this.stopped || !valid) return;
+    }
+    const result = "ticket" in sub.data
+      ? await this.gateway?.send(sub.data, payload, row.device_id) ?? "unconfigured"
+      : await this.send(sub.data, payload).catch(() => "retry" as const);
     if (result === "sent") await update("sent");
     else if (result === "gone") { await this.store.db.transaction(async () => { await this.store.db.run("UPDATE devices SET push_json=NULL WHERE id=? AND push_json=? AND (SELECT revision FROM push_bindings WHERE device_id=devices.id) IS ?", [row.device_id, row.push_json, row.binding_revision]); await this.store.db.run("UPDATE push_outbox SET status='cancelled' WHERE id=?", [row.id]); }); }
     // Topic mismatch: this alert cannot be delivered, the subscription stays.

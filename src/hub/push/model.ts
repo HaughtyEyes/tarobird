@@ -40,8 +40,8 @@ export async function enqueueEventPush(db: HubDatabase, event: HubEvent): Promis
   // Per-Bot mute applies only to local Bot messages (never remote peer Bots with `botSource`),
   // and muting a Dispatcher Bot also mutes its hidden engine workers in `dispatch_workers`.
   const localBotAuthor = message.authorType === "bot" && !message.botSource;
-  const recipients = await db.all<{ id: string; preferences_json: string | null; options_json: string | null }>(
-    "SELECT d.id,p.preferences_json,o.options_json FROM devices d JOIN conversation_members m ON m.member_type='user' AND m.member_id=d.user_id LEFT JOIN device_preferences p ON p.device_id=d.id LEFT JOIN device_notification_options o ON o.device_id=d.id WHERE m.conversation_id=? AND m.muted=0 AND d.revoked=0 AND d.push_json IS NOT NULL AND NOT EXISTS(SELECT 1 FROM message_deletions x WHERE x.user_id=d.user_id AND x.message_id=?) AND (? = 0 OR NOT EXISTS(SELECT 1 FROM device_muted_bots mb WHERE mb.device_id=d.id AND (mb.bot_id=? OR mb.bot_id IN (SELECT w.dispatcher_bot_id FROM dispatch_workers w WHERE w.bot_id=?))))",
+  const recipients = await db.all<{ id: string; ticketed: number; preferences_json: string | null; options_json: string | null }>(
+    "SELECT d.id,CASE WHEN json_valid(d.push_json) THEN json_type(d.push_json,'$.ticket') IS NOT NULL ELSE 0 END AS ticketed,p.preferences_json,o.options_json FROM devices d JOIN conversation_members m ON m.member_type='user' AND m.member_id=d.user_id LEFT JOIN device_preferences p ON p.device_id=d.id LEFT JOIN device_notification_options o ON o.device_id=d.id WHERE m.conversation_id=? AND m.muted=0 AND d.revoked=0 AND d.push_json IS NOT NULL AND NOT EXISTS(SELECT 1 FROM message_deletions x WHERE x.user_id=d.user_id AND x.message_id=?) AND (? = 0 OR NOT EXISTS(SELECT 1 FROM device_muted_bots mb WHERE mb.device_id=d.id AND (mb.bot_id=? OR mb.bot_id IN (SELECT w.dispatcher_bot_id FROM dispatch_workers w WHERE w.bot_id=?))))",
     [event.conversationId, message.id, localBotAuthor ? 1 : 0, message.authorId, message.authorId],
   );
   let preview: string | undefined;
@@ -51,7 +51,7 @@ export async function enqueueEventPush(db: HubDatabase, event: HubEvent): Promis
     const id = "push_" + createHash("sha256").update(`${device.id}\0${message.id}\0${kind}`).digest("hex");
     if (await db.get("SELECT 1 FROM push_receipts WHERE id=?", [id])) continue;
     // Hidden previews never store or send the conversation, Bot, file names or excerpt.
-    const body = notificationShowsPreview(preferences)
+    const body = !device.ticketed && notificationShowsPreview(preferences)
       ? (preview ??= await pushPreviewForMessage(db, message, notice))
       : genericNotificationBody(notice.generic);
     // Legacy wire discriminator used by installed clients' strict schema.
