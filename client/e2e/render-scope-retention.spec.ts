@@ -137,7 +137,10 @@ for (const partner of ["message", "permission check"] as const) test(`the Team w
       // A message on any connected Host gives the canvas new Host objects. The
       // permission check runs every eight seconds and leaves the Hosts alone.
       if (partner === "message") await page.evaluate(() => window.dispatchEvent(new CustomEvent("teamwork-refresh-fixture", { detail: "message" })));
-      else await page.clock.fastForward(8_000);
+      else {
+        const read = page.evaluate(() => new Promise<void>(resolve => window.addEventListener("teamwork-grant-read", () => resolve(), { once: true })));
+        await page.clock.fastForward(8_000); await read;
+      }
       await expect.poll(rendered).toBeGreaterThan(before); await frame();
     };
     const place = () => stage.evaluate(stage => {
