@@ -64,11 +64,22 @@ test('the phone rail names pages by icon, keeps the Host choice as the title and
       const box = (await item.boundingBox())!;
       expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44);
     }
-    // Pages fill the rail from the top, level with the title; Me stays at its foot.
+    // The bird is level with the title; every page sits at the foot of the rail.
     const centre = async (item: Locator) => { const box = (await item.boundingBox())!; return box.y + box.height / 2; };
-    expect(Math.abs(await centre(mobileNavItem(page, 'chats')) - await centre(hosts))).toBeLessThanOrEqual(2);
-    expect(await centre(mobileNavItem(page, 'teamwork'))).toBeLessThan(780 / 2);
+    const bird = await rail.evaluate(node => {
+      const style = getComputedStyle(node, '::before'), px = (value: string) => Number.parseFloat(value);
+      return { image: style.backgroundImage, centre: px(getComputedStyle(node).paddingTop) + px(style.marginTop) + px(style.height) / 2 };
+    });
+    expect(bird.image).toContain('apple-touch-icon');
+    expect(Math.abs(bird.centre - await centre(hosts))).toBeLessThanOrEqual(2);
+    expect(await centre(mobileNavItem(page, 'chats'))).toBeGreaterThan(780 / 2);
     expect(await centre(mobileNavItem(page, 'me'))).toBeGreaterThan(780 - 60);
+    // A short screen scrolls the rail instead of squeezing or hiding a page.
+    await page.setViewportSize({ width: 344, height: 340 });
+    await mobileNavItem(page, 'me').scrollIntoViewIfNeeded();
+    await expect(mobileNavItem(page, 'me')).toBeInViewport({ ratio: 1 });
+    expect((await mobileNavItem(page, 'me').boundingBox())!.height).toBe(44);
+    await page.setViewportSize({ width: 344, height: 780 });
     // The count sits on its icon, inside the rail.
     const badge = mobileNavItem(page, 'chats').locator('.mh-tab-badge');
     await expect(badge).toHaveText('2');
