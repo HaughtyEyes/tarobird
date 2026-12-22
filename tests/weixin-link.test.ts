@@ -428,6 +428,8 @@ describe("restarting, changing and ending the link", () => {
     expect((await h.replies(2))[1]).toBe("新：你好");
     expect(h.asked.at(-1)).toMatchObject({ botId: "claude-2", earlier: [], canSave: false });
     expect(h.asked.at(-1)).not.toHaveProperty("files");
+    // The reply can arrive before the final inbox write has renamed its temporary file.
+    await h.service.close();
     const saved = (await Promise.all((await readdir(path.join(h.stateDir, WEIXIN_STATE_DIR))).map((name) => h.state(name)))).join();
     for (const old of ["帮我删文件", "写一份报告", "排队的", JSON.stringify(h.folder).slice(1, -1)]) expect(saved).not.toContain(old);
   });

@@ -57,6 +57,8 @@ test("links WeChat, confirms a request in a new draft and disconnects", async ({
   try {
     await app.open();
     await expect(panel).toContainText("聊天内容会经过腾讯");
+    await expect(panel).toContainText("扫码连接 TaroBird");
+    await expect(panel).not.toContainText(/clawbot/i);
     const choice = panel.getByLabel("由哪个 Bot 回复");
     await expect(choice.locator("option")).toHaveText(["研究助手", "写作助手"]);
     expect(ilink.state.calls).toEqual([]);
@@ -64,9 +66,13 @@ test("links WeChat, confirms a request in a new draft and disconnects", async ({
 
     await panel.getByRole("button", { name: "显示二维码" }).click();
     await expect(panel.getByRole("img", { name: "微信绑定二维码" })).toBeVisible();
+    await expect(panel).toContainText("确认连接 TaroBird");
+    await expect(panel).not.toContainText(/clawbot/i);
     await page.screenshot({ path: info.outputPath("2-qr.png") });
     ilink.state.qr.push({ status: "scaned" }, ilink.confirmed());
     const code = await panel.getByLabel("要发送的数字").innerText();
+    await expect(panel).toContainText("完成 TaroBird 身份验证");
+    await expect(panel).not.toContainText(/clawbot/i);
     await page.screenshot({ path: info.outputPath("3-code.png") });
     ilink.deliver(ilink.message(code));
     await expect(panel).toContainText("已连接");
@@ -109,6 +115,8 @@ test("links WeChat, confirms a request in a new draft and disconnects", async ({
     await expect(panel).toContainText("已连接");
     await panel.getByRole("button", { name: "解除绑定" }).click();
     const dialog = page.getByRole("dialog", { name: "解除微信绑定？" });
+    await expect(dialog).toContainText("TaroBird");
+    await expect(dialog).not.toContainText(/clawbot/i);
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await expect(panel).toContainText("已连接");
     await panel.getByRole("button", { name: "解除绑定" }).click();

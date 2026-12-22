@@ -336,7 +336,7 @@ export const HOST_CLI_HELP = `TaroBird — 同一台主机，桌面与命令行�
   cloudflare allow|revoke HTTPS_ORIGIN --yes
   cloudflare quick start [--protocol http2|quic] --yes | stop --yes
     修改自建 Cloudflare Tunnel 配置或启停 Quick Tunnel 需使用本机已登记控制器并签名确认。
-  weixin status [--json]                查看微信（ClawBot）连接、当前 Bot、资料文件夹和待确认的请求
+  weixin status [--json]                查看 TaroBird 的微信连接、当前 Bot、资料文件夹和待确认的请求
   weixin connect --bot BOT_ID [--locale zh|en|ja] [--require-pin] --yes
                                         在本机终端显示二维码，用自己的手机微信扫描绑定
   weixin pin 数字 --yes | cancel --yes  输入手机微信显示的数字，或放弃这次绑定

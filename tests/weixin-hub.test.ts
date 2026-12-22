@@ -185,7 +185,10 @@ describe("the command line", () => {
     h.ilink.state.qr.push(h.ilink.confirmed());
     await until(async () => !!(await json("status")).connecting?.code);
     const { code } = (await json("status")).connecting!;
-    expect(await cli("status")).toContain(code!);
+    const confirmation = await cli("status");
+    expect(confirmation).toContain(code!);
+    expect(confirmation).toContain("TaroBird");
+    expect(confirmation).not.toMatch(/clawbot/i);
     h.ilink.deliver(h.ilink.message(code!));
     await until(async () => (await json("status")).phase === "active");
     h.ilink.deliver(h.ilink.message("帮我删文件"));
