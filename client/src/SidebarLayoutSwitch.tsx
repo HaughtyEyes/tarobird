@@ -9,6 +9,9 @@ import "./sidebar-layout.css";
 /** 全览 for the Host shell's sidebar; ADHD offers it too and leaves the board through its guarded exit. */
 export const SidebarOverviewContext = createContext<{ active: boolean; open: () => void; close: () => void } | undefined>(undefined);
 
+/** 按项目 in the desktop rail: GitHub projects with the conversations, groups and Teamwork that belong to them. */
+export const SidebarProjectsContext = createContext<{ active: boolean; open: () => void; close: () => void } | undefined>(undefined);
+
 export function SidebarLayoutSwitch({ value, change, adhd }: { value: SidebarLayout; change: (value: SidebarLayout) => void; adhd?: { active?: boolean; disabled?: boolean; reason?: string; open: () => void } }) {
   const overview = useContext(SidebarOverviewContext);
   // The layout is set first: its owner may replace the whole preferences object, and leaving 全览 then updates that.

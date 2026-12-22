@@ -2,6 +2,7 @@ import { botConversationsPassFilter, type BotShortcutReveal, type BotShortcutTar
 import { PluginConversationBridge } from "./PluginConversationBridge.js";
 import { BotMessageHostsContext, LocalHostKeyContext } from "./bot-message-hosts.js";
 import { RELAY_CERT_ALERT_CONVERSATION_ID } from "../../src/client-protocol/relay-cert-alerts.js";
+import { PROJECT_ITEMS_LIMIT } from "../../src/client-protocol/projects.js";
 import { WorkbenchLibraryContext, type WorkbenchFileRequest, type WorkbenchFileTarget, type WorkbenchLibraryHost } from "./workbench-library-context.js";
 import { workbenchScope } from "./workbench-model.js";
 import { GlobalPinSection } from "./GlobalPinSection.js";
@@ -25,9 +26,15 @@ import { watchTeamworkNotifications, type TeamworkNotificationFocus } from "./te
 import { onlineTeamworkConnection, primaryTeamworkHost, teamworkStorageTarget, watchTeamworkRunWrites } from "./teamwork/storage.js";
 const WideMobileTeamworkList = lazy(() => import("./teamwork/MobileTeamworkList.js").then(m => ({ default: m.WideMobileTeamworkList })));
 const TeamworkWorkspace = lazy(() => import("./teamwork/TeamworkWorkspace.js").then(m => ({ default: m.TeamworkWorkspace })));
+const loadProjectViews = () => import("./ProjectViews.js");
+const ProjectSidebar = lazy(() => loadProjectViews().then(m => ({ default: m.ProjectSidebar })));
+const ProjectPage = lazy(() => loadProjectViews().then(m => ({ default: m.ProjectPage })));
+const ProjectUpdates = lazy(() => loadProjectViews().then(m => ({ default: m.ProjectUpdates })));
+import type { ProjectCreation, ProjectsControl } from "./ProjectViews.js";
+import type { ProjectHost } from "./project-model.js";
 import type { AdhdSidebarOptions } from "./AdhdBoard.js";
 import { adhdBoardSupported, adhdSupported, type AdhdPaneRef } from "./adhd-board-state.js";
-import { DisconnectedBotsSwitch, HostGroupingSwitch, SidebarLayoutSwitch, SidebarOverviewContext, emptyInboxFilterMessage } from "./SidebarLayoutSwitch.js";
+import { DisconnectedBotsSwitch, HostGroupingSwitch, SidebarLayoutSwitch, SidebarOverviewContext, SidebarProjectsContext, emptyInboxFilterMessage } from "./SidebarLayoutSwitch.js";
 import { OverviewBoard, OverviewSidebar, OverviewSummary, type OverviewHost } from "./ConversationOverview.js";
 import { Sidebar } from "./Sidebar.js";
 import { BrandName } from "./BrandScenes.js";
@@ -133,6 +140,11 @@ export type ManagedWorkspace = {
   openAdhd?: () => void;
   openAgentBus?: () => void;
   teamworkDirectory?: ReactNode;
+  /** 按项目: its list replaces the conversation list; `page` shows a project instead of the chat. */
+  projects?: { sidebar: ReactNode; page?: (sidebarToggle: ReactNode) => ReactNode };
+  /** A conversation was created in this workspace, or creating one was cancelled. */
+  conversationCreated?: (conversationId: string) => void;
+  creationClosed?: () => void;
   browseTeamwork?: (active: boolean) => void;
   openUsageOverview?: () => void;
   closeUsageOverview?: () => void;
@@ -324,6 +336,11 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const [busNavigation, setBusNavigation] = useState<AgentBusNavigation>();
   const [teamworkOpen, setTeamworkOpen] = useState(false);
   const [usageOverviewOpen, setUsageOverviewOpen] = useState(false);
+  /** 按项目: the project in the main area, and the one a conversation or Teamwork is being created for. */
+  const [projectPage, setProjectPage] = useState<{ open: boolean; id?: string }>({ open: false });
+  const lastProjectConnections = useRef<HubConnection[]>([]);
+  const projectCreation = useRef<{ projectId: string; kind: ProjectCreation }>(undefined);
+  const closeProjectPage = () => setProjectPage(old => old.open ? { ...old, open: false } : old);
   const [teamworkReturn, setTeamworkReturn] = useState<{ hostId: string; conversationId: string }>();
   const teamworkLeaveGuard = useRef<((action: () => void) => void) | null>(null);
   const leaveTeamworkForNavigation = useCallback((navigate: () => void) => {
@@ -342,6 +359,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   /** Opens a saved workflow, the first one, or (blank) a new unsaved draft. */
   const openTeamwork = (workflowId?: string, blank = false, scope = defaultTeamworkTarget.key, phoneView = false) => {
     setUsageOverviewOpen(false);
+    projectCreation.current = undefined;
     setTeamworkSelection({ id: workflowId, scope, blank, phoneView });
     setTeamworkOpen(true);
   };
@@ -596,6 +614,8 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     setTeamworkReturn(undefined);
     if (value.kind === "select" || value.kind === "search-history") setTeamworkBrowsing(false);
     setUsageOverviewOpen(false);
+    // Creating from a project opens a dialog over it; cancelling returns to the project.
+    if (!["direct", "group", "bot", "schedule"].includes(value.kind)) closeProjectPage();
     if (id !== activeRef.current && value.kind === "select" && value.conversationId) rememberListRow(id, value.conversationId);
     else listAnchor.current = undefined;
     if (value.kind === "select" || value.kind === "search-history") setMobileTab(current => current === "teamwork" ? "messages" : current);
@@ -644,13 +664,13 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         changeInboxFilter(undefined);
       }
     }
-    setPreferences(old => ({ ...old, sidebarLayout: "bots", sidebarOverview: false }));
+    setPreferences(old => ({ ...old, sidebarLayout: "bots", sidebarOverview: false, sidebarProjects: false }));
   };
-  const exitBoard = (layout?: SidebarLayout, pane?: AdhdPaneRef, overview?: boolean) => {
-    // ADHD's own view switch also offers 全览 (owner, 2026-11-29). Picking 按 Bot / 按对话 there leaves 全览 too,
-    // so a board entered from 全览 does not return to it.
-    if (overview) setPreferences(old => old.sidebarOverview ? old : { ...old, sidebarOverview: true });
-    else if (layout) setPreferences(old => ({ ...old, sidebarLayout: layout, sidebarOverview: false }));
+  const exitBoard = (layout?: SidebarLayout, pane?: AdhdPaneRef, view?: "overview" | "projects") => {
+    // ADHD's own view switch also offers 全览 (owner, 2026-11-29) and 按项目. Picking 按 Bot / 按对话 there leaves
+    // them too, so a board entered from 全览 does not return to it.
+    if (view) setPreferences(old => ({ ...old, sidebarOverview: view === "overview", sidebarProjects: view === "projects" }));
+    else if (layout) setPreferences(old => ({ ...old, sidebarLayout: layout, sidebarOverview: false, sidebarProjects: false }));
     // Revalidate after any delayed save: a removed/re-paired host must not
     // inherit a pane's target, even when its conversation IDs happen to match.
     const host = pane && entriesRef.current.find(entry => entry.host.id === pane.hostId && entry.host.registrationId === pane.registrationId);
@@ -660,6 +680,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     setAdhd(false);
     if (target) command(target.hostId, { kind: "select", conversationId: target.conversationId });
     else if (selected[activeId]) command(activeId, { kind: "select", conversationId: selected[activeId] });
+    if (view === "projects") setProjectPage(old => ({ ...old, open: true }));
   };
   useEffect(() => {
     let alive = true;
@@ -1017,6 +1038,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     `${host.id}:${host.state}:${connection?.state.status}:${connection?.sessionEpoch}`).join("|");
   useEffect(() => { if (!loading && !pairing) window.dispatchEvent(new Event("tarocub-navigation-ready")); }, [loading, pairing, navigationAvailability]);
   const create = (kind: "bot" | "group" | "direct" | "schedule", options?: { ignoreFilter?: boolean; hostId?: string }) => {
+    projectCreation.current = undefined;
     const scopedFilter = options?.ignoreFilter ? "" : filter;
     const hosts = state.hosts.filter((entry) => entry.connection && !networkHostBlocked(entry, localHostKey) && (kind === "bot" || !scopedFilter || entry.host.id === scopedFilter));
     if (inlineCreation && (kind === "direct" || kind === "bot")) {
@@ -1138,14 +1160,19 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const browsingWorkflows = teamworkBrowsing && desktopBoard && !adhd && preferences.desktopLayout !== "classic";
   const overviewOn = !browsingWorkflows && !!preferences.sidebarOverview && !adhd && overviewWide;
   const overviewBoardOpen = overviewOn && overviewExpanded && !pairingVisible;
+  // Projects are for the owner of the Hosts; a Host that has not answered yet does not hide them.
+  const projectsOffered = desktopBoard && overviewWide && preferences.desktopLayout !== "classic"
+    && hosts.some(entry => entry.connection && (entry.connection.state.user?.role ?? "owner") === "owner");
+  const projectsOn = projectsOffered && !!preferences.sidebarProjects && !browsingWorkflows && !overviewOn && !adhd;
+  const projectPageOpen = projectsOn && projectPage.open && !pairingVisible;
   const mobileTeamworkLoading = useRef<HTMLDivElement>(null);
   useBackAction(mobileTeamworkLoading, () => {
     if (teamworkOpen) setTeamworkOpen(false);
     else closeMobileTeamworkList();
   });
   const wideMobileTeamworkListOpen = overviewWide && mobileTab === "teamwork" && !teamworkOpen && !adhd && !pairingVisible;
-  const teamworkSidebarVisible = desktopBoard && !adhd && !teamworkOpen && !wideMobileTeamworkListOpen && !pairingVisible && (browsingWorkflows || (!overviewOn && !inboxFilter));
-  const teamworkSidebarData = useTeamworkSidebarLists(browsingWorkflows ? teamworkSources : sidebarTeamworkSources, teamworkSidebarVisible);
+  const teamworkSidebarVisible = desktopBoard && !adhd && !teamworkOpen && !wideMobileTeamworkListOpen && !pairingVisible && (browsingWorkflows || projectsOn || (!overviewOn && !inboxFilter));
+  const teamworkSidebarData = useTeamworkSidebarLists(browsingWorkflows || projectsOn ? teamworkSources : sidebarTeamworkSources, teamworkSidebarVisible);
   // Browsing is independent of the current chat, its host filter and the editor's storage scope.
   const teamworkDirectory = browsingWorkflows ? <div className="teamwork-directory">
     <TeamworkList directory sources={teamworkSources} data={teamworkSidebarData} showHosts={teamworkSources.length > 1}
@@ -1173,7 +1200,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const controls = multiHost ? <div className="host-controls"><label><Monitor size={15}/><select aria-label={t("筛选运行主机")} value={filter} onChange={(event) => { const id = event.target.value; setFilter(id); if (id) selectHost(id); }}><option value="">{t("全部主机")}</option>{hosts.map((entry) => <option key={entry.host.id} value={entry.host.id}>{entry.host.name}</option>)}</select></label></div> : null;
   const overviewControl = adhd || !overviewWide ? undefined : {
     active: overviewOn,
-    open: () => { setTeamworkBrowsing(false); setPreferences(old => old.sidebarOverview ? old : { ...old, sidebarOverview: true }); },
+    open: () => { setTeamworkBrowsing(false); setPreferences(old => old.sidebarOverview ? old : { ...old, sidebarOverview: true, sidebarProjects: false }); },
     close: () => { setOverviewExpanded(false); setPreferences(old => old.sidebarOverview ? { ...old, sidebarOverview: false } : old); },
   };
   const overviewHosts = (entries: ConnectedHost[], dataFor: (id: string) => HostDirectory | undefined): OverviewHost[] => entries.flatMap(entry => {
@@ -1181,12 +1208,63 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     return entry.connection && data ? [{ id: entry.host.id, name: entry.host.name, connection: entry.connection, ...data, viewingHistory: viewingHistory(entry) }] : [];
   });
   const openFromOverview = (hostId: string, conversationId: string) => { setOverviewExpanded(false); command(hostId, { kind: "select", conversationId }); };
+  const projectsControl = adhd || !projectsOffered ? undefined : {
+    active: projectsOn,
+    open: () => {
+      setTeamworkBrowsing(false); setOverviewExpanded(false); setUsageOverviewOpen(false); setSidebarCollapsed(false);
+      setProjectPage(old => ({ ...old, open: true }));
+      setPreferences(old => old.sidebarProjects && !old.sidebarOverview ? old : { ...old, sidebarProjects: true, sidebarOverview: false });
+    },
+    close: () => { closeProjectPage(); setPreferences(old => old.sidebarProjects ? { ...old, sidebarProjects: false } : old); },
+  };
   const hostsInScope = (currentId: string, scope: string) => {
     const available = historyHostId === currentId
       ? allHosts.filter(entry => entry.host.id === currentId || !networkHostBlocked(entry, localHostKey))
       : hosts;
     return available.filter(entry => !scope || entry.host.id === scope);
   };
+  /** What 按项目 shows. New conversations and Teamwork started there are added to that project. */
+  const projects: ProjectsControl | undefined = projectsOn ? (() => {
+    const keys = new Map(allHosts.map(entry => [entry.host.id, entry.host.publicKey]));
+    const projectHosts = (entries: ConnectedHost[]): ProjectHost[] => overviewHosts(entries, id =>
+      directories[id]?.registration === entries.find(entry => entry.host.id === id)?.host.registrationId ? directories[id] : undefined)
+      .map(host => ({ ...host, publicKey: keys.get(host.id)! }));
+    return {
+      hosts: projectHosts(hostsInScope(activeId, filter)), allHosts: projectHosts(hosts), sources: teamworkSources, lists: teamworkSidebarData.lists,
+      project: projectPage.id, pageOpen: projectPageOpen && !usageOverviewOpen,
+      showPage: id => { setUsageOverviewOpen(false); setProjectPage({ open: true, id }); },
+      current: activeId ? { hostId: activeId, conversationId: selected[activeId] ?? "" } : undefined,
+      openConversation: (hostId, conversationId) => command(hostId, { kind: "select", conversationId }),
+      openTeamwork: (source, id) => openTeamwork(id, false, source.target.key),
+      create: (kind, projectId) => {
+        if (kind !== "teamwork") create(kind);
+        else if (sidebarCreationSource) openTeamwork(undefined, true, sidebarCreationSource.target.key);
+        projectCreation.current = { projectId, kind };
+      },
+      canCreateTeamwork: !!sidebarCreationSource, controls,
+    };
+  })() : undefined;
+  // Keep syncing when the user changes views. Pairing changes can remove an existing
+  // target immediately; a new connection joins only when it is in the project view.
+  const visibleProjectHosts = projects && !pairingVisible && !teamworkOpen ? projects.allHosts : undefined;
+  const readyProjectConnections = hosts.flatMap(entry => entry.host.state === "ready" && entry.connection ? [entry.connection] : []);
+  const visibleProjectConnections = visibleProjectHosts?.map(host => host.connection)
+    .filter(connection => readyProjectConnections.includes(connection));
+  useEffect(() => {
+    if (visibleProjectConnections) lastProjectConnections.current = visibleProjectConnections;
+  }, [visibleProjectConnections]);
+  const projectSyncConnections = visibleProjectConnections ?? lastProjectConnections.current.filter(connection => readyProjectConnections.includes(connection));
+  const addCreatedToProject = (hostId: string, kind: "conversation" | "teamwork", id: string) => {
+    const pending = projectCreation.current, host = entriesRef.current.find(entry => entry.host.id === hostId)?.host.publicKey;
+    projectCreation.current = undefined;
+    if (pending && host) void loadProjectViews().then(views => {
+      if (!views.addCreatedToProject(pending.projectId, { host, kind, id })) {
+        setError(t("已创建，但项目已达 {0} 项，未加入项目。", PROJECT_ITEMS_LIMIT));
+      }
+    }, () => undefined);
+  };
+  const creationClosed = () => { projectCreation.current = undefined; };
+  useEffect(() => { if (!teamworkOpen && projectCreation.current?.kind === "teamwork") projectCreation.current = undefined; }, [teamworkOpen]);
   const navigation = (currentId: string, current: HostDirectory & { selected: string }, board?: AdhdSidebarOptions, sidebarQuery = "") => {
     const recent = !board && preferences.sidebarLayout === "recent";
     // 最近 lists conversation rows, so every row renders as in 按对话.
@@ -1409,7 +1487,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   // First use only: another host, a pending join or any open surface means the
   // user is already doing something else.
   const onlyHost = isDesktop() && localHostKey && state.hosts.length === 1 && state.hosts[0]!.host.publicKey === localHostKey ? state.hosts[0] : undefined;
-  const firstBotHost = onlyHost?.host.state === "ready" && !loading && !joinIntent && !pairingVisible && !managing && !adhd && !teamworkOpen && !usageOverviewOpen && !overviewBoardOpen && !hostCreation && !chooseCreation ? onlyHost : undefined;
+  const firstBotHost = onlyHost?.host.state === "ready" && !loading && !joinIntent && !pairingVisible && !managing && !adhd && !teamworkOpen && !usageOverviewOpen && !projectPageOpen && !overviewBoardOpen && !hostCreation && !chooseCreation ? onlyHost : undefined;
   const currentHost = state.hosts.find(entry => entry.host.id === activeId);
   const { key: addDeviceKey, ready: addDeviceReady } = addDeviceTarget(state.hosts, currentHost);
   const openAddDevice = useRef<() => void>(() => undefined); openAddDevice.current = () => {
@@ -1442,7 +1520,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     setTeamworkBrowsing(false); setUsageOverviewOpen(false); setOverviewExpanded(false);
     setAdhd(false); setSidebarCollapsed(false); changeInboxFilter(undefined);
     setFilter(id); selectHost(id);
-    setPreferences(old => ({ ...old, sidebarLayout: "bots", sidebarOverview: false }));
+    setPreferences(old => ({ ...old, sidebarLayout: "bots", sidebarOverview: false, sidebarProjects: false }));
   };
   // Computers and networks of this device, wherever settings show them.
   const networkPage = (page: NetworkPage) => <PageLoadBoundary beside={page.devices}><Suspense fallback={null}><NetworkManager page={page} entries={state.hosts} browserUnavailablePeers={state.browserUnavailablePeers} localHostKey={localHostKey} localHostStart={localStopped ? localStartControl : undefined} localHostStop={isElectron() && localHostKey && !localStopped ? localStopControl : undefined} initialJoin={managing ? initialJoin : undefined}
@@ -1451,13 +1529,13 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       if (isDesktop()) { setPairingFocus(undefined); setPairingOrigin((networkSettingsHost ?? currentHost)?.host.registrationId); }
       setPairing(true);
     })} openBots={isDesktop() ? openPairedBots : undefined} confirmDevice={confirmNetworkDevice} savedHosts={{ busy: savedRemoval.busy, error: savedRemoval.dialog ? "" : savedRemoval.error, remove: savedRemoval.start, history: entry => page.leave(() => { setHistoryHostId(entry.host.id); selectHost(entry.host.id); }) }} onChanged={() => { void pool.refreshNetwork(); }} joinCancelled={key => { if (joinIntent?.sourceKey === key) { rememberJoin(undefined); setInitialJoin(undefined); } }}/></Suspense></PageLoadBoundary>;
-  return <SidebarOverviewContext.Provider value={overviewControl}><LocalHostKeyContext.Provider value={localHostKey}><AddDeviceContext.Provider value={addDevice}><NetworkPageContext.Provider value={networkPage}><BotMessageHostsContext.Provider value={state.hosts}><WorkbenchLibraryContext.Provider value={{ hosts: libraryHosts, open: openLibraryFile, request: workbenchFileRequest, consumed: serial => setWorkbenchFileRequest(old => old?.serial === serial ? undefined : old) }}>{state.hosts.filter((entry) => entry.connection).map((entry) => <DirectoryObserver key={entry.host.registrationId} entry={entry} changed={changed} windowsTray={windowsTray}/>)}
+  return <SidebarOverviewContext.Provider value={overviewControl}><SidebarProjectsContext.Provider value={projectsControl}><LocalHostKeyContext.Provider value={localHostKey}><AddDeviceContext.Provider value={addDevice}><NetworkPageContext.Provider value={networkPage}><BotMessageHostsContext.Provider value={state.hosts}><WorkbenchLibraryContext.Provider value={{ hosts: libraryHosts, open: openLibraryFile, request: workbenchFileRequest, consumed: serial => setWorkbenchFileRequest(old => old?.serial === serial ? undefined : old) }}>{state.hosts.filter((entry) => entry.connection).map((entry) => <DirectoryObserver key={entry.host.registrationId} entry={entry} changed={changed} windowsTray={windowsTray}/>)}
     <PluginConversationBridge entries={state.hosts} localHostKey={localHostKey} ready={!pairingVisible}/>
     {!!localStartupError && <div className="host-error" role="alert"><span className="host-error-text">{localStartupError}</span><span className="host-error-actions">{localStopped && <LocalHostStartButton control={localStartControl} className="primary"/>}<button type="button" onClick={() => setLocalStartupError("")}>{t("关闭")}</button></span>{localStopped && <LocalHostStartError control={localStartControl}/>}</div>}
     {!!error && <div className="host-error" role="alert"><span className="host-error-text">{error}</span><span className="host-error-actions"><button type="button" onClick={() => setError("")}>{t("关闭")}</button></span></div>}
     {adhd && !pairingVisible && <Suspense fallback={<div className="loading-screen">{t("正在读取面板…")}</div>}><AdhdBoard openTeamwork={desktopBoard ? () => openTeamwork() : undefined} navigationRejected={serial => setWorkbenchFileRequest(old => old?.serial === serial ? undefined : old)} busNavigation={busNavigation} obscured={teamworkOpen} compact={!adhdBoard} agentBus={desktopBoard} activeHostId={activeId} navigation={boardNavigation} registry={registry} preferences={preferences} updatePreferences={setPreferences} Workspace={Workspace} sidebarControls={controls} tools={{ manageHosts: openNetwork, addHost: () => { setAdhd(false); setPairing(true); }, createBot: hostId => { setAdhd(false); command(hostId, { kind: "bot" }); } }} renderConversations={options => navigation(activeId, { ...(directories[activeId] ?? { conversations: [], bots: [], pins: [], activity: {} }), selected: selected[activeId] ?? "" }, options)}
       hosts={allHosts.map(entry => ({ ...entry, directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, blocked: networkHostBlocked(entry, localHostKey), local: isDesktop() && entry.host.publicKey === localHostKey }))}
-      exit={exitBoard} revealDesktopBot={revealDesktopBot} overview={overviewWide} open={(hostId, conversationId) => { setAdhd(false); command(hostId, { kind: "select", conversationId }); }}/></Suspense>}
+      exit={exitBoard} revealDesktopBot={revealDesktopBot} overview={overviewWide} projects={projectsOffered} open={(hostId, conversationId) => { setAdhd(false); command(hostId, { kind: "select", conversationId }); }}/></Suspense>}
     {teamworkOpen && !pairingVisible && <TeamworkErrorBoundary close={() => setTeamworkOpen(false)}><Suspense fallback={<div ref={phoneTeamworkView ? mobileTeamworkLoading : undefined} className="loading-screen" role="status">{t("正在打开 Team work…")}</div>}><TeamworkWorkspace
       hosts={allHosts.map(entry => ({ ...entry, directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, blocked: networkHostBlocked(entry, localHostKey), local: isDesktop() && entry.host.publicKey === localHostKey }))}
       browserUnavailablePeers={state.browserUnavailablePeers}
@@ -1480,6 +1558,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         // Once a new draft is saved (or another workflow opened), a remount, e.g.
         // after the Host goes away and comes back, reopens that workflow.
         const scope = teamworkTarget.key;
+        if (projectCreation.current?.kind === "teamwork" && selectedTeamworkSource) addCreatedToProject(selectedTeamworkSource.hostId, "teamwork", workflowId);
         if (scope) setTeamworkSelection(old => old?.id === workflowId && old.scope === scope && !old.blank ? old : { id: workflowId, scope, blank: false });
       }}
       leaveGuard={teamworkLeaveGuard}
@@ -1512,7 +1591,10 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     })()}
     {/* While the board is open, retain only workspaces with live or sleeping plugin tabs. */}
     {allHosts.filter((entry) => entry.connection && visited.includes(entry.host.id)
-      && (!adhd || workspaceLocks[entry.host.registrationId]?.panels)).map((entry) => <section key={entry.host.registrationId} inert={firstRunCovered} hidden={adhd || pairingVisible || activeId !== entry.host.id || overviewBoardOpen || teamworkOpen || wideMobileTeamworkListOpen} style={adhd || pairingVisible || activeId !== entry.host.id ? { display: "none" } : undefined} className="host-workspace" data-active-host={entry.host.id}><Workspace connection={entry.connection!} forget={async () => { setManaging(true); }} shell={{ host: entry.host, lifecycleChanged, updateFooterVisibility, openAgentBus: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined) : undefined, browseTeamwork, teamworkDirectory: activeId === entry.host.id ? teamworkDirectory : undefined, createTeamwork: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined, true, sidebarCreationSource?.target.key) : undefined, openUsageOverview: !networkHostBlocked(entry, localHostKey) ? () => { setOverviewExpanded(false); setUsageOverviewOpen(true); } : undefined, closeUsageOverview: () => setUsageOverviewOpen(false), usageOverviewOpen: usageOverviewOpen && !pairingVisible && activeId === entry.host.id, usageOverviewHosts, adhdBlocked: workspaceLocked, adhdOwnsDrafts: adhd, openAdhd: adhdBoard && !networkHostBlocked(entry, localHostKey) ? enterBoard : undefined, sidebarCollapsed, toggleSidebar: () => setSidebarCollapsed(old => !old), localHost: isDesktop() && !!localHostKey && entry.host.publicKey === localHostKey, soleHost: state.hosts.length === 1, active: !adhd && !pairingVisible && activeId === entry.host.id && !overviewBoardOpen && !teamworkOpen && !wideMobileTeamworkListOpen, command: commands[entry.host.id], directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, networkNotice: networkHostBlocked(entry, localHostKey) ? <div className="network-change-notice" role="status"><span>{t("这是已停用连接的本机历史。历史和草稿保留。")}</span><button onClick={() => openNetwork(entry.host.publicKey)}>{t("设备与网络")}</button></div> : networkNotice, controls, navigation: (current, query) => navigation(entry.host.id, current, undefined, query), unreadCount, pendingCount, workingCount, inboxFilter, changeInboxFilter, revealDesktopBot, desktopBotReveal, revealedDesktopBot, desktopShortcutHosts: current => hosts.flatMap(other => {
+      && (!adhd || workspaceLocks[entry.host.registrationId]?.panels)).map((entry) => <section key={entry.host.registrationId} inert={firstRunCovered} hidden={adhd || pairingVisible || activeId !== entry.host.id || overviewBoardOpen || teamworkOpen || wideMobileTeamworkListOpen} style={adhd || pairingVisible || activeId !== entry.host.id ? { display: "none" } : undefined} className="host-workspace" data-active-host={entry.host.id}><Workspace connection={entry.connection!} forget={async () => { setManaging(true); }} shell={{ host: entry.host, lifecycleChanged, updateFooterVisibility, openAgentBus: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined) : undefined, browseTeamwork, teamworkDirectory: activeId === entry.host.id ? teamworkDirectory : undefined,
+      projects: projects && activeId === entry.host.id ? { sidebar: <Suspense fallback={null}><ProjectSidebar control={projects}/></Suspense>,
+        page: projectPageOpen ? toggle => <Suspense fallback={<div className="usage-overview-loading"/>}><ProjectPage control={projects} sidebarToggle={toggle}/></Suspense> : undefined } : undefined,
+      conversationCreated: id => addCreatedToProject(entry.host.id, "conversation", id), creationClosed, createTeamwork: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined, true, sidebarCreationSource?.target.key) : undefined, openUsageOverview: !networkHostBlocked(entry, localHostKey) ? () => { setOverviewExpanded(false); closeProjectPage(); setUsageOverviewOpen(true); } : undefined, closeUsageOverview: () => { setUsageOverviewOpen(false); closeProjectPage(); }, usageOverviewOpen: usageOverviewOpen && !pairingVisible && activeId === entry.host.id, usageOverviewHosts, adhdBlocked: workspaceLocked, adhdOwnsDrafts: adhd, openAdhd: adhdBoard && !networkHostBlocked(entry, localHostKey) ? enterBoard : undefined, sidebarCollapsed, toggleSidebar: () => setSidebarCollapsed(old => !old), localHost: isDesktop() && !!localHostKey && entry.host.publicKey === localHostKey, soleHost: state.hosts.length === 1, active: !adhd && !pairingVisible && activeId === entry.host.id && !overviewBoardOpen && !teamworkOpen && !wideMobileTeamworkListOpen, command: commands[entry.host.id], directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, networkNotice: networkHostBlocked(entry, localHostKey) ? <div className="network-change-notice" role="status"><span>{t("这是已停用连接的本机历史。历史和草稿保留。")}</span><button onClick={() => openNetwork(entry.host.publicKey)}>{t("设备与网络")}</button></div> : networkNotice, controls, navigation: (current, query) => navigation(entry.host.id, current, undefined, query), unreadCount, pendingCount, workingCount, inboxFilter, changeInboxFilter, revealDesktopBot, desktopBotReveal, revealedDesktopBot, desktopShortcutHosts: current => hosts.flatMap(other => {
         if (other.host.state !== "ready" || !other.connection) return [];
         const data = other.host.registrationId === entry.host.registrationId ? current
           : directories[other.host.id]?.registration === other.host.registrationId ? directories[other.host.id] : undefined;
@@ -1546,6 +1628,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         const data = other.host.id === entry.host.id ? current : (directories[other.host.id]?.registration === other.host.registrationId ? directories[other.host.id] : undefined);
         return [{ id: other.host.id, name: other.host.name, connection: other.connection, conversations: listedConversations(data?.conversations ?? []), activity: data?.activity, bots: data?.bots ?? other.connection.state.bots, currentHost: other.host.id === entry.host.id }];
       }), openForwardedConversation: (hostId, conversationId, messageId) => { setFilter(current => current === hostId ? current : ""); command(hostId, { kind: "select", conversationId, ...(messageId ? { messageId } : {}) }); } }}/></section>)}
+    {projectSyncConnections.length > 0 && <Suspense fallback={null}><ProjectUpdates connections={projectSyncConnections} workspaceHosts={visibleProjectHosts}/></Suspense>}
     <DesktopUpdateNotice hasSidebarFooter={!!activeId && updateFooterHost === activeId && !pairingVisible && !teamworkOpen && !wideMobileTeamworkListOpen && !overviewBoardOpen && !adhd} onOpenSettings={activeId && !pairingVisible ? () => { setTeamworkOpen(false); setOverviewExpanded(false); setUsageOverviewOpen(false); setAdhd(false); command(activeId, { kind: "app-settings" }); } : undefined}/>
     {(pairingVisible || !state.hosts.length) && <Pairing directConnect={!!pairingOrigin} localHostReady={!!localHostKey && state.hosts.some(entry => entry.host.publicKey === localHostKey && !entry.connection?.identity.pendingPairing)} localHost={state.hosts.find(entry => !!localHostKey && entry.host.publicKey === localHostKey)?.connection} localHostSetup={localHostSetup} firstUse={firstUse} changeLocale={locale => setPreferences(old => ({ ...old, locale }))} key={pairingEpoch} manage={() => openNetwork()} manageHost={openNetwork} existingHostStatus={existingHostStatus} existingHost={existingHost} pendingHostName={pendingEntry?.host.name} browserImport={deliveredBrowserImport} consumeBrowserImport={consumeBrowserImport} pendingConnection={pendingConnection} save={savePairing} beforePair={beforePair} discard={discardPairing} connected={onConnected} cancel={!firstUse && state.hosts.some((entry) => entry.connection && !entry.connection.identity.pendingPairing) ? cancelPairing : undefined}/>}
     {!pairingVisible && !!state.hosts.length && !hosts.some((entry) => entry.connection) && !historyHostId && (() => {
@@ -1559,9 +1642,9 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     {hostCreation && <HostCreation initial={hostCreation} hosts={hosts} soleHost={state.hosts.length === 1} localHostKey={isDesktop() ? localHostKey : undefined}
       loadBalancing={preferences.loadBalancing} recentAssignments={recentBalancedHosts}
       onAssigned={id => setRecentBalancedHosts(old => [...old.slice(-9), id])}
-      close={() => setHostCreation(undefined)}
-      onCreated={(id, conversation) => { setHostCreation(undefined); command(id, { kind: "select", conversationId: conversation.id, focusComposer: hostCreation.phone }); }}
-      onSetup={(id, bot, features) => { setHostCreation(undefined); command(id, { kind: "bot-capabilities", integrations: { bot, features } }); }}
+      close={() => { creationClosed(); setHostCreation(undefined); }}
+      onCreated={(id, conversation) => { addCreatedToProject(id, "conversation", conversation.id); setHostCreation(undefined); command(id, { kind: "select", conversationId: conversation.id, focusComposer: hostCreation.phone }); }}
+      onSetup={(id, bot, features) => { creationClosed(); setHostCreation(undefined); command(id, { kind: "bot-capabilities", integrations: { bot, features } }); }}
     />}
     {chooseCreation === "direct" && hosts.length >= 2 ? (
       <AutoHostDialog
@@ -1570,15 +1653,15 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         recentAssignments={recentBalancedHosts}
         onAssigned={(hostId) => setRecentBalancedHosts((old) => [...old.slice(-9), hostId])}
         onManualHost={(hostId) => { command(hostId, { kind: "direct" }); setChooseCreation(undefined); }}
-        onCreated={(hostId, conversation) => { setChooseCreation(undefined); command(hostId, { kind: "select", conversationId: conversation.id }); }}
-        close={() => setChooseCreation(undefined)}
+        onCreated={(hostId, conversation) => { addCreatedToProject(hostId, "conversation", conversation.id); setChooseCreation(undefined); command(hostId, { kind: "select", conversationId: conversation.id }); }}
+        close={() => { creationClosed(); setChooseCreation(undefined); }}
       />
-    ) : chooseCreation && <CreationDialog title={t("选择运行主机")} close={() => setChooseCreation(undefined)}><p>{chooseCreation === "group" ? t("所选主机保存这个群组。创建后，可在群组设置中加入其他主机上已授权的 Bot。") : t("Bot、工作区和会话将保存在所选主机上。")}</p><div className="host-choices">{hosts.map((entry) => <button key={entry.host.id} disabled={!entry.connection || entry.connection.state.status !== "online" || (chooseCreation === "bot" || chooseCreation === "schedule") && entry.connection.state.user?.role !== "owner"} onClick={() => { command(entry.host.id, { kind: chooseCreation }); setChooseCreation(undefined); }}><Monitor size={20}/><span><strong>{entry.host.name}</strong><small>{(chooseCreation === "bot" || chooseCreation === "schedule") && entry.connection?.state.user?.role !== "owner" ? t("需要管理员权限") : hostConnectionLabel(entry)}</small></span></button>)}</div></CreationDialog>}
+    ) : chooseCreation && <CreationDialog title={t("选择运行主机")} close={() => { creationClosed(); setChooseCreation(undefined); }}><p>{chooseCreation === "group" ? t("所选主机保存这个群组。创建后，可在群组设置中加入其他主机上已授权的 Bot。") : t("Bot、工作区和会话将保存在所选主机上。")}</p><div className="host-choices">{hosts.map((entry) => <button key={entry.host.id} disabled={!entry.connection || entry.connection.state.status !== "online" || (chooseCreation === "bot" || chooseCreation === "schedule") && entry.connection.state.user?.role !== "owner"} onClick={() => { command(entry.host.id, { kind: chooseCreation }); setChooseCreation(undefined); }}><Monitor size={20}/><span><strong>{entry.host.name}</strong><small>{(chooseCreation === "bot" || chooseCreation === "schedule") && entry.connection?.state.user?.role !== "owner" ? t("需要管理员权限") : hostConnectionLabel(entry)}</small></span></button>)}</div></CreationDialog>}
     {managing && (networkSettingsHost ? <RuntimeHostContext.Provider value={networkSettingsHost.host.name}><Suspense fallback={null}><PreferencesPanel key={networkSettingsHost.host.registrationId} connection={networkSettingsHost.connection!} preferences={preferences} update={setPreferences} initialSection="network" initialComputer={networkComputer} close={closeNetwork} forget={async () => closeNetwork()}/></Suspense></RuntimeHostContext.Provider>
       : <NetworkPageDialog computer={networkComputer} page={networkPage} close={closeNetwork}/>)}
     {networkDeviceHost && <RuntimeHostContext.Provider value={networkDeviceHost.host.name}><Suspense fallback={null}><PreferencesPanel key={`${networkDeviceHost.host.registrationId}:${networkDeviceMode}:${networkDeviceRevoke ?? ""}`} initialRevoke={networkDeviceRevoke} connection={networkDeviceHost.connection!} preferences={preferences} update={setPreferences} initialSection="devices" initialComputerInvite={networkDeviceMode === "computer"} initialPairingStep={networkDeviceMode === "manage" ? undefined : networkDeviceMode === "approve" ? 1 : 0} singleSection backLabel={t("返回设备与网络")} close={() => setNetworkDeviceHostKey(undefined)} forget={async () => setNetworkDeviceHostKey(undefined)}/></Suspense></RuntimeHostContext.Provider>}
     {savedRemoval.dialog}
     {approvedDevice && <DeviceApprovedNotice key={approvedDevice.deviceId ?? approvedDevice.hostKey} device={approvedDevice} close={dismissApproved} revoke={approvedDevice.deviceId && state.hosts.some(entry => entry.host.publicKey === approvedDevice.hostKey && entry.connection) ? () => {
       setApprovedDevice(undefined); setNetworkDeviceRevoke(approvedDevice.deviceId); setNetworkDeviceMode("manage"); setNetworkDeviceHostKey(approvedDevice.hostKey);
-    } : undefined}/>}</WorkbenchLibraryContext.Provider></BotMessageHostsContext.Provider></NetworkPageContext.Provider></AddDeviceContext.Provider></LocalHostKeyContext.Provider></SidebarOverviewContext.Provider>;
+    } : undefined}/>}</WorkbenchLibraryContext.Provider></BotMessageHostsContext.Provider></NetworkPageContext.Provider></AddDeviceContext.Provider></LocalHostKeyContext.Provider></SidebarProjectsContext.Provider></SidebarOverviewContext.Provider>;
 }

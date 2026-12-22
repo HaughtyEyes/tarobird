@@ -1299,7 +1299,7 @@
 
   /* Expanded workbench & usage overview adopt the same floating board frame */
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).workbench-expanded > .workbench-wide,
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .usage-overview-shell {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > :is(.usage-overview-shell, .project-page) {
     margin: 8px 8px 8px 2px;
     border-radius: var(--modern-board-radius);
     border: 1px solid var(--modern-board-border);
@@ -1308,8 +1308,13 @@
   }
 
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).is-sidebar-collapsed.workbench-expanded > .workbench-wide,
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).is-sidebar-collapsed > .usage-overview-shell {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane).is-sidebar-collapsed > :is(.usage-overview-shell, .project-page) {
     margin: 8px;
+  }
+
+  /* A project scrolls as a whole inside its board. */
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane) > .project-page {
+    overflow-y: auto;
   }
 }
 

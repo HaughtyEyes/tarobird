@@ -1399,3 +1399,22 @@ Backups, file delivery and logs exclude them. The QR code and numbers stay in
 memory. Credentials are only sent to `weixin.qq.com` hosts over HTTPS.
 
 User guide: [WeChat](client/weixin.md).
+
+## GitHub project view
+
+`/api/projects`, `/api/projects/repositories` and `/api/projects/workspaces` answer
+the Host owner only.
+
+- The repository list comes from the `gh` program that the owner signed in to on the
+  Host (`gh api user` and `gh api user/repos`, `GET` only, without a shell). The Host
+  never asks `gh` for its token, never reads its configuration, and answers with an
+  error code instead of what `gh` printed.
+- A workspace is matched to a repository by its own Git remotes. Only `owner/name` of a
+  `github.com` remote leaves the parser; a user name or token inside the URL is dropped
+  there and is neither stored, logged nor sent.
+- Projects contain names, repositories and conversation or TeamWork identifiers. Each
+  Host stores the whole list. For simultaneous edits to one project the latest whole
+  record wins. Removal takes precedence over any edit to the same ID. Hosts keep only
+  the ID, removal flag and timestamp for a removed project. An identifier
+  gives no access: every conversation is still read from its own Host with that Host's
+  checks.

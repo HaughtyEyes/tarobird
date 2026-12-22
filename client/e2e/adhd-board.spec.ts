@@ -1821,7 +1821,7 @@ test("ADHD reuses the folder inbox and isolates persisted text size and four-to-
     const rowOrder = await normal.locator(".sidebar [data-conversation-id]").evaluateAll(nodes => nodes.map(n => (n as HTMLElement).dataset.conversationId));
     await expect(normal.locator(".message .markdown").first()).toHaveCSS("font-size", "18px");
     const switcher = normal.getByRole("group", { name: "列表排列方式", exact: true });
-    const railItems = ["按对话", "按 Bot", "最近", "全览", "ADHD", "TeamWork"];
+    const railItems = ["按对话", "按 Bot", "按项目", "最近", "全览", "ADHD", "TeamWork"];
     await expect(switcher.getByRole("button")).toHaveText(railItems);
     await switcher.getByRole("button", { name: "打开 ADHD 模式", exact: true }).click();
     const board = page.locator(".adhd-shell"), list = board.locator(".sidebar");

@@ -2,10 +2,11 @@ import { useContext, type ReactNode, type RefObject } from "react";
 import { Bot, ChevronLeft, History, LayoutGrid, MessageSquare, PanelsTopLeft, Settings, User } from "lucide-react";
 import { Avatar } from "./Avatar.js";
 import { DesktopMenuPortalContext } from "./DesktopMenu.js";
+import { GithubIcon } from "./GithubIcon.js";
 import { useDesktopUpdateState } from "./DesktopUpdates.js";
 import { isDesktop } from "./desktop-bridge.js";
 import { t, useLocale } from "./i18n.js";
-import { SidebarOverviewContext } from "./SidebarLayoutSwitch.js";
+import { SidebarOverviewContext, SidebarProjectsContext } from "./SidebarLayoutSwitch.js";
 import type { SidebarLayout } from "./storage.js";
 import { TeamworkFlowGlyph } from "./teamwork/TeamworkEntryIcon.js";
 import { WorkspaceMenu, workspaceStatusLabel, type WorkspaceHostEntry, type WorkspaceTool } from "./WorkspaceFooter.js";
@@ -51,9 +52,9 @@ export function DesktopRailFrame({
   collapsed, onCollapse, layout, changeLayout, adhd, teamwork, shortcuts, navRef, children,
 }: RailProps & { navRef?: React.Ref<HTMLElement>; children?: ReactNode }) {
   useLocale();
-  const overview = useContext(SidebarOverviewContext);
-  const choose = (next: SidebarLayout) => { changeLayout(next); overview?.close(); };
-  const listed = (candidate: SidebarLayout) => !teamwork?.active && !adhd?.active && !overview?.active && layout === candidate;
+  const overview = useContext(SidebarOverviewContext), projects = useContext(SidebarProjectsContext);
+  const choose = (next: SidebarLayout) => { changeLayout(next); overview?.close(); projects?.close(); };
+  const listed = (candidate: SidebarLayout) => !teamwork?.active && !adhd?.active && !overview?.active && !projects?.active && layout === candidate;
   const hasSecondary = !!(overview || adhd || teamwork);
 
   return (
@@ -91,6 +92,19 @@ export function DesktopRailFrame({
             <Bot size={NAV_ICON_SIZE} strokeWidth={1.85} aria-hidden="true"/>
             <span>{t("按 Bot")}</span>
           </button>
+          {projects && (
+            <button
+              type="button"
+              className="desktop-rail-item"
+              disabled={!!adhd?.active && adhd.disabled}
+              title={adhd?.active && adhd.disabled ? adhd.reason : t("按 GitHub 项目整理对话")}
+              aria-pressed={projects.active}
+              onClick={projects.open}
+            >
+              <GithubIcon size={NAV_ICON_SIZE}/>
+              <span>{t("按项目")}</span>
+            </button>
+          )}
           <button
             type="button"
             className="desktop-rail-item"
