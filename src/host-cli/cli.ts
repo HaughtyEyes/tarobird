@@ -2,6 +2,7 @@ import { historyCommandFailure, runHistoryCommand } from "./history.js";
 import { engineQuotaCommand, engineQuotaNotes } from "./engine-quota.js";
 import { screenCommand } from "./screens.js";
 import { runCloudflareCommand } from "./cloudflare.js";
+import { renderWeixinView, runWeixinCommand } from "./weixin.js";
 import { runWorkbenchCommand } from "./workbench.js";
 import { runConversationsCommand, runConversationPinsCommand } from './conversations.js';
 import { runBackupsCommand } from "./backups.js";
@@ -335,6 +336,16 @@ export const HOST_CLI_HELP = `TaroBird — 同一台主机，桌面与命令行�
   cloudflare allow|revoke HTTPS_ORIGIN --yes
   cloudflare quick start [--protocol http2|quic] --yes | stop --yes
     修改自建 Cloudflare Tunnel 配置或启停 Quick Tunnel 需使用本机已登记控制器并签名确认。
+  weixin status [--json]                查看微信（ClawBot）连接、当前 Bot、资料文件夹和待确认的请求
+  weixin connect --bot BOT_ID [--locale zh|en|ja] [--require-pin] --yes
+                                        在本机终端显示二维码，用自己的手机微信扫描绑定
+  weixin pin 数字 --yes | cancel --yes  输入手机微信显示的数字，或放弃这次绑定
+  weixin bot BOT_ID --yes               换由哪个 Bot 回复（仅限本机的 Claude Bot）
+  weixin folder 路径 --yes | folder --clear --yes
+                                        授权或取消一个资料文件夹；只读文本文件，结果只新建、不改原件
+  weixin reject 请求ID --yes            删除一条待确认的请求，不执行
+  weixin pause|resume|disconnect --yes  停用、恢复或解除绑定
+    只能在运行主机的这台电脑上用已登记控制器操作。微信里的请求不能修改电脑，也不能在微信里确认授权。
   network status | create --name N | routes --from FILE --yes
   network local [--tailscale] [--json] 只读查看本机局域网/Tailscale 线路与共享线路
   network select-lan --from FILE --yes 选择已监听的局域网线路，保留已共享的 Tailscale
@@ -403,7 +414,7 @@ export async function runHostCli(argv: string[]): Promise<void> {
     action: { type: "string" }, anchor: { type: "string" }, cursor: { type: "string" }, "request-id": { type: "string" }, "expected-name": { type: "string" }, yes: { type: "boolean" }, force: { type: "boolean" }, abandon: { type: "boolean" },
     wait: { type: "string" }, from: { type: "string" }, out: { type: "string" }, routes: { type: "string" },
     lan: { type: "boolean" }, tailscale: { type: "boolean" }, cloudflare: { type: "boolean" }, browser: { type: "boolean" }, url: { type: "string" }, address: { type: "string" }, v2: { type: "boolean" }, "new-port": { type: "boolean" }, reset: { type: "boolean" },
-    protocol: { type: "string" }, origins: { type: "string" }, "clear-origins": { type: "boolean" },
+    protocol: { type: "string" }, origins: { type: "string" }, "clear-origins": { type: "boolean" }, locale: { type: "string" }, "require-pin": { type: "boolean" }, clear: { type: "boolean" },
     role: { type: "string" }, "dispatch-mode": { type: "string" }, "max-concurrent": { type: "string" }, allow: { type: "string" }, assist: { type: "string" }, status: { type: "string" }, note: { type: "string" }, open: { type: "boolean" }, match: { type: "string" }, offset: { type: "string" },
     total: { type: "string" }, "per-node": { type: "string" }, create: { type: "boolean" }, dispatch: { type: "boolean" }, batch: { type: "string" }, allowed: { type: "string" },
     folder: { type: "string" }, "new-folder": { type: "string" }, unfiled: { type: "boolean" }, global: { type: "boolean" }, "dry-run": { type: "boolean" }, revision: { type: "string" }, "deepseek-source": { type: "string" }, receipt: { type: "string" },
@@ -426,13 +437,14 @@ export async function runHostCli(argv: string[]): Promise<void> {
   if (command === "network" && !v.help && !["local", "select-lan", "status", "inspect", "recover", "create", "offer", "routes", "propose", "admit", "join", "reinstate", "leave", "remove"].includes(sub ?? "")) throw new Error("未知 network 命令。请执行 tarobot network --help。");
   if (v.help || !command || command === "help") { console.log(HOST_CLI_HELP); return; }
   if (extra.length) throw new Error("多余的位置参数。请执行 tarobot --help。");
-  const commands = ["managed-relay", "history", "attachments", "screens", "cloudflare", "workbench", "init", "run", "start", "stop", "restart", "status", "logs", "doctor", "enroll", "name", "drain", "drain-cancel", "service", "bots", "queue", "side", "tasks", "steer", "changes", "bus", "temporary", "teamwork", "groups", "messages", "tickets", "widgets", "engines", "folders", "conversations", "devices", "pair", "network", "update", "backups", "backup", "restore", "directory", "integrations"];
+  const commands = ["managed-relay", "history", "attachments", "screens", "cloudflare", "weixin", "workbench", "init", "run", "start", "stop", "restart", "status", "logs", "doctor", "enroll", "name", "drain", "drain-cancel", "service", "bots", "queue", "side", "tasks", "steer", "changes", "bus", "temporary", "teamwork", "groups", "messages", "tickets", "widgets", "engines", "folders", "conversations", "devices", "pair", "network", "update", "backups", "backup", "restore", "directory", "integrations"];
   if (!commands.includes(command)) throw new Error(`未知命令：${command}。请执行 tarobot --help。`);
   const allowed: Record<string, string[]> = {
     "managed-relay": ["config", "apply", "verify-replacement", "watch", "stop-watch"],
     history: ["bot", "anchor", "message", "cursor", "revision", "request-id", "title", "action"],
     screens: ["from", "yes", "permission", "request-id"],
     cloudflare: ["mode", "protocol", "origins", "clear-origins", "from", "yes"],
+    weixin: ["bot", "locale", "require-pin", "clear", "yes"],
     workbench: ["from", "request-id", "context-message", "file"],
     engines: ["engine", "path", "revision", "request-id", "bot", "refresh"],
     backups: ["days", "revision", "request-id"],
@@ -478,7 +490,7 @@ export async function runHostCli(argv: string[]): Promise<void> {
     }
     if (sub !== "pin" && (v.enabled !== undefined || v.global !== undefined)) throw new Error("--enabled 与 --global 仅支持 conversations pin。");
   }
-  const positionalLimit: Record<string, number> = { history: 3, screens: 3, cloudflare: 3, workbench: 3, engines: 2, backups: 2, integrations: 3, directory: 2, name: 2, bots: 3, queue: 3, tasks: 3, steer: 3, side: 3, changes: 3, bus: 3, temporary: 3, teamwork: 3, groups: 3, messages: 3, tickets: 3, widgets: 3, folders: 3, conversations: 2, devices: 3, service: 2, network: 3, update: 3, backup: 2, restore: 2 };
+  const positionalLimit: Record<string, number> = { history: 3, screens: 3, cloudflare: 3, weixin: 3, workbench: 3, engines: 2, backups: 2, integrations: 3, directory: 2, name: 2, bots: 3, queue: 3, tasks: 3, steer: 3, side: 3, changes: 3, bus: 3, temporary: 3, teamwork: 3, groups: 3, messages: 3, tickets: 3, widgets: 3, folders: 3, conversations: 2, devices: 3, service: 2, network: 3, update: 3, backup: 2, restore: 2 };
   if (command === "conversations" && (sub === "pi-session" || sub === "pin")) positionalLimit.conversations = 3;
   if (command === "bus" && ["list", "create", "prepare"].includes(sub ?? "")) positionalLimit.bus = 2;
   if (command === "teamwork" && ["list", "create"].includes(sub ?? "")) positionalLimit.teamwork = 2;
@@ -1275,6 +1287,13 @@ export async function runHostCli(argv: string[]): Promise<void> {
         yes: v.yes, mode: v.mode, protocol: v.protocol, origins: v.origins, clearOrigins: v["clear-origins"],
         from: v.from ? await readJson(v.from) : undefined,
       })); return;
+    }
+    if (command === "weixin") {
+      const view = await runWeixinCommand(management.client, required(sub, "缺少 weixin 子命令（status | connect | pin | cancel | bot | folder | reject | pause | resume | disconnect）。"), argument, {
+        yes: v.yes, bot: v.bot, locale: v.locale, requirePin: v["require-pin"], clear: v.clear,
+      });
+      if (v.json) await output(view); else console.log(renderWeixinView(view));
+      return;
     }
     if (command === "devices") {
       if (sub === "list") await output(await management.devices());

@@ -1345,3 +1345,55 @@ leaf-pinned routes and are fenced as follows:
   exact command and HTTP session, consumed atomically inside the mutation
   transaction and recorded in the audit log. See
   [DIY Cloudflare Tunnel](client/cloudflare-tunnel-diy.md).
+
+## WeChat link
+
+One WeChat account can chat with one Bot of this Host through Tencent's public
+ClawBot interface (iLink). Text from WeChat is outside input: it never enters a
+conversation, a Bot queue, `/` commands or an owner session.
+
+**Who can change the link.** Every change needs a one-use signature bound to the
+exact command, from a device enrolled as this computer's own controller. An
+already paired device cannot become one. Other owner devices and remote routes
+only read a status without the QR code, the numbers, the folder path or the
+text of pending requests.
+
+**Who can talk.** After the scan, a 6-digit number shown on this computer must
+arrive from the scanned account. From then on only private text messages of that
+account to that ClawBot count. Group messages, other senders, unfinished
+messages, messages without an ID and messages older than the last authorization
+are dropped. Handled message IDs are saved before a reply starts, so a restart
+does not repeat one.
+
+**What the model gets.** Each answer is a separate Claude process with no tools,
+MCP servers, skills, project settings, session or working folder, and with the
+Host's own variables removed. The process must report empty tool and server
+lists before its output is used; any tool use ends it. Other engines are refused
+rather than run with fewer checks. Settings that an administrator manages for
+Claude on this computer can still apply.
+
+**Files.** The Host, not the model, opens files. It reads plain text files
+directly inside one folder the owner chose, checked by folder identity on every
+use. Links, extra hard links, hidden files and credential-like names are left
+out. Home, system and TaroBird data folders cannot be chosen. Results are only
+created, with an exclusive open, inside `TaroBird 结果`. There is no code path
+that edits, replaces or deletes an existing file. Long copied passages and whole
+short files are withheld from the reply and from the new file's name. This limits
+accidents; it is not a guarantee against a paraphrase.
+
+**Anything else** becomes a pending request holding the person's own words. Only
+the owner, in TaroBird, can open it as an editable draft of a new conversation;
+nothing runs until it is sent there. Rejecting, expiry (24 hours), changing the
+Bot or unlinking ends it. A reply in WeChat cannot approve it.
+
+**Stopping.** Unlinking, pausing or changing the Bot or folder aborts the running
+answer, and its late result is discarded. Before a reply leaves, the link it was
+made for must still be current.
+
+**Data.** Tencent carries the chat. The message and opened files go to the Bot's
+model service. The credential, message IDs and pending requests are stored with
+private file permissions under `weixin-clawbot/` in the Host state directory.
+Backups, file delivery and logs exclude them. The QR code and numbers stay in
+memory. Credentials are only sent to `weixin.qq.com` hosts over HTTPS.
+
+User guide: [WeChat](client/weixin.md).

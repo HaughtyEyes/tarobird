@@ -1250,6 +1250,13 @@ export class Bridge {
     };
   }
 
+  /** Touches no conversation: no access record, session binding, persona or workspace takes part. */
+  answerIsolated(input: import("../codex/adapter.js").IsolatedAnswerInput): Promise<import("../codex/adapter.js").IsolatedAnswerResult> | undefined {
+    const answer = this.adapter.answerIsolated?.bind(this.adapter);
+    if (!answer) return undefined;
+    return this.options.turnPool ? this.options.turnPool.run(() => answer(input), { signal: input.abortSignal }) : answer(input);
+  }
+
   async recoverSession(input: { chatId: number; conversationKey: string; token: string; isCurrentSession?: () => Promise<boolean> }): Promise<EngineTaskControlResult> {
     if (!this.adapter.recoverSession || !this.sessionManager.getExistingSession) return { outcome: "rejected", reason: "unsupported" };
     const scope = this.conversationScope(input), session = await this.sessionManager.getExistingSession(scope);

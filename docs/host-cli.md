@@ -746,6 +746,12 @@ tarobot changes show CONVERSATION_ID --bot BOT_ID --path large.txt --preview --j
 或推送。具体安全、资源与验证边界见[设计说明](client/diff-viewer-2026-10-19.md)。
 
 
+## 微信
+
+`tarobot weixin status` 查看连接；`connect`、`pin`、`cancel`、`bot`、`folder`、`reject`、`pause`、
+`resume` 和 `disconnect` 会改变状态，需要 `--yes`。与 App 的「设置 → 微信」共用同一个主机功能，
+完整命令与限制见[微信](client/weixin.md#命令行)。
+
 ### Local speech integration
 
 `tarobot integrations asr status --json` reports service/model/readiness, memory,

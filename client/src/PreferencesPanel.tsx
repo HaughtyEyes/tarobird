@@ -9,6 +9,7 @@ import { EngineQuota } from "./EngineQuota.js";
 import { engineQuotaPageVisible, startingSettingsSection } from "./engine-quota-feature.js";
 import { EngineSettings } from "./EngineSettings.js";
 import { WidgetSettings } from "./WidgetSettings.js";
+import { WeixinSettings } from "./WeixinSettings.js";
 import { GoogleDocsSettings } from "./GoogleDocsSettings.js";
 import { VoiceSettings } from "./VoiceSettings.js";
 import { timeoutSignal } from "./abort-signals.js";
@@ -25,7 +26,7 @@ import { normalizeReplyColors, replyColorOptions } from "./reply-colors.js";
 import { LayoutDensityPicker } from "./LayoutDensityPicker.js";
 import { useBackAction } from "./back-navigation.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, AudioLines, Bell, Database, FolderOpen, Check, ChevronLeft, ChevronRight, Globe, Info, Keyboard, Link, Monitor, Puzzle, QrCode, RefreshCw, ScanLine, Settings2, ShieldCheck, Gauge, X } from "lucide-react";
+import { ArrowLeft, AudioLines, Bell, Database, FolderOpen, Check, ChevronLeft, ChevronRight, Globe, Info, Keyboard, Link, MessageCircle, Monitor, Puzzle, QrCode, RefreshCw, ScanLine, Settings2, ShieldCheck, Gauge, X } from "lucide-react";
 import { KeyboardShortcutsSettings } from "./KeyboardShortcutsSettings.js";
 import { PluginsView } from "./PluginsPanel.js";
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from "./plugin-registry.js";
@@ -48,6 +49,7 @@ import { DeviceName } from "./DeviceName.js";
 import { PlatformIcon, SettingsGroupHeading, SettingsScope, platformName } from "./SettingsParts.js";
 import { deviceOperationError } from "./device-errors.js";
 import { HubHttpError } from "./http-error.js";
+import type { Conversation } from "../../src/client-protocol/index.js";
 import type { HubConnection } from "./connection.js";
 import { localeIntlTag, SUPPORTED_LANGUAGES, t, useLocale } from "./i18n.js";
 import type { Preferences } from "./storage.js";
@@ -59,7 +61,7 @@ import { AboutSettings, type AboutNavigationState } from "./AboutSettings.js";
 import { LoadBalancingSettings, useLoadBalancingHosts } from "./LoadBalancingSettings.js";
 import { CloudMembershipSettings, useCloudAccountSurface } from "./CloudMembershipSettings.js";
 
-type Section = "workbench" | "plugins" | "backups" | "general" | "shortcuts" | "network" | "notifications" | "devices" | "botMessages" | "voice" | "engines" | "quota" | "about" | "cloudAccount";
+type Section = "workbench" | "plugins" | "backups" | "general" | "shortcuts" | "network" | "notifications" | "devices" | "botMessages" | "voice" | "engines" | "quota" | "about" | "cloudAccount" | "weixin";
 /** `created_at`/`last_seen` come from the host; 0 or missing means never recorded. */
 type Device = { id: string; name: string; nameSource?: "host"; platform: string; revoked: number; created_at?: number | string | null; last_seen?: number | string | null };
 /** Messages appear beside the control that produced them, not at the page end. */
@@ -122,7 +124,7 @@ function FlowDialog({ title, closeLabel, busy, back, close, returnFocus, classNa
   </dialog>;
 }
 
-export function PreferencesPanel({ connection, preferences, update, close, forget, openWorkbenchFile, onOpenPluginContribution, returnFocus, initialSection = "general", initialComputer, backLabel, initialPairingStep, initialComputerInvite = false, initialRevoke, singleSection = false }: { /** Opens the usual confirmation to revoke this device. */ initialRevoke?: string; openWorkbenchFile?: (file: WorkbenchFileTarget) => Promise<void>; onOpenPluginContribution?: (pluginId: string, contributionId: string, kind: "workbench-item" | "side-panel", title: string) => void; initialPairingStep?: 0 | 1; initialComputerInvite?: boolean; singleSection?: boolean; returnFocus?: RefObject<HTMLElement | null>; initialSection?: Section; /** With the network section: this computer’s own page comes first. */ initialComputer?: string; backLabel?: string; connection: HubConnection; preferences: Preferences; update: (next: Preferences) => void; close: () => void; forget: () => Promise<void> }) {
+export function PreferencesPanel({ connection, preferences, update, close, forget, openWorkbenchFile, openDraft, onOpenPluginContribution, returnFocus, initialSection = "general", initialComputer, backLabel, initialPairingStep, initialComputerInvite = false, initialRevoke, singleSection = false }: { /** Opens the usual confirmation to revoke this device. */ initialRevoke?: string; openWorkbenchFile?: (file: WorkbenchFileTarget) => Promise<void>; /** Shows a conversation whose saved draft waits to be edited and sent. */ openDraft?: (conversation: Conversation, savedText: string) => void; onOpenPluginContribution?: (pluginId: string, contributionId: string, kind: "workbench-item" | "side-panel", title: string) => void; initialPairingStep?: 0 | 1; initialComputerInvite?: boolean; singleSection?: boolean; returnFocus?: RefObject<HTMLElement | null>; initialSection?: Section; /** With the network section: this computer’s own page comes first. */ initialComputer?: string; backLabel?: string; connection: HubConnection; preferences: Preferences; update: (next: Preferences) => void; close: () => void; forget: () => Promise<void> }) {
   const activeLocale = useLocale(); const hostName = useContext(RuntimeHostContext), approved = useContext(AddDeviceContext)?.approved;
   const cloudAccount = useCloudAccountSurface();
   const state = useSyncExternalStore((notify) => connection.subscribe(notify), () => connection.state);
@@ -154,7 +156,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   const pendingNavigation = useRef<(() => void) | undefined>(undefined);
   const [notificationDirty, setNotificationDirty] = useState(false), [notificationBusy, setNotificationBusy] = useState(false);
   const [backupDirty, setBackupDirty] = useState(false), [backupBusy, setBackupBusy] = useState(false);
-  const [widgetBusy, setWidgetBusy] = useState(false);
+  const [widgetBusy, setWidgetBusy] = useState(false), [weixinBusy, setWeixinBusy] = useState(false);
   const [engineBusy, setEngineBusy] = useState(false), [engineDirty, setEngineDirty] = useState(false);
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [voiceDirty, setVoiceDirty] = useState(false), [voiceBusy, setVoiceBusy] = useState(false);
@@ -163,7 +165,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
   const [deviceDrafts, setDeviceDrafts] = useState<Record<string, boolean>>({});
   const deviceDirty = Object.values(deviceDrafts).some(Boolean);
   const deviceDraftChange = useCallback((id: string, value: boolean) => setDeviceDrafts(previous => previous[id] === value ? previous : { ...previous, [id]: value }), []);
-  const dirty = notificationDirty || deviceDirty || messageGrantsDirty || voiceDirty || backupDirty || engineDirty || networkState.dirty, settingsBusy = libraryBusy || notificationBusy || messageGrantsBusy || terminalBusy || voiceBusy || widgetBusy || backupBusy || engineBusy || networkState.busy;
+  const dirty = notificationDirty || deviceDirty || messageGrantsDirty || voiceDirty || backupDirty || engineDirty || networkState.dirty, settingsBusy = libraryBusy || notificationBusy || messageGrantsBusy || terminalBusy || voiceBusy || widgetBusy || weixinBusy || backupBusy || engineBusy || networkState.busy;
   const [scan, setScan] = useState(false);
   const [devices, setDevices] = useState<Device[]>([]), [code, setCode] = useState("");
   const [selectedDevice, setSelectedDevice] = useState<string>(), [discardDeviceDraft, setDiscardDeviceDraft] = useState(false);
@@ -185,6 +187,8 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
 
   // The owner only; a build can leave it out (engine-quota-feature.ts): then no entry, no page, no quota reads.
   const quotaPage = engineQuotaPageVisible(state.user?.role);
+  // Linking happens on the computer that runs the Host, never from a phone.
+  const weixinPage = !phone && state.weixinAvailable === true && state.user?.role === "owner";
   const sections = [
     { id: "general" as const, title: t("通用"), detail: t("语言、外观与个人头像"), icon: Settings2 },
     ...(!phone ? [{ id: "shortcuts" as const, title: t("快捷键"), detail: t("桌面语音与常用操作快捷键"), icon: Keyboard }] : []),
@@ -196,12 +200,13 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
     { id: "plugins" as const, title: t("插件市场"), detail: t("探索、安装与管理隔离沙箱插件"), icon: Puzzle },
     { id: "backups" as const, title: t("数据与备份"), detail: t("自动备份、保留天数与空间占用"), icon: Database },
     { id: "voice" as const, title: t("语音转写"), detail: t("本地语音与通义长录音转写"), icon: AudioLines },
+    ...(weixinPage ? [{ id: "weixin" as const, title: t("微信"), detail: t("用自己的微信和一个 Bot 聊天"), icon: MessageCircle }] : []),
     { id: "notifications" as const, title: t("通知"), detail: t("此设备的提醒与勿扰时段"), icon: Bell },
     { id: "devices" as const, title: singleSection ? t("手机和其他设备") : t("安全"), detail: t("远程终端与应用锁"), icon: ShieldCheck },
     { id: "botMessages" as const, title: t("Bot 消息授权"), detail: t("管理本机与跨主机 Bot 的直接消息权限"), icon: Link },
     { id: "about" as const, title: t("关于"), detail: t("版本、协议与开源致谢"), icon: Info },
   ];
-  useEffect(() => { if ((section === "quota" && !quotaPage) || (section === "shortcuts" && phone)) { setSection("general"); setOverview(true); } }, [section, quotaPage, phone]);
+  useEffect(() => { if ((section === "quota" && !quotaPage) || (section === "shortcuts" && phone) || (section === "weixin" && !weixinPage)) { setSection("general"); setOverview(true); } }, [section, quotaPage, weixinPage, phone]);
   const requestClose = () => {
     if (settingsBusy || busy) return;
     if (dirty) { setConfirmation({ kind: "discard" }); return; }
@@ -564,6 +569,7 @@ export function PreferencesPanel({ connection, preferences, update, close, forge
         <section hidden={section !== "plugins"} aria-label={t("插件市场")}><h3>{t("插件市场")}</h3><PluginsView platform={phone ? "phone" : "desktop"} registry={getPluginRegistry(DEVICE_PLUGIN_SCOPE)} connection={connection} backActionRef={pluginsBackRef} onOpenContribution={onOpenPluginContribution ? (pluginId, contributionId, kind, title) => { close(); onOpenPluginContribution(pluginId, contributionId, kind, title); } : undefined}/></section>
         <section hidden={section !== "backups"} aria-label={t("数据与备份")}><h3>{t("数据与备份")}</h3><BackupSettings key={connection.identity.hubPublicKey} connection={connection} active={section === "backups" && (!phone || !overview)} onDirty={setBackupDirty} onBusy={setBackupBusy}/></section>
         <section hidden={section !== "voice"} aria-label={t("语音转写")}><h3>{t("语音转写")}</h3><VoiceSettings key={connection.identity.hubPublicKey} connection={connection} active={section === "voice" && (!phone || !overview)} onDirty={setVoiceDirty} onBusy={setVoiceBusy}/></section>
+        {weixinPage && <section hidden={section !== "weixin"} aria-label={t("微信")}><h3>{t("微信")}</h3><WeixinSettings key={connection.identity.hubPublicKey} connection={connection} active={section === "weixin"} onBusy={setWeixinBusy} openDraft={openDraft && ((conversation, savedText) => { close(); openDraft(conversation, savedText); })}/></section>}
         <section hidden={section !== "botMessages"} aria-label={t("Bot 消息授权")}>
           <h3>{t("Bot 消息授权")}</h3>
           {hostName && <p className="device-host-scope">{t("管理主机：{0}", hostName)}</p>}

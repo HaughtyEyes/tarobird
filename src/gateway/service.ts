@@ -3,6 +3,8 @@ import { gatewayTeamworkInputStatus, gatewayTeamworkStop } from "./teamwork-stop
 import { buildEngineEnvironment } from "../core/engine-factory.js";
 import { gatewayConversationHistory } from "./conversation-history.js";
 import { gatewayConversationTitleSummary } from "./conversation-title.js";
+import { gatewayIsolatedAnswers } from "./isolated-answer.js";
+import { ISOLATED_ANSWER_CANCEL_METHOD, ISOLATED_ANSWER_METHOD } from "../client-protocol/isolated-answer.js";
 import { CONVERSATION_HISTORY_CAPABILITY, historyAnchorEvidenceSchema } from "../client-protocol/conversation-history.js";
 import { gatewayEngineQuota } from "./engine-quota.js";
 import { quotaEngineSchema } from "../client-protocol/engine-quota.js";
@@ -161,6 +163,7 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
   const activePulls = new Set<Promise<void>>();
   let sideSessions: ReturnType<typeof gatewaySideSessions> | undefined;
   let titleSummary: ReturnType<typeof gatewayConversationTitleSummary> | undefined;
+  const isolatedAnswers = gatewayIsolatedAnswers({ stateDir: options.stateDir, botId: options.botId, bridge: { answerIsolated: input => bridge.answerIsolated?.(input) }, unavailable: () => disconnecting || admissionPaused() });
   const activeWorkCount = () => Math.max(gatewayActiveWorkCount(options.runtime), options.getActiveWorkCount?.() ?? 0) + (sideSessions?.activeCount() ?? 0);
   channel.pauseQueueAdmission = () => {
     queueAdmissionPaused = true;
@@ -175,6 +178,7 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
   channel.beforeDisconnect = async () => {
     disconnecting = true; codexCatalog?.dispose(); for (const timer of blockedPulls.values()) clearTimeout(timer); blockedPulls.clear();
     const titleShutdown = titleSummary?.shutdown();
+    isolatedAnswers.shutdown();
     options.runtime.chatQueue.abortPauses(key => typeof key === "string" && key.startsWith("lark:gw_"));
     for (const [key, run] of options.runtime.activeRuns) if (key.startsWith("lark:gw_")) run.abortController.abort();
     for (const [key, runs] of options.runtime.concurrentRuns) if (key.startsWith("lark:gw_")) for (const run of runs) run.abortController.abort();
@@ -619,6 +623,8 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
   channel.onCall = async (method, raw, meta): Promise<Json> => withChannelProfile("gateway", async () => {
     if (method.startsWith("history.")) return history(method, raw);
     if (method === "conversation.summarizeTitle") return titleSummary!.call(raw, meta);
+    if (method === ISOLATED_ANSWER_METHOD) return isolatedAnswers.answer(raw, meta);
+    if (method === ISOLATED_ANSWER_CANCEL_METHOD) return isolatedAnswers.cancel(raw);
     if (method === "quota.get") { if (!quotas) throw new Error("quota_engine_unavailable"); return z.json().parse(await quotas(raw)); }
     if (method === "quota.accountProof") { if (!quotas) throw new Error("quota_engine_unavailable"); return z.json().parse(quotas.accountProof(raw)); }
     if (method === "teamwork.stopInput") return z.json().parse(await stopTeamwork(raw));

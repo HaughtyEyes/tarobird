@@ -2,7 +2,7 @@ import { bindEngineTask, taskEventInput } from "../runtime/task-input.js";
 import { isLogicalSessionId } from "../runtime/logical-session.js";
 import { raceAbort } from "../runtime/abort-race.js";
 import type { BackgroundArtifactCall } from "../core/app-artifact-args.js";
-import type { EngineObservedSpeedState } from "./adapter.js";
+import type { EngineObservedSpeedState, IsolatedAnswerInput, IsolatedAnswerResult } from "./adapter.js";
 import { AdapterQuotaCache, type AdapterQuotaScope, type EngineQuotaReadOptions, type EngineQuotaReadResult } from "./adapter-account-quota.js";
 import { applyClaudeQuotaEvent, claudeQuotaForModel, parseClaudeUsage, QuotaReadError, QUOTA_TTL_MS, unavailableQuota } from "./account-quota.js";
 import type { QuotaSnapshot } from "../client-protocol/engine-quota.js";
@@ -83,6 +83,7 @@ import {
   resolveClaudeConfigDir,
   type ClaudeSideExchange,
 } from "./claude-side-question.js";
+import { IsolatedAnswerError, runClaudeIsolatedAnswer } from "./claude-isolated-answer.js";
 import { DEFAULT_APPROVAL_MODE, normalizeApprovalMode, type ApprovalMode } from "../state/approval-mode.js";
 import { readValidatedConfigFile, resolveEngineOverride } from "../state/instance-config.js";
 import { renderBackgroundTaskHeader } from "../runtime/background-task-header.js";
@@ -1334,6 +1335,7 @@ export class ClaudeStreamAdapter implements CodexAdapter {
   // Dedicated unpersisted forks for side questions when no parent worker is
   // live. Never in `workers`: no turn, binding or reaping path can adopt them.
   private readonly sideProcesses = new Set<ClaudeSideProcess>();
+  private readonly isolatedAnswers = new AbortController();
   /** This CLI answered `/goal` as its own command (init list or a reply).
    * The host writes its own `/goal` query only after that. */
   private nativeGoalCommandSeen = false;
@@ -1939,6 +1941,20 @@ export class ClaudeStreamAdapter implements CodexAdapter {
         await own?.dispose();
       },
     };
+  }
+
+  /** Uses this Bot's sign-in, model and effort only; its instructions, memory,
+   * permissions, workspace and sessions are never read. */
+  async answerIsolated(input: IsolatedAnswerInput): Promise<IsolatedAnswerResult> {
+    if (this.destroyPromise) throw new IsolatedAnswerError("cancelled");
+    const { model, effort } = await this.loadEngineOptions();
+    return runClaudeIsolatedAnswer({
+      ...input, model, effort, env: this.childEnv, abortSignal: AbortSignal.any([input.abortSignal, this.isolatedAnswers.signal]),
+      spawn: (args, options) => {
+        const invocation = buildClaudeCommandInvocation(this.claudeExecutable, args, this.platform);
+        return this.spawnClaude(invocation.command, invocation.args, { stdio: ["pipe", "pipe", "pipe"], shell: invocation.shell, windowsHide: true, ...options }) as unknown as ReturnType<Parameters<typeof runClaudeIsolatedAnswer>[0]["spawn"]>;
+      },
+    });
   }
 
   private async startSideProcess(sourceSessionId: string, forkSessionId: string, workspacePath: string | undefined): Promise<ClaudeSideProcess> {
@@ -5549,6 +5565,7 @@ export class ClaudeStreamAdapter implements CodexAdapter {
     }
     // A history helper still running is ended; its caller reports what it knows, which may be nothing.
     this.historyAbort.abort();
+    this.isolatedAnswers.abort();
     await Promise.allSettled([...this.historyRuns]);
     const deliveries: Array<Promise<void>> = [];
     const workers = [...new Set(this.workers.values())];

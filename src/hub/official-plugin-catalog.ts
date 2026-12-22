@@ -99,7 +99,7 @@ function manifestDigestHex(manifest: PluginManifest): string {
 
 let cachedHostVersion: string | undefined;
 
-async function detectHostVersion(): Promise<string> {
+export async function detectHostVersion(): Promise<string> {
   if (cachedHostVersion) return cachedHostVersion;
   let dir = path.dirname(fileURLToPath(import.meta.url));
   for (;;) {
