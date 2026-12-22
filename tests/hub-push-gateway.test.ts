@@ -407,3 +407,46 @@ test("an abandoned reservation expires and a late failure cannot clear its repla
   await b.finish("host", "phone", "event", clock + 46_000, true);
   await expect(a.reserve(...args, clock + 100_000)).rejects.toHaveProperty("status", 208);
 });
+
+test("per-host refusals do not consume the shared verification window", async () => {
+  for (let i = 0; i < 30; i++) {
+    const data = { ...params(), token: sha("synthetic-" + i) };
+    const res = await post(envelope({ action: "start", ...data }));
+    expect(res.status).toBe(i < 10 ? 200 : 429);
+  }
+  const otherHost = envelope({ action: "start", ...params() }, undefined, origin, true);
+  expect((await post(otherHost)).status).toBe(200);
+});
+test("Apple-rejected registrations do not spend another phone's daily allowance", async () => {
+  const consent = new Consent(
+    ledger,
+    Buffer.from((await import("node:crypto")).hkdfSync("sha256", serviceKey, "tarobird-push-v2", origin + "/ledger", 32))
+  );
+  const row = consent.tag("starts");
+  ledger.rows.set(row, { day: clock, daily: 599, until: clock + DAY });
+  verifyPhone.mockResolvedValueOnce("gone");
+  expect((await post(envelope({ action: "start", ...params() }))).status).toBe(422);
+  expect(ledger.rows.get(row)?.daily).toBe(599);
+  expect((await post(envelope({ action: "start", ...params(), token: other.token }))).status).toBe(200);
+  expect(ledger.rows.get(row)?.daily).toBe(600);
+  expect((await post(envelope({ action: "start", ...params(), token: sha("third") }))).status).toBe(429);
+  await consent.rejectChallenge(clock - DAY);
+  expect(ledger.rows.get(row)?.daily).toBe(600);
+});
+test("a retired ticket generation marks a subscription for repair and keeps opt-in", async () => {
+  await enroll();
+  const record = JSON.parse((await saved())!);
+  record.ticket = "X".repeat(80);
+  await hub.store.db.run("UPDATE devices SET push_json=? WHERE id='phone'", [JSON.stringify(record)]);
+  await publish();
+  await deliver();
+  expect(send).not.toHaveBeenCalled();
+  expect(await binding()).toMatchObject({ provider: "apns", enabled: true, subscribed: false });
+  expect(await saved()).toBeNull();
+});
+test("invalid confirmation is distinguishable from a gateway outage", async () => {
+  const proof = await begin();
+  const res = await confirm({ ...proof, code: random() });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ error: "push_challenge_expired" });
+});

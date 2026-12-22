@@ -135,13 +135,14 @@ test("system permission, connection and delivery stay separate", async ({ page }
   await expect(readiness).toContainText("实际提醒仍取决于网络、系统和勿扰设置");
 });
 
-test("opening the App checks the connection without verifying again; renewal keeps the grant", async ({ page }) => {
+test("opening the App checks the connection without verifying again; renewal replaces the grant", async ({ page }) => {
   const settled = () => page.evaluate(() => new Promise(resolve => setTimeout(resolve, 300)));
   await open(page, "platform=ios&official=active"); await page.evaluate(() => { window.readinessFixture.startNativeMaintenance(); }); await settled();
   await page.evaluate(() => window.readinessFixture.foreground()); await settled(); expect(await writes(page)).toEqual([]);
   await open(page, "platform=ios&official=renew"); await page.evaluate(() => { window.readinessFixture.startNativeMaintenance(); });
   await expect.poll(() => routes(page)).toEqual(ON.slice(0, 2)); const [start] = await writes(page);
-  expect(start.body.grant).toBe("G".repeat(43)); expect(start.body.expectedRevision).toBeTruthy();
+  expect(start.body.grant).not.toBe("G".repeat(43)); expect(start.body.expectedRevision).toBeTruthy();
+  await expect.poll(() => page.evaluate(() => window.readinessFixture.fixture.revokes.map((item: any) => item.grant))).toEqual(["G".repeat(43)]);
   // A Host cannot make a phone register that never agreed or has withdrawn.
   await open(page, "platform=ios&official=off&granted=false"); await page.evaluate(() => { window.readinessFixture.startNativeMaintenance(); }); await settled();
   expect(await writes(page)).toEqual([]);

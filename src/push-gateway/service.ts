@@ -59,7 +59,7 @@ class Limits {
     }
     const prior = this.entries.get(key);
     if (prior && prior.until > now) return ++prior.count <= limit;
-    if (this.entries.size >= 20_000) return false;
+    if (this.entries.size >= 20_000) throw new Refusal(503);
     this.entries.set(key, { until: now + ms, count: 1 });
     return true;
   }
@@ -91,7 +91,8 @@ export function createMobilePushServer(options: Options) {
     consent = new Consent(options.ledger, derive("ledger"));
   const version = digest(key).slice(0, 24) + "_";
   const starts = new Limits(),
-    traffic = new Limits();
+    traffic = new Limits(),
+    withdrawals = new Limits();
   const server = createServer({ maxHeaderSize: 8192, requestTimeout: 15_000, headersTimeout: 10_000 }, async (req, res) => {
     const reply = (status: number, data: object = {}) => {
       if (res.destroyed || res.writableEnded) return;
@@ -119,7 +120,7 @@ export function createMobilePushServer(options: Options) {
       if (req.url === REVOKE_ROUTE) {
         const { hostId, grant, revoke } = revokeSchema.parse(body);
         if (!equal(revoke, consent.tag("revoke", hostId, grant))) return reply(403);
-        if (!traffic.take("revoke:" + revoke, time, 5, 60_000)) return reply(429);
+        if (!withdrawals.take("revoke:" + revoke, time, 5, 60_000)) return reply(429);
         await consent.revoke(hostId, grant, time);
         return reply(200, { ok: true });
       }
@@ -150,13 +151,13 @@ export function createMobilePushServer(options: Options) {
       if (cmd.action === "start") {
         const token = cmd.token.toLowerCase();
         if (
-          !starts.take("all", time, 30, 60_000) ||
           !starts.take(host, time, 10, 60_000) ||
-          !starts.take(digest(token), time, 3, 600_000)
+          !starts.take(digest(token), time, 3, 600_000) ||
+          !starts.take("all", time, 30, 60_000)
         )
           return reply(429);
         if (!starts.take(host + ":" + nonce, time, 1, 2 * skew + 1)) return reply(403);
-        await consent.challenge(host, token, cmd.attempt, time);
+        const period = await consent.challenge(host, token, cmd.attempt, time);
         const code = random();
         const { attempt, grant, locale } = cmd;
         const result = await options
@@ -169,7 +170,13 @@ export function createMobilePushServer(options: Options) {
             revoke: consent.tag("revoke", host, grant),
           })
           .catch(() => "retry");
-        if (result !== "sent") return reply(result === "gone" || result === "rejected" ? 422 : 503);
+        if (result === "gone" || result === "rejected") {
+          // Provider-rejected registrations must not exhaust other phones' daily
+          // allowance. Keep the source, phone and per-minute work limits intact.
+          await consent.rejectChallenge(period);
+          return reply(422);
+        }
+        if (result !== "sent") return reply(503);
         return reply(200, { challenge: seal(key, "verify/" + scope, { token, grant, attempt, locale, code, issued: time }) });
       }
       if (cmd.action === "confirm") {
@@ -182,8 +189,8 @@ export function createMobilePushServer(options: Options) {
       }
       if (!cmd.ticket.startsWith(version)) return reply(200, { result: "unconfigured" });
       const { token, grant, lease, locale, until } = receipt.parse(open(key, "send/" + scope, cmd.ticket.slice(version.length)));
-      if (!traffic.take("nonce:" + host + ":" + nonce, time, 1, 2 * skew + 1)) return reply(403);
       if (!traffic.take("bound:" + lease, time, 90, 60_000)) return reply(429);
+      if (!traffic.take("nonce:" + host + ":" + nonce, time, 1, 2 * skew + 1)) return reply(403);
       if (until <= time) return reply(200, { result: "gone" });
       if (cmd.action === "cancel") {
         await consent.revoke(host, grant, time, lease);

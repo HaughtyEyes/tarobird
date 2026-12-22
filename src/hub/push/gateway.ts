@@ -83,7 +83,7 @@ export class MobileGateway {
       if (!res.ok || !res.body) {
         await res.body?.cancel();
         if (res.status === 429) throw new HubError("push_gateway_busy", 429);
-        if (res.status === 410) throw expired();
+        if (res.status === 410 || (op.action === "confirm" && (res.status === 403 || res.status === 409))) throw expired();
         if (res.status === 422) throw new HubError("push_token_rejected", 422);
         if (res.status === 412) throw new HubError("push_clock_skew", 409);
         throw new Error();
@@ -147,9 +147,12 @@ export class MobileGateway {
     if (sub.leaseUntil <= Date.now()) return "gone";
     const { id, messageId, conversationId, at } = payload;
     try {
-      return resultSchema.parse(
+      const outcome = resultSchema.parse(
         await this.call(sub.device, { action: "notify", ticket: sub.ticket, event: { id, messageId, conversationId, at } })
       ).result;
+      // A valid response with an unknown ticket generation requires the phone
+      // to verify again. Transport failures still retry the same ticket.
+      return outcome === "unconfigured" ? "gone" : outcome;
     } catch {
       return "retry";
     }

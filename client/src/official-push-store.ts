@@ -15,6 +15,9 @@ export type OfficialGrant = {
   /** The service forgets the grant after this, so nothing is left to withdraw. */
   until: number;
   liveAt: number;
+  /** Replaces a permission that is still in use. While its outcome is unknown
+   * the Host may hold either ticket, so neither is withdrawn. */
+  renewal?: boolean;
   /** The verified token was replaced and could not be verified again yet. */
   stale?: boolean;
   /** Failed automatic verifications (live) or withdrawals (revoking). */

@@ -58,6 +58,12 @@ export class Consent {
       take(source, now, 30, 3_600_000);
       perDay(all, now, 600);
       phone.recent = [[key, now], ...(phone.recent ?? []).slice(0, 2)];
+      return all.day!;
+    });
+  }
+  rejectChallenge(period: number) {
+    return this.db.edit([this.tag("starts")], ([all]) => {
+      if (all.day === period && all.daily) all.daily--;
     });
   }
   authorize(host: string, grant: string, issued: number, lease: string, now: number) {

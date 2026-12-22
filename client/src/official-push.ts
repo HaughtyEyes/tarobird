@@ -92,41 +92,47 @@ async function awaitVerification(target: VerificationTarget, signal: AbortSignal
   return { result, stop };
 }
 
-/** Asks the Host to have this phone verified and answers with the code that
- * arrives. `keep` stores the withdrawal code before the Host can get a ticket. */
-async function verify(connection: Connection, target: { hostId: string; grant: string }, token: string, signal: AbortSignal, keep: (revoke: string) => Promise<void>, expectedRevision?: string): Promise<number> {
-  const attempt = randomId(), request = () => anySignal([signal, timeoutSignal(REQUEST_MS)]);
-  const waiting = await awaitVerification({ ...target, attempt }, signal);
+/** Asks the Host to have this phone verified and answers with what arrives. */
+async function verify(connection: Connection, target: { hostId: string; grant: string }, token: string, signal: AbortSignal, expectedRevision?: string): Promise<Pick<Verification, "code" | "revoke"> & { attempt: string }> {
+  const attempt = randomId(), waiting = await awaitVerification({ ...target, attempt }, signal);
   try {
-    await connection.http("/api/push/official/start", { method: "POST", signal: request(), body: JSON.stringify({ token, topic: OFFICIAL_PUSH_TOPIC, locale: pushLocale(), grant: target.grant, attempt, ...(expectedRevision ? { expectedRevision } : {}) }) });
-    const { code, revoke } = await waiting.result;
-    await keep(revoke); signal.throwIfAborted();
-    const confirmed = confirmedSchema.safeParse(await connection.http("/api/push/official/confirm", { method: "POST", signal: request(), body: JSON.stringify({ attempt, code }) }));
-    if (!confirmed.success) throw new Error("push_gateway_unavailable");
-    return confirmed.data.leaseUntil;
+    await connection.http("/api/push/official/start", { method: "POST", signal: anySignal([signal, timeoutSignal(REQUEST_MS)]), body: JSON.stringify({ token, topic: OFFICIAL_PUSH_TOPIC, locale: pushLocale(), grant: target.grant, attempt, ...(expectedRevision ? { expectedRevision } : {}) }) });
+    const { code, revoke } = await waiting.result; return { attempt, code, revoke };
   } finally { waiting.stop(); }
 }
 const renewedGrant = (token: string, leaseUntil: number): Partial<OfficialGrant> => ({ phase: "live", tokenHash: hashToken(token), until: leaseUntil + DAY, liveAt: Date.now(), stale: false, tries: 0, nextAt: Date.now() + HOUR });
-/** A definite refusal; a lost answer is settled later from the Host's state. */
-const refused = (error: unknown) => error instanceof HubHttpError && error.status >= 400 && error.status !== 408;
+/** A definite refusal by the Host. A lost answer, or an error from a proxy in
+ * between, is settled later: the Host may have done what was asked. */
+const refused = (error: unknown) => error instanceof HubHttpError && error.status >= 400 && error.status !== 408 && (error.status < 500 || String(error.code).startsWith("push_"));
 
-/** Verifies this phone under a new grant. `turnOn` is the user's own switch. */
+/** Verifies this phone under a new grant. `turnOn` is the user's own switch;
+ * otherwise alerts are already on and the new grant replaces the current one,
+ * which keeps working until the Host has confirmed the new one. */
 function establish(connection: Connection, input: { token: () => Promise<string>; revision?: string; turnOn?: () => Promise<void>; stopped?: AbortSignal }): Promise<void> {
-  const hostId = runtimeHostId(connection.identity.hubPublicKey!);
+  const hostId = runtimeHostId(connection.identity.hubPublicKey!), renewal = !input.turnOn;
   return operate(hostId, async signal => {
     if (await nativeApnsTopic() !== OFFICIAL_PUSH_TOPIC) throw new Error("push_token_rejected");
     const token = await input.token(); signal.throwIfAborted();
-    const grant = randomId(); let usable = false; verifying.add(grant);
+    const grant = randomId(); let keep = false; verifying.add(grant);
     try {
-      const leaseUntil = await verify(connection, { hostId, grant }, token, signal, revoke => saveGrant({ grant, hostId, revoke, phase: "confirming", tokenHash: hashToken(token), until: Date.now() + KEEP_MS, liveAt: 0, tries: 0, nextAt: 0 }), input.revision);
-      if (!await updateGrant(grant, "confirming", renewedGrant(token, leaseUntil))) throw cancelled();
+      const { attempt, code, revoke } = await verify(connection, { hostId, grant }, token, signal, input.revision);
+      // The withdrawal code is saved before the Host can get a ticket.
+      await saveGrant({ grant, hostId, revoke, phase: "confirming", tokenHash: hashToken(token), until: Date.now() + KEEP_MS, liveAt: 0, renewal, tries: 0, nextAt: 0 });
       signal.throwIfAborted();
-      if (input.turnOn) try { await input.turnOn(); } catch (error) { usable = !refused(error); throw error; }
-      usable = true;
+      const answer = connection.http("/api/push/official/confirm", { method: "POST", signal: anySignal([signal, timeoutSignal(REQUEST_MS)]), body: JSON.stringify({ attempt, code }) });
+      keep = renewal;
+      const confirmed = confirmedSchema.safeParse(await answer.catch(error => { if (refused(error)) keep = false; throw error; }));
+      if (!confirmed.success) throw new Error("push_gateway_unavailable");
+      if (!await updateGrant(grant, "confirming", renewedGrant(token, confirmed.data.leaseUntil))) throw cancelled();
+      if (input.turnOn) {
+        signal.throwIfAborted();
+        try { await input.turnOn(); } catch (error) { keep = !refused(error); throw error; }
+        keep = true;
+      }
       await retireGrants(item => item.hostId === hostId && item.grant !== grant);
     } finally {
       verifying.delete(grant);
-      if (!usable) await retireGrants(item => item.grant === grant).catch(() => undefined);
+      if (!keep) await retireGrants(item => item.grant === grant).catch(() => undefined);
       void flushOfficialRevocations();
     }
   }, input.stopped);
@@ -152,19 +158,18 @@ export async function maintainOfficialPush(connection: Connection, state: unknow
   if (!live || operations.has(hostId) || await nativeApnsTopic() !== OFFICIAL_PUSH_TOPIC) return true;
   const replaced = live.tokenHash !== hashToken(token), now = Date.now();
   if (replaced !== !!live.stale) await updateGrant(live.grant, "live", { stale: replaced });
-  if (apns.state === "active" && !replaced || now < live.nextAt || stopped.aborted) return true;
+  // A renewal without an answer: whichever ticket the Host kept still works, and
+  // one more verification settles it.
+  const unsettled = (await allGrants()).some(item => item.hostId === hostId && item.phase === "confirming");
+  if (apns.state === "active" && !replaced && !unsettled || now < live.nextAt || stopped.aborted) return true;
   // Recorded first: closing the App during an attempt still counts as one.
   await updateGrant(live.grant, "live", { tries: live.tries + 1, nextAt: now + autoWait(live.tries) });
   try {
-    // The service cancels a grant whose token stopped working, so a lost ticket
-    // needs a new one. A ticket that still works keeps its grant.
-    if (apns.state === "off") await establish(connection, { token: async () => token, revision, stopped });
-    else await operate(hostId, async signal => {
-      const leaseUntil = await verify(connection, live, token, signal, async revoke => { if (!await updateGrant(live.grant, "live", { revoke })) throw cancelled(); }, revision);
-      await updateGrant(live.grant, "live", renewedGrant(token, leaseUntil));
-    }, stopped);
+    // Always a new grant. Renewing the old one would end its ticket at the
+    // service before the Host has saved the next one.
+    await establish(connection, { token: async () => token, revision, stopped });
   } catch (error) {
-    // Refused before any push was sent: read the current settings once more.
+    // Settings changed on the Host meanwhile: read them once more.
     if (error instanceof HubHttpError && error.code === "push_binding_changed") {
       await updateGrant(live.grant, "live", { tries: live.tries, nextAt: live.nextAt }); throw error;
     }
@@ -189,7 +194,7 @@ export async function retireOfficialPush(hostId?: string): Promise<void> {
  * short. `seenAt` protects a permission confirmed after that report. */
 export async function settleDisabledOfficialPush(hostId: string, seenAt: number): Promise<void> {
   if (!officialPushSupported() || operations.has(hostId)) return;
-  if (await retireGrants(item => item.hostId === hostId && item.phase === "live" && item.liveAt < seenAt)) void flushOfficialRevocations();
+  if (await retireGrants(item => item.hostId === hostId && (item.phase === "live" || !!item.renewal) && item.liveAt < seenAt)) void flushOfficialRevocations();
 }
 
 let flushing: Promise<void> | undefined, again = false;
@@ -203,8 +208,9 @@ export function flushOfficialRevocations(): Promise<void> {
   })();
 }
 async function withdrawDue(): Promise<void> {
-  // Left by an App that closed while confirming; the user never got the result.
-  await retireGrants(item => item.phase === "confirming" && !verifying.has(item.grant));
+  // Left by an App that closed while turning alerts on; the user never got the
+  // result. An unanswered renewal stays until the next one, or until it expires.
+  await retireGrants(item => item.phase === "confirming" && !verifying.has(item.grant) && (!item.renewal || item.until <= Date.now()));
   for (const item of await allGrants()) {
     if (item.phase !== "revoking") continue;
     const now = Date.now();

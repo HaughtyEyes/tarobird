@@ -222,11 +222,12 @@ describe("keeping alerts connected", () => {
     for (let day = 0; day < 5; day++) { at(DAY); await maintain(h, "active"); } expect(h.calls).toEqual([]);
   });
 
-  it.each([["renew", token], ["active", nextToken]] as const)("keeps the grant for a lease renewal or token rotation (%s)", async (state, value) => {
+  it.each([["renew", token], ["active", nextToken]] as const)("uses a new grant for a lease renewal or token rotation and withdraws the old one afterwards (%s)", async (state, value) => {
     const h = host(); await enable(h); const [first] = h.of("/start"); h.calls.length = 0; at(DAY); h.leaseUntil = Date.now() + 60 * DAY;
-    await maintain(h, state, value); const [start] = h.of("/start");
-    expect(start).toMatchObject({ grant: first.grant, token: value, expectedRevision: "revision-1" }); expect(start.attempt).not.toBe(first.attempt);
-    expect(await store.allGrants()).toMatchObject([{ grant: first.grant, phase: "live", until: h.leaseUntil + DAY, stale: false }]); expect(native.revokes).toEqual([]);
+    h.confirm = async () => { await settle(); expect(native.revokes).toEqual([]); expect(await store.allGrants()).toContainEqual(expect.objectContaining({ grant: first.grant, phase: "live" })); };
+    await maintain(h, state, value); await push.flushOfficialRevocations(); const [start] = h.of("/start");
+    expect(start).toMatchObject({ token: value, expectedRevision: "revision-1" }); expect(start.grant).not.toBe(first.grant); expect(start.attempt).not.toBe(first.attempt);
+    expect(await store.allGrants()).toMatchObject([{ grant: start.grant, phase: "live", until: h.leaseUntil + DAY, stale: false }]); expect(native.revokes).toMatchObject([{ grant: first.grant }]);
     h.calls.length = 0; at(DAY); await maintain(h, "active", value); expect(h.calls).toEqual([]);
   });
 
@@ -244,6 +245,43 @@ describe("keeping alerts connected", () => {
     for (let hour = 0; hour < 16; hour++) { const before = h.calls.length; await maintain(h, "active", nextToken); if (h.calls.length > before) tries.push(hour); at(HOUR); }
     expect(tries).toEqual([0, 1, 3, 7, 15]); expect(await push.officialPushUsable(h.id)).toBe(false);
     h.start = undefined; at(DAY); await maintain(h, "active", nextToken); expect(await push.officialPushUsable(h.id)).toBe(true);
+  });
+
+  it("keeps the working permission when the Host refuses a renewal", async () => {
+    const h = host(); await enable(h); const [first] = h.of("/start"); h.calls.length = 0; at(DAY);
+    h.confirm = async () => { throw new HubHttpError(503, "push_gateway_unavailable"); }; await maintain(h, "renew"); await push.flushOfficialRevocations();
+    const [failed] = h.of("/start"); expect(native.revokes).toMatchObject([{ grant: failed.grant }]);
+    expect(await store.allGrants()).toMatchObject([{ grant: first.grant, phase: "live" }]); expect(await push.officialPushUsable(h.id)).toBe(true);
+  });
+
+  const lost: [string, (h: ReturnType<typeof host>, stop: AbortController) => void][] = [
+    ["the network dropped", h => { h.confirm = async () => { throw new TypeError("network"); }; }],
+    ["a proxy answered instead", h => { h.confirm = async () => { throw new HubHttpError(502, "请求失败"); }; }],
+    ["the App disconnected", (h, stop) => { h.confirm = async () => { stop.abort(); throw new DOMException("aborted", "AbortError"); }; }],
+  ];
+  it.each(lost)("withdraws neither permission when a renewal's answer is lost, then settles it (%s)", async (_name, lose) => {
+    const h = host(), stop = new AbortController(); await enable(h); const [first] = h.of("/start"); h.calls.length = 0; at(DAY);
+    lose(h, stop); await maintain(h, "renew", token, stop.signal); await push.flushOfficialRevocations(); const [unknown] = h.of("/start");
+    // The Host may now hold either ticket.
+    expect(native.revokes).toEqual([]); expect((await store.allGrants()).map(item => [item.grant, item.phase]).sort()).toEqual([[first.grant, "live"], [unknown.grant, "confirming"]].sort());
+    h.confirm = undefined; h.calls.length = 0; await maintain(h, "active"); expect(h.calls).toEqual([]);
+    at(HOUR); await maintain(h, "active"); await push.flushOfficialRevocations(); const [last] = h.of("/start");
+    expect(native.revokes.map(item => item.grant).sort()).toEqual([first.grant, unknown.grant].sort()); expect(await store.allGrants()).toMatchObject([{ grant: last.grant, phase: "live" }]);
+    h.calls.length = 0; at(DAY); await maintain(h, "active"); expect(h.calls).toEqual([]);
+  });
+
+  it("withdraws both permissions of an unanswered renewal when alerts are turned off", async () => {
+    for (const off of [(id: string) => push.retireOfficialPush(id), (id: string) => push.settleDisabledOfficialPush(id, Date.now() + 1)]) {
+      const h = host(); native.revokes.length = 0; await enable(h); at(DAY); h.confirm = async () => { throw new TypeError("network"); }; await maintain(h, "renew");
+      await push.flushOfficialRevocations(); native.revokes.length = 0; expect(await store.allGrants()).toHaveLength(2);
+      await off(h.id); await push.flushOfficialRevocations(); expect(native.revokes).toHaveLength(2); expect(await store.allGrants()).toEqual([]);
+    }
+  });
+
+  it("keeps a renewal the Host confirmed while the App was disconnecting", async () => {
+    const h = host(), stop = new AbortController(); await enable(h); h.calls.length = 0; native.revokes.length = 0; at(DAY);
+    h.confirm = async () => { stop.abort(); }; await maintain(h, "renew", token, stop.signal); await push.flushOfficialRevocations(); const [start] = h.of("/start");
+    expect(await store.allGrants()).toMatchObject([{ grant: start.grant, phase: "live" }]); expect(native.revokes).toHaveLength(1);
   });
 
   it("lets the caller read the settings again after a concurrent change, without counting an attempt", async () => {
