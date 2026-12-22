@@ -8,7 +8,7 @@ import { BOT_AVATAR_DEFAULT_PREFIX } from "../../src/hub/bot-avatar-default.js";
 import type { Block } from "../../src/client-protocol/index.js";
 import { createServer } from "./fixtures/vite.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
-import { mobileHome, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 const question: Block[] = [{ type: "card", title: "需要选择", elements: [{ type: "button", text: "提交", actionId: "askq_submit", value: { cctb_lark: "ask_user_question", action: "form_submit", requestId: "question" } }] }];
@@ -24,7 +24,7 @@ for (const [width, platform] of [[1360, "web"], [390, "ios"], [412, "android"]] 
   const page = await context.newPage();
   const closeAvatarSettings = async () => {
     await closeSettings(page);
-    if (phone) await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+    if (phone) await openMobilePage(page, "chats");
   };
   try {
     await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('alpha','狐狸','fixture'),('beta','章鱼','fixture'),('gamma','小猫','fixture'),('idle','安静','fixture')");

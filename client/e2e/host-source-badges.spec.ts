@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
-import { mobileHome, openMobileSearch } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, openMobileSearch } from "./fixtures/mobile.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { createServer } from "./fixtures/vite.js";
 
@@ -138,7 +138,7 @@ test("source hosts stay on the right and same-name rows keep their owner across 
       await bounded(result, result.locator(".host-source-badge"));
     }
     await home.getByRole("button", { name: "关闭搜索", exact: true }).click();
-    await workspace(page).locator('.mh-tabbar').getByRole("button", { name: "Bot", exact: true }).click();
+    await openMobilePage(page, "bots");
     for (const name of hostNames) {
       const section = home.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) });
       await expect(section.locator(".mh-section-title")).toHaveText(name);

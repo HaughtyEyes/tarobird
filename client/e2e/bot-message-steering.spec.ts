@@ -7,7 +7,7 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { hashSecret } from "../../src/hub/auth.js";
 import { steerFallbackNotice } from "../../src/hub/bot-message-steering.js";
-import { showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 const english = JSON.parse(await readFile(path.resolve("src/locales/en.json"), "utf8")) as Record<string, string>;
@@ -58,7 +58,7 @@ for (const locale of ["zh", "en"] as const) for (const width of [1360, 390]) {
           const list = page.getByRole("button", { name: L("打开会话列表"), exact: true }); if (await list.isVisible()) await list.click();
           const home = page.locator(".host-workspace:not([hidden]) .mobile-home");
           await expect(home).toHaveAttribute("data-tab", /^(messages|bots|me)$/);
-          await home.getByRole("navigation", { name: L("主导航") }).getByRole("button", { name: new RegExp(`^${L("消息")}`) }).click();
+          await openMobilePage(page, "chats");
           await home.locator(".mh-row").filter({ has: page.getByText(title, { exact: true }) }).click();
         } else await page.locator(".conversation-row").filter({ has: page.getByText(title, { exact: true }) }).click();
         await expect(page.getByRole("heading", { name: title, exact: true, level: 1 })).toBeVisible();

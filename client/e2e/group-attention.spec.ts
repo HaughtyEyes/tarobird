@@ -4,12 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { isPhone, mobileHome, openMobileHome, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
+import { isPhone, mobileHome, openMobileHome, openMobilePage, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
 
 async function openRootGroup(page: Page, groupTitle: string) {
   if (!isPhone(page)) return selectConversation(page, groupTitle);
   await openMobileHome(page);
-  await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+  await openMobilePage(page, "chats");
   await mobileHome(page).locator(".mh-row").filter({ has: page.getByText(groupTitle, { exact: true }) }).click();
   // The phone inbox may land on its most recent unread topic when opened.
   const root = page.getByRole("heading", { name: groupTitle, exact: true, level: 1 });

@@ -8,7 +8,7 @@ import { HubServer } from "../../src/hub/server.js";
 import { hashSecret } from "../../src/hub/auth.js";
 import { GatewayTransport } from "../../src/gateway/transport.js";
 import { GatewayChannel } from "../../src/gateway/channel.js";
-import { mobileHome, openMobileHome, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobileHome, openMobilePage, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
 
 const phoneRow = (phone: Page, id: string) =>
@@ -151,12 +151,12 @@ test("model logos follow real Gateway configuration updates on desktop and phone
     await expect(pickerMark).toBeHidden();
     await openSettings(desktop); await expect(desktopToggle).not.toBeChecked(); await desktopToggle.click(); await closeSettings(desktop);
     await openMobileHome(phone);
-    await mobileHome(phone).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: 'Bot', exact: true }).click();
+    await openMobilePage(phone, "bots");
     const botMark = mobileHome(phone).locator('.mh-bot-row [data-bot-name="gpt"] .bot-brand-icon');
     // The existing porcelain theme normalizes model marks to 12px.
     await expect(botMark).toBeVisible(); await expect(botMark).toHaveCSS('width', '12px');
     await phone.screenshot({ path: info.outputPath('brands-bot-directory.png'), animations: 'disabled' });
-    await mobileHome(phone).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: /^消息/ }).click();
+    await openMobilePage(phone, "chats");
     await expect(mobileHome(phone).locator('.mh-bot-row')).toHaveCount(0);
     // Narrow layouts across every requested visual style, both appearances.
     await phone.setViewportSize({ width: 320, height: 740 });
@@ -242,7 +242,7 @@ test("Pi and OMP Bots always show their harness badge across sidebar, Bot list, 
     await phone.screenshot({ path: info.outputPath("pi-omp-phone-inbox.png"), animations: "disabled" });
 
     // Phone Bot list tab
-    await mobileHome(phone).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "Bot", exact: true }).click();
+    await openMobilePage(phone, "bots");
     for (const [id, , , , brand, title] of cases) {
       const rowBot = mobileHome(phone).locator(`.mh-bot-row [data-bot-name="${id}"]`);
       if (brand) {
@@ -256,7 +256,7 @@ test("Pi and OMP Bots always show their harness badge across sidebar, Bot list, 
     await phone.screenshot({ path: info.outputPath("pi-omp-phone-bot-list.png"), animations: "disabled" });
 
     // Group chat @-mention / recipient list on desktop and phone
-    await mobileHome(phone).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(phone, "chats");
     await selectConversation(desktop, "Pi与OMP协作群");
     await desktop.getByRole("textbox", { name: "消息", exact: true }).fill("@");
     await expect(desktop.getByRole("group", { name: "选择 Bot", exact: true })).toBeVisible();

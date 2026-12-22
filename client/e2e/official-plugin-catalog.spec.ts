@@ -12,7 +12,7 @@ import {
 import { pluginManifestSchema } from "../../src/client-protocol/plugins.js";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { mobileHome, openWorkspacePage } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, openWorkspacePage } from "./fixtures/mobile.js";
 import { openStartPage } from "./fixtures/side-panel.js";
 
 function createTestMinisignKeypair() {
@@ -796,7 +796,7 @@ test("an installed plugin shows its own icon in the side panel, Workbench and ph
     await mobileHome(phone).getByRole("button", { name: /插件市场/ }).click();
     await install(phone, "tarobird.icon-weather", "天气");
     await phone.getByRole("button", { name: "关闭插件页", exact: true }).click();
-    await mobileHome(phone).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(phone, "chats");
     await mobileHome(phone).getByRole("button", { name: /插件图标/ }).first().click();
     await phone.getByRole("button", { name: "更多聊天操作", exact: true }).click();
     const action = phone.locator(".mobile-chat-action-list").getByRole("button", { name: "天气", exact: true });

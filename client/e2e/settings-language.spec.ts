@@ -1,6 +1,6 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { openSettings, closeSettings, openDevicePairing, closeDevicePairing } from "./fixtures/settings.js";
-import { showDisconnectedBots, enterMobileChat, mobileChatAction, mobileHome } from "./fixtures/mobile.js";
+import { enterMobileChat, mobileHome, openMobilePage, showDisconnectedBots } from "./fixtures/mobile.js";
 import { test, expect } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -68,7 +68,7 @@ for (const width of [1360, 320]) test(`settings language changes preserve drafts
     await page.screenshot({ path: info.outputPath(`settings-language-${width}-en.png`) });
     if (width < 760) await page.locator('#theme').selectOption('dark');
     await closeSettings(page, true);
-    if (width < 760) await mobileHome(page).getByRole('navigation', { name: 'Main navigation' }).getByRole("button", { name: /^Message/ }).click();
+    if (width < 760) await openMobilePage(page, "chats");
     await expect(page.getByText("用户命名的设计讨论", { exact: true }).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByText("我的产品助手", { exact: true }).filter({ visible: true }).first()).toBeVisible();
     if (width < 760) {

@@ -22,11 +22,32 @@ export async function openMobileHome(page: Page) {
   // before helpers choose between the messages options sheet and Bot controls.
   await expect(mobileHome(page)).toHaveAttribute('data-tab', /^(messages|bots|me)$/);
 }
+export type MobilePlace = 'chats' | 'byBot' | 'recent' | 'overview' | 'bots' | 'teamwork' | 'me';
+/** The phone home shows its pages in an icon rail. Put away, a bottom bar and
+ * the top-left key take over. Both name their buttons in the App's language. */
+export const mobileNav = (page: Page) => mobileHome(page).locator('.mh-rail, .mh-tabbar');
+export const mobileNavItem = (page: Page, place: MobilePlace) => mobileNav(page).locator(`[data-place="${place}"]`);
+export async function showMobileRail(page: Page, shown = true, action: 'click' | 'tap' = 'click') {
+  await expect(mobileNav(page)).toBeVisible();
+  if ((await mobileHome(page).getAttribute('data-rail') === 'open') === shown) return;
+  await mobileHome(page).locator('.mh-rail-toggle')[action]();
+  await expect(mobileHome(page)).toHaveAttribute('data-rail', shown ? 'open' : 'collapsed');
+}
+/** Every page has an icon in the open rail except the Bot status page, which
+ * belongs to the bottom bar. */
+export async function openMobilePage(page: Page, place: MobilePlace, action: 'click' | 'tap' = 'click') {
+  await showMobileRail(page, place !== 'bots', action);
+  await mobileNavItem(page, place)[action]();
+  await expectMobilePage(page, place);
+}
+export async function expectMobilePage(page: Page, place: MobilePlace) {
+  await expect(mobileNavItem(page, place)).toHaveAttribute('aria-current', 'page');
+}
 /** Historical-message fixtures deliberately have no connected Gateway. Keep
  * opting into their cached Bots explicit; presence/default tests never call it. */
 export async function showDisconnectedBots(page: Page) {
   await openMobileHome(page);
-  if (isPhone(page)) await mobileHome(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: /^消息/ }).click();
+  if (isPhone(page)) await openMobilePage(page, 'chats');
   await setListOption(page, '显示未连接 Bot', true);
   // A number of history journeys immediately reload after this explicit opt-in.
   await expect.poll(() => page.evaluate(async () => {
@@ -38,7 +59,7 @@ export async function showDisconnectedBots(page: Page) {
 export async function selectConversation(page: Page, title: string, parentTitle?: string) {
   if (isPhone(page)) {
     await openMobileHome(page);
-    await mobileHome(page).getByRole('navigation', {name:'主导航'}).getByRole('button', {name:/^消息/}).click();
+    await openMobilePage(page, 'chats');
     await mobileHome(page).locator('.mh-row').filter({has:page.getByText(parentTitle ?? title,{exact:true})}).click();
     if (parentTitle) {
       await page.getByRole('button', {name:/全部话题$/}).click();
@@ -79,6 +100,7 @@ export async function openMobileSearch(page: Page) {
   if (await trigger.isVisible()) await trigger.click();
 }
 
+/** The top-left key that replaces the rail while it is put away. */
 export const mobileViewTrigger = (page: Page) => mobileHome(page).locator('button.mh-view-trigger');
 
 export async function openMobileViewMenu(page: Page, action: 'click' | 'tap' = 'click') {
@@ -87,13 +109,6 @@ export async function openMobileViewMenu(page: Page, action: 'click' | 'tap' = '
   const menu = mobileHome(page).locator('.mh-view-menu').and(mobileHome(page).getByRole('menu'));
   await expect(menu).toBeVisible();
   return menu;
-}
-
-export async function selectMobileView(page: Page, name: string, action: 'click' | 'tap' = 'click') {
-  const menu = await openMobileViewMenu(page, action);
-  await menu.getByRole('menuitemradio', { name, exact: true })[action]();
-  await expect(menu).toHaveCount(0);
-  await expect(mobileViewTrigger(page)).toHaveAccessibleName(name);
 }
 
 /** Phone messages put device list settings inside the same options sheet. */

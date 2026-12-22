@@ -6,7 +6,7 @@ import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
-import { mobileViewTrigger, openMobileViewMenu } from "./fixtures/mobile.js";
+import { expectMobilePage, mobileNavItem, openMobilePage } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 const workspace = (page: Page) => page.locator(".host-workspace:not([hidden])");
@@ -267,7 +267,7 @@ test("phone portrait Overview groups multi-host chats with same-ID isolation, li
 
     // Return to Messages tab on phone home screen.
     await expect(home()).toBeVisible();
-    await home().getByRole("button", { name: "消息", exact: true }).click();
+    await openMobilePage(page, "chats");
 
     // Publish live activity across both hosts.
     const stream = await a.store.publishBotMessage("beta", { conversationId: aWorking.id, blocks: [{ type: "text", text: "正在运行。" }], status: "streaming" });
@@ -275,18 +275,11 @@ test("phone portrait Overview groups multi-host chats with same-ID isolation, li
     await a.store.publishBotMessage("alpha", { conversationId: aShared.id, blocks: [{ type: "text", text: "主机甲已完成。" }] });
     await b.store.publishBotMessage("gamma", { conversationId: bShared.id, blocks: [{ type: "text", text: "主机乙已完成。" }] });
 
-    // The view selector opens a menu with a 44 × 44 Overview touch target.
-    const viewTrigger = mobileViewTrigger(page);
-    await expect(viewTrigger).toHaveAccessibleName("会话");
-    const views = await openMobileViewMenu(page);
-    const overviewItem = views.getByRole("menuitemradio", { name: "全览", exact: true });
-    const btnBox = (await overviewItem.boundingBox())!;
+    // The rail has a 44 × 44 Overview touch target.
+    const btnBox = (await mobileNavItem(page, "overview").boundingBox())!;
     expect(btnBox.width).toBeGreaterThanOrEqual(44);
     expect(btnBox.height).toBeGreaterThanOrEqual(44);
-    await overviewItem.click();
-
-    await expect(views).toHaveCount(0);
-    await expect(viewTrigger).toHaveAccessibleName("全览");
+    await openMobilePage(page, "overview");
     // Desktop board shell is never mounted on phone width.
     await expect(page.locator(".overview-shell")).toHaveCount(0);
 
@@ -351,7 +344,7 @@ test("phone portrait Overview groups multi-host chats with same-ID isolation, li
     // state retained and Host B's conversation selected (matched by Host + conversation identity without racing
     // the 250ms read-receipt timer).
     await workspace(page).getByRole("button", { name: "打开会话列表", exact: true }).click();
-    await expect(viewTrigger).toHaveAccessibleName("全览");
+    await expectMobilePage(page, "overview");
     await expect(group("示例主机甲", "工作中").getByRole("button", { name: /^工作中/ })).toHaveAttribute("aria-expanded", "false");
     await expect(hostCard("示例主机乙").locator(`[data-conversation-id="${bShared.id}"]`)).toHaveAttribute("aria-current", "page");
     await expect(hostCard("示例主机甲").locator(`[data-conversation-id="${aShared.id}"]`)).not.toHaveAttribute("aria-current", "page");
@@ -369,12 +362,11 @@ test("phone portrait Overview groups multi-host chats with same-ID isolation, li
 
     // Returning resumes Overview again; Host A's read conversation is now in 待机中 and selected.
     await workspace(page).getByRole("button", { name: "打开会话列表", exact: true }).click();
-    await expect(viewTrigger).toHaveAccessibleName("全览");
+    await expectMobilePage(page, "overview");
     await expect(tile(group("示例主机甲", "待机中"), "主机甲同号会话")).toHaveAttribute("aria-current", "page");
     await expect(group("示例主机甲", "已完成 · 未读").getByRole("button", { name: /^主机甲同号会话，/ })).toHaveCount(0);
     await expect(hostCard("示例主机乙").locator(`[data-conversation-id="${bShared.id}"]`)).not.toHaveAttribute("aria-current", "page");
-    await home().getByRole("button", { name: "返回消息列表", exact: true }).click();
-    await expect(viewTrigger).toHaveAccessibleName("会话");
+    await openMobilePage(page, "chats");
     await expect(home().getByRole("group", { name: "筛选会话", exact: true })).toBeVisible();
   } finally {
     await page.close();

@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
-import { showDisconnectedBots, enterMobileChat, waitForClientOnline } from "./fixtures/mobile.js";
+import { enterMobileChat, openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { createServer } from "./fixtures/vite.js";
 
 test("cancel responds while its cache lookup stalls and stale lookups cannot replace a newer action", async ({ page }) => {
@@ -333,7 +333,7 @@ for (const width of [390, 320]) test(`phone save and share are separate, with tr
       const { mobileHome } = await import("./fixtures/mobile.js");
       await openSettings(page); await page.locator("#theme").selectOption("dark"); await page.locator("#language").selectOption("en");
       await closeSettings(page, true);
-      await mobileHome(page).getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: /^Message/ }).click();
+      await openMobilePage(page, "chats");
       await enterMobileChat(page, title);
     }
     await page.evaluate(() => {

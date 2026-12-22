@@ -39,3 +39,12 @@ it("keeps groups, topics, multiple recipients and missing Bots visible exactly o
   expect(groups.map(g => g.rows.map(r => r.conversation.id))).toEqual([["direct"]]);
   expect(standalone.map(r => r.conversation.id).sort()).toEqual(["many", "missing", "room", "topic"]);
 });
+
+it("lists every Bot of a Host on request, the ones without a conversation last", () => {
+  const h = host("one", [chat("direct", 1)]);
+  h.bots = [{ id: "idle", name: "Idle", online: 1 }, ...h.bots] as InboxHost["bots"];
+  const rows = buildConversationRows([h]);
+  expect(groupMobileBotRows([h], rows).groups.map(g => g.bot.id)).toEqual(["writer"]);
+  const { groups } = groupMobileBotRows([h, host("two", [])], rows, each => each.bots);
+  expect(groups.map(g => [g.host.id, g.bot.id, g.rows.length])).toEqual([["one", "writer", 1], ["one", "idle", 0], ["two", "writer", 0]]);
+});

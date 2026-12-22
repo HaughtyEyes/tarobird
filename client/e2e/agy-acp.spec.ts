@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { fixtureInvitation, preparePairing } from "./fixtures/pairing-invite.js";
-import { selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
 import { pairingLink } from "../src/pairing-link.js";
 import { agyAcpFixture } from "./fixtures/agy-acp.js";
 
@@ -42,7 +42,7 @@ for (const english of [false, true]) for (const phone of [false, true]) test(`An
     const title = fixture.chats[0]!.title;
     if (english && phone) {
       const home = page.locator(".host-workspace:not([hidden]) .mobile-home");
-      await home.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: /^Message/ }).click();
+      await openMobilePage(page, "chats");
       await home.locator(".mh-row").filter({ has: page.getByText(title, { exact: true }) }).click();
       await expect(page.getByRole("heading", { name: title, exact: true, level: 1 })).toBeVisible();
     } else await selectConversation(page, title);

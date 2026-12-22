@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { codexSendChoiceFixture } from './fixtures/codex-send-choice.js';
 import { preparePairing } from './fixtures/pairing-invite.js';
-import { selectConversation } from './fixtures/mobile.js';
+import { openMobilePage, selectConversation } from './fixtures/mobile.js';
 import { openSettings, closeSettings } from './fixtures/settings.js';
 
 test.use({ serviceWorkers: 'block', hasTouch: true, isMobile: true });
@@ -54,7 +54,7 @@ for (const platform of ['ios', 'android']) test(`${platform}: queued count and s
     for (const locale of ['zh', 'en']) {
       if (locale === 'en') {
         await openSettings(page); await page.getByLabel('语言', { exact: true }).selectOption('en'); await closeSettings(page, true);
-        await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Message', exact: true }).click();
+        await openMobilePage(page, 'chats');
         await page.locator('.mobile-home:visible .mh-row').filter({ hasText: f.chats[0]!.title }).click();
         await page.evaluate(platform => { document.documentElement.dataset.platform = platform; }, platform);
       }

@@ -10,7 +10,7 @@ import { networkId } from "../../src/hub/private-network.js";
 import { networkManifestSchema } from "../../src/client-protocol/private-network.js";
 import { fixtureInvitation, preparePairing } from "./fixtures/pairing-invite.js";
 import { pairingLink } from "../src/pairing-link.js";
-import { waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block", actionTimeout: 15_000 });
 
@@ -267,7 +267,7 @@ for (const locale of ["zh", "en"] as const) for (const phone of [false, true]) {
       // Select the main conversation
       if (phone) {
         const home = page.locator(".host-workspace:not([hidden]) .mobile-home");
-        await home.getByRole("navigation", { name: L("主导航") }).getByRole("button", { name: new RegExp(`^${L("消息")}`) }).click();
+        await openMobilePage(page, "chats");
         await home.locator(".mh-row").filter({ has: page.getByText(mainTitle, { exact: true }) }).click();
       } else {
         await page.locator(".conversation-row").filter({ has: page.getByText(mainTitle, { exact: true }) }).click();

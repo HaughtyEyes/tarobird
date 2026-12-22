@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
-import { showDisconnectedBots, mobileHome, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const row = (page: Page, title: string) => mobileHome(page).locator(".mh-row").filter({ has: page.getByText(title, { exact: true }) });
@@ -105,7 +105,7 @@ test("scroll, short taps, cancellation and switching tabs never fire a delayed h
     }
     await down(target); await mobileHome(page).getByRole("button", { name: "我的", exact: true }).tap();
     await page.waitForTimeout(620); await expect(sheet(page)).toHaveCount(0);
-    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).tap();
+    await openMobilePage(page, "chats", "tap");
     await target.tap(); await expect(page.getByRole("heading", { name: "周末计划", exact: true, level: 1 })).toBeVisible();
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
@@ -135,7 +135,7 @@ test("group dissolution confirms scope, hides topics and keeps history restorabl
     await expect(page.getByRole("dialog", { name: "已归档对话", exact: true })).toHaveCount(0);
     expect((await hub.store.conversations("owner")).find(c => c.id === group.id)!.archived).toBe(false);
     await page.getByRole("button", { name: "打开会话列表", exact: true }).tap();
-    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).tap();
+    await openMobilePage(page, "chats", "tap");
     await expect(row(page, "旅行群组")).toBeVisible();
     await hub.close();
     await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toHaveCount(0);

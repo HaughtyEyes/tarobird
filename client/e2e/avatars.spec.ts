@@ -2,7 +2,7 @@ import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { openBotSettings, closeBotSettings } from "./fixtures/bot-settings.js";
 import { openSettings } from "./fixtures/settings.js";
-import { showDisconnectedBots, mobileChatAction, mobileHome, openMobileHome, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileChatAction, openMobileHome, openMobilePage, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -30,7 +30,6 @@ async function rendered(page: Page, target: string, count?: number) {
   else await expect(imgs.filter({ visible: true }).first()).toBeVisible();
   if (count !== 0) await expect.poll(() => imgs.evaluateAll((nodes) => nodes.every((node) => (node as HTMLImageElement).naturalWidth === 256))).toBe(true);
 }
-const phoneTab = (page: Page, name: RegExp) => mobileHome(page).getByRole("navigation", { name: "主导航", exact: true }).getByRole("button", { name }).click();
 
 test("personal, Bot and group avatars crop, sync both ways, inherit in topics and resolve competing edits", async ({ browser }, info) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "avatars-ui-"));
@@ -55,8 +54,8 @@ test("personal, Bot and group avatars crop, sync both ways, inherit in topics an
     await desktop.screenshot({ path: info.outputPath("avatar-crop-desktop.png") }); await save(desktop);
     await desktop.getByRole("button", { name: "关闭设置", exact: true }).click();
     // Own messages carry no avatar, so the phone shows its personal picture on the Me page.
-    await rendered(desktop, "user:owner"); await phoneTab(phone, /^我的/); await rendered(phone, "user:owner");
-    await phoneTab(phone, /^消息/); await selectConversation(phone, group.title);
+    await rendered(desktop, "user:owner"); await openMobilePage(phone, "me"); await rendered(phone, "user:owner");
+    await openMobilePage(phone, "chats"); await selectConversation(phone, group.title);
     await openBotSettings(desktop);
     await desktop.getByRole("button", { name: "设置Bot 头像", exact: true }).click(); await picture(desktop, 170); await save(desktop);
     await closeBotSettings(desktop);

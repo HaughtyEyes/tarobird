@@ -1,4 +1,4 @@
-import { setListOption, showDisconnectedBots } from './fixtures/mobile.js';
+import { openMobilePage, setListOption, showDisconnectedBots } from './fixtures/mobile.js';
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
 import { openMobileSearch } from "./fixtures/mobile.js";
@@ -110,7 +110,7 @@ test('mobile Bot browsing combines scope, search and filters and survives a chat
     await hub.store.publishBotMessage('alpha', {conversationId:direct.id, blocks:[{type:'text', text:'设计进展'}], status:'complete'});
     await hub.store.publishBotMessage('beta', {conversationId:research.id, blocks:[{type:'text', text:'研究进展'}], status:'complete'});
     await page.setViewportSize({width:390, height:844}); await page.goto(hub.url); await pair(page, hub);
-    await home(page).getByRole('navigation', {name:'主导航'}).getByRole('button', {name:'Bot', exact:true}).click();
+    await openMobilePage(page, 'bots');
     await openMobileSearch(page);
     const botSearch = home(page).getByLabel('查找会话或 Bot', {exact:true});
     await botSearch.dispatchEvent('compositionstart');
@@ -133,8 +133,6 @@ test('mobile Bot browsing combines scope, search and filters and survives a chat
     await entry.click();
     await expect(home(page).getByRole('heading', {name:'产品助手 的对话', exact:true})).toBeVisible();
     const unreadChip = home(page).getByRole('button', {name:'未读', exact:true});
-    const navigationBadge = home(page).getByRole('navigation', {name:'主导航'}).locator('.mh-tab-badge');
-    await expect(navigationBadge).toHaveText('2');
     await expect(unreadChip).toHaveAccessibleDescription('1 条未读');
     await expect(unreadChip.locator('.sidebar-unread-total')).toHaveText('1');
     await expect(home(page).getByLabel('查找此 Bot 的会话', {exact:true})).toHaveCount(0);
@@ -144,7 +142,10 @@ test('mobile Bot browsing combines scope, search and filters and survives a chat
     await expect(home(page).getByText('界面体验', {exact:true})).toHaveCount(0);
     await expect(home(page).getByRole('button', {name:'与 产品助手 新建对话', exact:true})).toBeVisible();
     await page.screenshot({path:info.outputPath('phone-bot-conversations.png')});
-    await home(page).getByRole('navigation', {name:'主导航'}).getByRole('button', {name:'Bot', exact:true}).click();
+    await openMobilePage(page, 'bots');
+    // The key back to the lists counts every unread message, whatever the Bot page shows.
+    const totalUnread = home(page).locator('.mh-key .mh-inline-unread');
+    await expect(totalUnread).toHaveText('2');
     await expect(home(page).getByLabel('查找会话或 Bot', {exact:true})).toHaveValue('产品');
     await entry.click();
     await openMobileSearch(page);
@@ -170,16 +171,15 @@ test('mobile Bot browsing combines scope, search and filters and survives a chat
     expect(await back(page)).toBe(true); // close search before leaving the scoped list
     await expect(search).toHaveCount(0);
     expect(await back(page)).toBe(true); // then clear Bot scope
-    await expect(home(page).getByRole('heading', {name:'会话', exact:true})).toBeVisible();
+    await expect(home(page).getByRole('heading', {name:'按对话', exact:true})).toBeVisible();
     await home(page).getByRole('button', {name:'全部', exact:true}).click();
-    await home(page).getByRole('navigation', {name:'主导航'}).getByRole('button', {name:'Bot', exact:true}).click();
+    await openMobilePage(page, 'bots');
     await home(page).getByRole('button', {name:'清除搜索', exact:true}).click();
-    const unreadBeforeEmptyScope = await navigationBadge.innerText();
+    const unreadBeforeEmptyScope = await totalUnread.innerText();
     expect(Number(unreadBeforeEmptyScope)).toBeGreaterThan(0);
     await home(page).getByRole('button', {name:'查看 新助手 的全部对话', exact:true}).click();
     await expect(home(page).getByText('还没有与此 Bot 的会话', {exact:true})).toBeVisible();
     await expect(unreadChip.locator('.sidebar-unread-total')).toHaveCount(0);
-    await expect(navigationBadge).toHaveText(unreadBeforeEmptyScope);
     await page.setViewportSize({width:320, height:568});
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({path:info.outputPath('phone-empty-bot-320.png')});
@@ -206,8 +206,8 @@ test('mobile Bot scope isolates identical IDs across hosts and restores the scop
     await pair(page, b, '笔记本');
     await home(page).getByRole('button', {name:'我的', exact:true}).click();
     await home(page).getByRole('button', {name:/台式机 已连接/}).click();
-    await home(page).getByRole('navigation', {name:'主导航'}).getByRole('button', {name:/^消息/}).click();
-    await home(page).getByRole('navigation', {name:'主导航'}).getByRole('button', {name:'Bot', exact:true}).click();
+    await openMobilePage(page, 'chats');
+    await openMobilePage(page, 'bots');
     await home(page).locator('.mh-body section').filter({has:page.getByText('笔记本', {exact:true})}).getByRole('button', {name:'查看 同名助手 的全部对话', exact:true}).click();
     await expect(home(page).locator('.mh-scope-host')).toHaveText('笔记本');
     await expect(home(page).locator('.mh-row')).toHaveCount(16);
@@ -227,7 +227,7 @@ test('mobile Bot scope isolates identical IDs across hosts and restores the scop
     await expect.poll(() => home(page).locator('.mh-body').evaluate(node => node.scrollTop)).toBeGreaterThan(position - 2);
     await expect(home(page).getByText(title, {exact:true})).toBeInViewport();
     await home(page).getByRole('button', {name:'清除搜索', exact:true}).click();
-    await home(page).getByRole('navigation', {name:'主导航'}).getByRole('button', {name:'Bot', exact:true}).click();
+    await openMobilePage(page, 'bots');
     await home(page).locator('.mh-body section').filter({has:page.getByText('台式机', {exact:true})}).getByRole('button', {name:'查看 同名助手 的全部对话', exact:true}).click();
     await expect(home(page).locator('.mh-scope-host')).toHaveText('台式机');
     await expect(home(page).locator('.mh-row')).toHaveCount(1);
@@ -502,7 +502,7 @@ test('the unified inbox restores its scroll position after opening another host'
     await pair(page,b,'笔记本');
     await home(page).getByRole('button',{name:'我的',exact:true}).click();
     await home(page).getByRole('button',{name:/Mac mini 已连接/}).click();
-    await home(page).getByRole('navigation',{name:'主导航'}).getByRole('button',{name:/^消息/}).click();
+    await openMobilePage(page, 'chats');
     const row=home(page).locator('.mh-row').filter({has:page.getByText(destination.title,{exact:true})});
     await row.scrollIntoViewIfNeeded();
     const position=await home(page).locator('.mh-body').evaluate(n=>n.scrollTop); expect(position).toBeGreaterThan(500);
@@ -533,7 +533,7 @@ test('compact inbox search opens from the title bar and closes without hidden fi
     await expect(home(page).getByRole('button', {name:'搜索会话或 Bot',exact:true})).toBeFocused();
     await openMobileSearch(page); await search.fill('研究'); expect(await back(page)).toBe(true);
     await expect(search).toHaveCount(0); await expect(home(page).locator('.mh-row')).toHaveCount(2);
-    await home(page).getByRole('navigation', {name:'主导航'}).getByRole('button',{name:'Bot',exact:true}).click();
+    await openMobilePage(page, 'bots');
     // The Bot list has separators since 2f0eb4ac; the inbox above has none.
     await expect(home(page).locator('.mh-bot-row')).toHaveCount(2); await expect(home(page).locator('.mh-search')).toHaveCount(0);
     await openMobileSearch(page); await search.fill('产品'); await expect(home(page).locator('.mh-bot-row')).toHaveCount(1);
@@ -573,7 +573,7 @@ test('a phone keeps a dismissed notice with its Host until that Host reconnects'
   const notice = ui.getByRole('status', {name:'主机连接状态', exact:true});
   const dot = ui.getByRole('button', {name:'「笔记本」未连接，显示连接提示', exact:true});
   const scopeB = async () => {
-    await nav.getByRole('button', {name:'Bot', exact:true}).click();
+    await openMobilePage(page, 'bots');
     await ui.getByRole('button', {name:'查看 笔记本助手 的全部对话', exact:true}).click();
     await expect(ui.locator('.mh-scope-host')).toHaveText('笔记本');
   };
@@ -611,7 +611,7 @@ test('a phone keeps a dismissed notice with its Host until that Host reconnects'
     await ui.getByRole('button', {name:'显示全部 Bot 的对话'}).click();
     await nav.getByRole('button', {name:'我的', exact:true}).click();
     await ui.getByRole('button', {name:/^笔记本 /}).click();
-    await nav.getByRole('button', {name:/^消息/}).click();
+    await openMobilePage(page, 'chats');
     await expect(dot).toBeVisible();
     await nav.getByRole('button', {name:'我的', exact:true}).click();
     await ui.getByRole('button', {name:/台式机 已连接/}).click();

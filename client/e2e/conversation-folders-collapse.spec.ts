@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { ConversationFolders } from "../../src/hub/conversation-folders.js";
-import { mobileHome, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -27,15 +27,14 @@ test("phone folder collapse survives switching tabs and reloading", async ({ pag
     const folders = new ConversationFolders(hub.store.db);
     await folders.change("owner", { type: "create", id: "work", name: "工作", revision: 0, conversationId: work.id });
     await pair(page, hub);
-    const nav = mobileHome(page).getByRole("navigation", { name: "主导航" });
     const unfiled = mobileHome(page).locator('[data-folder-id=""] .folder-heading');
     const workHeading = mobileHome(page).locator('[data-folder-id="work"] .folder-heading');
     await expect(unfiled).toHaveAttribute("aria-expanded", "true");
     await unfiled.tap();
     await expect(unfiled).toHaveAttribute("aria-expanded", "false");
     await expect(mobileHome(page).getByText("未分组对话", { exact: true })).toBeHidden();
-    await nav.getByRole("button", { name: /^Bot/ }).click();
-    await nav.getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(page, "bots");
+    await openMobilePage(page, "chats");
     await expect(unfiled).toHaveAttribute("aria-expanded", "false");
     await expect(workHeading).toHaveAttribute("aria-expanded", "true");
     await page.reload(); await waitForClientOnline(page);

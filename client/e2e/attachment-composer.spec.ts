@@ -1,5 +1,5 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { test, expect, type Page } from "@playwright/test";
 import { enterMobileChat, mobileHome, selectConversation } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
@@ -220,7 +220,7 @@ test("phone plus offers camera, photos and files, preserves cancellation and sen
     expect(messages[0]!.blocks[0]).toEqual({ type: "text", text: "相机、图片和文档，一起发。无需补发说明。" });
 
     await openSettings(page, "general"); await page.locator("#language").selectOption("en"); await closeSettings(page, true);
-    await mobileHome(page).getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Message", exact: true }).click();
+    await openMobilePage(page, "chats");
     await enterMobileChat(page, "图文一起讨论");
     await page.setViewportSize({ width: 320, height: 640 });
     await page.getByRole("button", { name: "Add attachments", exact: true }).click();

@@ -13,7 +13,7 @@ import { attachGateway } from "../../src/gateway/service.js";
 import { createCoreServiceRuntime } from "../../src/core/runtime.js";
 import { openSettings } from "./fixtures/settings.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
-import { mobileHome, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 const guard=async()=>undefined;
@@ -288,7 +288,7 @@ for (const width of [320, 390, 1360]) test(`Bot settings opens permissions for i
   try {
     await showDisconnectedBots(page);
     if (width <= 760) {
-      await mobileHome(page).getByRole("navigation").getByRole("button", { name: "Bot", exact: true }).click();
+      await openMobilePage(page, "bots");
       await mobileHome(page).getByRole("button", { name: "复核助手 的 Bot 设置", exact: true }).click();
     } else {
       await page.locator('.host-workspace:not([hidden]) [data-bot-id="beta"] .bot-identity').click({ button: "right" });

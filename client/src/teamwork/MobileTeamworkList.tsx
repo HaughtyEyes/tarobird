@@ -174,12 +174,15 @@ function mobileRows(sources: readonly TeamworkListSource[], snapshots: Record<st
   return { rows, unavailable, loading };
 }
 
-export function MobileTeamworkList({ data, open }: {
+export function MobileTeamworkList({ data, hostId, open }: {
   data: ReturnType<typeof useMobileTeamworks>;
+  /** Lists one Host only; the counts elsewhere still cover every Host. */
+  hostId?: string;
   open: MobileTeamworkListProps["open"];
 }) {
   useLocale();
-  const { rows, loading, unavailable, retry } = data;
+  const { loading, unavailable, retry } = data;
+  const rows = hostId ? data.rows.filter(row => row.source.hostId === hostId) : data.rows;
   return <section className="mobile-teamwork-list" aria-label={t("工作流")} aria-busy={loading}>
     {rows.length > 0 && <ul className="mobile-teamwork-rows">
       {rows.map(({ source, workflow, status }) => <li key={JSON.stringify([source.target.key, workflow.id])}>

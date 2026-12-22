@@ -1,4 +1,4 @@
-import { setListOption } from "./fixtures/mobile.js";
+import { setListOption, showMobileRail } from "./fixtures/mobile.js";
 import { expectListOption } from './fixtures/mobile.js';
 import { preparePairing, retireInvitationIssuer } from "./fixtures/pairing-invite.js";
 import { test, expect, type Page } from '@playwright/test';
@@ -195,6 +195,7 @@ test('a network change made on another device requires review, then enrolls the 
       expect.soft(geometry.notice.right).toBeLessThanOrEqual(geometry.header.right + 1);
     }
     await visible(page).getByRole('button', { name: '打开会话列表', exact: true }).click();
+    await showMobileRail(page, false);
     await expect(visible(page).locator('.mh-tabbar')).toBeVisible();
     await expect(page.locator('.network-change-notice')).toHaveCount(1);
     const homeGeometry = await visible(page).locator('.mobile-home').evaluate(home => {

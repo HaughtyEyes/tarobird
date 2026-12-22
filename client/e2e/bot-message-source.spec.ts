@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { HubPromptQueue } from "../../src/hub/prompt-queue.js";
-import { showDisconnectedBots, waitForClientOnline, selectConversation, mobileHome } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
 import { settleReadingLayout } from "./fixtures/reading-position.js";
 
@@ -88,7 +88,7 @@ test("signed Bot origin remains visible after sync and reload on desktop and pho
         await expect(disclosure.locator(".message-blocks")).toHaveCount(0);
         await openSettings(page); await page.locator("#language").selectOption("en"); await closeSettings(page, true);
         if (phone) {
-          await mobileHome(page).getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: /^Message/ }).click();
+          await openMobilePage(page, "chats");
           await mobileHome(page).locator(".mh-row").filter({ has: page.getByText(chat.title, { exact: true }) }).click();
         }
         const english = message.getByRole("region", { name: "Collaboration message", exact: true });

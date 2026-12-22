@@ -5,7 +5,7 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { CUSTOM_ACP_AGENTS_CAPABILITY } from "../../src/client-protocol/custom-agents.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { mobileHome, openMobileHome, openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobileHome, openMobilePage, openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { newBotEngine } from "./fixtures/new-bot-engine.js";
 
@@ -334,7 +334,7 @@ for (const viewport of [
       if (viewport.width <= 760) {
         await page.locator(".preferences-dialog .preferences-header button").first().click();
         await page.locator(".preferences-dialog .preferences-header button").first().click();
-        await page.locator(".mobile-home").getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+        await openMobilePage(page, "chats");
       } else {
         await page.locator(".preferences-dialog .preferences-header button").first().click();
       }
