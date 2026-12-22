@@ -146,15 +146,42 @@ test('collapsing the phone rail brings the bottom bar and turns the top-left cor
     const tops = await bar.getByRole('button').evaluateAll(items => items.map(item => Math.round(item.getBoundingClientRect().top)));
     expect(new Set(tops).size).toBe(1);
 
-    // The key holds the pages without an icon below; the globe chooses the Host.
+    // The key holds every list and TeamWork; the globe chooses the Host.
     const menu = await openMobileViewMenu(page);
-    await expect(menu.getByRole('menuitemradio')).toHaveText(['按对话', '按 Bot', 'TeamWork']);
+    await expect(menu.getByRole('menuitemradio')).toHaveText(['按对话', '按 Bot', '最近', 'TeamWork']);
     await menu.getByRole('menuitemradio', { name: '按 Bot', exact: true }).click();
     await expect(home.locator('.mh-bot-group')).toHaveCount(2);
     await expect(home.locator('.mh-host-trigger svg.lucide-globe')).toBeVisible();
 
-    // On a page of the bottom bar the corner is the way back, not a title.
-    for (const place of ['recent', 'bots', 'overview', 'me'] as const) {
+    // 最近 is a list like the others, so the corner names it and opens the same menu.
+    // Its button is a switch: pressed again it returns to the list it opened over.
+    const view = home.locator('.mh-view-trigger');
+    await mobileNavItem(page, 'recent').click();
+    await expectMobilePage(page, 'recent');
+    await expect(view).toHaveAccessibleName('最近');
+    await expect(key).toHaveCount(0);
+    await mobileNavItem(page, 'recent').click();
+    await expect(view).toHaveAccessibleName('按 Bot');
+    await expect(home.locator('.mh-bot-group')).toHaveCount(2);
+    await (await openMobileViewMenu(page)).getByRole('menuitemradio', { name: '最近', exact: true }).click();
+    await expectMobilePage(page, 'recent');
+    const lists = await openMobileViewMenu(page);
+    await expect(lists.getByRole('menuitemradio', { name: '最近', exact: true })).toBeChecked();
+    await lists.getByRole('menuitemradio', { name: '按对话', exact: true }).click();
+    await mobileNavItem(page, 'recent').click();
+    await mobileNavItem(page, 'recent').click();
+    await expect(view).toHaveAccessibleName('按对话');
+    // The open rail has the same switch.
+    await showMobileRail(page);
+    await mobileNavItem(page, 'recent').click();
+    await expectMobilePage(page, 'recent');
+    await mobileNavItem(page, 'recent').click();
+    await expectMobilePage(page, 'chats');
+    await showMobileRail(page, false);
+    await (await openMobileViewMenu(page)).getByRole('menuitemradio', { name: '按 Bot', exact: true }).click();
+
+    // On the other pages of the bottom bar the corner is the way back, not a title.
+    for (const place of ['bots', 'overview', 'me'] as const) {
       await mobileNavItem(page, place).click();
       await expectMobilePage(page, place);
       await expect(home.locator('.mh-view-trigger')).toHaveCount(0);
