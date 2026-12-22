@@ -132,7 +132,12 @@ describe("linking WeChat", () => {
     h.ilink.state.qr.push(h.ilink.confirmed());
     await h.run({ action: "connect", botId: "claude-1", locale: "zh" });
     await until(async () => !!(await h.view()).connecting?.code);
-    for (let index = 0; index < 5; index++) await h.say("000000");
+    // Words are no guesses, however many arrive.
+    for (let index = 0; index < 8; index++) await h.say(`第 ${index} 句`);
+    for (let index = 0; index < 4; index++) await h.say("000000");
+    await h.quiet();
+    expect((await h.view()).phase).toBe("connecting");
+    await h.say("000000");
     await until(async () => (await h.view()).phase === "off");
     expect((await h.view()).problem).toBe("confirm_attempts");
   });
@@ -377,6 +382,48 @@ describe("restarting, changing and ending the link", () => {
     expect(h.ilink.calls("getupdates")).toHaveLength(polls);
     await h.service.close(); await h.boot();
     expect((await h.view()).phase).toBe("off");
+  });
+
+  it.each(["disconnected", "expired"])("carries nothing over when linked again after being %s", async (how) => {
+    let finish!: (value: IsolatedResult) => void;
+    const h = await harness();
+    await h.connect();
+    await h.run({ action: "select-folder", folder: h.folder });
+    await h.say("之前聊过"); await h.replies(1);
+    h.answer = () => ({ type: "outside" });
+    await h.say("帮我删文件"); await h.replies(2);
+    h.answer = () => new Promise((resolve) => { finish = resolve; });
+    await h.say("写一份报告"); await until(() => h.asked.length === 3);
+    await h.say("排队的"); await h.quiet();
+    if (how === "disconnected") await h.run({ action: "disconnect" });
+    else {
+      h.ilink.state.intercept = (endpoint) => endpoint === "getupdates" ? h.ilink.json({ ret: -14, errcode: -14 }) : undefined;
+      await until(async () => (await h.view()).phase === "expired");
+    }
+    h.ilink.state.sent.length = 0;
+    h.ilink.state.qr.push(h.ilink.confirmed());
+    await h.run({ action: "connect", botId: "claude-2", locale: "zh" });
+    h.ilink.state.intercept = undefined;
+    // The service sends every earlier message again to a new link.
+    await until(async () => !!(await h.view()).connecting?.code, "code");
+    await h.say((await h.view()).connecting!.code!);
+    await until(async () => (await h.view()).phase === "active", "active");
+    expect((await h.replies(1))[0]).toContain("已连接 TaroBird");
+    finish({ type: "document", title: "迟到的报告", summary: "旧结果", body: "旧内容" });
+    await h.quiet();
+    const view = await h.view();
+    expect(view).toMatchObject({ botId: "claude-2", requests: [], waiting: 0 });
+    expect(view).not.toHaveProperty("folder");
+    expect(h.ilink.texts()).toHaveLength(1);
+    expect(await h.results()).toEqual([]);
+    expect(h.asked).toHaveLength(3);
+    h.answer = (request) => ({ type: "reply", text: `新：${request.message}` });
+    await h.say("你好");
+    expect((await h.replies(2))[1]).toBe("新：你好");
+    expect(h.asked.at(-1)).toMatchObject({ botId: "claude-2", earlier: [], canSave: false });
+    expect(h.asked.at(-1)).not.toHaveProperty("files");
+    const saved = (await Promise.all((await readdir(path.join(h.stateDir, WEIXIN_STATE_DIR))).map((name) => h.state(name)))).join();
+    for (const old of ["帮我删文件", "写一份报告", "排队的", JSON.stringify(h.folder).slice(1, -1)]) expect(saved).not.toContain(old);
   });
 
   it("starts over when the Bot changes: old work, questions and history end", async () => {

@@ -364,8 +364,10 @@ export class HubWeixin {
       for (const [index, message] of updates.messages.entries()) {
         if (message.createdAt < shownAt - 2_000) continue;
         // What the person wrote right after the number already counts.
-        if (message.text.replace(/\s/g, "") === attempt.code) return this.activate(attempt, credentials, { cursor, number: message, following: updates.messages.slice(index + 1) });
-        if (++wrong >= CONFIRM_ATTEMPTS) throw new AttemptError("confirm_attempts");
+        const typed = message.text.replace(/\s/g, "");
+        if (typed === attempt.code) return this.activate(attempt, credentials, { cursor, number: message, following: updates.messages.slice(index + 1) });
+        // Only another such number is a guess; ordinary words, also resent ones, are not.
+        if (/^\d{6}$/.test(typed) && ++wrong >= CONFIRM_ATTEMPTS) throw new AttemptError("confirm_attempts");
       }
       if (!updates.messages.length) await this.pause(1_000, signal);
     }

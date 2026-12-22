@@ -1,3 +1,4 @@
+import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -20,7 +21,10 @@ describe("choosing the folder", () => {
   it("accepts an ordinary folder and refuses broad or private ones", async () => {
     const p = await place();
     expect(await p.grant()).toMatchObject({ path: p.folder });
-    const refused = [path.parse(p.root).root, p.root, p.home, path.join(p.home, "AppState"), p.hostDir, path.join(p.hostDir, "bots"), path.join(p.home, ".ssh"), path.join(p.home, "项目", ".git"),
+    const drive = path.parse(p.root).root;
+    // The drive exists already, and Windows does not let anybody create it.
+    await expect(grantFolder(drive, p.options)).rejects.toMatchObject({ code: "folder_not_allowed" });
+    const refused = [p.root, p.home, path.join(p.home, "AppState"), p.hostDir, path.join(p.hostDir, "bots"), path.join(p.home, ".ssh"), path.join(p.home, "项目", ".git"),
       path.join(p.home, "Library", "Application Support"), path.join(p.home, "AppData", "Roaming"), path.join(p.folder, WEIXIN_RESULTS_DIR)];
     for (const folder of refused) {
       await mkdir(folder, { recursive: true });
@@ -104,6 +108,23 @@ describe("saving", () => {
     const p = await place(), grant = await p.grant();
     await expect(saveResult(grant, { title: "周报", content: "正文", signal: AbortSignal.abort() })).rejects.toBeTruthy();
     expect(await readdir(path.join(p.folder, WEIXIN_RESULTS_DIR))).toEqual([]);
+  });
+
+  it.each(["file", "folder"])("takes back only its own unfinished file when the %s was replaced meanwhile", async (what) => {
+    const p = await place(), grant = await p.grant(), now = new Date(2026, 0, 2, 3, 4, 5), results = path.join(p.folder, WEIXIN_RESULTS_DIR), file = path.join(results, `${resultFileName("周报", now)}.md`);
+    let replaced = false;
+    // Asked right before writing, when the new file exists and was checked.
+    const signal = { throwIfAborted() {
+      try {
+        if (what === "file") unlinkSync(file); else { renameSync(results, `${results}-old`); mkdirSync(results); }
+        writeFileSync(file, "别人的"); replaced = true;
+      } catch { /* refused by the system */ }
+      throw new Error("stopped");
+    } } as unknown as AbortSignal;
+    await expect(saveResult(grant, { title: "周报", content: "正文", now, signal })).rejects.toMatchObject({ code: "save_failed" });
+    if (replaced) expect(await readFile(file, "utf8")).toBe("别人的");
+    // Windows itself may refuse to replace what is open; then nothing foreign is there.
+    else { expect(process.platform).toBe("win32"); expect(await readdir(results)).toEqual([]); }
   });
 
   it("makes a plain name out of any title", () => {
