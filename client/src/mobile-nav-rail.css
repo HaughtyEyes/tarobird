@@ -3,7 +3,8 @@
 
 @media (max-width: 760px) {
   .mobile-home {
-    --mh-rail-width: 54px;
+    --mh-rail-width: 60px;
+    --mh-rail-item: 48px;
     --mh-rail-bg: #f2f0ec;
     --mh-rail-line: rgba(0, 0, 0, .055);
     --mh-rail-ink: #5c5852;
@@ -49,7 +50,7 @@
     position: absolute;
     width: 22px;
     height: 1px;
-    margin: -7px 0 0 11px;
+    margin: -7px 0 0 calc(var(--mh-rail-item) / 2 - 11px);
     background: var(--border-strong, var(--border));
     opacity: .8;
   }
@@ -61,11 +62,11 @@
     position: relative;
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
+    width: var(--mh-rail-item);
+    height: 46px;
     padding: 0;
     border: 0;
-    border-radius: 12px;
+    border-radius: 13px;
     background: transparent;
     box-shadow: none;
     color: var(--mh-rail-ink);
@@ -76,9 +77,9 @@
   .mobile-home .mh-rail-item[aria-current=page] { background: var(--mh-rail-on); box-shadow: var(--mh-rail-on-shadow); color: var(--text); }
   .mobile-home .mh-rail-item:active:not(:disabled, [aria-current=page]) { background: var(--hover); }
   .mobile-home .mh-rail-icon { position: absolute; inset: 0; display: grid; place-items: center; }
-  .mobile-home .mh-rail-icon :is(.mh-tab-badge, .mh-workflow-badge) { top: 3px; left: 24px; place-self: start; box-shadow: 0 0 0 2px var(--mh-rail-bg); }
+  .mobile-home .mh-rail-icon :is(.mh-tab-badge, .mh-workflow-badge) { top: 3px; left: calc(var(--mh-rail-item) / 2 + 2px); place-self: start; box-shadow: 0 0 0 2px var(--mh-rail-bg); }
   .mobile-home .mh-rail-item[aria-current=page] .mh-rail-icon :is(.mh-tab-badge, .mh-workflow-badge) { box-shadow: 0 0 0 2px var(--mh-rail-on); }
-  .mobile-home .mh-rail-icon .mh-workflow-badge[data-state=running] { top: 8px; left: 29px; }
+  .mobile-home .mh-rail-icon .mh-workflow-badge[data-state=running] { top: 8px; left: calc(var(--mh-rail-item) / 2 + 8px); }
 
   /* A held icon says its name. Fixed, so the scrolling rail cannot clip it. */
   .mobile-home .mh-rail-name {
@@ -166,6 +167,7 @@
 
 /* Beside the rail the filters still share one row on a narrow phone. */
 @media (max-width: 360px) {
+  .mobile-home { --mh-rail-width: 56px; --mh-rail-item: 46px; }
   .mobile-home[data-rail=open] .mh-filter-toolbar { gap: 0; }
   .mobile-home[data-rail=open] .mh-filters { column-gap: 0; }
   :root .mobile-home[data-rail=open] .mh-filter-toolbar .mh-chip { --mh-chip-give: 3px; min-width: 36px; padding-inline: 1px; font-size: 12.5px; }
@@ -173,10 +175,8 @@
   .mobile-home[data-rail=open] .mh-list-more { margin-right: -8px; }
 }
 @media (max-width: 340px) {
-  .mobile-home { --mh-rail-width: 48px; }
-  .mobile-home .mh-rail-item { width: 40px; }
-  .mobile-home .mh-rail-group + .mh-rail-group::before { margin-left: 9px; }
-  .mobile-home .mh-rail-icon :is(.mh-tab-badge, .mh-workflow-badge) { left: 21px; }
+  .mobile-home { --mh-rail-width: 48px; --mh-rail-item: 40px; }
+  .mobile-home .mh-rail-icon > svg { width: 21px; height: 21px; }
   .mobile-home[data-tab=bots] .mh-host-switch .mh-host-trigger-name { display: none; }
 }
 

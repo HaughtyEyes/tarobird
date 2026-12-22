@@ -10,7 +10,7 @@ export type MobilePlace = "chats" | "byBot" | "recent" | "overview" | "bots" | "
 export type MobileNavBadge = { kind: string; content: ReactNode; label: string };
 
 type Item = { id: MobilePlace; label: string; icon: ReactNode };
-const RAIL_ICON = 21;
+const RAIL_ICON = 24;
 const HOLD_MS = 420;
 
 /** Icon-only navigation of the phone home. The icons already name the page, so
@@ -31,15 +31,15 @@ export function MobileNavRail({ place, go, disabled, unread, teamwork }: {
   const release = () => { window.clearTimeout(hold.current); setNamed(undefined); };
   const groups: Item[][] = [
     [
-      { id: "chats", label: t("按对话"), icon: <MessageSquare size={RAIL_ICON} strokeWidth={1.85}/> },
-      { id: "byBot", label: t("按 Bot"), icon: <Bot size={RAIL_ICON} strokeWidth={1.85}/> },
-      { id: "recent", label: t("最近"), icon: <History size={RAIL_ICON} strokeWidth={1.85}/> },
+      { id: "chats", label: t("按对话"), icon: <MessageSquare size={RAIL_ICON} strokeWidth={1.75}/> },
+      { id: "byBot", label: t("按 Bot"), icon: <Bot size={RAIL_ICON} strokeWidth={1.75}/> },
+      { id: "recent", label: t("最近"), icon: <History size={RAIL_ICON} strokeWidth={1.75}/> },
     ],
     [
-      { id: "overview", label: t("全览"), icon: <LayoutGrid size={RAIL_ICON} strokeWidth={1.85}/> },
+      { id: "overview", label: t("全览"), icon: <LayoutGrid size={RAIL_ICON} strokeWidth={1.75}/> },
       ...(teamwork ? [{ id: "teamwork", label: "TeamWork", icon: <TeamworkFlowGlyph size={RAIL_ICON}/> } as const] : []),
     ],
-    [{ id: "me", label: t("我的"), icon: <User size={RAIL_ICON} strokeWidth={1.85}/> }],
+    [{ id: "me", label: t("我的"), icon: <User size={RAIL_ICON} strokeWidth={1.75}/> }],
   ];
   return <nav className="mh-rail" aria-label={t("主导航")}>
     {groups.map((items, index) => <div className="mh-rail-group" key={index}>
