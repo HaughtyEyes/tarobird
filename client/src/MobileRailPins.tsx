@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent, RefObject } from "react";
+import { useLayoutEffect, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { AvatarProvider, ConversationAvatar } from "./Avatar.js";
 import { agentSignal } from "./agent-state.js";
@@ -22,7 +22,22 @@ export function MobileRailPins({ pins, list, showHostName, disabled, openActions
   openActions: (pin: HTMLElement) => void;
 }) {
   useLocale();
-  return <ul ref={list} className="mh-rail-pins" aria-label={t("固定的对话")}>
+  // As in the desktop rail, the end that hides more pins fades out.
+  const [more, setMore] = useState({ up: false, down: false });
+  const measure = () => {
+    const node = list.current;
+    if (!node) return;
+    const up = node.scrollTop > 1, down = node.scrollTop + node.clientHeight < node.scrollHeight - 1;
+    setMore(last => last.up === up && last.down === down ? last : { up, down });
+  };
+  useLayoutEffect(() => {
+    if (!list.current) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(list.current);
+    measure();
+    return () => observer.disconnect();
+  }, [list, pins.length]);
+  return <ul ref={list} className="mh-rail-pins" aria-label={t("固定的对话")} data-more-up={more.up || undefined} data-more-down={more.down || undefined} onScroll={measure}>
     {pins.map(pin => {
       const { host, conversation } = pin;
       const topics = conversation.parentId ? [] : host.conversations.filter(topic => topic.parentId === conversation.id && !topic.archived && !topic.hidden);

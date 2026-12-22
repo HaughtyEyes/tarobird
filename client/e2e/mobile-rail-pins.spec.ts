@@ -75,7 +75,8 @@ test('holding a conversation keeps it in the phone rail, and holding it there ta
     await openMobilePage(page, 'me');
     await pins.tap();
     await expect(page.getByRole('heading', { name: '审阅群组功能', exact: true, level: 1 })).toBeVisible();
-    await expect(page.locator('.host-workspace:not([hidden]) .message').filter({ hasText: '已完成' })).toBeVisible();
+    // Read once it has been on screen for a moment with its Host connected.
+    await expect.poll(async () => (await b.store.db.all('SELECT seq FROM reads')).length, { timeout: 20_000 }).toBe(1);
     await openMobileHome(page);
     await expect(pins).toHaveAccessibleName('审阅群组功能（MacBook Pro）');
     await expect(pins.locator('.mh-badge')).toHaveCount(0);
@@ -97,9 +98,16 @@ test('holding a conversation keeps it in the phone rail, and holding it there ta
     }
     await expect(names).toHaveText(['审阅', '官网', '三语', '人工', 'Win', 'Taro', '修输入', '周末', '读书']);
     for (const place of ['chats', 'byBot', 'recent', 'overview', 'teamwork', 'me'] as const) await expect(mobileNavItem(page, place)).toBeInViewport({ ratio: 1 });
-    await pins.last().scrollIntoViewIfNeeded();
+    // The end that hides more of them fades out, as in the desktop rail.
+    const list = home.locator('.mh-rail-pins'), more = () => list.evaluate(node => [node.hasAttribute('data-more-up'), node.hasAttribute('data-more-down')]);
+    await list.evaluate(node => { node.scrollTop = 0; });
+    await expect.poll(more).toEqual([false, true]);
+    await list.evaluate(node => { node.scrollTop = 60; });
+    await expect.poll(more).toEqual([true, true]);
+    await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect.poll(more).toEqual([true, false]);
     await expect(pins.last()).toBeInViewport({ ratio: 1 });
-    await pins.first().scrollIntoViewIfNeeded();
+    await list.evaluate(node => { node.scrollTop = 0; });
 
     await hold(page, pins.first());
     await expect(sheet(page).locator('.mobile-conversation-action-title')).toHaveText('审阅群组功能');
