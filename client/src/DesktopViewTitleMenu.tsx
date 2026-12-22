@@ -1,8 +1,9 @@
 import { useContext, useId, useRef, useState } from "react";
 import { Bot, Check, ChevronDown, History, LayoutGrid, MessageSquare, PanelLeftOpen, PanelsTopLeft } from "lucide-react";
 import { DesktopMenu } from "./DesktopMenu.js";
+import { GithubIcon } from "./GithubIcon.js";
 import { t, useLocale } from "./i18n.js";
-import { SidebarOverviewContext } from "./SidebarLayoutSwitch.js";
+import { SidebarOverviewContext, SidebarProjectsContext } from "./SidebarLayoutSwitch.js";
 import type { SidebarLayout } from "./storage.js";
 
 type Props = {
@@ -16,14 +17,15 @@ type Props = {
 /** Borderless typographic view-title dropdown shown in the compact C1 header when the leftmost nav rail is collapsed. */
 export function DesktopViewTitleMenu({ teamworkActive, layout, changeLayout, adhd, onExpandRail }: Props) {
   useLocale();
-  const overview = useContext(SidebarOverviewContext);
+  const overview = useContext(SidebarOverviewContext), projects = useContext(SidebarProjectsContext);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
-  const choose = (next: SidebarLayout) => { changeLayout(next); overview?.close(); setOpen(false); };
-  const listed = (candidate: SidebarLayout) => !teamworkActive && !adhd?.active && !overview?.active && layout === candidate;
+  const choose = (next: SidebarLayout) => { changeLayout(next); overview?.close(); projects?.close(); setOpen(false); };
+  const listed = (candidate: SidebarLayout) => !teamworkActive && !adhd?.active && !overview?.active && !projects?.active && layout === candidate;
   const currentLabel = teamworkActive ? "Teamwork" : adhd?.active ? "ADHD" : overview?.active
     ? t("全览")
+    : projects?.active ? t("按项目")
     : layout === "conversations"
       ? t("按对话")
       : layout === "recent"
@@ -63,6 +65,13 @@ export function DesktopViewTitleMenu({ teamworkActive, layout, changeLayout, adh
           <span className="desktop-menu-label">{t("按 Bot")}</span>
           {listed("bots") && <Check size={14} className="desktop-view-title-check" aria-hidden="true"/>}
         </button>
+        {projects && (
+          <button type="button" aria-pressed={projects.active} disabled={!!adhd?.active && adhd.disabled} onClick={() => { projects.open(); setOpen(false); }}>
+            <GithubIcon size={15}/>
+            <span className="desktop-menu-label">{t("按项目")}</span>
+            {projects.active && <Check size={14} className="desktop-view-title-check" aria-hidden="true"/>}
+          </button>
+        )}
         <button type="button" aria-pressed={listed("recent")} disabled={!!adhd?.active && adhd.disabled} onClick={() => choose("recent")}>
           <History size={15} aria-hidden="true"/>
           <span className="desktop-menu-label">{t("最近")}</span>

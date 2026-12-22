@@ -23,7 +23,7 @@ import { DesktopConversationShortcutsContext, useDesktopConversationShortcuts, t
 import { Sidebar } from "./Sidebar.js";
 import { AdhdWorkspaceTools, type AdhdToolActions } from "./AdhdWorkspaceTools.js";
 import { BrandName } from "./BrandScenes.js";
-import { SidebarLayoutSwitch, SidebarOverviewContext } from "./SidebarLayoutSwitch.js";
+import { SidebarLayoutSwitch, SidebarOverviewContext, SidebarProjectsContext } from "./SidebarLayoutSwitch.js";
 import type { ConversationSelection } from "./ConversationList.js";
 import { t, useLocale, formatList } from "./i18n.js";
 import { isElectron } from "./desktop-bridge.js";
@@ -40,11 +40,11 @@ export type AdhdSidebarOptions = {
   select: (pane: AdhdPaneRef) => void;
 };
 export type AdhdHost = ConnectedHost & { directory?: HostDirectory; blocked?: boolean; local?: boolean };
-type Props = { openTeamwork?: () => void; navigationRejected?: (serial: number) => void; busNavigation?: AgentBusNavigation; obscured?: boolean; compact: boolean; agentBus: boolean; activeHostId: string; navigation?: { hostId: string; conversationId: string; messageId?: string; serial: number }; hosts: AdhdHost[]; registry: HostRegistry; preferences: Preferences; updatePreferences: (value: Preferences) => void; Workspace: ComponentType<WorkspaceProps>; sidebarControls: ReactNode; tools: AdhdToolActions; renderConversations: (options: AdhdSidebarOptions) => ReactNode; revealDesktopBot: (target: BotShortcutTarget) => void; exit: (layout?: SidebarLayout, focused?: AdhdPaneRef, overview?: boolean) => void; /** Offer 全览 in the view switch (wide windows). */ overview?: boolean; open: (hostId: string, conversationId: string) => void };
+type Props = { openTeamwork?: () => void; navigationRejected?: (serial: number) => void; busNavigation?: AgentBusNavigation; obscured?: boolean; compact: boolean; agentBus: boolean; activeHostId: string; navigation?: { hostId: string; conversationId: string; messageId?: string; serial: number }; hosts: AdhdHost[]; registry: HostRegistry; preferences: Preferences; updatePreferences: (value: Preferences) => void; Workspace: ComponentType<WorkspaceProps>; sidebarControls: ReactNode; tools: AdhdToolActions; renderConversations: (options: AdhdSidebarOptions) => ReactNode; revealDesktopBot: (target: BotShortcutTarget) => void; exit: (layout?: SidebarLayout, focused?: AdhdPaneRef, view?: "overview" | "projects") => void; /** Offer 全览 and 按项目 in the view switch (wide windows). */ overview?: boolean; projects?: boolean; open: (hostId: string, conversationId: string) => void };
 
 /** Layout is device-local; each mounted pane reuses the owning host connection
  * and the ordinary conversation UI. No extra transports or message semantics. */
-export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obscured = false, compact, agentBus, activeHostId, navigation, hosts, registry, preferences, updatePreferences, Workspace, sidebarControls, tools, renderConversations, exit, revealDesktopBot, overview, open }: Props) {
+export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obscured = false, compact, agentBus, activeHostId, navigation, hosts, registry, preferences, updatePreferences, Workspace, sidebarControls, tools, renderConversations, exit, revealDesktopBot, overview, projects, open }: Props) {
   useLocale();
   const [board, setBoard] = useState<AdhdBoardState>(emptyAdhdBoard), current = useRef(board); current.current = board;
   const [ready, setReady] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
@@ -248,11 +248,11 @@ export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obs
     }, ADHD_FOLD_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [folding, foldBlocked]);
-  const leave = (layout?: SidebarLayout, toOverview?: boolean) => {
+  const leave = (layout?: SidebarLayout, view?: "overview" | "projects") => {
     // Capture the selected conversation before draft/Bus guards defer the exit.
     // Moving focus while a save is pending must not retarget that click.
     const target = board.panes.find(pane => adhdPaneKey(pane) === focused);
-    guard(() => exit(layout, target, toOverview));
+    guard(() => exit(layout, target, view));
   };
   const remove = (key: string) => guard(() => {
     if (busyRef.current[key]) { setNotice(blockedTip); return; }
@@ -381,7 +381,8 @@ export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obs
   </>;
   return <><div ref={shellRoot} className={`adhd-shell${modern ? " is-modern-adhd" : ""}${browserOpen ? " has-browser-dock" : ""}`} data-side-window={browserLayout} data-adhd-mode="true" data-adhd-device={phoneBoard ? "phone" : undefined} hidden={compact} inert={compact}>
 
-    <SidebarOverviewContext.Provider value={overview ? { active: false, open: () => leave(undefined, true), close: () => {} } : undefined}>
+    <SidebarOverviewContext.Provider value={overview ? { active: false, open: () => leave(undefined, "overview"), close: () => {} } : undefined}>
+    <SidebarProjectsContext.Provider value={projects ? { active: false, open: () => leave(undefined, "projects"), close: () => {} } : undefined}>
     <Sidebar shown active={!compact && !obscured} className={modern ? "is-modern-sidebar" : undefined}
       compactAvatars={modern} railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim}>
       {modern ? <DesktopConversationShortcutsContext.Provider value={shortcutsEnabled ? {
@@ -410,6 +411,7 @@ export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obs
       </>}
       {toolHost && <AdhdWorkspaceTools footerTarget={modern ? railCollapsed ? listNode : railNode : undefined} rail={modern && !railCollapsed} key={toolHost.host.registrationId} host={toolHost} hosts={toolHosts} connection={toolHost.connection!} preferences={preferences} updatePreferences={updatePreferences} actions={{ manageHosts: computer => guard(() => tools.manageHosts(computer)), addHost: () => guard(tools.addHost), createBot: hostId => guard(() => tools.createBot(hostId)) }} navigate={(conversationId, title) => add({ hostId: toolHost.host.id, registrationId: toolHost.host.registrationId, conversationId }, undefined, true, title)}/>}
     </Sidebar>
+    </SidebarProjectsContext.Provider>
     </SidebarOverviewContext.Provider>
     <main className="adhd-workbench" aria-label={t("ADHD 多对话面板")}>
       <header className="adhd-toolbar"><div className="adhd-mode-title"><PanelsTopLeft size={18}/><h1>ADHD</h1><span>{t("{0} 个对话", count)}</span>{busyPanes[0] && <button className="adhd-busy-link" title={blockedTip} onClick={() => add(busyPanes[0]!, undefined, true)}>{t("查看进行中的操作（{0}）", busyPanes.length)}</button>}</div><span className="screen-reader-only" role="status" aria-live="off">{saving ? t("正在保存布局…") : ""}</span>

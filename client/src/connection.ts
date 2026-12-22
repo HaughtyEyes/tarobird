@@ -73,6 +73,7 @@ import { addGlobalListener } from "./global-event-hub.js";
 import { conversationFoldersSchema, emptyConversationFolders, type ConversationFoldersState, type FolderEdit } from "../../src/client-protocol/conversation-folders.js";
 import { CONVERSATION_PINS_CAPABILITY, conversationPinsSchema, emptyConversationPins, type ConversationPinsState, type PinScope } from "../../src/client-protocol/conversation-pins.js";
 import { CROSS_HOST_FOLDER_ORDER_CAPABILITY, crossHostFolderOrderSchema, type CrossHostFolderOrderState } from "../../src/client-protocol/cross-host-folder-order.js";
+import { PROJECTS_CAPABILITY, projectsStateSchema, projectRepositoriesSchema, projectWorkspacesSchema, type ProjectRecord, type ProjectRepositories, type ProjectsState } from "../../src/client-protocol/projects.js";
 import { connectionTiming } from "./connection-timing.js";
 import { RoutePerformance, ROUTE_OBSERVATION_MS, ROUTE_DWELL_MS, ROUTE_STABLE_PROBE_MS, ROUTE_CANDIDATE_PROBE_MS } from "./route-performance.js";
 import { rememberRouteTrust } from "./route-trust.js";
@@ -469,6 +470,7 @@ export class HubConnection {
   private readonly livePinChanges = new Map<string, { seq: number; epoch: number }>();
   private crossHostFolderOrderUpdates: Promise<void> = Promise.resolve();
   private crossHostFolderOrderVersion = 0;
+  private readonly projectListeners = new Set<(state: ProjectsState) => void>();
   networkKnown?: SignedNetworkManifest;
   networkRemote?: SignedNetworkManifest;
   networkDeparture?: SignedNetworkManifest;
@@ -595,6 +597,7 @@ export class HubConnection {
       if (listeners.delete(listener) && !listeners.size) this.conversationHistoryListeners.delete(conversationId);
     };
   }
+  subscribeProjects(listener: (state: ProjectsState) => void): () => void { this.projectListeners.add(listener); return () => this.projectListeners.delete(listener); }
   subscribeOutboxSettlement(listener: (receipt: OutboxSettlement) => void): () => void { this.outboxSettlements.add(listener); return () => this.outboxSettlements.delete(listener); }
   subscribeOutboxQueued(listener: (frame: ClientFrame) => void): () => void { this.outboxQueued.add(listener); return () => this.outboxQueued.delete(listener); }
   private settleOutbox(entry: OutboxEntry | undefined, messageAccepted: boolean): void {
@@ -1287,6 +1290,7 @@ export class HubConnection {
         if (frame.type === "conversation-folders.updated") { await this.acceptConversationFolders(conversationFoldersSchema.parse(frame.folders), generation); return; }
         if (frame.type === "conversation-pins.updated") { await this.acceptConversationPins(conversationPinsSchema.parse(frame.pins), generation); return; }
         if (frame.type === "cross-host-folder-order.updated") { await this.acceptCrossHostFolderOrder(crossHostFolderOrderSchema.parse(frame.order), generation); return; }
+        if (frame.type === "projects.updated") { const projects = projectsStateSchema.parse(frame.projects); for (const listener of this.projectListeners) listener(projects); return; }
         if (frame.type === "conversation.updated") {
           const conversation = conversationSchema.parse(frame.conversation);
           this.groupDiscussionRevision++;
@@ -1568,6 +1572,22 @@ export class HubConnection {
       }
       throw error;
     }
+  }
+  /** Projects, the Host's repositories and its workspaces are for the Host's owner, from an online Host. */
+  get projectsAvailable(): boolean {
+    return this.state.status === "online" && !this.closed && !this.isReadOnly && this.state.user?.role === "owner" && !!this.state.hostCapabilities?.includes(PROJECTS_CAPABILITY);
+  }
+  async projects(): Promise<ProjectsState> {
+    return projectsStateSchema.parse(await this.http("/api/projects", { signal: timeoutSignal(20_000) }));
+  }
+  async saveProjects(projects: readonly ProjectRecord[]): Promise<ProjectsState> {
+    return projectsStateSchema.parse(await this.http("/api/projects", { method: "PATCH", body: JSON.stringify({ projects }), signal: timeoutSignal(20_000) }));
+  }
+  async projectRepositories(): Promise<ProjectRepositories> {
+    return projectRepositoriesSchema.parse(await this.http("/api/projects/repositories", { signal: timeoutSignal(40_000) }));
+  }
+  async projectWorkspaces(): Promise<Record<string, string[]>> {
+    return projectWorkspacesSchema.parse(await this.http("/api/projects/workspaces", { signal: timeoutSignal(20_000) })).conversations;
   }
   private acceptConversationPins(
     value: ConversationPinsState,
