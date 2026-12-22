@@ -21,7 +21,7 @@ function problemText(problem: WeixinProblem, linked: boolean): string {
     case "untrusted_address": return t("微信服务返回了不可信的地址，已停止连接。");
     case "qr_expired": return t("二维码已过期，请重新连接。");
     case "pin_blocked": return t("数字输错次数过多，请稍后重新连接。");
-    case "already_linked": return t("这个微信已经连接过 ClawBot。请先在手机微信里断开，再重新连接。");
+    case "already_linked": return t("此微信账号已有助手连接。请先在手机微信里断开原连接，再连接 TaroBird。");
     case "confirm_expired": return t("没有等到你从微信发来的数字，请重新连接。");
     case "confirm_attempts": return t("微信发来的数字多次不对，已停止绑定。请重新连接。");
     case "session_expired": return t("微信登录已失效，请重新连接。");
@@ -131,13 +131,13 @@ export function WeixinSettings({ connection, active, onBusy, openDraft }: { conn
 
     {connecting && <div className="weixin-connect" role="group" aria-label={t("正在绑定")}>
       {connecting.step === "starting" && <p role="status"><LoaderCircle size={17} className="spin" aria-hidden="true"/> {t("正在取得二维码…")}</p>}
-      {connecting.step === "scan" && connecting.qr && <><QrImage text={connecting.qr}/><p role="status">{t("用手机微信扫描二维码，并在手机上确认。")}</p></>}
-      {connecting.step === "scanned" && <p role="status"><LoaderCircle size={17} className="spin" aria-hidden="true"/> {t("已扫描，请在手机微信上确认。")}</p>}
+      {connecting.step === "scan" && connecting.qr && <><QrImage text={connecting.qr}/><p role="status">{t("用手机微信扫描二维码，确认连接 TaroBird。")}</p></>}
+      {connecting.step === "scanned" && <p role="status"><LoaderCircle size={17} className="spin" aria-hidden="true"/> {t("已扫码，请在手机微信里确认连接 TaroBird。")}</p>}
       {connecting.step === "pin" && <form onSubmit={event => { event.preventDefault(); if (pin && attemptId) { const value = pin; setPin(""); void command("pin", { action: "verify", attemptId, pin: value }); } }}>
         <label htmlFor={codeLabel}>{connecting.pinRejected ? t("数字不对，请重新输入手机微信上显示的数字。") : t("输入手机微信上显示的数字")}</label>
         <div><input id={codeLabel} autoFocus inputMode="numeric" autoComplete="off" maxLength={12} value={pin} aria-invalid={connecting.pinRejected || undefined} disabled={disabled} onChange={event => setPin(event.target.value.replace(/\D/g, ""))}/><button className="primary" disabled={disabled || !pin}>{t("确认")}</button></div>
       </form>}
-      {connecting.step === "confirm" && connecting.code && <><p>{t("最后一步：在手机微信里，把下面的数字发给刚连接的 ClawBot，确认是你本人。")}</p><output className="weixin-code" aria-label={t("要发送的数字")}>{connecting.code}</output><p role="status" className="muted"><LoaderCircle size={15} className="spin" aria-hidden="true"/> {t("正在等待你的消息…")}</p></>}
+      {connecting.step === "confirm" && connecting.code && <><p>{t("回到微信，把下方 6 位数字发给刚连接的助手，完成 TaroBird 身份验证。")}</p><output className="weixin-code" aria-label={t("要发送的数字")}>{connecting.code}</output><p role="status" className="muted"><LoaderCircle size={15} className="spin" aria-hidden="true"/> {t("正在等待你的消息…")}</p></>}
       <button type="button" className="secondary" disabled={disabled} onClick={() => void command("cancel", { action: "cancel", attemptId: attemptId! })}>{t("取消绑定")}</button>
     </div>}
 
@@ -149,7 +149,7 @@ export function WeixinSettings({ connection, active, onBusy, openDraft }: { conn
           <select id={botLabel} value={chosen} disabled={disabled || !usable.length} onChange={event => setChoice(event.target.value)}>{!usable.length && <option value="">{t("没有可用的 Bot")}</option>}{botOptions}</select>
         </div>}
         <div className="settings-row">
-          <div className="settings-row-text"><span>{linked ? t("重新连接微信") : t("连接微信")}</span><small>{t("用手机微信扫码绑定，需要你的微信里有 ClawBot 功能。")}</small></div>
+          <div className="settings-row-text"><span>{linked ? t("重新连接微信") : t("连接微信")}</span><small>{t("用手机微信扫码连接 TaroBird。微信需支持助手插件。")}</small></div>
           <button type="button" className="primary" disabled={disabled || !(linked ? view.botId : chosen)} onClick={() => void command("connect", { action: "connect", botId: linked ? view.botId! : chosen, locale: getLocale() })}>{busy === "connect" ? <LoaderCircle size={16} className="spin" aria-hidden="true"/> : <MessageCircle size={16} aria-hidden="true"/>} {t("显示二维码")}</button>
         </div>
       </div>
@@ -173,7 +173,7 @@ export function WeixinSettings({ connection, active, onBusy, openDraft }: { conn
       </section>}
       <div className="settings-group">
         <div className="settings-row">
-          <div className="settings-row-text"><span className="weixin-status" data-phase={view.phase}>{status}</span><small>{view.waiting ? t("正在处理 {0} 条消息", view.waiting) : view.lastMessageAt ? t("最近收到消息：{0}", timeText(view.lastMessageAt)) : t("在手机微信里给 ClawBot 发文字就能聊天。")}</small></div>
+          <div className="settings-row-text"><span className="weixin-status" data-phase={view.phase}>{status}</span><small>{view.waiting ? t("正在处理 {0} 条消息", view.waiting) : view.lastMessageAt ? t("最近收到消息：{0}", timeText(view.lastMessageAt)) : t("在微信里发文字就能和 TaroBird 聊天。")}</small></div>
           {view.phase !== "expired" && <button type="button" disabled={disabled} onClick={() => void command("pause", { action: view.phase === "paused" ? "resume" : "pause" })}>{view.phase === "paused" ? t("恢复") : t("停用")}</button>}
         </div>
         <div className="settings-row">
@@ -199,7 +199,7 @@ export function WeixinSettings({ connection, active, onBusy, openDraft }: { conn
     {pending && <CreationDialog title={pending.kind === "bot" ? t("改由 {0} 回复？", botName(pending.botId)) : pending.kind === "folder" ? t("授权这个文件夹？") : t("解除微信绑定？")} close={() => setPending(undefined)} closeLabel={t("关闭确认")}>
       {pending.kind === "folder" && <><p><code>{pending.folder}</code></p><p className="muted">{t("微信里的 Bot 会看到其中文本文件的名字，需要时把整份内容交给模型服务。请不要放入密码等敏感资料。")}</p><p className="muted">{t("微信只会收到结论和新文件名，不会收到整份资料。")}</p></>}
       {pending.kind === "bot" && <p className="muted">{t("正在处理的消息会停止，待确认的请求会清空，新 Bot 看不到之前的微信聊天。资料文件夹的授权保持不变。")}</p>}
-      {pending.kind === "disconnect" && <p className="muted">{t("正在处理的消息和待确认的请求会一并清除。手机微信里的 ClawBot 需要你在微信里另行断开。")}</p>}
+      {pending.kind === "disconnect" && <p className="muted">{t("TaroBird 会清除正在处理的消息和待确认的请求。还需在手机微信里手动断开助手连接。")}</p>}
       <div className="quick-actions"><button type="button" onClick={() => setPending(undefined)}>{t("取消")}</button><button type="button" className={pending.kind === "disconnect" ? "text-danger" : "primary"} disabled={disabled} onClick={() => {
         const action = pending; setPending(undefined);
         void command(action.kind, action.kind === "bot" ? { action: "select-bot", botId: action.botId } : action.kind === "folder" ? { action: "select-folder", folder: action.folder } : { action: "disconnect" });

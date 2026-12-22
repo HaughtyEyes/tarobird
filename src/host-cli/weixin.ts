@@ -59,10 +59,10 @@ export function renderWeixinView(view: WeixinView): string {
   if (view.botId) lines.push(`Bot：${view.botId}`);
   if (view.folder) lines.push(`资料文件夹：${view.folder.path ?? "已授权"}`);
   if (view.problem) lines.push(`提示：${view.problem}`);
-  if (connecting?.qr) { qrcode.generate(connecting.qr, { small: true }, (code) => lines.push("用手机微信扫描：", code)); }
-  if (connecting?.step === "scanned") lines.push("已扫码，请在手机上确认。");
+  if (connecting?.qr) { qrcode.generate(connecting.qr, { small: true }, (code) => lines.push("用手机微信扫描二维码，确认连接 TaroBird：", code)); }
+  if (connecting?.step === "scanned") lines.push("已扫码，请在手机微信里确认连接 TaroBird。");
   if (connecting?.step === "pin") lines.push(`${connecting.pinRejected ? "数字不对。" : ""}请运行 tarobot weixin pin <手机微信上显示的数字> --yes`);
-  if (connecting?.code) lines.push(`请用刚才扫码的微信，把这个数字发给 ClawBot：${connecting.code}`);
+  if (connecting?.code) lines.push(`回到微信，把以下数字发给刚连接的助手，完成 TaroBird 身份验证：${connecting.code}`);
   if (connecting) lines.push("用 tarobot weixin status 查看进度。");
   for (const request of view.requests) lines.push("", `待确认的请求 ${request.id}（来自微信，未执行）：`, request.text);
   if (view.requests.length) lines.push("", "在 TaroBird 的 设置 → 微信 里打开后，由你编辑并发送；或用 weixin reject <ID> --yes 删除。");

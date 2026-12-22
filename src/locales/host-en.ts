@@ -1357,7 +1357,7 @@ export const HOST_EN = {
   "检测到主机端口 {0} 当前由其他服务返回了不同的 TLS 证书（例如 Tailscale Serve、反向代理或其他 HTTPS 服务占用了该端口），与本机私有证书不匹配，已阻止生成无效二维码。请停止或调整冲突服务的端口，或运行 tarobot pair --tailscale --new-port（或 --lan --new-port）改用其他空闲端口。": "Another service is answering on host port {0} with a different TLS certificate (for example Tailscale Serve, a reverse proxy, or another HTTPS service) that does not match this Host's private certificate. QR generation was stopped to avoid a broken code. Stop or move the conflicting service off this port, or run `tarobot pair --tailscale --new-port` (or `--lan --new-port`) to switch to a free port.",
   "提示：未能在主机本机完成对端口 {0} 的 TLS 证书自检（连接超时或暂不可达），已继续生成二维码。如果手机扫码后提示证书不匹配，请检查端口 {0} 是否被 Tailscale Serve 或其他服务占用。": "Note: local TLS self-check on port {0} did not complete (timed out or unreachable); continuing with QR generation. If the phone reports a certificate mismatch, check whether Tailscale Serve or another service is using port {0}.",
   "（内容过长，后面已省略。）": "(Too long; the rest was left out.)",
-  "已连接 TaroBird。直接发文字就能聊天。要让我看资料或写报告，请先在电脑上的 TaroBird 里选一个资料文件夹。": "Connected to TaroBird. Just send text to chat. To let me read material or write reports, first choose a material folder in TaroBird on your computer.",
+  "已连接 TaroBird。现在可以直接在微信里聊天、安排任务了。要让我读资料或写报告，请先在电脑上的「设置 → 微信」授权一个资料文件夹。": "Connected to TaroBird. You can now chat and assign tasks in WeChat. To let me read files or write reports, grant access to a folder in Settings → WeChat on your computer.",
   "目前只能处理文字消息。": "I can only handle text messages for now.",
   "这条消息太长，请分成几条发送。": "That message is too long. Please send it in several parts.",
   "消息太多，请等前面的回复后再发。": "Too many messages. Please wait for the earlier replies first.",

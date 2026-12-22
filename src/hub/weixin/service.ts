@@ -547,7 +547,7 @@ export class HubWeixin {
   private notice(session: Session, kind: Exclude<WeixinItem["kind"], "text">): string {
     const locale = session.link.locale;
     switch (kind) {
-      case "connected": return hostT(locale, "已连接 TaroBird。直接发文字就能聊天。要让我看资料或写报告，请先在电脑上的 TaroBird 里选一个资料文件夹。");
+      case "connected": return hostT(locale, "已连接 TaroBird。现在可以直接在微信里聊天、安排任务了。要让我读资料或写报告，请先在电脑上的「设置 → 微信」授权一个资料文件夹。");
       case "unsupported": return hostT(locale, "目前只能处理文字消息。");
       case "too_long": return hostT(locale, "这条消息太长，请分成几条发送。");
       case "overflow": return hostT(locale, "消息太多，请等前面的回复后再发。");
