@@ -25,7 +25,7 @@ test("AGY desktop side panel borrows context without changing the parent", async
   const workspace = info.outputPath("workspace"), stateDir = info.outputPath("bot");
   await mkdir(workspace, { recursive: true }); await mkdir(stateDir, { recursive: true });
   const configPath = path.join(stateDir, "config.json");
-  await writeFile(configPath, JSON.stringify({ engine: "antigravity", locale: "zh", workspacePath: workspace }));
+  await writeFile(configPath, JSON.stringify({ engine: "antigravity", approvalMode: "normal", locale: "zh", workspacePath: workspace }));
   const command = process.env.ANTIGRAVITY_EXECUTABLE || "agy";
   const adapter = new AntigravityAcpAdapter(command, { workspacePath: workspace, configPath });
   const children = new Set<string>();
