@@ -103,7 +103,14 @@ test("scroll, short taps, cancellation and switching tabs never fire a delayed h
       await target.dispatchEvent("contextmenu", { button: 0 });
       await page.waitForTimeout(620); await expect(sheet(page), reason).toHaveCount(0); await up(target);
     }
-    await down(target); await mobileHome(page).getByRole("button", { name: "我的", exact: true }).tap();
+    // Resolve the hit target before starting the hold. Waiting for locator
+    // stability after pointerdown can itself exceed the 500 ms hold threshold.
+    const me = mobileHome(page).getByRole("button", { name: "我的", exact: true });
+    await expect(me).toBeInViewport({ ratio: 1 });
+    const box = (await me.boundingBox())!;
+    await down(target);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(me).toHaveAttribute("aria-current", "page");
     await page.waitForTimeout(620); await expect(sheet(page)).toHaveCount(0);
     await openMobilePage(page, "chats", "tap");
     await target.tap(); await expect(page.getByRole("heading", { name: "周末计划", exact: true, level: 1 })).toBeVisible();
