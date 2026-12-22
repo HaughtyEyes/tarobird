@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { CoreServiceRuntime } from "../core/runtime.js";
 import { loadInstanceConfig } from "../state/instance-config.js";
-import { NoLocalSpeechError } from "../runtime/shared-local-asr.js";
+import { NoLocalSpeechError, QingYuUnavailableError } from "../runtime/shared-local-asr.js";
 import { createDefaultTranscribeVoice, MissingSpeechConverterError } from "../core/voice.js";
 import { isPartialMediaTranscriptionError } from "../runtime/media-transcript.js";
 import type { GatewayChannel } from "./channel.js";
@@ -65,6 +65,8 @@ export function gatewayMediaRuntime(runtime: CoreServiceRuntime, channel: Gatewa
             ? `${hostT(locale, "缺失片段")}: ${error.failedChunkNumbers.join(", ")} / ${error.totalChunks}\n\n${excerpt(error.transcript)}`
             : isCloudAsrRequiredError(error) && !aborted
               ? renderCoreAudioTranscriptionFailure(locale, error.reason)
+              : error instanceof QingYuUnavailableError && !aborted
+                ? renderCoreAudioTranscriptionFailure(locale, "qingyu")
               : error instanceof MissingSpeechConverterError && !aborted
                 ? renderCoreAudioTranscriptionFailure(locale, "converter")
                 : hostT(locale, "原录音仍保留在对话中。"),

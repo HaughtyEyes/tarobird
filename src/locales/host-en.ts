@@ -18,6 +18,7 @@ export const HOST_EN = {
   "云端未返回转写文字，可能是静音录音或结果格式变化，原录音仍保留。": "Cloud transcription returned no text. The recording may be silent or the result format may have changed. The original recording is still available.",
   "未能确认或提取可用音频，原文件未上传云端。请检查主机的音频处理组件（ffprobe / ffmpeg）后重试。": "Usable audio could not be verified or extracted. The original file was not uploaded. Check the host's audio tools (ffprobe / ffmpeg) and try again.",
   "云端语音转写失败。当前主机选择了全部云端，因此未切换到本地。请检查通义配置或稍后重试，原录音仍保留。": "Cloud transcription failed. This host uses cloud-only transcription, so local transcription was not attempted. Check the Tongyi configuration or try again later. The original recording is still available.",
+  "清语选中的本机语音服务暂不可用。请在 Bot 所在电脑上启动服务或切换引擎后重试，原录音仍保留。": "The local speech service selected in QingYu is unavailable. Start it or switch engines on the Bot’s computer and try again. The original recording is still available.",
   "Bot 所在主机缺少 ffmpeg，无法转换录音格式。请在那台电脑上安装 ffmpeg 后重试，原录音仍保留。": "The Bot’s host needs ffmpeg to convert this recording. Install ffmpeg on that computer and try again. The original recording is still available.",
   "音频转写失败，请发送文字消息或较短的音频文件。": "Audio transcription failed. Please send text or a shorter audio file.",
   "Lark cron runtime 尚未启动。请重启 Lark service 后再试。": "Lark cron runtime is not started. Restart the Lark service and try again.",

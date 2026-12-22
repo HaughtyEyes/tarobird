@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import http from "node:http";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { createDefaultTranscribeVoice, MissingSpeechConverterError } from "../src/core/voice.js";
 import { QwenAsrSetup } from "../src/runtime/qwen-asr-setup.js";
-import { NoLocalSpeechError, canShareLocalAsr, findSharedLocalAsr } from "../src/runtime/shared-local-asr.js";
+import { loadGatewayConfiguration } from "../src/gateway/environment.js";
+import { NoLocalSpeechError, QingYuUnavailableError, qingYuPort, canShareLocalAsr, findSharedLocalAsr } from "../src/runtime/shared-local-asr.js";
 
 const qwen = { ok: true, state: "ready", model: "Qwen3-ASR-0.6B", service: "qingyu-local-v1" };
 const sense = { ok: true, model: "SenseVoiceSmall-int8" };
@@ -87,14 +88,14 @@ async function fixture(workerPort = 18413, onProbe?: () => void) {
   if (!address || typeof address === "string") throw new Error("missing address");
   const original = http.request;
   vi.spyOn(http, "request").mockImplementation(((opts: http.RequestOptions, cb: (response: http.IncomingMessage) => void) => {
-    if (opts.host !== "127.0.0.1" || ![8412, 18412, 18413].includes(Number(opts.port))) throw new Error("unexpected destination");
+    if (opts.host !== "127.0.0.1" || ![8412, 18412, 18413, 18414].includes(Number(opts.port))) throw new Error("unexpected destination");
     if (opts.port !== workerPort) return absent();
     return original({ ...opts, port: address.port }, cb);
   }) as typeof http.request);
   const watchdog = { recordSuccess: vi.fn(), recordFailure: vi.fn(async () => {}) };
   const oldHttp = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) => new Response("old service"));
   const commands: string[] = [];
-  const transcribe = createDefaultTranscribeVoice({ env: { HOME: home, TAROBOT_HOST_DIR: home }, watchdog, fetchImpl: oldHttp, httpRetryDelayMs: 1,
+  const transcribe = createDefaultTranscribeVoice({ env: { HOME: home, QINGYU_DATA_DIR: home, TAROBOT_HOST_DIR: home }, watchdog, fetchImpl: oldHttp, httpRetryDelayMs: 1,
     execFileImpl: (file, args, _opts, done) => {
       commands.push(file);
       if (file === "ffprobe") { done(null, "3.5", ""); return; }
@@ -260,4 +261,94 @@ it("reports a shared service without claiming ownership, and respects on-disk di
   expect((await setup.status(undefined, { force: true })).sharedLocal).toBeUndefined();
   expect(state.probes).toBe(3);
   expect(state.paths).toHaveLength(0);
+});
+
+const xasr = { ok: true, service: "qingyu-xasr-v1", model: "X-ASR-zh-en-480ms-int8" };
+async function selectEngine(dir: string, port: number, asrMode = "localQwenHTTP") {
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, "settings.json"), JSON.stringify({ asrMode, localQwenURL: "http://127.0.0.1:" + port + "/" }));
+}
+
+it("reads only recognized local choices from the Mac and Windows QingYu stores", async () => {
+  const { home } = await fixture();
+  const env = { HOME: home, APPDATA: path.join(home, "Roaming") };
+  await selectEngine(path.join(home, "Library", "Application Support", "QingYuIME"), 18414);
+  await selectEngine(path.join(env.APPDATA, "QingYuIME"), 18413);
+  expect(await qingYuPort(env, home, "darwin")).toBe(18414);
+  expect(await qingYuPort(env, home, "win32")).toBe(18413);
+  for (const [url, mode] of [["http://127.0.0.1:18414", "openai"], ["http://127.0.0.1:9999", "localQwenHTTP"],
+    ["http://127.0.0.1:18414@invalid.example", "localQwenHTTP"], ["http://127.0.0.1:18414/extra", "localQwenHTTP"]]) {
+    await writeFile(path.join(home, "settings.json"), JSON.stringify({ asrMode: mode, localQwenURL: url }));
+    expect(await qingYuPort({ QINGYU_DATA_DIR: home })).toBeUndefined();
+  }
+  for (const text of ["{", " ".repeat(262145)]) {
+    await writeFile(path.join(home, "settings.json"), text);
+    expect(await qingYuPort({ QINGYU_DATA_DIR: home })).toBeUndefined();
+  }
+});
+
+it("checks the selected worker even with all services running and never guesses a replacement", async () => {
+  const replies = { 8412: "ok", 18412: JSON.stringify(qwen), 18413: JSON.stringify(sense), 18414: JSON.stringify(xasr) };
+  for (const port of [18412, 18413, 18414] as const) {
+    const probe = vi.fn(async (n: keyof typeof replies) => replies[n]);
+    expect((await findSharedLocalAsr({ selected: port, probe }))?.port).toBe(port);
+    expect(probe.mock.calls.map(call => call[0])).toEqual([port]);
+  }
+  expect(await findSharedLocalAsr({ selected: 8412, probe: async () => JSON.stringify(xasr) }))
+    .toEqual({ model: "qingyu-xasr", port: 8412 });
+  for (const response of [sense, { ...xasr, ok: false }, { ...xasr, service: "other" }, { ...xasr, state: "loading" }]) {
+    await expect(findSharedLocalAsr({ selected: 18414, probe: async () => JSON.stringify(response) })).rejects.toBeInstanceOf(QingYuUnavailableError);
+  }
+  await expect(findSharedLocalAsr({ selected: 18414, probe: async () => absent() })).rejects.toBeInstanceOf(QingYuUnavailableError);
+  expect(await findSharedLocalAsr({ selected: 18412, probe: async n => n === 8412 ? "ok" : JSON.stringify({ ...qwen, state: "standby" }) })).toBeUndefined();
+});
+
+it("pins all chunks of a recording, changes on the next recording and never retries through another worker", async () => {
+  const { home, transcribe, state, oldHttp } = await fixture(18414);
+  state.model = xasr;
+  await selectEngine(home, 18414);
+  // The worker's last result is still in flight when the next choice is saved.
+  const original = state.paths.push.bind(state.paths);
+  const change = vi.spyOn(state.paths, "push").mockImplementation((...args: string[]) => {
+    if (!state.paths.length) writeFileSync(path.join(home, "settings.json"), JSON.stringify({ asrMode: "localQwenHTTP", localQwenURL: "http://127.0.0.1:18413" }));
+    return original(...args);
+  });
+  const file = path.join(home, "phone.m4a");
+  await writeFile(file, "recording");
+  const options = { reuse: { conversationId: "chat", attachmentId: "id" } };
+  expect(await transcribe(file, options)).toContain("synthetic transcript");
+  expect(state.paths).toHaveLength(2);
+  change.mockRestore();
+  await expect(transcribe(file, options)).rejects.toBeInstanceOf(QingYuUnavailableError);
+  expect(state.paths).toHaveLength(2);
+  await selectEngine(home, 18414);
+  state.code = 503;
+  await expect(transcribe(file)).rejects.toThrow();
+  expect(state.paths).toHaveLength(4);
+  expect(oldHttp).not.toHaveBeenCalled();
+});
+
+it("recognizes the complete installer record only when no higher priority setting was supplied", async () => {
+  const { home } = await fixture();
+  const root = path.join(home, ".tarobot", "integrations", "qwen3-asr");
+  const bot = path.join(home, "bot");
+  await mkdir(root, { recursive: true }); await mkdir(bot);
+  const model = path.join(root, "models", "Qwen3-ASR-0.6B");
+  const python = path.join(root, ".venv", "bin", "python");
+  const url = "http://127.0.0.1:8412/transcribe";
+  const quote = (s: string) => /^[a-zA-Z0-9_@%+=:,./-]+$/.test(s) ? s : "'" + s.replaceAll("'", `'"'"'`) + "'";
+  const command = [python, path.join(root, "service-control.py"), "--dir", root, "--restart"].map(quote).join(" ");
+  const values = { ASR_HTTP_URL: url, ASR_CLI_PYTHON: python, ASR_CLI_SCRIPT: path.join(root, "transcribe.py"), ASR_MODEL_PATH: model, ASR_SERVICE_COMMAND: command };
+  const file = path.join(home, ".tarobot", "integrations.env");
+  const config = (extra: NodeJS.ProcessEnv = {}) => loadGatewayConfiguration(bot, "a", { HOME: home, ...extra });
+  await writeFile(file, Object.entries(values).map(([key, value]) => key + "=" + JSON.stringify(value)).join("\n"));
+  expect((await config()).defaultAsrInstall).toBe(false);
+  await writeFile(path.join(root, "installation.json"), JSON.stringify({ format: 1, installationId: "test", ready: true, service: true, port: 8412, modelPath: model }));
+  expect((await config()).defaultAsrInstall).toBe(true);
+  expect((await config({ ASR_HTTP_URL: url })).defaultAsrInstall).toBe(false);
+  await writeFile(path.join(bot, "bot.env"), "ASR_HTTP_URL=\n");
+  expect((await config()).defaultAsrInstall).toBe(false);
+  await rm(path.join(bot, "bot.env"));
+  await writeFile(file, "ASR_HTTP_URL=" + url);
+  expect((await config()).defaultAsrInstall).toBe(false);
 });

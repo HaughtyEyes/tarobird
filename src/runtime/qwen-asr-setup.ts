@@ -1,4 +1,4 @@
-import { canShareLocalAsr, findSharedLocalAsr } from "./shared-local-asr.js";
+import { canShareLocalAsr, findSharedLocalAsr, isDefaultAsrInstall, QingYuUnavailableError, qingYuPort } from "./shared-local-asr.js";
 import { readIntegrationEnvironment } from "./integration-environment.js";
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
@@ -315,10 +315,19 @@ export class QwenAsrSetup {
     } finally { await logWrites; await log?.close(); }
   }
   private async withSharedLocal(state: AsrState): Promise<AsrState> {
-    if (state.running || state.legacyService) return state;
+    if (!canShareLocalAsr(process.env)) return state;
     const env = await readIntegrationEnvironment(this.home, process.env).catch(() => undefined);
-    if (!env || !canShareLocalAsr(env)) return state;
-    const route = await findSharedLocalAsr();
+    if (!env) return state;
+    const automatic = canShareLocalAsr(env);
+    if (!automatic && !await isDefaultAsrInstall(this.home, env)) return state;
+    const selected = await qingYuPort(env, this.home, this.platform);
+    if (!selected && (!automatic || state.running || state.legacyService)) return state;
+    let route;
+    try { route = await findSharedLocalAsr({ selected }); }
+    catch (error) {
+      if (error instanceof QingYuUnavailableError) return { ...state, qingYuUnavailable: true };
+      throw error;
+    }
     if (!route) return state;
     // Check executability without running anything from the search path.
     const executable = this.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
@@ -331,7 +340,7 @@ export class QwenAsrSetup {
         if ((await stat(candidate)).isFile()) { ffmpegPresent = true; break; }
       } catch { /* Continue through PATH. */ }
     }
-    return { ...state, sharedLocal: route.model, ffmpegPresent };
+    return { ...state, sharedLocal: route.model, ...(selected ? { qingYuSelected: true } : {}), ffmpegPresent };
   }
   async status(requestId?: string, options?: { force?: boolean }): Promise<AsrState> {
     let state: AsrState;

@@ -12,7 +12,7 @@ import { acquireInstanceLock } from "../state/instance-lock.js";
 import { loadInstanceConfig, type InstanceEngine } from "../state/instance-config.js";
 import { attachGateway } from "./service.js";
 import { readGatewaySecret } from "./transport.js";
-import { loadGatewayEnvironment, GATEWAY_LEGACY_IDENTITY_KEYS } from "./environment.js";
+import { loadGatewayConfiguration, GATEWAY_LEGACY_IDENTITY_KEYS } from "./environment.js";
 import { createDefaultTranscribeVoice } from "../core/voice.js";
 import { FileWorkflowStore } from "../state/file-workflow-store.js";
 import { startGatewayBus } from "./bus.js";
@@ -199,7 +199,7 @@ export async function runGatewayWorker(argv: string[]): Promise<void> {
       startup: {
         // Engines and the shared ASR pipeline read process.env when launched/called.
         // This is a dedicated worker, so instance credentials never enter the Hub.
-        const workerEnv = await loadGatewayEnvironment(stateDir, botId, process.env);
+        const { env: workerEnv, defaultAsrInstall } = await loadGatewayConfiguration(stateDir, botId, process.env);
         for (const key of GATEWAY_LEGACY_IDENTITY_KEYS) delete process.env[key];
         Object.assign(process.env, workerEnv);
         const startupConfig = await loadInstanceConfig(stateDir);
@@ -239,7 +239,7 @@ export async function runGatewayWorker(argv: string[]): Promise<void> {
         sendWorkerCliSnapshot(cliSnapshot, cliLaunchEnv);
         const { bridge } = await createGatewayBridge(process.env);
         workerBridge = bridge;
-        const config = await loadInstanceConfig(stateDir), runtime = createCoreServiceRuntime({ transcribeMedia: createDefaultTranscribeVoice({ stateDir, ...(process.env.ASR_MAX_AUDIO_SECONDS ? { maxAudioSeconds: Number(process.env.ASR_MAX_AUDIO_SECONDS) } : {}) }) });
+        const config = await loadInstanceConfig(stateDir), runtime = createCoreServiceRuntime({ transcribeMedia: createDefaultTranscribeVoice({ stateDir, defaultAsrInstall, ...(process.env.ASR_MAX_AUDIO_SECONDS ? { maxAudioSeconds: Number(process.env.ASR_MAX_AUDIO_SECONDS) } : {}) }) });
         // Re-verify CLI readiness immediately before opening the Hub WebSocket
         // so a CLI disappearing or changing during startup never connects with a mismatched baseline.
         const preAttachSnapshot = inspectEngineCli(config.engine, cliLaunchEnv);

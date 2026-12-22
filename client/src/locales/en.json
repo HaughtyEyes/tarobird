@@ -4379,6 +4379,8 @@
   "配置消息由你确认发送，Bot 会在独立对话中协助设置；本地语音也可在下方单独确认安装。": "Review and send a setup message for your Bot to help in a separate conversation, or confirm local speech installation below.",
   "已检测到本机语音服务": "Local speech service detected",
   "识别服务": "Recognition service",
+  "清语选中的本机语音服务暂不可用。请在清语中启动服务或切换引擎后刷新。": "The local speech service selected in QingYu is unavailable. Start it or switch engines in QingYu, then refresh.",
+  "本地转写跟随清语的选择，切换引擎后从下一条录音生效。": "Local transcription follows QingYu. Changes apply to the next recording.",
   "清语 · Qwen3-ASR 0.6B": "QingYu · Qwen3-ASR 0.6B",
   "SenseVoice · 轻量": "SenseVoice · Lite",
   "本机兼容服务": "Compatible local service",
