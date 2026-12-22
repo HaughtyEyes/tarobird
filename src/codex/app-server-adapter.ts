@@ -4669,6 +4669,10 @@ export class CodexAppServerAdapter implements CodexAdapter {
     }).catch(() => {});
   }
 
+  supportsSessionSteering(sessionId: string): boolean {
+    return Boolean(this.pendingTurns.get(sessionId)?.turnId && this.child?.stdin);
+  }
+
   /**
    * Inject additional user input into this session's currently running turn
    * (verified protocol method: turn/steer, requires threadId + expectedTurnId

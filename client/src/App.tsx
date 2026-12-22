@@ -1950,7 +1950,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       const inOrigin = () => currentSelection.current === conversationId && (!codexDirect || connection.state.user?.id === state.user?.id && draftRevision.current === revision);
       if (!inOrigin()) { timing?.fail("conversation_changed"); return; }
       const boundTarget = expectedTargetId ?? (codexDirect ? steeringCapability.targetId : undefined);
-      const receipt = await sendSteering(connection, conversationId, targets[0]!, text, inOrigin, ordinarySend, immediately, openContext, boundTarget, timing, requestId => {
+      const receipt = await sendSteering(connection, conversationId, targets[0]!, text, inOrigin, ordinarySend, immediately, openContext, boundTarget, timing, undefined, requestId => {
         // Checking an older uncertain message again leaves the draft alone
         // until its own answer arrives. A group composer is locked meanwhile.
         directSend.current = current.type !== "direct" || copyMessages.current.some(message => message.clientMsgId === requestId) ? undefined : Object.assign(sent, { requestId });

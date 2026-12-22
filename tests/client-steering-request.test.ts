@@ -158,6 +158,21 @@ describe("in-flight input delivery receipts", () => {
     f.restore(); await sendSteering(f.connection, "chat", "bot", "另一个要求", () => true);
     expect(f.posts).toHaveLength(2); expect(f.posts[1]!.requestId).not.toBe(f.posts[0]!.requestId);
   });
+  it("a receipt that settles the record while it is cleared does not leave it to swallow the same words sent again", async () => {
+    const f = persistedFixture();
+    await expect(sendSteering(f.reload(), "chat", "bot", "继续", () => true, false, false, undefined, "turn")).rejects.toThrow();
+    const key = [...f.records.keys()][0]!, clear = f.cache.clearOperationIfMatches; f.restore();
+    let raced = false;
+    f.cache.clearOperationIfMatches = async (id, previous) => {
+      // Another window marks the record as settled between the read and the delete.
+      if (!raced) { raced = true; f.records.set(key, JSON.stringify({ ...JSON.parse(f.records.get(key)!), settled: true })); }
+      await clear(id, previous);
+    };
+    await clearSteeringDraft(f.reload(), "chat", "bot", f.posts[0]!.requestId);
+    expect(f.records.size).toBe(0);
+    await sendSteering(f.reload(), "chat", "bot", "继续", () => true, false, false, undefined, "turn");
+    expect(f.posts[1]!.requestId).not.toBe(f.posts[0]!.requestId);
+  });
   it("an older CLI queues ordinary input without creating a failed steering transcript", async () => {
     const http = vi.fn(async () => ({ supported: true, targetId: "old_turn" }));
     const connection = { http } as unknown as HubConnection;

@@ -254,6 +254,7 @@ export interface CoreBridgeLike {
     passive?: boolean;
   }): Promise<EngineContextUsage | null>;
   supportsSteering?(): boolean;
+  sessionSteerReady?(input: { chatId: number; conversationKey: string }): Promise<boolean>;
   supportsSteerOutcome?(): boolean;
   canStartQueuedTurn?(input: { chatId: number; conversationKey: string }): Promise<boolean>;
   inFlightSendBehavior?(input: { chatId: number; conversationKey: string }): Promise<"steer" | undefined> | "steer" | undefined;

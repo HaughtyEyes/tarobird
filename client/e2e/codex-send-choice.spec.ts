@@ -338,7 +338,7 @@ test('an accepted old receipt never silently clears a supplement intended for th
     await expect(page.locator('.error-banner')).toContainText('已补充到之前的任务');
     await expect(input).toHaveValue('任务中的补充'); expect(f.inputs).toHaveLength(1);
     await input.fill('当前任务的新补充'); await send.click(); await expect(input).toHaveValue('');
-    expect(f.inputs).toEqual(['任务中的补充', '当前任务的新补充']);
+    await expect.poll(() => f.inputs).toEqual(['任务中的补充', '当前任务的新补充']);
   } finally { await page.close(); await f.close(); }
 });
 

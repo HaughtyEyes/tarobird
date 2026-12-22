@@ -70,6 +70,8 @@ for (const engine of ["claude", "codex", "deepseek"] as const) test(`${engine}: 
     await f.input.fill("第二句"); await f.input.press("Enter"); await expect(f.input).toHaveValue("");
     await expect.poll(() => f.received).toEqual(["第一句", "第二句", "第二句"]);
     expect(await f.users()).toEqual(["开始", "第一句", "第二句", "第二句"]); expect(f.turns).toEqual(["开始"]);
+    // The saved copy goes with the receipt; until then a reload keeps the text.
+    await expect(page.locator(".conversation-row").filter({ hasText: f.chat.title })).not.toContainText("草稿");
     await page.reload(); await expect(page.locator(".connection-pill.online")).toBeAttached(); await expect(f.input).toHaveValue("");
     await expect(page.locator(".error-banner")).toHaveCount(0);
   } finally { release(); await f.close(); }
@@ -80,6 +82,7 @@ test("a message sent before the previous receipt follows it, in order and once",
   try {
     f.options.admission = new Promise<void>(resolve => { release = resolve; });
     await f.input.fill("先发的"); await f.input.press("Enter"); await expect(f.input).toHaveValue("");
+    await expect.poll(() => f.received).toEqual(["先发的"]);
     await f.input.fill("紧接着发的"); await f.input.press("Enter"); await f.input.press("Enter");
     await page.waitForTimeout(300); expect(f.received).toEqual(["先发的"]); await expect(f.input).toHaveValue("紧接着发的");
     release(); f.options.admission = "now";
@@ -129,6 +132,8 @@ for (const engine of ["claude", "codex"] as const) test(`${engine}: closing the 
     // Not confirmed yet: the text is kept for the user to check.
     await expect(f.input).toHaveValue("发完就关掉");
     release(); await expect(f.input).toHaveValue("");
+    // Until the App has seen the running task again, a message is queued instead.
+    if (engine === "codex") await expect(page.locator(".claude-send-choice [data-mode=current]")).toBeChecked();
     await f.input.fill("发完就关掉"); f.options.admission = "now"; await f.input.press("Enter"); await expect(f.input).toHaveValue("");
     await expect.poll(() => f.received).toEqual(["发完就关掉", "发完就关掉"]);
   } finally { release(); await f.close(); }

@@ -78,7 +78,7 @@ export async function probeLinuxStatusNotifierHost(env = process.env, { exec = p
 /** Application lifetime is independent of its visible window and the Host.
  * Closing hides the main window; quitting retires the desktop bridge while the
  * canonical detached Host follows its existing service lifecycle. */
-export function installDesktopLifecycle(electron, { createWindow, addon, icon, production = false, platform = process.platform, env = process.env, probeLinuxTrayHost = probeLinuxStatusNotifierHost, updating = () => false, prepareQuit, quitCancelled = () => {}, stopSharing = () => {}, hostQuit }) {
+export function installDesktopLifecycle(electron, { createWindow, addon, icon, production = false, platform = process.platform, env = process.env, probeLinuxTrayHost = probeLinuxStatusNotifierHost, updating = () => false, prepareQuit, quitCancelled = () => {}, stopSharing = () => {}, hostQuit, pluginMenu = () => [] }) {
   const { app, Menu, Tray, nativeImage, globalShortcut, dialog, powerMonitor } = electron;
   // Register before ready: cold-start notification activation must not be lost.
   addon?.initializeNotifications();
@@ -398,7 +398,23 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
         }
       }
     }
+    installMenu();
+    if (production) {
+      if (platform === 'linux') {
+        for (const scheme of ['tarocub', 'tarobird']) {
+          try { app.setAsDefaultProtocolClient(scheme); } catch { /* minimal Linux environments may lack xdg-settings */ }
+        }
+      } else app.setAsDefaultProtocolClient('tarocub');
+      try { registered = Boolean(globalShortcut.register(currentShowShortcut, () => void show())); } catch { registered = false; }
+    }
+    await show();
+    return { window, shortcutRegistered: registered, trayAvailable: Boolean(tray) && (platform !== 'linux' || linuxTrayHostAvailable) };
+  };
+  /** Rebuilt when a native plugin is installed, turned off or removed. */
+  const installMenu = () => {
     const loc = resolveElectronLocale({ app });
+    const plugins = pluginMenu();
+    const pluginItems = plugins.length ? [{ label: pickElectronCopy(loc, { zh: '插件', en: 'Plugins', ja: 'プラグイン' }), submenu: plugins }] : [];
     const item = (role, labels) => ({ role, label: pickElectronCopy(loc, labels) });
     // Windows and Linux generated role menus use English labels even when our
     // File and View menus are Chinese or Japanese. Explicit labels retain native shortcuts.
@@ -420,6 +436,7 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
         item('selectAll', { zh: '全选', en: 'Select all', ja: 'すべて選択' }),
       ] },
       { label: pickElectronCopy(loc, { zh: '视图', en: 'View', ja: '表示' }), submenu: [item('togglefullscreen', { zh: '切换全屏', en: 'Toggle full screen', ja: 'フルスクリーンの切り替え' })] },
+      ...pluginItems,
       { label: pickElectronCopy(loc, { zh: '窗口', en: 'Window', ja: 'ウィンドウ' }), submenu: [
         item('minimize', { zh: '最小化', en: 'Minimize', ja: '最小化' }),
         item('close', { zh: '关闭窗口', en: 'Close window', ja: 'ウィンドウを閉じる' }),
@@ -429,18 +446,9 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
       { label: pickElectronCopy(loc, { zh: '文件', en: 'File', ja: 'ファイル' }), submenu: [{ role: 'close' }] },
       { role: 'editMenu' },
       { label: pickElectronCopy(loc, { zh: '视图', en: 'View', ja: '表示' }), submenu: [{ role: 'togglefullscreen' }] },
+      ...pluginItems,
       { role: 'windowMenu' },
     ]));
-    if (production) {
-      if (platform === 'linux') {
-        for (const scheme of ['tarocub', 'tarobird']) {
-          try { app.setAsDefaultProtocolClient(scheme); } catch { /* minimal Linux environments may lack xdg-settings */ }
-        }
-      } else app.setAsDefaultProtocolClient('tarocub');
-      try { registered = Boolean(globalShortcut.register(currentShowShortcut, () => void show())); } catch { registered = false; }
-    }
-    await show();
-    return { window, shortcutRegistered: registered, trayAvailable: Boolean(tray) && (platform !== 'linux' || linuxTrayHostAvailable) };
   };
   /** Rebind the global show-window shortcut without dropping the previous
    * binding when OS registration fails or the accelerator collides with
@@ -476,5 +484,5 @@ export function installDesktopLifecycle(electron, { createWindow, addon, icon, p
     }
     return { ok: true, registered: true, accelerator: currentShowShortcut };
   };
-  return { start, show, handleArgs, setSharing, setGlobalShortcut, restart: () => { restarting = true; app.quit(); }, get quitting() { return quitting; }, get window() { return window; } };
+  return { start, show, handleArgs, setSharing, refreshMenu: () => { if (app.isReady()) installMenu(); }, setGlobalShortcut, restart: () => { restarting = true; app.quit(); }, get quitting() { return quitting; }, get window() { return window; } };
 }
