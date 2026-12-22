@@ -3,6 +3,8 @@ import { isCustomCodexMax, verifyCustomCodexMax } from "../codex/custom-catalog-
 import { getEngineEffortValidationError } from "../state/instance-config.js";
 import { decodePiModel, PI_THINKING_LEVELS } from "../codex/pi-models.js";
 import { isValidOpenCodeModelId, OPENCODE_EFFORT_LEVELS } from "../runtime/opencode-model-discovery.js";
+import { ConfigFileSchema } from "../state/config-file-schema.js";
+import { discoverOmpModels } from "../runtime/omp-model-discovery.js";
 import { modelSettings } from "../runtime/model-settings.js";
 import { effortValueSchema } from "../client-protocol/effort.js";
 import { normalizeCodexServiceTier } from "../client-protocol/speed.js";
@@ -1861,7 +1863,22 @@ async function handleCoreEffortCommand(
       return hostT(locale, "omp 思考强度仅支持 {0} 或 default。", PI_THINKING_LEVELS.join(isChineseLocale(locale) ? "、" : ", "));
     }
     if (level === "off") {
-      await updateInstanceConfig(stateDir, config => { config.effort = level; });
+      // Keep the offline command usable, but never claim success for a known mandatory model.
+      const workspace = resolveInstanceWorkspacePath(cfg) ?? path.join(stateDir, "workspace");
+      const catalog = await discoverOmpModels(process.env, workspace);
+      const selected = catalog.models.find(choice => choice.id === (cfg.model ?? catalog.defaultModel));
+      if (selected && !selected.efforts.includes("off")) {
+        return hostT(locale, "omp 尚未确认当前模型支持这个思考档位。请重新读取模型列表，或使用 /effort default。");
+      }
+      const saved = await updateInstanceConfig(stateDir, config => {
+        const current = ConfigFileSchema.safeParse(config);
+        if (!current.success || current.data.engine !== "omp" || (current.data.model?.trim() || undefined) !== cfg.model
+          || current.data.effort !== cfg.effort
+          || (current.data.workspacePath?.trim() || current.data.resume?.workspacePath || path.join(stateDir, "workspace")) !== workspace) return false;
+        config.effort = level;
+        return true;
+      });
+      if (!saved) return hostT(locale, "设置已变化，请重新读取后再试。");
     } else {
       const before = await effortSettings(stateDir, "omp", 0);
       if (!before.ok || !(await effortSettings(stateDir, "omp", 0, { revision: before.settings.revision, effort: level })).ok) {

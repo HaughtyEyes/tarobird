@@ -22,6 +22,7 @@ const lowId = "other/gpt-6.2-sol";
 const activeLevels = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const fullChoices = ["", "off", ...activeLevels];
 const codexChoices = ["", "off", ...activeLevels.slice(1)];
+const requiredId = "required/gpt-6.2-sol";
 const model = { id: "gpt-6.2-sol", name: "Shared name", reasoning: true, input: ["text"], contextWindow: 1000, maxTokens: 100 };
 let root: string;
 const configFile = () => path.join(root, "config.json");
@@ -39,6 +40,8 @@ beforeEach(async () => {
     { ...model, provider: "other", thinking: { efforts: ["low", "auto", "ultra", "low"], effortMap: { xhigh: "low", max: "low" } } },
     { ...model, provider: "plain", reasoning: false, thinking: { efforts: activeLevels } },
     { ...model, provider: "no-effort", thinking: {} },
+    { ...model, provider: "required", thinking: { requiresEffort: true, efforts: ["low", "high"] } },
+    { ...model, provider: "suppressible", thinking: { requiresEffort: true, suppressWhenOff: true, efforts: ["low"] } },
   ], current: { provider: "openai-codex", modelId: model.id } });
 });
 afterEach(async () => {
@@ -51,7 +54,39 @@ it("offers only OMP's active levels for each provider/model, including the resol
   expect(catalog.choices.map(({ id, efforts }) => [id, efforts])).toEqual([
     ["", codexChoices], [codexId, codexChoices], [fullId, fullChoices], [lowId, ["", "off", "low"]],
     ["plain/gpt-6.2-sol", ["", "off"]], ["no-effort/gpt-6.2-sol", ["", "off"]],
+    [requiredId, ["", "low", "high"]], ["suppressible/gpt-6.2-sol", ["", "off", "low"]],
   ]);
+});
+
+it("excludes off for a mandatory default even if the provider lists it as an effort", async () => {
+  vi.mocked(queryOmpCatalog).mockResolvedValue({
+    models: [{ ...model, provider: "required", thinking: { requiresEffort: true, suppressWhenOff: false, efforts: ["off", "low"] } }],
+    current: { provider: "required", modelId: model.id },
+  });
+  const catalog = await readModelCatalog("omp", process.env, root);
+  expect(catalog.choices.map(({ id, efforts }) => [id, efforts])).toEqual([
+    ["", ["", "low"]], [requiredId, ["", "low"]],
+  ]);
+});
+
+it("keeps a saved off override readable and lets the owner correct it without offering off again", async () => {
+  const saved = JSON.stringify({ engine: "omp", model: requiredId, effort: "off", persona: "keep" });
+  await writeFile(configFile(), saved);
+  const result = await modelSettings(root, "omp", 0);
+  if (!result.ok) throw new Error(result.error);
+  expect(await modelSettings(root, "omp", 0, { revision: result.settings.revision, model: requiredId, effort: "off" }))
+    .toMatchObject({ ok: false, error: "model_effort_incompatible" });
+  const selected = selectedModelOption(modelOptions("omp", result.settings.choices), requiredId);
+  expect(selected?.efforts).toEqual(["", "low", "high"]);
+  expect(selectModelEffort(selected, requiredId, "off")).toBeUndefined();
+  const before = await effortSettings(root, "omp", 0);
+  if (!before.ok) throw new Error(before.error);
+  expect(before.settings).toMatchObject({ effort: "off", choices: ["", "low", "high"] });
+  const revision = before.settings.revision;
+  expect(await effortSettings(root, "omp", 0, { revision, effort: "off" })).toMatchObject({ ok: false, error: "effort_incompatible" });
+  expect(await readFile(configFile(), "utf8")).toBe(saved);
+  expect(await effortSettings(root, "omp", 0, { revision, effort: "low" })).toMatchObject({ ok: true });
+  expect(await config()).toMatchObject({ model: requiredId, effort: "low", persona: "keep" });
 });
 
 it("creates a Bot with an extended OMP effort and rejects the same effort on the other provider", async () => {
@@ -63,6 +98,7 @@ it("creates a Bot with an extended OMP effort and rejects the same effort on the
   const spec = { requestId: "omp_full", name: "OMP", engine: "omp" as const, model: codexId, effort: "max" as const, workspace: "" };
   try {
     await expect(manager.create("owner", { ...spec, requestId: "omp_low", model: lowId })).rejects.toThrow("bot_effort_incompatible");
+    await expect(manager.create("owner", { ...spec, requestId: "omp_off", model: requiredId, effort: "off" })).rejects.toThrow("bot_effort_incompatible");
     const bot = await manager.create("owner", spec);
     const row = await hub.store.db.get("SELECT model, effort FROM bots WHERE id = ?", [bot.id]);
     expect(row).toEqual({ model: codexId, effort: "max" });
@@ -112,6 +148,9 @@ it("persists OMP slash selections while keeping default, off and auto distinct",
   expect(await config()).toMatchObject({ effort: "off" });
   await send("/effort default");
   expect(await config()).not.toHaveProperty("effort");
+  await writeFile(configFile(), JSON.stringify({ engine: "omp", locale: "en", model: requiredId, effort: "high" }));
+  expect(await send("/effort off")).toContain("/effort default");
+  expect(await config()).toMatchObject({ model: requiredId, effort: "high" });
   await writeFile(configFile(), JSON.stringify({ engine: "omp", locale: "en", model: lowId, effort: "low" }));
   await send("/effort high");
   expect(await config()).toMatchObject({ model: lowId, effort: "low" });
@@ -122,5 +161,14 @@ it("persists OMP slash selections while keeping default, off and auto distinct",
   resetOmpModelDiscoveryForTest();
   await send("/effort xhigh");
   expect(await config()).toMatchObject({ model: fullId, effort: "minimal" });
+  await send("/effort off");
+  expect(await config()).toMatchObject({ model: fullId, effort: "off" });
+  resetOmpModelDiscoveryForTest();
+  vi.mocked(queryOmpCatalog).mockImplementationOnce(async () => {
+    await writeFile(configFile(), JSON.stringify({ engine: "omp", locale: "en", model: requiredId, effort: "high" }));
+    return { models: [{ ...model, provider: "all", thinking: { efforts: activeLevels } }] };
+  });
+  await send("/effort off");
+  expect(await config()).toMatchObject({ model: requiredId, effort: "high" });
   expect(bridge.handleAuthorizedMessage).not.toHaveBeenCalled();
 });
