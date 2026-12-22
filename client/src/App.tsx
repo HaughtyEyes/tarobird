@@ -163,6 +163,7 @@ import { commandDescription, t, useLocale, setLocale } from "./i18n.js";
 import { lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type FormEvent, type SetStateAction } from "react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { createReadingScroll } from "./reading-scroll.js";
+import { clearedDirectSend, createCloseWorkspace, createControllerSubscriber, createDraftStatusReader, createElementReader, createFilePreviewOpener, createGroupRemoteSessionOpener, createMessageKey, createMessageLocator, createNativeContext, createOpenWorkbench, createPanelAvailable, createPanelScope, createPiCommandReceiver, createQuoteImage, createRailJump, createRailPositionSync, createReplyWidthMeasure, createRightModeSetter, createRowAnchor, createRowKey, createTailMeasure, createToggleSide, createToggleWorkspace, createUsageOverviewCloser, createWorkbenchEntry, createWorkbenchErrorReporter, createWorkspaceToolOpener, type CoveredMode, type RightMode } from "./workspace-callbacks.js";
 import { useConnectionSelection } from "./connection-selection.js";
 import { CalendarClock, Activity, Archive, ArrowLeft, AtSign, Folder, FolderInput, FolderOpen, ArrowUp, CornerDownLeft, Compass, Bot as BotIcon, Check, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Copy, Forward, Hash, Info, LoaderCircle, MoreHorizontal, MessageSquare, MessageSquarePlus, Monitor, PanelRight, Pencil, Plug, Plus, RotateCcw, Search, Settings, ShieldCheck, Trash2, Users, Wifi, WifiOff, X, MonitorCog, Zap } from "lucide-react";
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from "./plugin-registry.js";
@@ -453,7 +454,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // An owner's steer that a running turn took is shown inside that turn's reply card.
   const runSteers = useMemo(() => foldRunSteers(backgroundGroups.messages, !individualMessageRecords), [backgroundGroups.messages, individualMessageRecords]);
   // The row that shows a message: its background group or the reply card holding a steer.
-  const rowAnchor = useCallback((id: string) => runSteers.anchors.get(id) ?? backgroundGroups.anchors.get(id) ?? id, [runSteers.anchors, backgroundGroups.anchors]);
+  const rowAnchor = useMemo(() => createRowAnchor(runSteers.anchors, backgroundGroups.anchors), [runSteers.anchors, backgroundGroups.anchors]);
   const replyStatuses = useMemo(() => userReplyStatuses(messages, selected, new Set(state.status === "online" ? state.bots.filter(bot => bot.online).map(bot => bot.id) : [])), [messages, selected, state.status, state.bots]);
   // A long-running reply can precede any number of follow-ups or deliveries.
   // Collect activity during the existing index pass, not from a truncated tail
@@ -519,14 +520,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const hostWakeInlineText = hasOfflinePendingQueued ? hostWakeInlineStatusMessage(hostWakeState) : undefined;
   const [commands, setCommands] = useState<{ command: string; description: { defaultValue?: string; i18n: Record<string, string | undefined> } }[]>([]);
   const [piCommands, setPiCommands] = useState<{ scope: string; values: PiSessionCommand[] }>({ scope: "", values: [] });
-  const receivePiCommands = useCallback((conversationId: string, botId: string, values: PiSessionCommand[]) => {
-    setPiCommands(previous => {
-      const scope = `${connection.identity.hubPublicKey}:${conversationId}:${botId}`;
-      if (!values.length && previous.scope !== scope) return previous;
-      if (previous.scope === scope && JSON.stringify(previous.values) === JSON.stringify(values)) return previous;
-      return { scope, values };
-    });
-  }, [connection]);
+  const receivePiCommands = useMemo(() => createPiCommandReceiver(connection, setPiCommands), [connection]);
   const copyMessages = useRef(messages); copyMessages.current = messages;
   const draftRevision = useRef(0), draftVersions = useRef(new Map<string, number>()), pendingDraftWrites = useRef(0), unsavedDrafts = useRef(new Map<string, string>());
   const lastDraftEdits = useRef(new Map<string, { version: number; text: string }>());
@@ -541,10 +535,6 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     workbench: typeof workbenchDraft; queue: boolean; targetId?: string; botId?: string };
   const openDirectSend = useRef<{ conversationId: string; next?: FollowUp } | undefined>(undefined);
   const draftVersion = (conversationId: string) => draftVersions.current.get(conversationId) ?? 0;
-  const clearedDirectSend = (conversationId: string) => {
-    const sent = directSend.current;
-    return sent?.cleared && sent.conversationId === conversationId && sent.version === draftVersion(conversationId) ? sent : undefined;
-  };
   type GroupDraftEntry = { intent?: GroupComposerIntent; savedId?: string; invalidIntent?: string; text?: string; loading: Promise<void>; error?: unknown };
   const groupDrafts = useRef(new Map<string, GroupDraftEntry>());
   const groupDraft = (id: string): GroupDraftEntry => {
@@ -635,23 +625,14 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const conversationTitles = useMemo(() => new Map(conversations.map(c => [c.id, c.title])), [conversations]);
   // The panel choice belongs to this conversation, just like its workbench
   // contents. Resolve it during render so navigation never opens B using A's mode.
-  const panelScope = useCallback((conversationId: string) =>
-    JSON.stringify([connection.identity.hubPublicKey, connection.identity.deviceId, state.user?.id, conversationId]),
-  [connection.identity.hubPublicKey, connection.identity.deviceId, state.user?.id]);
+  const panelScope = useMemo(() => createPanelScope(connection.identity.hubPublicKey, connection.identity.deviceId, state.user?.id), [connection.identity.hubPublicKey, connection.identity.deviceId, state.user?.id]);
   const rightModeScope = panelScope(selected);
   // "workspace": the workspace rail is in front. A side conversation or the remote screen underneath stays
   // alive, as under the Workbench, and shows again when the rail closes.
   // "closed": the desktop side panel was closed with a side conversation still alive in one of its tabs.
-  const [rightModes, setRightModes] = useState<ReadonlyMap<string, "side" | "workbench" | "files" | "screen" | "workspace" | "terminal" | "plugin" | "closed">>(() => new Map());
+  const [rightModes, setRightModes] = useState<ReadonlyMap<string, RightMode>>(() => new Map());
   const rightMode = rightModes.get(rightModeScope) ?? "side";
-  const setRightMode = useCallback((mode: "side" | "workbench" | "files" | "screen" | "workspace" | "terminal" | "plugin" | "closed") => {
-    setRightModes(previous => {
-      if ((previous.get(rightModeScope) ?? "side") === mode) return previous;
-      const next = new Map(previous);
-      if (mode === "side") next.delete(rightModeScope); else next.set(rightModeScope, mode);
-      return next;
-    });
-  }, [rightModeScope]);
+  const setRightMode = useMemo(() => createRightModeSetter(rightModeScope, setRightModes), [rightModeScope]);
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [pluginInstallId, setPluginInstallId] = useState<string>();
   type SidePlugin = { pluginId: string; contributionId: string; title: string };
@@ -691,10 +672,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const pluginRuntimeAvailable = isPluginSandboxSupported();
   const sidePanelPlugins = pluginRuntimeAvailable ? activePluginRegistry.enabledContributions(phone ? "phone" : "desktop", "side-panel") : [];
   const canRetainPanel = !connection.isClosed && !connection.isReadOnly;
-  const panelAvailable = useCallback((scope: string, panel: ConversationPlugin) =>
-    canRetainPanel && scope === panelScope(panel.conversationId) && (!panel.conversationId || conversationIdSet.has(panel.conversationId))
-    && !!pluginStore.installed[panel.pluginId]?.enabled,
-  [canRetainPanel, panelScope, conversationIdSet, pluginStore.installed]);
+  const panelAvailable = useMemo(() => createPanelAvailable(canRetainPanel, panelScope, conversationIdSet, pluginStore.installed), [canRetainPanel, panelScope, conversationIdSet, pluginStore.installed]);
   const activePluginRecord = activePluginPanel && panelAvailable(rightModeScope, activePluginPanel)
     ? pluginStore.installed[activePluginPanel.pluginId] : undefined;
   const mobilePluginRecord = mobilePluginPanel ? pluginStore.installed[mobilePluginPanel.pluginId] : undefined;
@@ -827,35 +805,12 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   });
   const workbenchExpanded = phone || workbench.expanded || !!pane && paneWorkbenchCompact;
   const historyVisible = chatVisible && !(workbenchVisible && workbenchExpanded);
-  const openWorkbench = useCallback(async (home = false) => {
-    pane?.expandForWorkbench();
-    // A portrait launch can leave the mobile inbox selected behind the wide chat.
-    setSidebar(false); setDetails(false); closeSearch(); setRightMode("workbench");
-    return workbench.ensure(home);
-  }, [workbench.ensure, closeSearch, pane?.expandForWorkbench, setRightMode]);
-  const reportWorkbenchOpenError = useCallback((cause: unknown) => {
-    const current = libraryNavigation.current;
-    // Opening can finish after navigation. Its error belongs to the originating
-    // Host/user/conversation, never the interface the user switched to.
-    if (current.connection === connection && current.selected === selected && connection.state.user?.id === state.user?.id)
-      setError(workbenchErrorText(cause instanceof Error ? cause.message : "workbench_unavailable", locale));
-  }, [connection, selected, state.user?.id, locale]);
-  const openFilePreview = useCallback((file: WorkbenchFile) => {
-    const userId = state.user?.id;
-    const check = () => {
-      const current = libraryNavigation.current;
-      if (current.connection !== connection || current.selected !== selected || !current.visible || connection.state.user?.id !== userId)
-        throw new Error("workbench_cancelled");
-    };
-    void (async () => {
-      check();
-      const controller = await openWorkbench();
-      await controller.openFilePreview(file, check);
-    })().catch(cause => {
-      if (cause instanceof Error && cause.message === "workbench_cancelled") return;
-      reportWorkbenchOpenError(cause);
-    });
-  }, [connection, selected, state.user?.id, openWorkbench, reportWorkbenchOpenError]);
+  const openWorkbench = useMemo(() => createOpenWorkbench({ expandPane: pane?.expandForWorkbench, setSidebar, setDetails, closeSearch, setRightMode, ensure: workbench.ensure }),
+    [workbench.ensure, closeSearch, pane?.expandForWorkbench, setRightMode]);
+  const reportWorkbenchOpenError = useMemo(() => createWorkbenchErrorReporter({ navigation: libraryNavigation, connection, selected, userId: state.user?.id, locale, setError }),
+    [connection, selected, state.user?.id, locale]);
+  const openFilePreview = useMemo(() => createFilePreviewOpener({ navigation: libraryNavigation, connection, selected, userId: state.user?.id, openWorkbench, reportError: reportWorkbenchOpenError }),
+    [connection, selected, state.user?.id, openWorkbench, reportWorkbenchOpenError]);
   const filePreviewEntry = useWorkbenchFileEntry(visible && desktopDevice && !phone && !!workbenchEligible, rightModeScope, connection, openFilePreview);
   // ADHD panes are manual-only: a Bot must not expand a card or replace the
   // multi-conversation layout. Existing visible content targets remain usable.
@@ -879,20 +834,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   useEffect(() => {
     if (rightMode === "workbench" && workbenchEligible) void workbench.ensure().catch(reportWorkbenchOpenError);
   }, [rightMode, workbenchEligible, workbench.ensure, reportWorkbenchOpenError]);
-  const workbenchEntry = useMemo(() => workbenchEligible ? {
-    openChart: async (source: WorkbenchSource) => { const controller = await openWorkbench(); await controller.openChart(source); },
-    openBrowser: async (url: string) => { const controller = await openWorkbench(); await controller.openBrowser(url); },
-    openImage: async (file: File, attachmentId?: string) => {
-      const controller = await openWorkbench();
-      try {
-        await controller.openImage(file, { attachmentId });
-      } catch (cause) {
-        const code = cause instanceof Error ? cause.message : "workbench_unavailable";
-        controller.setError(code);
-        throw cause;
-      }
-    },
-  } : undefined, [workbenchEligible, openWorkbench]);
+  const workbenchEntry = useMemo(() => workbenchEligible ? createWorkbenchEntry(openWorkbench) : undefined, [workbenchEligible, openWorkbench]);
   const sideTrigger = useRef<HTMLButtonElement>(null);
   const sideEligible = visible && !pane && desktopDevice && !!state.sideAvailable && !connection.isReadOnly && current?.type === "direct" && !current.parentId && current.botIds.length === 1 && !current.archived;
   const side = useSideConversation(connection, selected, activeBot?.id ?? "", !!sideEligible, state.status === "online" && !!activeBot?.online, JSON.stringify([activeBot?.engine, activeBot?.model, activeBot?.effort]), conversations);
@@ -926,7 +868,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const workspaceNeedsApproval = workspaceComms.data?.summary.needsApproval ?? 0;
   const workspaceActiveComms = workspaceComms.data?.summary.active ?? 0;
   // What the rail was put in front of, per conversation, so closing the rail shows that panel again.
-  const workspaceCovers = useRef(new Map<string, "side" | "workbench" | "files" | "screen" | "terminal" | "plugin">());
+  const workspaceCovers = useRef(new Map<string, CoveredMode>());
   useEffect(() => {
     const retired = [...pluginPanels].filter(([scope, panel]) => !panelAvailable(scope, panel));
     if (retired.length) {
@@ -946,34 +888,14 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       setMobilePluginPanel(undefined);
     }
   }, [pluginPanels, mobilePluginPanel, pluginStore.installed, panelAvailable]);
-  const closeWorkspace = useCallback(() => {
-    setDesktopWorkspaceOpen(false);
-    // Whatever the rail was in front of shows again.
-    const covered = workspaceCovers.current.get(rightModeScope); workspaceCovers.current.delete(rightModeScope);
-    const unavailable = covered === "screen" && !screenOpened || covered === "files" && !filesEligible
-      || covered === "terminal" && !terminalEligible || covered === "plugin" && !activePluginRecord?.enabled;
-    if (rightMode === "workspace") setRightMode(unavailable ? "side" : covered ?? "side");
-  }, [rightMode, rightModeScope, screenOpened, filesEligible, terminalEligible, activePluginRecord?.enabled, setRightMode, setDesktopWorkspaceOpen]);
-  const toggleWorkspace = useCallback(() => {
-    if (workspaceVisible) { closeWorkspace(); return; }
-    if (details) setDetails(false);
-    // Another panel is showing: the rail goes in front of it and closes nothing. A side conversation keeps its
-    // session, draft and attachments, and the remote screen and terminal stay connected.
-    if (workbenchVisible) designOpener.revoke();
-    if (workbenchVisible || filesVisible || sideVisible || screenVisible || terminalVisible || pluginSideVisible) {
-      workspaceCovers.current.set(
-        rightModeScope,
-        workbenchVisible ? "workbench" : filesVisible ? "files" : screenVisible ? "screen" : terminalVisible ? "terminal" : pluginSideVisible ? "plugin" : "side",
-      );
-      setRightMode("workspace");
-    }
-    workspaceTakesFocus.current = true;
-    setDesktopWorkspaceOpen(true);
-  }, [workspaceVisible, workbenchVisible, filesVisible, sideVisible, screenVisible, terminalVisible, pluginSideVisible, details, designOpener, rightModeScope, setRightMode, closeWorkspace, setDesktopWorkspaceOpen]);
-  const toggleSide = useCallback(() => {
-    if (sideVisible) { void side.close(); (sideTrigger.current ?? workbenchTrigger.current)?.focus(); }
-    else { setRightMode("side"); setDetails(false); closeSearch(); void side.open(); }
-  }, [sideVisible, side.shown, side.close, side.open, closeSearch, setRightMode]);
+  const closeWorkspace = useMemo(() => createCloseWorkspace({ setOpen: setDesktopWorkspaceOpen, covers: workspaceCovers, scope: rightModeScope, rightMode,
+    screenOpened, filesEligible, terminalEligible, pluginEnabled: !!activePluginRecord?.enabled, setRightMode }),
+  [rightMode, rightModeScope, screenOpened, filesEligible, terminalEligible, activePluginRecord?.enabled, setRightMode, setDesktopWorkspaceOpen]);
+  const toggleWorkspace = useMemo(() => createToggleWorkspace({ workspaceVisible, closeWorkspace, details, setDetails, workbenchVisible, revokeDesign: designOpener.revoke, filesVisible, sideVisible,
+    screenVisible, terminalVisible, pluginSideVisible, covers: workspaceCovers, scope: rightModeScope, setRightMode, takesFocus: workspaceTakesFocus, setOpen: setDesktopWorkspaceOpen }),
+  [workspaceVisible, workbenchVisible, filesVisible, sideVisible, screenVisible, terminalVisible, pluginSideVisible, details, designOpener.revoke, rightModeScope, setRightMode, closeWorkspace, setDesktopWorkspaceOpen]);
+  const toggleSide = useMemo(() => createToggleSide({ sideVisible, close: side.close, open: side.open, sideTrigger, workbenchTrigger, setRightMode, setDetails, closeSearch }),
+    [sideVisible, side.shown, side.close, side.open, closeSearch, setRightMode]);
   useEffect(() => {
     if (!sideCanOpen || !keyboardActive || phone) return;
     const key = (event: KeyboardEvent) => {
@@ -1136,15 +1058,15 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // Disconnect observers while the chat is hidden instead of caching zero
   // heights and clearing every measurement when it becomes visible again.
   const messageOverlays = useMessageOverlayRows();
-  const rowKey = useCallback((message: Message) => backgroundGroups.byAnchor.get(message.id)?.key ?? messageRowKey(message), [backgroundGroups.byAnchor]);
-  const messageKey = useMemo(() => (index: number) => rowKey(displayedMessages[index]!), [displayedMessages, rowKey]);
+  const rowKey = useMemo(() => createRowKey(backgroundGroups.byAnchor), [backgroundGroups.byAnchor]);
+  const messageKey = useMemo(() => createMessageKey(displayedMessages, rowKey), [displayedMessages, rowKey]);
   const retainMessageOverlay = messageOverlays.retain;
   const retainedMessageRows = new Set([...messageOverlays.rows.keys()].map(id => {
     const anchorId = rowAnchor(id);
     return backgroundGroups.byAnchor.get(anchorId)?.key ?? anchorId;
   }));
   const followingTail = chatVisible && followLatest.current && !focusTarget && !searchResults;
-  const readingScroll = useMemo(() => createReadingScroll(() => historyRows.current), [connection]);
+  const readingScroll = useMemo(() => createReadingScroll(createElementReader(historyRows)), [connection]);
   useLayoutEffect(() => readingScroll.reset(), [readingScroll, selected, chatVisible]);
   // One reply can be widened in the main chat whenever the actual chat pane
   // offers enough extra room beyond the reading width (never in an ADHD pane).
@@ -1189,18 +1111,11 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   };
   // measureElement() answers a known row from its cache; a row that has just
   // changed width needs the size its resize observer would report next frame.
-  const replyWidth = useMemo(() => replyWidthEnabled && !phone ? { measure: (row: Element | null | undefined) => {
-    if (!(row instanceof HTMLElement) || !row.isConnected) return;
-    const index = virtualizer.indexFromElement(row);
-    if (index >= 0) virtualizer.resizeItem(index, row.offsetHeight);
-  } } : undefined, [replyWidthEnabled, phone, virtualizer]);
+  const replyWidth = useMemo(() => replyWidthEnabled && !phone ? createReplyWidthMeasure(virtualizer) : undefined, [replyWidthEnabled, phone, virtualizer]);
   const messageHeight = virtualizer.getTotalSize();
   const tailMessageId = displayedMessages.at(-1)?.id;
   const [tailElement, setTailElement] = useState<HTMLElement | null>(null);
-  const measureTail = useCallback((node: HTMLElement | null) => {
-    virtualizer.measureElement(node);
-    setTailElement(node);
-  }, [virtualizer]);
+  const measureTail = useMemo(() => createTailMeasure(virtualizer, setTailElement), [virtualizer]);
   useLayoutEffect(() => { followLatest.current = true; finishTouch(); scrollbarOrigin.current = undefined; scrollingTowardLatest.current = false; setShowLatest(false); }, [selected]);
   useLayoutEffect(() => {
     if (!chatVisible || focusTarget || searchResults || !followLatest.current || (!messages.length && !queued.length) || messages.length > 0 && messages[0]?.conversationId !== selected) return;
@@ -1446,7 +1361,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     const entry = groupDraft(selected);
     void entry.loading.then(() => {
       if (!active || draftRevision.current !== revision) return;
-      setDraft(clearedDirectSend(selected) ? "" : unsavedDrafts.current.get(selected) ?? entry.text ?? "");
+      setDraft(clearedDirectSend(directSend.current, draftVersions.current, selected) ? "" : unsavedDrafts.current.get(selected) ?? entry.text ?? "");
       setDraftScope(selected);
     });
     return () => { active = false; };
@@ -1779,24 +1694,9 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const [steeringBusy, setSteeringBusy] = useState(false);
   const currentSelection = useRef(selected); currentSelection.current = selected;
   const currentlyVisible = useRef(visible); currentlyVisible.current = visible;
-  const subscribeWorkbenchDraft = useCallback((listener: () => void) => workbench.controller?.subscribe(listener) ?? (() => {}), [workbench.controller]);
-  const readWorkbenchDraftStatus = useCallback((): WorkbenchDraftStatus | undefined => {
-    if (!workbenchDraft) return undefined;
-    const controller = workbench.controller;
-    const snapshot = controller?.getSnapshot();
-    return workbenchDraftStatus(
-      workbenchDraft,
-      connection.identity.deviceId,
-      selected,
-      snapshot ? {
-        visible: workbenchVisible && !!controller?.isVisible,
-        ready: snapshot.ready,
-        conversationId: controller?.conversationId,
-        tabs: snapshot.layout.tabs,
-        closed: snapshot.layout.closed,
-      } : undefined,
-    );
-  }, [workbenchDraft, workbench.controller, connection.identity.deviceId, selected, workbenchVisible]);
+  const subscribeWorkbenchDraft = useMemo(() => createControllerSubscriber(workbench.controller), [workbench.controller]);
+  const readWorkbenchDraftStatus = useMemo(() => createDraftStatusReader({ draft: workbenchDraft, controller: workbench.controller, deviceId: connection.identity.deviceId, selected, workbenchVisible }),
+    [workbenchDraft, workbench.controller, connection.identity.deviceId, selected, workbenchVisible]);
   const draftWorkbenchStatus = useSyncExternalStore(subscribeWorkbenchDraft, readWorkbenchDraftStatus);
   const staleBoardError = t("请先在工作台打开原白板，再发送改图材料；也可在下方点击“打开原白板”或“取消白板回填”。草稿已保留。");
   const staleDesignError = t("请先在工作台打开原设计，再发送评论；也可在下方点击“打开原设计”或“取消设计关联”。草稿已保留。");
@@ -2538,17 +2438,10 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const deferredNativeRestores = useRef(new Map<string, Message>());
   const nativeRestoreState = useRef({ draft, ready: richDraftReady && draftScope === selected, archived: archivedHere, change: changeDraft });
   nativeRestoreState.current = { draft, ready: richDraftReady && draftScope === selected, archived: archivedHere, change: changeDraft };
-  const nativeContext = useMemo(() => ({
+  const nativeContext = useMemo(() => createNativeContext({
     capability: current?.type === "direct" && !connection.isReadOnly && !archivedHere ? nativeInput : undefined,
     editable: richDraftReady && draftScope === selected && !connection.isReadOnly && !archivedHere,
-    draftText: (conversationId: string) => currentSelection.current === conversationId && nativeRestoreState.current.ready ? clearedDirectSend(conversationId)?.text ?? nativeRestoreState.current.draft : undefined,
-    restore: (message: Message) => {
-      if (sendBusy.current) { deferredNativeRestores.current.set(message.id, message); return; }
-      const latest = nativeRestoreState.current;
-      if (currentSelection.current !== message.conversationId || !latest.ready || connection.isReadOnly || latest.archived) return;
-      latest.change(`${blocksText(message.blocks)}${latest.draft ? `\n\n${latest.draft}` : ""}`);
-      composer.current?.focus({ preventScroll: true });
-    },
+    connection, currentSelection, state: nativeRestoreState, directSend, draftVersions, sendBusy, deferred: deferredNativeRestores, composer,
   }), [nativeInput, current?.type, connection, connection.isReadOnly, richDraftReady, draftScope, selected, archivedHere]);
   useEffect(() => {
     if (sendBusy.current || !richDraftReady || draftScope !== selected || connection.isReadOnly || archivedHere) return;
@@ -2599,7 +2492,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const advancedSearchFilters = <><label>{t("开始日期")}<input type="date" aria-label={t("搜索开始日期")} value={searchFrom} onChange={(e) => setSearchFrom(e.target.value)}/></label><label>{t("结束日期")}<input type="date" aria-label={t("搜索结束日期")} value={searchTo} onChange={(e) => setSearchTo(e.target.value)}/></label><label><input type="checkbox" checked={searchFiles} onChange={(e) => setSearchFiles(e.target.checked)}/>{t("含附件")}</label></>;
   const searchScope = searchConversation ? t("搜索范围：{0} · {1}", hostName, conversations.find(c => c.id === searchConversation.id)?.title ?? searchConversation.title) : t("搜索范围：{0} · 全部对话", hostName);
   useEffect(() => { setDetailBot(undefined); }, [selected]);
-  const openGroupRemoteSession = useCallback((hostId: string, conversationId: string) => shell?.mobileSelect(hostId, { kind: "select", conversationId }), [shell?.mobileSelect]);
+  const openGroupRemoteSession = useMemo(() => createGroupRemoteSessionOpener(shell?.mobileSelect), [shell?.mobileSelect]);
   const selectChat = (id: string) => { setGroupItemsRequest(undefined); setFocusTarget(undefined); setSelected(id); closeSearch(); setSidebar(false); };
   const selectCreatedConversation = (conversation: Conversation) => {
     if (pane) pane.navigate(conversation.id, undefined, conversation.title);
@@ -2701,22 +2594,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const openCrossHostTarget = shell?.openForwardedConversation ?? pane?.openForwardedConversation;
   const forwardHostsRef = useRef(forwardHosts); forwardHostsRef.current = forwardHosts;
   const openCrossHostTargetRef = useRef(openCrossHostTarget); openCrossHostTargetRef.current = openCrossHostTarget;
-  const locateMessage = useCallback((conversationId: string, messageId: string, sourceHostId?: string) => {
-    if (sourceHostId) {
-      const target = forwardHostsRef.current?.find((entry) => entry.connection.identity.hubPublicKey && botMessageHostId(entry.connection.identity.hubPublicKey) === sourceHostId);
-      const openTarget = openCrossHostTargetRef.current;
-      if (!target || !openTarget) { setError(t("原消息位于其他主机")); return; }
-      void target.connection.cache.messageStatus(conversationId, messageId).then((status) => {
-        if (!status || status === "deleted") { setError(t("原消息已删除或当前不可访问")); return; }
-        openTarget(target.id, conversationId, messageId);
-      }).catch((error) => setError(error instanceof Error ? error.message : String(error)));
-      return;
-    }
-    void cache.messageStatus(conversationId, messageId).then(status => {
-      if (!status || status === "deleted") { setError(t("原消息已删除或当前不可访问")); return; }
-      followLatest.current = false; setShowLatest(true); setFocusTarget({ conversationId, messageId });
-    }).catch(error => setError(error instanceof Error ? error.message : String(error)));
-  }, [cache]);
+  const locateMessage = useMemo(() => createMessageLocator({ cache, hosts: forwardHostsRef, openTarget: openCrossHostTargetRef, setError, followLatest, setShowLatest, setFocusTarget }), [cache]);
   const railEnabled = !phone && !pane && desktopDevice && !coarseTouch;
   const railItems = useMemo(() => !railEnabled ? [] : buildMessageRailItems(displayedMessages, {
     attachmentFallback: t("附件消息"),
@@ -2725,60 +2603,15 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     isGroup: current?.type === "group",
   }), [railEnabled, displayedMessages, labels, botDirectory, current?.type, locale]);
   const [railPosition, setRailPosition] = useState<{ index: number; atBottom: boolean }>({ index: 0, atBottom: true });
-  const syncRailPosition = useCallback(() => {
-    if (!railEnabled || railItems.length < 2) return;
-    const node = scroll.current;
-    if (!node || !displayedMessages.length) return;
-    const history = historyRows.current;
-    const origin = history
-      ? history.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop - node.clientTop + readingScroll.shift
-      : 0;
-    const next = resolveRailScrollAnchor({
-      scrollTop: node.scrollTop,
-      scrollHeight: node.scrollHeight,
-      clientHeight: node.clientHeight,
-      shift: readingScroll.shift,
-      origin,
-      messageCount: displayedMessages.length,
-      virtualItems: virtualizer.getVirtualItems(),
-    });
-    setRailPosition((prev) => prev.index === next.index && prev.atBottom === next.atBottom ? prev : next);
-  }, [railEnabled, railItems.length, displayedMessages.length, readingScroll, virtualizer]);
+  const syncRailPosition = useMemo(() => createRailPositionSync({ enabled: railEnabled, railCount: railItems.length, messageCount: displayedMessages.length, scroll, historyRows, readingScroll, virtualizer, setRailPosition }),
+    [railEnabled, railItems.length, displayedMessages.length, readingScroll, virtualizer]);
   useEffect(() => {
     if (!railEnabled || !chatVisible || searchResults !== undefined || railItems.length < 2) return;
     const frame = requestAnimationFrame(syncRailPosition);
     return () => cancelAnimationFrame(frame);
   }, [railEnabled, chatVisible, searchResults, selected, railItems.length, displayedMessages.length, syncRailPosition]);
-  const jumpToRailItem = useCallback((item: MessageRailItem) => {
-    if (!selected) return;
-    const node = scroll.current;
-    const canScroll = !!node && node.scrollHeight > node.clientHeight + 2;
-    const atBottom = item.index >= displayedMessages.length - 1;
-    if (!canScroll) {
-      setFocusTarget(undefined);
-      finishTouch();
-      followLatest.current = true;
-      scrollingTowardLatest.current = false;
-      setShowLatest(false);
-      setRailPosition({ index: item.index, atBottom });
-      return;
-    }
-    if (atBottom) {
-      setFocusTarget(undefined);
-      finishTouch();
-      followLatest.current = true;
-      scrollingTowardLatest.current = false;
-      setShowLatest(false);
-      setRailPosition({ index: item.index, atBottom: true });
-      node.scrollTop = node.scrollHeight;
-      return;
-    }
-    followLatest.current = false;
-    scrollingTowardLatest.current = false;
-    setShowLatest(true);
-    setRailPosition({ index: item.index, atBottom: false });
-    setFocusTarget({ conversationId: selected, messageId: item.id });
-  }, [selected, displayedMessages.length, finishTouch]);
+  const jumpToRailItem = useMemo(() => createRailJump({ selected, messageCount: displayedMessages.length, scroll, finishTouch, followLatest, scrollingTowardLatest, setFocusTarget, setShowLatest, setRailPosition }),
+    [selected, displayedMessages.length, finishTouch]);
   const authorName = (message: Message) => labels.get(message.authorId) ?? botDirectory.find((b) => b.id === message.authorId)?.name ?? (message.authorType === "user" ? t("我") : "TaroBird");
   const retryBlocked = !!current?.archived || !!group?.archived;
   // A human resend cannot preserve a signed Bot's origin or its reply receipt.
@@ -2816,7 +2649,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     if (files.length >= 32) return t("附件数量过多，请先移除部分附件。");
     return addFiles([file]) ? undefined : t("正在发送，请完成后再添加附件。");
   };
-  const quoteImage = useMemo(() => imageQuoteEnabled ? (file: File) => quoteImageRef.current(file) : undefined, [imageQuoteEnabled]);
+  const quoteImage = useMemo(() => imageQuoteEnabled ? createQuoteImage(quoteImageRef) : undefined, [imageQuoteEnabled]);
   useLayoutEffect(() => setIndividualMessageRecords(deletion.active), [deletion.active]);
   // A different device can remove a quoted source while this composer stays open.
   // Other conversations' events cannot change this answer.
@@ -2991,13 +2824,13 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   } : undefined;
   // Phone and split-pane headers keep their own Workbench button; desktop uses the side panel's tabs instead.
   const rightPanelSwitcher = workbenchButton;
-  const mentionWorkspaceFile = useCallback((relativePath: string) => {
+  const mentionWorkspaceFile = (relativePath: string) => {
     const token = formatWorkspaceFileMention(relativePath);
     const next = draft ? `${draft}${/\s$/.test(draft) ? "" : " "}${token} ` : `${token} `;
     changeDraft(next);
     if (phone) setRightMode("side");
     requestAnimationFrame(() => composer.current?.focus({ preventScroll: true }));
-  }, [changeDraft, draft, phone, setRightMode]);
+  };
   const terminalButton = terminalEligible && <button className="icon-button terminal-trigger" aria-label={t("终端")} title={`${t("主机终端")} · ${hostName}`} aria-expanded={terminalVisible} onClick={() => { if (terminalVisible) setRightMode("side"); else { setDetails(false); closeSearch(); setRightMode("terminal"); } }}><TerminalIcon size={18}/></button>;
   const screenButton = !pane && !phone && isElectron() && <button ref={screenTrigger} className="icon-button screen-trigger" aria-label={t("查看屏幕")} title={`${t("查看屏幕")} · ${hostName}`} aria-expanded={screenVisible} onClick={() => { if (screenVisible) closeScreen(); else openScreen(); }}><RemoteScreenIcon size={18}/></button>;
   const sideButton = sideCanOpen && <button ref={sideTrigger} className="icon-button side-trigger" aria-label={t("侧边对话")} title={`${t("侧边对话")} (${formatShortcut(shortcuts.toggle_side, macKeyboard)})`} aria-keyshortcuts={shortcutAriaKey(shortcuts.toggle_side, macKeyboard)} aria-expanded={sideVisible} aria-controls="side-conversation" disabled={!side.shown && (state.status !== "online" || !activeBot?.online)} onClick={toggleSide}><PanelRight size={18}/></button>;
@@ -3180,11 +3013,9 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   }, []);
   const standaloneSidebarHosts = useMemo(() => [{ id: "local", name: hostName ?? "", connection, conversations }], [hostName, connection, conversations]);
   const standaloneUsageHosts = useMemo(() => [{ id: "local", name: hostName || t("我的主机"), connection, bots: state.bots }], [hostName, connection, state.bots]);
-  const openUsageOverview = shell ? shell.openUsageOverview : () => setLocalUsageOverview(true);
-  const closeUsageOverview = useCallback(() => {
-    if (shell?.closeUsageOverview) shell.closeUsageOverview();
-    else setLocalUsageOverview(false);
-  }, [shell?.closeUsageOverview]);
+  const openLocalUsageOverview = useCallback(() => setLocalUsageOverview(true), []);
+  const openUsageOverview = shell ? shell.openUsageOverview : openLocalUsageOverview;
+  const closeUsageOverview = useMemo(() => createUsageOverviewCloser(shell?.closeUsageOverview, setLocalUsageOverview), [shell?.closeUsageOverview]);
   const standaloneSidebarOptions = useMemo(() => <DisconnectedBotsSwitch menu checked={preferences.showDisconnectedBots} change={setStandaloneDisconnectedBots}/>, [preferences.showDisconnectedBots, locale, setStandaloneDisconnectedBots]);
   const phoneTurnActions = chatActions && (
     <div className="mobile-chat-action-list">
@@ -3299,16 +3130,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     : preferences.sidebarLayout === "recent"
       ? t("最近")
       : t("按 Bot");
-  const openWorkspaceTool = useCallback((tool: "profile" | "settings" | "files" | "capabilities" | "schedules" | "operations" | "resources" | "archives" | "usage") => {
-    if (tool === "profile" || tool === "settings") { setSettingsFromMenu(false); setSettingsSection("general"); setSettings(true); }
-    else if (tool === "files") setFileCenter(true);
-    else if (tool === "capabilities") { setDetailBot(undefined); setCapabilities(true); }
-    else if (tool === "schedules") setScheduledTasks("list");
-    else if (tool === "operations") setOperations(true);
-    else if (tool === "resources") { resourcesReturnFocus.current = workspaceTrigger.current; setResourcesOpen(true); }
-    else if (tool === "archives") setArchives(true);
-    else if (tool === "usage") openUsageOverview?.();
-  }, [openUsageOverview]);
+  const openWorkspaceTool = useMemo(() => createWorkspaceToolOpener({ setSettingsFromMenu, setSettingsSection, setSettings, setFileCenter, setDetailBot, setCapabilities, setScheduledTasks, setOperations,
+    resourcesReturnFocus, workspaceTrigger, setResourcesOpen, setArchives, openUsageOverview }), [openUsageOverview]);
   const workspaceHostEntries = shell?.hostSwitch?.hosts.map(host => ({ id: host.id, name: host.name, status: host.connection?.state.status ?? "offline", current: host.id === shell.host.id }));
   const selectWorkspaceHost = shell?.hostSwitch ? (id: string) => { closeMenu(); if (id !== shell.host.id) shell.hostSwitch!.select(id); } : undefined;
   const sidebarAdhdConfig = shell?.openAdhd ? { open: shell.openAdhd, disabled: paneBusy || shell.adhdBlocked, reason: paneBusy || shell.adhdBlocked ? t("请先完成各对话的发送、上传或录音。") : undefined } : undefined;

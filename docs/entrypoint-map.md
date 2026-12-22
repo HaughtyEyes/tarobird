@@ -2298,6 +2298,11 @@ and the existing network/run/delete suites listed in that audit.
   `stability-history`, `stability-memory`, `image-gallery`, `message-refresh`,
   `outbox-refresh`, `handshake`, `adhd-board` and download recovery suites.
   [Repairs, measurements and native limits](client/stability-repair-2026-10-21.md).
+  Memoized `App.tsx` functions with dependencies are created in
+  `workspace-callbacks.ts` from explicit arguments, never written inside the
+  component, where they keep every earlier render alive. Tests:
+  `client/tests/workspace-callbacks`; browser `render-scope-retention`.
+  [Cause and measurements](client/render-scope-retention-2026-12-22.md).
   Native/push listener lifecycle: `listener-scope.ts`, `native.ts` and
   `notifications.ts` share one effect-owned scope in `App.tsx` / `HostApp.tsx`.
   Independent setup, at most eight settled-failure attempts, retained-event and
