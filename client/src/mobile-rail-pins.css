@@ -40,7 +40,7 @@
     justify-items: center;
     align-content: center;
     gap: 4px;
-    width: calc(var(--mh-rail-width) - 6px);
+    width: max(44px, calc(var(--mh-rail-width) - 6px));
     min-height: 54px;
     padding: 4px 0;
     border: 0;

@@ -15,8 +15,9 @@ import { t, useLocale } from "./i18n.js";
 
 /** Resolve against the clicked host on every render; duplicate conversation IDs
  * in another host must never redirect a write or inherit its permission state. */
-export function MobileConversationActions({ host, conversationId, rail, returnFocus, close }: {
+export function MobileConversationActions({ host, conversationId, allowBulk, rail, returnFocus, close }: {
   host: MobileHost; conversationId: string; returnFocus: RefObject<HTMLElement | null>; close: () => void;
+  allowBulk: boolean;
   /** Keeps this conversation in the phone rail. Undefined while there is no rail to keep it in. */
   rail?: { pinned: boolean; change: (pinned: boolean) => Promise<void> };
 }) {
@@ -57,7 +58,7 @@ export function MobileConversationActions({ host, conversationId, rail, returnFo
       <CreationDialog title={group ? t("群组操作") : t("对话操作")} closeLabel={t("关闭对话操作")} className="mobile-conversation-actions" busy={busy} returnFocus={returnFocus} close={close}>
         <p className="mobile-conversation-action-title">{conversation.title}</p>
         <div className="mobile-chat-action-list">
-          {bulk && <button type="button" disabled={busy} onClick={() => { bulk.begin(connection, conversation, returnFocus.current); close(); }}><ListChecks size={20}/><span>{t('多选')}</span></button>}
+          {allowBulk && bulk && <button type="button" disabled={busy} onClick={() => { bulk.begin(connection, conversation, returnFocus.current); close(); }}><ListChecks size={20}/><span>{t('多选')}</span></button>}
           {group && <button type="button" disabled={busy} onClick={() => setView("settings")}><Settings2 size={20}/><span>{t("群组设置")}</span></button>}
           {rail && <button type="button" disabled={busy} onClick={() => { void keepInRail(); }}>{rail.pinned ? <PanelLeftOpen size={20}/> : <PanelLeftClose size={20}/>}<span>{rail.pinned ? t("移出侧栏") : t("放到侧栏")}</span></button>}
           <button type="button" disabled={busy} onClick={() => { void pin("global"); }}>{globallyPinned ? <PinOff size={20}/> : <Pin size={20}/>}<span>{globallyPinned ? t("取消全局置顶") : t("全局置顶")}</span></button>

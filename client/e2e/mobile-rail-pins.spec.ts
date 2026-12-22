@@ -73,6 +73,11 @@ test('holding a conversation keeps it in the phone rail, and holding it there ta
     // Kept on this device, on every page of the rail; a tap opens it and reads it.
     await page.reload(); await waitForClientOnline(page); await openMobileHome(page);
     await openMobilePage(page, 'me');
+    await hold(page, pins.first());
+    await expect(sheet(page).getByRole('button', { name: '多选', exact: true })).toHaveCount(0);
+    await expect(sheet(page).getByRole('button', { name: '移出侧栏', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
     await pins.tap();
     await expect(page.getByRole('heading', { name: '审阅群组功能', exact: true, level: 1 })).toBeVisible();
     // Read once it has been on screen for a moment with its Host connected.
@@ -83,6 +88,18 @@ test('holding a conversation keeps it in the phone rail, and holding it there ta
 
     // Without a rail on screen there is nowhere to keep it.
     await openMobilePage(page, 'chats');
+    await home.locator('.mh-host-trigger').click();
+    await home.getByRole('menuitemradio', { name: 'macmini', exact: true }).click();
+    await hold(page, pins.first());
+    await expect(sheet(page).getByRole('button', { name: '多选', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await home.locator('.mh-host-trigger').click();
+    await home.getByRole('menuitemradio', { name: '全部主机', exact: true }).click();
+    await hold(page, pins.first());
+    await sheet(page).getByRole('button', { name: '多选', exact: true }).tap();
+    await expect(home.locator('.conversation-bulk-actions')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(home.locator('.conversation-bulk-actions')).toBeHidden();
     await showMobileRail(page, false);
     await hold(page, row(page, '审阅群组功能'));
     await expect(sheet(page).getByRole('button', { name: '全局置顶', exact: true })).toBeVisible();

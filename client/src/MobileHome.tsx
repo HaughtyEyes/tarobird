@@ -365,6 +365,12 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
   const searchHost = !botScope && activeHostFilter ? selectedFilterHost : activeHost;
   const needle = query.trim().toLocaleLowerCase();
   const totalUnread = rows.reduce((sum, row) => sum + row.unread, 0);
+  // Pins stay available outside the list. A bulk operation needs its row
+  // in the current list, including the Host, search and filter scope.
+  const allowBulk = !!actionTarget && tab === 'messages' && !overview &&
+    (filter === 'working' ? scopedWorkingRows : scopedRows).some(row =>
+      row.hostId === actionTarget.hostId && row.conversation.id === actionTarget.conversationId &&
+      matchesRow(row, needle) && passesFilter(row, filter));
   const scoped = tab === 'messages' && !overview && !!botScope;
   const filterUnread = scoped
     ? scopedRows.reduce((sum, row) => sum + row.unread, 0)
@@ -499,6 +505,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
       </div>
       {bulk?.active ? <ConversationBulkActions/> : !railOpen && <TabBar place={place} go={go}/>}
       {visible && actionTarget && actionHost && <MobileConversationActions key={`${actionTarget.hostId}\0${actionTarget.conversationId}`} host={actionHost} conversationId={actionTarget.conversationId} returnFocus={actionTrigger}
+        allowBulk={allowBulk}
         rail={actionPinned === undefined ? undefined : { pinned: actionPinned, change: pinned => railShortcuts.setPinned(actionHost.connection, actionTarget.conversationId, pinned) }} close={() => setActionTarget(undefined)}/>}
     </div></ListAvatarSize.Provider>
   );
