@@ -11,6 +11,7 @@ const CREDENTIAL_FILE_NAME_PATTERNS: RegExp[] = [
 const CREDENTIAL_PATH_PATTERNS: RegExp[] = [
   /(?:^|\/)\.codex\/auth\.json$/i,
   /(?:^|\/)opencode\/auth\.json$/i,
+  /(?:^|\/)weixin-clawbot\/(?:link|inbox|requests)\.json(?:\.|$)/i,
   /(?:^|\/)\.kimi-code\/(?:config\.toml|credentials\/[^/]+\.json)$/i,
   /(?:^|\/)\.aws\/(?:credentials|sso\/cache\/[^/]+\.json)$/i,
   /(?:^|\/)gh\/hosts\.ya?ml$/i,

@@ -5887,3 +5887,25 @@ The HTML sandbox and catalog are separate and unchanged. No CLI operation.
 - Regressions: `tests/group-workspaces.test.ts`,
   `tests/host-cli-group-create.test.ts`, `tests/gateway-file-policy.test.ts`, the
   adapter suites and `client/e2e/group-workspaces.spec.ts`.
+
+### WeChat link
+
+- `src/hub/weixin/service.ts` owns the link: QR code, confirmation number,
+  receiving, one answer at a time, pending requests and every stop.
+  `ilink.ts` is the client for Tencent's interface, `state.ts` the private files
+  and `materials.ts` the authorized folder.
+- `src/client-protocol/weixin.ts` holds the capability `host-weixin.v1`, commands,
+  the signed text of each command and the view. `src/hub/server.ts` serves
+  `/api/host-weixin`; the device action is `weixin-link`, also listed in
+  `client/src-tauri/src/device_actions.rs`.
+- Answers go from the Hub to the Bot's worker as `isolated.answer`
+  (`src/client-protocol/isolated-answer.ts`, `src/gateway/isolated-answer.ts`),
+  which budgets, meters and checks them. `src/codex/claude-isolated-answer.ts`
+  runs Claude without tools. An engine without `answerIsolated` is not offered.
+- App: Settings › WeChat on desktop, `client/src/WeixinSettings.tsx`.
+  `weixin-request.ts` turns a pending request into a draft and never sends it.
+  CLI: `tarobot weixin`, `src/host-cli/weixin.ts`.
+- Regressions: `weixin-ilink`, `weixin-link`, `weixin-materials`, `weixin-hub`,
+  `claude-isolated-answer`; browser `weixin-settings`. They use a local stand-in
+  for Tencent (`tests/helpers/fake-ilink.ts`) and never contact it.
+- [User guide](client/weixin.md) and [security boundary](security-boundaries.md#wechat-link).

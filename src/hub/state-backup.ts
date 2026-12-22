@@ -1,4 +1,5 @@
 import { isHubLogFile } from "./log-rotation.js";
+import { WEIXIN_STATE_DIR } from "./weixin/state.js";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
@@ -49,7 +50,7 @@ function transient(relative: string): boolean {
   const parts = relative.split("/"), name = parts.at(-1)!;
   // Workspace files are user data, even when named *.lock or *.log.
   if (parts[0] === "bots" && parts[2] === "workspace") return false;
-  return ["backups", "host-service", "cli", "runtimes", "media-transcripts"].includes(parts[0]!) || ["host-runtime.json", "update-in-progress.json", "last-exit.json", "host-service.json", "host-service-refresh.json", "hub-control.key", "engine-discovery-cache.json"].includes(relative) || name === "instance.lock.json" || name.endsWith(".lock") || name.endsWith(".sock") ||
+  return ["backups", "host-service", "cli", "runtimes", "media-transcripts", WEIXIN_STATE_DIR].includes(parts[0]!) || ["host-runtime.json", "update-in-progress.json", "last-exit.json", "host-service.json", "host-service-refresh.json", "hub-control.key", "engine-discovery-cache.json"].includes(relative) || name === "instance.lock.json" || name.endsWith(".lock") || name.endsWith(".sock") ||
     relative === "hub.sqlite-wal" || relative === "hub.sqlite-shm" || isHubLogFile(relative) || relative === "restore.incomplete.json";
 }
 

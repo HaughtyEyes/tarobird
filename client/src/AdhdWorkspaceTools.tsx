@@ -55,7 +55,7 @@ export function AdhdWorkspaceTools({ footerTarget, rail, host, hosts, connection
     : <WorkspaceFooter {...controls} open={setView}/>;
   return <DesktopMenuPortalContext.Provider value><RuntimeHostContext.Provider value={host.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={host.directory?.bots}><BotReferences bots={bots}>
     {footerTarget ? createPortal(footer, footerTarget) : footerTarget === undefined ? footer : null}
-    {createPortal(<>{(view === "settings" || view === "profile") && <PreferencesPanel connection={connection} preferences={preferences} update={updatePreferences} close={close} forget={async () => { close(); actions.manageHosts(); }}/>}
+    {createPortal(<>{(view === "settings" || view === "profile") && <PreferencesPanel connection={connection} preferences={preferences} update={updatePreferences} close={close} openDraft={conversation => openConversation(conversation.id, conversation.title)} forget={async () => { close(); actions.manageHosts(); }}/>}
     {view === "files" && <FileCenter connection={connection} bots={bots} close={close}/>}
     {view === "capabilities" && <CapabilitiesPanel connection={connection} bots={bots} close={close} help={request => { const bot = bots.find(item => item.id === request.botId); if (bot) setHelp({ request, bot }); }}/>}
     {help && <CapabilityHelpDialog connection={connection} request={help.request} bot={help.bot} close={() => setHelp(undefined)} created={conversation => openConversation(conversation.id, conversation.title)}/>}

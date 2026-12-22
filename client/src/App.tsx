@@ -3436,6 +3436,19 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     {discussionPaused && <span>{discussionSendHint}</span>}
     {groupSending ? <Hourglass size={sendIconSize} aria-hidden="true"/> : composerQueues ? <ListOrdered size={sendIconSize} aria-hidden="true"/> : preferences.palette === "cli" ? <CornerDownLeft size={sendIconSize} aria-hidden="true"/> : <ArrowUp size={sendIconSize} aria-hidden="true"/>}
   </button>;
+  /** Opens a conversation another dialog prepared, with its unsent text in the input box. */
+  const openSavedDraft = (conversation: Conversation, savedText: string) => {
+    setConversations(old => [...old.filter(c => c.id !== conversation.id), conversation]);
+    if (pane) pane.navigate(conversation.id, undefined, conversation.title); else setSelected(conversation.id);
+    // First-chat discovery may select this conversation before the draft write
+    // finishes. Selecting the same ID again does not rerun its loading effect.
+    // Apply the persisted receipt and retire any earlier empty draft read.
+    if (currentSelection.current === conversation.id) {
+      draftRevision.current++; draftVersions.current.set(conversation.id, (draftVersions.current.get(conversation.id) ?? 0) + 1);
+      setDraft(savedText);
+    }
+    setCapabilities(false); setSidebar(false); closeSearch(); setFocusTarget(undefined); if (!phone) pendingComposerFocus.current = conversation.id;
+  };
   return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><WorkbenchFileEntryContext.Provider value={filePreviewEntry.entry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} {...filePreviewEntry.dropHandlers} data-side-window={sideWindowLayout} data-dock-mode={dockMode} data-widget-owner={widgetOwner} className={`app-shell ${desktopDock || rightPanelVisible ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && <>{modernDesktop ? <DesktopConversationShortcutsContext.Provider value={railShortcutActions}><Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
     <DesktopNavRail
       collapsed={railCollapsed}
@@ -3783,18 +3796,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   {conversationFiles && <ConversationFiles connection={connection} conversation={conversationFiles} bots={state.bots} close={() => setConversationFiles(undefined)} locate={(conversationId, messageId) => { setConversationFiles(undefined); setDetails(false); setSelected(conversationId); setSidebar(false); closeSearch(); setFocusTarget({ conversationId, messageId }); }}/> }
   {fileCenter && <FileCenter connection={connection} bots={state.bots} close={() => setFileCenter(false)} locate={(conversationId, messageId) => { setDetails(false); setSelected(conversationId); setSidebar(false); closeSearch(); setFocusTarget({ conversationId, messageId }); }}/>}
   {capabilities && <CapabilitiesPanel connection={connection} bots={state.bots} initialBot={detailBot ?? activeBot?.id} close={() => setCapabilities(false)} help={(request) => { const bot = state.bots.find(value => value.id === request.botId); if (bot) setCapabilityHelp({ request, bot }); }}/> }
-  {capabilityHelp && <CapabilityHelpDialog request={capabilityHelp.request} connection={connection} bot={capabilityHelp.bot} close={() => setCapabilityHelp(undefined)} created={(conversation, savedText) => {
-    setConversations(old => [...old.filter(c => c.id !== conversation.id), conversation]);
-    if (pane) pane.navigate(conversation.id, undefined, conversation.title); else setSelected(conversation.id);
-    // First-chat discovery may select this conversation before the draft write
-    // finishes. Selecting the same ID again does not rerun its loading effect.
-    // Apply the persisted receipt and retire any earlier empty draft read.
-    if (currentSelection.current === conversation.id) {
-      draftRevision.current++; draftVersions.current.set(conversation.id, (draftVersions.current.get(conversation.id) ?? 0) + 1);
-      setDraft(savedText);
-    }
-    setCapabilityHelp(undefined); setCapabilities(false); setSidebar(false); closeSearch(); setFocusTarget(undefined); if (!phone) pendingComposerFocus.current = conversation.id;
-  }}/> }
+  {capabilityHelp && <CapabilityHelpDialog request={capabilityHelp.request} connection={connection} bot={capabilityHelp.bot} close={() => setCapabilityHelp(undefined)} created={(conversation, savedText) => { setCapabilityHelp(undefined); openSavedDraft(conversation, savedText); }}/> }
   {operations && <OperationsPanel connection={connection} initialBot={operationBot} initialView={operationBot?.view} close={() => { setOperations(false); setOperationBot(undefined); }}/> }
   {resourcesOpen && !pane && (
     phone
@@ -3819,7 +3821,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     setSelected(id); setFocusTarget(undefined); closeSearch(); setSidebar(false); followLatest.current = true;
   }}/>}
     {settings && settingsSection === "screen" && <ScreenControlPanel connection={connection} openScreen={pane&&isMobileScreenApp()?undefined:openScreen} close={() => setSettings(false)} returnFocus={settingsFromMenu ? chatMoreTrigger : undefined}/>}
-    {settings && settingsSection !== "screen" && <PreferencesPanel key={settingsSection === "connection" ? "connection" : "settings"} returnFocus={settingsFromMenu ? chatMoreTrigger : undefined} openWorkbenchFile={openLocalLibraryFile} onOpenPluginContribution={openPluginContribution} initialSection={settingsSection === "pairing" ? "devices" : settingsSection === "connection" ? "network" : settingsSection} initialComputer={settingsSection === "connection" ? connection.identity.hubPublicKey : undefined} initialPairingStep={settingsSection === "pairing" ? 0 : undefined} connection={connection} forget={async () => { if (shell) setSettings(false); await forget(); }} preferences={preferences} update={setPreferences} close={() => setSettings(false)}/>}
+    {settings && settingsSection !== "screen" && <PreferencesPanel key={settingsSection === "connection" ? "connection" : "settings"} returnFocus={settingsFromMenu ? chatMoreTrigger : undefined} openWorkbenchFile={openLocalLibraryFile} onOpenPluginContribution={openPluginContribution} initialSection={settingsSection === "pairing" ? "devices" : settingsSection === "connection" ? "network" : settingsSection} initialComputer={settingsSection === "connection" ? connection.identity.hubPublicKey : undefined} initialPairingStep={settingsSection === "pairing" ? 0 : undefined} connection={connection} forget={async () => { if (shell) setSettings(false); await forget(); }} preferences={preferences} update={setPreferences} openDraft={openSavedDraft} close={() => setSettings(false)}/>}
   {/* Keep active turn controls first in the phone menu, including with a draft.
       Idle fallbacks stay below conversation/place actions for runs the tail cannot see. */}
   {turnStop.dialog}

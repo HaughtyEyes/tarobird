@@ -140,6 +140,15 @@ export function failedTurnUsage(error: unknown): AdapterUsage | undefined {
   return undefined;
 }
 
+export interface IsolatedAnswerInput {
+  /** Fixed host text that replaces the engine's own system prompt. */
+  instructions: string;
+  /** Outside data, serialized as JSON for the model and never read as commands. */
+  input: unknown;
+  abortSignal: AbortSignal;
+}
+export interface IsolatedAnswerResult { text: string; usage?: AdapterUsage }
+
 export interface EngineContextUsage {
   /** Provider-reported prompt size for the most recent request. */
   pressureTokens?: number;
@@ -780,6 +789,10 @@ export interface CodexAdapter {
     locale?: Locale;
     abortSignal?: AbortSignal;
   }): Promise<EngineSideSession>;
+  /** One answer from the model alone, for text that did not come from this
+   * computer's owner session: no tools, files, settings, memory, instructions,
+   * workspace or stored session. Absent means the engine cannot guarantee it. */
+  answerIsolated?(input: IsolatedAnswerInput): Promise<IsolatedAnswerResult>;
   /** Request process termination and acknowledge only an observed exit.
    * Future input lazily reopens the retained native session. */
   restartSession?(sessionId: string, options?: EngineSessionRestartOptions): Promise<EngineSessionRestartResult>;
