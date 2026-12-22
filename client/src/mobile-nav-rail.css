@@ -4,7 +4,9 @@
 @media (max-width: 760px) {
   .mobile-home {
     --mh-rail-width: 60px;
-    --mh-rail-item: 48px;
+    --mh-rail-item: 44px;
+    /* Room above the first icon; the title beside it starts at the same height. */
+    --mh-top: max(12px, calc(var(--app-safe-top) + 6px));
     --mh-rail-bg: #f2f0ec;
     --mh-rail-line: rgba(0, 0, 0, .055);
     --mh-rail-ink: #5c5852;
@@ -35,7 +37,7 @@
     flex-direction: column;
     align-items: center;
     width: calc(var(--mh-rail-width) + var(--app-safe-left));
-    padding: max(5px, var(--app-safe-top)) 0 max(10px, var(--app-safe-bottom)) var(--app-safe-left);
+    padding: var(--mh-top) 0 max(12px, var(--app-safe-bottom)) var(--app-safe-left);
     overflow: hidden auto;
     scrollbar-width: none;
     border-right: 1px solid var(--mh-rail-line);
@@ -43,14 +45,14 @@
     animation: mh-rail-in var(--t-med) var(--ease-out);
   }
   .mobile-home .mh-rail::-webkit-scrollbar { display: none; }
-  .mobile-home .mh-rail-group { display: grid; flex: none; gap: 4px; }
-  .mobile-home .mh-rail-group + .mh-rail-group { margin-top: 7px; padding-top: 7px; }
+  .mobile-home .mh-rail-group { display: grid; flex: none; gap: 6px; }
+  .mobile-home .mh-rail-group + .mh-rail-group { margin-top: 9px; padding-top: 9px; }
   .mobile-home .mh-rail-group + .mh-rail-group::before {
     content: "";
     position: absolute;
     width: 22px;
     height: 1px;
-    margin: -7px 0 0 calc(var(--mh-rail-item) / 2 - 11px);
+    margin: -9px 0 0 calc(var(--mh-rail-item) / 2 - 11px);
     background: var(--border-strong, var(--border));
     opacity: .8;
   }
@@ -63,10 +65,10 @@
     display: grid;
     place-items: center;
     width: var(--mh-rail-item);
-    height: 46px;
+    height: 44px;
     padding: 0;
     border: 0;
-    border-radius: 13px;
+    border-radius: 12px;
     background: transparent;
     box-shadow: none;
     color: var(--mh-rail-ink);
@@ -132,6 +134,7 @@
   .mobile-home .mh-host-switch[data-title] .mh-create-menu.mh-host-menu { left: -4px; right: auto; max-width: min(290px, calc(100vw - var(--mh-rail-width) - 32px)); transform-origin: top left; }
   .mobile-home[data-rail=open] .mh-titlebar[data-inbox] .mh-heading { flex: 1 1 0; }
   .mobile-home .mh-host-name { overflow: hidden; text-overflow: ellipsis; }
+  .mobile-home .mh-header { padding-top: var(--mh-top); }
   .mobile-home .mh-header[data-bare] { padding-bottom: 0; }
 
   /* The top-left key while another page is open: a way back, not a title. */
@@ -167,7 +170,7 @@
 
 /* Beside the rail the filters still share one row on a narrow phone. */
 @media (max-width: 360px) {
-  .mobile-home { --mh-rail-width: 56px; --mh-rail-item: 46px; }
+  .mobile-home { --mh-rail-width: 56px; }
   .mobile-home[data-rail=open] .mh-filter-toolbar { gap: 0; }
   .mobile-home[data-rail=open] .mh-filters { column-gap: 0; }
   :root .mobile-home[data-rail=open] .mh-filter-toolbar .mh-chip { --mh-chip-give: 3px; min-width: 36px; padding-inline: 1px; font-size: 12.5px; }
