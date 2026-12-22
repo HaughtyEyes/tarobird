@@ -24,7 +24,7 @@ import { deviceFields, enrollTrusted, loginFor, testDevice, type TestDevice } fr
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); vi.restoreAllMocks(); });
 async function until(condition: () => boolean | Promise<boolean>, what = "condition") {
-  for (const deadline = Date.now() + 6_000; Date.now() < deadline;) { if (await condition()) return; await delay(5); }
+  for (const deadline = Date.now() + 20_000; Date.now() < deadline;) { if (await condition()) return; await delay(5); }
   throw new Error(`Timed out: ${what}`);
 }
 

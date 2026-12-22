@@ -446,9 +446,10 @@ export class HubWeixin {
       known.add(key); rememberSeen(seen, key); changed = true;
       if (message.createdAt < oldest) continue;
       this.lastMessageAt = Date.now();
-      const kind = !message.text ? "unsupported" : message.text.length > ISOLATED_MESSAGE_CHARS ? "too_long" : inbox.items.length + added.length >= QUEUE_LIMIT ? "overflow" : "text";
+      // A full queue comes first: whatever else arrives, it only grows by one notice.
+      const kind = inbox.items.length + added.length >= QUEUE_LIMIT ? "overflow" : !message.text ? "unsupported" : message.text.length > ISOLATED_MESSAGE_CHARS ? "too_long" : "text";
       const last = added.at(-1) ?? inbox.items.at(-1);
-      // One notice for several pictures in a row.
+      // One notice for several of a kind in a row.
       if (kind !== "text" && last?.kind === kind && last.phase === "queued") { last.contextToken = message.contextToken; continue; }
       added.push({ key, kind, phase: "queued", contextToken: message.contextToken, ...(kind === "text" ? { text: message.text, ...(message.quotes ? { quotes: true } : {}) } : {}) });
     }

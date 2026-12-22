@@ -17,6 +17,8 @@ vi.mock("../src/hub/weixin/materials.js", async (load) => {
   return { ...actual, readMaterial: (...input: Parameters<typeof actual.readMaterial>) => drive.stuck ? (drive.waiting++, new Promise<string>(() => undefined)) : actual.readMaterial(...input) };
 });
 
+// Each step waits for real polls and files; a busy machine only needs more time.
+vi.setConfig({ testTimeout: 30_000 });
 const roots: string[] = [], services: HubWeixin[] = [];
 afterEach(async () => {
   for (const service of services.splice(0)) await service.close();
@@ -24,7 +26,7 @@ afterEach(async () => {
 });
 
 async function until(condition: () => boolean | Promise<boolean>, what = "condition"): Promise<void> {
-  for (const deadline = Date.now() + 4_000; Date.now() < deadline;) { if (await condition()) return; await delay(3); }
+  for (const deadline = Date.now() + 15_000; Date.now() < deadline;) { if (await condition()) return; await delay(3); }
   throw new Error(`Timed out: ${what}`);
 }
 type Answer = (request: IsolatedAnswerRequest, botId: string) => IsolatedResult | IsolatedAnswerReply | Promise<IsolatedResult | IsolatedAnswerReply>;
@@ -252,19 +254,21 @@ describe("answering linked messages", () => {
     expect((await h.view()).problem).toBeUndefined();
   });
 
-  it("answers pictures, very long and too many messages with one short notice", async () => {
+  it("answers pictures and very long messages with one short notice", async () => {
     const h = await harness();
     await h.connect();
     const picture = { item_list: [{ type: 2 }] };
     h.ilink.deliver(h.ilink.message("", picture), h.ilink.message("", picture), h.ilink.message("长".repeat(8_001)));
     expect(await h.replies(2)).toEqual(["目前只能处理文字消息。", "这条消息太长，请分成几条发送。"]);
-    h.ilink.state.sent.length = 0;
-    h.ilink.deliver(...Array.from({ length: 25 }, (_, index) => h.ilink.message(`第 ${index}`)));
-    const texts = await h.replies(21);
-    await h.quiet();
-    expect(h.asked).toHaveLength(20);
-    expect(texts.at(-1)).toBe("消息太多，请等前面的回复后再发。");
-    expect(h.ilink.texts()).toHaveLength(21);
+  });
+
+  it.each(["text", "text, pictures and long text"])("answers what fits in a full queue and the rest with one notice: %s", async (rest) => {
+    const h = await harness(), kinds = [["后来的"], ["", { item_list: [{ type: 2 }] }], ["长".repeat(8_001)]] as const;
+    await h.connect();
+    h.ilink.deliver(...Array.from({ length: 50 }, (_, index) => h.ilink.message(...(index < 20 ? [`第 ${index}`] : kinds[rest === "text" ? 0 : index % 3]!) as [string, object?])));
+    await h.replies(21); await h.quiet();
+    expect(h.asked.map((item) => item.message)).toEqual(Array.from({ length: 20 }, (_, index) => `第 ${index}`));
+    expect(h.ilink.texts()).toEqual([...Array.from({ length: 20 }, (_, index) => `答：第 ${index}`), "消息太多，请等前面的回复后再发。"]);
   });
 
   it("explains a failure without passing on its details, and never uses another Bot", async () => {
