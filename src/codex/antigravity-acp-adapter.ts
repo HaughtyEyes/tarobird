@@ -81,7 +81,8 @@ import type {
   NativeHistoryResult,
   NativeHistoryState,
 } from "./adapter.js";
-import { EngineIncompleteResponseError, EngineSteeringRejectedError, withFailedTurnUsage } from "./adapter.js";
+import { openAgySide, agyCleanupCommand } from "./antigravity-side.js";
+import { NO_SIDE_CAPABILITY, type SideCapability, type EngineSideSession, EngineIncompleteResponseError, EngineSteeringRejectedError, withFailedTurnUsage } from "./adapter.js";
 import { killProcessTree } from "./process-tree.js";
 import { EngineSessionRestarts, observeEngineProcessExit } from "./engine-session-restart.js";
 import { extractAntigravityTaskPlan, parseAcpPlanSummary, type AntigravityTodoItem } from "./antigravity-task-plan.js";
@@ -343,7 +344,7 @@ type Worker = {
 type HistoryOptions = { workspaceOverride?: string; signal?: AbortSignal };
 type HistoryConnection = {
   connection: ClientConnection;
-  call<T>(request: () => Promise<T>): Promise<T>;
+  call<T>(request: () => Promise<T>, timeoutMs?: number): Promise<T>;
   load(sessionId: string): Promise<string>;
   opened: Set<string>;
   close(sessionId: string): Promise<void>;
@@ -1179,6 +1180,36 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
   }
 
+  private readonly sideSessions = new Set<EngineSideSession>();
+  private readonly openingSides = new Set<Promise<EngineSideSession>>();
+
+  sideCapability(input?: { tools?: "inherited" }): SideCapability {
+    if (this.destroyed || input?.tools !== "inherited") return NO_SIDE_CAPABILITY;
+    return { context: "native", readOnly: "advisory", toolAccess: "inherited", concurrent: true, residue: "deleted-on-close", seesInProgressTurn: false };
+  }
+
+  async openSideSession(input: { sourceSessionId: string; tools?: "inherited"; workspaceOverride?: string; abortSignal?: AbortSignal }): Promise<EngineSideSession> {
+    if (this.sideCapability(input).context !== "native") throw new Error("unsupported");
+    const worker = this.liveWorker(input.sourceSessionId);
+    const workspace = path.resolve(input.workspaceOverride ?? worker?.workspacePath ?? this.options.workspacePath);
+    const pending = openAgySide({
+      source: input.sourceSessionId, workspace, openSignal: input.abortSignal,
+      sameWorkspace: cwd => this.sameHistoryWorkspace(cwd, workspace),
+      usage: usageFromPrompt,
+      clean: args => agyCleanupCommand(normalizeExecutableCommand(this.executable), workspace, this.childEnv, args),
+      connect: (signal, run, update) => this.withHistoryConnection(workspace, signal, new Set(), run, { update }),
+    });
+    this.openingSides.add(pending);
+    try {
+      const handle = await pending;
+      if (this.destroyed || input.abortSignal?.aborted) { await handle.dispose(); throw new Error("cancelled"); }
+      this.sideSessions.add(handle);
+      return { ...handle, dispose: async () => {
+        try { await handle.dispose(); } finally { this.sideSessions.delete(handle); }
+      } };
+    } finally { this.openingSides.delete(pending); }
+  }
+
   private async findHistorySession(native: HistoryConnection, sessionId: string, workspace: string): Promise<void> {
     const cursors = new Set<string>();
     let cursor: string | undefined;
@@ -1199,9 +1230,9 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     throw new AcpHistoryError("not_ready");
   }
 
-  private async withHistoryConnection<T>(workspace: string, signal: AbortSignal, helpers: Set<Promise<void>>, operate: (native: HistoryConnection) => Promise<T>): Promise<T> {
+  private async withHistoryConnection<T>(workspace: string, signal: AbortSignal, helpers: Set<Promise<void>>, operate: (native: HistoryConnection) => Promise<T>, side?: { update?: (event: SessionNotification) => void }): Promise<T> {
     if (signal.aborted) throw new AcpHistoryError("cancelled");
-    const invocation = buildCommandInvocation(this.executable, ["acp", "--add-dir", workspace]);
+    const invocation = buildCommandInvocation(this.executable, ["acp", "--add-dir", workspace, ...(side ? ["--sandbox"] : [])]);
     const child = this.spawnFn(invocation.command, invocation.args, {
       stdio: ["pipe", "pipe", "pipe"], shell: invocation.shell, env: this.childEnv, cwd: workspace, windowsHide: true,
     });
@@ -1231,14 +1262,16 @@ export class AntigravityAcpAdapter implements CodexAdapter {
       const connected = acpClient()
         .onNotification(acpMethods.client.session.update, ({ params }) => {
           if (replay?.sessionId === params.sessionId) replay.add(params.update);
+          side?.update?.(params);
         })
         .onRequest(acpMethods.client.session.requestPermission, () => ({ outcome: { outcome: "cancelled" } }))
         .onRequest(acpMethods.client.elicitation.create, () => ({ action: "decline" }))
         .connect(stream);
       connection = connected;
-      const call = async <R>(request: () => Promise<R>): Promise<R> => {
+      const call = async <R>(request: () => Promise<R>, waitMs = timeout): Promise<R> => {
         if (signal.aborted) throw new AcpHistoryError("cancelled");
-        return withTimeout(Promise.race([failed, request()]), timeout, "Antigravity history request timed out");
+        const result = Promise.race([failed, request()]);
+        return waitMs ? withTimeout(result, waitMs, "Antigravity history request timed out") : result;
       };
       const initialized = await call(() => connected.agent.request(acpMethods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
@@ -3483,6 +3516,7 @@ export class AntigravityAcpAdapter implements CodexAdapter {
 
   private async destroyInternal(): Promise<void> {
     if (this.sweepTimer) clearInterval(this.sweepTimer);
+    const sideCleanup = Promise.allSettled([...this.openingSides].map(async pending => (await pending).dispose()).concat([...this.sideSessions].map(handle => handle.dispose())));
     const historyReads = [...this.historySessions.values()];
     for (const history of historyReads) history.cancel.abort();
     const quotaReads = cancelOwnedAntigravityQuotaReads(this.quotaCache).catch(() => undefined);
@@ -3493,6 +3527,8 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     const workers = new Set(this.workers.values());
     for (const result of created) if (result.status === "fulfilled") workers.add(result.value);
     await Promise.all([...workers].map((worker) => this.closeWorker(worker, new Error("Adapter destroyed"))));
+    await sideCleanup;
+    this.sideSessions.clear();
     this.workers.clear();
     this.pendingWorkers.clear();
     await Promise.allSettled(historyReads.map(history => history.done));
