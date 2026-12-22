@@ -126,6 +126,7 @@ import {
   snapNodePosition,
   type AlignmentGuide,
 } from "./layout.js";
+import { createFocusWaitingNode, createUnsavedGuard } from "./canvas-callbacks.js";
 import { teamworkRuntime } from "./runtime-manager.js";
 import { canWakeCoordinator, isParticipantRun, participantRoute, planParticipantLaunch } from "./participant.js";
 import { TEAMWORK_CONTINUE_CAPABILITY } from "../../../src/client-protocol/teamwork-participant.js";
@@ -607,7 +608,7 @@ export function TeamworkWorkspace({
     if (restoreFocus) pastGoalsButtonRef.current?.focus();
   }, []);
 
-  const reuseRunGoal = useCallback((run: TeamworkRun) => {
+  const reuseRunGoal = (run: TeamworkRun) => {
     if (!canReuseTeamworkRunGoal(run, running)) return;
     goalRef.current = run.goal;
     setGoal(run.goal);
@@ -618,7 +619,7 @@ export function TeamworkWorkspace({
       input.focus();
       input.setSelectionRange(run.goal.length, run.goal.length);
     }
-  }, [running]);
+  };
 
   const inspectPastRun = useCallback((run: TeamworkRun) => {
     setActiveRun(run);
@@ -1245,13 +1246,7 @@ export function TeamworkWorkspace({
     setDirty(true);
   }, []);
 
-  const guardUnsaved = useCallback((action: () => void) => {
-    if (dirty) {
-      setPendingLeaveAction({ run: action });
-    } else {
-      action();
-    }
-  }, [dirty]);
+  const guardUnsaved = useMemo(() => createUnsavedGuard(dirty, setPendingLeaveAction), [dirty]);
   useImperativeHandle(leaveGuard, () => guardUnsaved, [guardUnsaved]);
 
   const handleStageKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -1341,7 +1336,7 @@ export function TeamworkWorkspace({
   const phoneReady = !phoneLoadFailed && !phoneStale && !!currentWorkflow && currentWorkflow.id === initialWorkflowId &&
     loadedDetailId === currentWorkflow.id && !!onlineTeamworkConnection(target) && !!target.remote;
   const phoneCanEditPolicy = phoneReady && !runSyncPending && supportsTeamworkCommandDraft(target);
-  const handleSave = useCallback(async (
+  const handleSave = async (
     { saveGoal = true, proposal }: { saveGoal?: boolean; proposal?: TeamworkWorkflowConfig } = {},
   ): Promise<TeamworkWorkflow | undefined> => {
     if (savingRef.current) return undefined;
@@ -1434,7 +1429,7 @@ export function TeamworkWorkspace({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [assistantScope, cleanGoal, currentWorkflow, target, updateConfig, phoneView, phoneReady, phoneCanEditPolicy, phonePolicyDirty, phoneDraftPolicy, runSyncPending]);
+  };
 
   const resetToBlankWorkflow = useCallback(() => {
     resetAssistant();
@@ -1540,17 +1535,14 @@ export function TeamworkWorkspace({
   );
 
   // Canvas drag-over & drop from left palette
-  const screenToCanvas = useCallback(
-    (clientX: number, clientY: number) => {
-      const rect = stageRef.current?.getBoundingClientRect();
-      if (!rect) return { x: 160, y: 160 };
-      return {
-        x: (clientX - rect.left - viewport.x) / viewport.zoom - NODE_WIDTH / 2,
-        y: (clientY - rect.top - viewport.y) / viewport.zoom - NODE_HEIGHT / 2,
-      };
-    },
-    [viewport],
-  );
+  const screenToCanvas = (clientX: number, clientY: number) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 160, y: 160 };
+    return {
+      x: (clientX - rect.left - viewport.x) / viewport.zoom - NODE_WIDTH / 2,
+      y: (clientY - rect.top - viewport.y) / viewport.zoom - NODE_HEIGHT / 2,
+    };
+  };
 
   const handleStageDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
     if (event.dataTransfer.types.includes(DRAG_MIME)) {
@@ -1574,9 +1566,7 @@ export function TeamworkWorkspace({
     }
   };
 
-  const fitToView = useCallback(() => {
-    fitNodesToView(config.nodes);
-  }, [config.nodes, fitNodesToView]);
+  const fitToView = () => fitNodesToView(config.nodes);
 
   // Layout preset switch with smooth animation + auto-fit so all nodes stay cleanly framed
   const applyLayoutPreset = (preset: TeamworkLayoutPreset) => {
@@ -1698,7 +1688,7 @@ export function TeamworkWorkspace({
     }
   };
 
-  const handleStagePointerUp = useCallback(() => {
+  const handleStagePointerUp = () => {
     if (panning) {
       setPanning(false);
       panOrigin.current = undefined;
@@ -1736,7 +1726,7 @@ export function TeamworkWorkspace({
       setConnectingFrom(undefined);
       setHoverTargetNodeId(undefined);
     }
-  }, [connectingFrom, connectNodes, hoverTargetNodeId, panning]);
+  };
 
   const handleStagePointerUpRef = useRef(handleStagePointerUp);
   handleStagePointerUpRef.current = handleStagePointerUp;
@@ -2075,48 +2065,8 @@ export function TeamworkWorkspace({
     storageKey: target.key && currentWorkflowId ? JSON.stringify([target.key, currentWorkflowId]) : undefined,
     focusId: phoneFocusId ?? phoneResumeId,
   });
-  const focusWaitingCanvasNode = useCallback((nodeId: string) => {
-    if (phoneView) return focusPhoneNode(nodeId);
-    const allNodes = configRef.current.nodes;
-    const node = allNodes.find(item => item.id === nodeId);
-    const stageRect = stageRef.current?.getBoundingClientRect();
-    if (!node || !stageRect || stageRect.width < 200 || stageRect.height < 180) return;
-    const isNarrow = stageRect.width <= 760;
-    const cardHeight = focusCardWrapRef.current?.offsetHeight ?? (isNarrow ? Math.min(stageRect.height * 0.58, 460) : 284);
-    const cmdHeight = isNarrow ? 0 : (commandBarRef.current?.offsetHeight ?? 88) + 38;
-    const bottomOcclusion = isNarrow
-      ? Math.min(stageRect.height * 0.62, Math.max(cardHeight, 340))
-      : cardHeight + cmdHeight;
-    const topSafe = isNarrow ? 54 : 52;
-    const visibleTopHeight = Math.max(150, stageRect.height - bottomOcclusion);
-    const usableBandHeight = Math.max(110, visibleTopHeight - topSafe);
-
-    if (!isNarrow && allNodes.length > 0 && allNodes.length <= 6) {
-      const minX = Math.min(...allNodes.map(n => n.x)) - 44;
-      const minY = Math.min(...allNodes.map(n => n.y)) - 14;
-      const maxX = Math.max(...allNodes.map(n => n.x + NODE_WIDTH)) + 44;
-      const maxY = Math.max(...allNodes.map(n => n.y + NODE_HEIGHT + 56)) + 14;
-      const bw = Math.max(260, maxX - minX);
-      const bh = Math.max(160, maxY - minY);
-      const fitZoom = Math.min(0.96, Math.min(stageRect.width / bw, usableBandHeight / bh));
-      if (fitZoom >= 0.62) {
-        const zoom = Number(fitZoom.toFixed(2));
-        const x = Math.round((stageRect.width - bw * zoom) / 2 - minX * zoom);
-        const y = Math.round(topSafe + (usableBandHeight - bh * zoom) / 2 - minY * zoom);
-        setViewport({ x, y, zoom });
-        return;
-      }
-    }
-
-    const zoom = isNarrow
-      ? Number(Math.min(0.84, Math.max(0.68, stageRect.width / (NODE_WIDTH * 1.44))).toFixed(2))
-      : viewport.zoom;
-    setViewport({
-      zoom,
-      x: Math.round(stageRect.width / 2 - (node.x + NODE_WIDTH / 2) * zoom),
-      y: Math.round(topSafe + usableBandHeight / 2 - (node.y + NODE_HEIGHT / 2) * zoom),
-    });
-  }, [viewport.zoom, phoneView, focusPhoneNode]);
+  const focusWaitingCanvasNode = useMemo(() => createFocusWaitingNode({ phoneView, focusPhoneNode, configRef, stageRef, focusCardWrapRef, commandBarRef, setViewport, zoom: viewport.zoom }),
+    [viewport.zoom, phoneView, focusPhoneNode]);
 
   const openWaitingNode = useCallback(
     (nodeId?: string) => {
@@ -2240,7 +2190,7 @@ export function TeamworkWorkspace({
     }, workflow ? { workflow, run, nodeHostKey: item.node.hostPublicKey } : undefined);
   }, [target, phoneView, phoneReady]);
 
-  const collapseWaitingPanel = useCallback(() => {
+  const collapseWaitingPanel = () => {
     setWaitingTransitionNotice("");
     setWaitingPanelOpen(false);
     if (frozenDraft) {
@@ -2252,7 +2202,7 @@ export function TeamworkWorkspace({
       setWaitingCollapsedByUser(true);
     }
     window.requestAnimationFrame(() => fitNodesToView(configRef.current.nodes));
-  }, [fitNodesToView, frozenDraft, frozenFocusSession, waitingCount]);
+  };
 
   const handleWaitingDraftChange = useCallback((itemKey: string, values: QuestionDraft["values"]) => {
     setWaitingDrafts(prev => ({ ...prev, [itemKey]: values }));
