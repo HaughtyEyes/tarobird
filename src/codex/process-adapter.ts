@@ -771,14 +771,14 @@ export class ProcessCodexAdapter implements CodexAdapter {
       : configured;
     const model = input.engineOverride?.model || committedBase.model;
     const effort = input.engineOverride?.effort || committedBase.effort;
+    const customMax = isCustomCodexMax(model, effort);
     let engineOptions = committedBase;
-    if (isCustomCodexMax(model, effort)) {
-      const env = { ...this.childEnv, CODEX_EXECUTABLE: this.codexExecutable };
-      if (!await verifyCustomCodexMax(model, effort, env, input.workspaceOverride ?? this.workspacePath)) {
-        throw unsupportedEngineEffortError("codex", "max", model);
-      }
+    if (customMax && await verifyCustomCodexMax(model, effort, { ...this.childEnv, CODEX_EXECUTABLE: this.codexExecutable }, input.workspaceOverride ?? this.workspacePath)) {
       engineOptions = { ...committedBase, model, effort };
     } else {
+      // The Bot's own model may not run with an unverified max. For another
+      // model, an explicit max is refused below and an inherited one dropped.
+      if (customMax && !input.engineOverride?.model) throw unsupportedEngineEffortError("codex", "max", model);
       engineOptions = resolveEngineOverride("codex", committedBase, input.engineOverride);
     }
     input.onTurnConfigCaptured?.();
