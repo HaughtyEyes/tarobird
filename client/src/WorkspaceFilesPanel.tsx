@@ -484,7 +484,10 @@ export function WorkspaceFilesPanel({
     }
   }, [botId, connection, conversationId]);
 
-  const openInAnotherApp = useCallback(async () => {
+  // This and getEffectiveEntries are plain on purpose. Memoized, they were
+  // replaced at different times and kept every earlier render of this panel
+  // and its parent reachable. See workspace-callbacks.ts.
+  const openInAnotherApp = async () => {
     if (!canOpenAttachmentExternally() || !selectedPath || !preview || preview.kind === "sensitive") return;
     if (connection.state.workspaceFilesDownloadAvailable === false) {
       setExternalError(t("当前主机版本暂不支持从工作区用其他应用打开，请升级主机。"));
@@ -543,7 +546,7 @@ export function WorkspaceFilesPanel({
         }
       }
     }
-  }, [botId, connection, conversationId, preview, revealedPath, selectedPath]);
+  };
 
   const refreshExpanded = useCallback(async (callerSignal?: AbortSignal) => {
     const gen = scopeGenRef.current;
@@ -738,7 +741,7 @@ export function WorkspaceFilesPanel({
     return { changedMap: map, changedDirs: dirs };
   }, [changedFiles]);
 
-  const getEffectiveEntries = useCallback((dirPath: string): WorkspaceFileEntry[] | undefined => {
+  const getEffectiveEntries = (dirPath: string): WorkspaceFileEntry[] | undefined => {
     const diskList = nodes.get(dirPath);
     const isVirtual = virtualDirsRef.current.has(dirPath);
     if (!diskList && !isVirtual) return undefined;
@@ -805,7 +808,7 @@ export function WorkspaceFilesPanel({
 
     merged.sort(compareEntriesDisplay);
     return merged;
-  }, [changedDirs, changedFiles, changedMap, nodes]);
+  };
 
   const toggleDir = (entry: WorkspaceFileEntry) => {
     const isOpen = expandedRef.current.has(entry.path);
