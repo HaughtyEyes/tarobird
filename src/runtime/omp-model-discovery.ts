@@ -6,6 +6,7 @@ import { encodePiModel, parsePiModels, PI_THINKING_LEVELS, type PiModelChoice } 
 import { modelDiscoveryEnabled } from "./cli-model-discovery.js";
 import { ModelDiscoveryCache } from "./model-discovery-cache.js";
 import { queryOmpCatalog } from "../codex/omp-rpc-client.js";
+import type { OmpModel } from "../codex/omp-rpc-protocol.js";
 import { resolveOmpExecutable } from "./omp-executable.js";
 
 export type OmpModelSpeedMetadata = {
@@ -43,11 +44,12 @@ async function readOmpCatalog(env: NodeJS.ProcessEnv, cwd?: string): Promise<Omp
   const temporary = cwd ? undefined : await mkdtemp(path.join(os.tmpdir(), "tarobird-omp-catalog-"));
   try {
     const result = await queryOmpCatalog({ launch: { command: resolveOmpExecutable(env), args: [] }, cwd: cwd ?? temporary!, env });
-    const models = parsePiModels(result.models, (model: { reasoning?: unknown; thinking?: { efforts?: unknown } }) => {
-      // OMP's native picker enumerates the active selectors in thinking.efforts.
-      // The wire effortMap is routing metadata, and off is accepted separately.
-      const efforts = model.reasoning === true ? model.thinking?.efforts : undefined;
-      return PI_THINKING_LEVELS.filter(level => level === "off" || (Array.isArray(efforts) && efforts.includes(level)));
+    const models = parsePiModels(result.models, ({ reasoning, thinking }: { reasoning?: unknown; thinking?: OmpModel["thinking"] }) => {
+      // Mandatory thinking normalizes off to the lowest effort unless the provider
+      // can suppress it. Older catalogs omit these flags and still support off.
+      const canDisable = thinking?.requiresEffort !== true || thinking.suppressWhenOff === true;
+      const efforts = reasoning === true ? thinking?.efforts : undefined;
+      return PI_THINKING_LEVELS.filter(level => level === "off" ? canDisable : Array.isArray(efforts) && efforts.includes(level));
     });
     const speedByModel: Record<string, OmpModelSpeedMetadata> = {};
     for (const raw of result.models) {

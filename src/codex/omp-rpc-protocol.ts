@@ -586,7 +586,12 @@ export function encodeOmpRecord(record: Record<string, unknown>): string {
 }
 
 export interface OmpModel extends PiModel {
-  thinking?: { efforts?: readonly string[]; effortMap?: Record<string, unknown> };
+  thinking?: {
+    efforts?: readonly string[];
+    effortMap?: Record<string, unknown>;
+    requiresEffort?: boolean;
+    suppressWhenOff?: boolean;
+  };
   serviceTiers?: readonly string[];
   serviceTierCost?: Record<string, number>;
 }

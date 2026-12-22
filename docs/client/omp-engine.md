@@ -23,7 +23,11 @@ Although `oh-my-pi` originated as a fork of Pi (`badlogic/pi-mono`), its JSONL R
 
 Bot creation, the composer, Bot settings, and active `/effort` selections use
 the same native model catalog. Each provider/model pair advertises its active
-efforts in `thinking.efforts`. OMP accepts `off` as an explicit selector.
+efforts in `thinking.efforts`. OMP 19.8.8 and later can report that a model
+requires an effort. When `thinking.requiresEffort` is true, the picker and
+`/effort off` only allow `off` if `thinking.suppressWhenOff` is also true.
+Older catalogs without these flags keep `off`. The slash command still works
+offline, and reading the catalog leaves existing overrides unchanged.
 `/effort default` clears the Bot override, so OMP can use its own session
 selector, including native `auto`.
 
