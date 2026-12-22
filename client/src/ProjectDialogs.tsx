@@ -31,7 +31,7 @@ export function RepositoryDialog({ hosts, project, close, added }: { hosts: Proj
     let alive = true;
     setLoading(true); setAnswers([]);
     void Promise.all(reachable.map(host => host.connection.projectRepositories().then((value): HostRepositories => ({ host, value }),
-      (error: unknown): HostRepositories => ({ host, error: error instanceof HubHttpError ? error.code ?? "failed" : "failed" })).then(answer => { if (alive) setAnswers(old => [...old, answer]); })))
+      (error: unknown): HostRepositories => ({ host, error: error instanceof HubHttpError ? error.code ?? "failed" : "failed" })).then(answer => { if (alive) setAnswers(old => [...old, answer].sort((a, b) => reachable.indexOf(a.host) - reachable.indexOf(b.host))); })))
       .then(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [reachable, attempt]);
@@ -65,7 +65,10 @@ export function RepositoryDialog({ hosts, project, close, added }: { hosts: Proj
   const adding = together && chosen.length > 1 ? 1 : chosen.length, full = !project && projects.length + adding > PROJECTS_LIMIT;
   const repositoryLimit = project ? editProjectRepositories(project.repositories, initial, chosen).length > REPOSITORIES_LIMIT
     : together && chosen.length > REPOSITORIES_LIMIT;
-  const failed = !loading && !answers.some(answer => answer.value) ? answers.find(answer => answer.error) : undefined;
+  // Network timing must not decide which Host we suggest. Prefer a sign-in to an installation.
+  const failed = !loading && !answers.some(answer => answer.value)
+    ? answers.find(answer => answer.error === "github_cli_signed_out") ?? answers.find(answer => answer.error)
+    : undefined;
 
   const submit = () => {
     if (full || repositoryLimit || (!project && !chosen.length)) return;

@@ -36,8 +36,11 @@ test("projects collect conversations, groups and Teamwork from every Host by rep
   test.setTimeout(120_000);
   const root = await mkdtemp(path.join(os.tmpdir(), "projects-"));
   const github = { value: { login: "octo", repositories: [repository("octo/demo", 0), repository("octo/site", 3), repository("octo/old", 900, { archived: true }), repository("team/api", 1)], truncated: false } as ProjectRepositories, signedOut: true };
-  const a = await HubServer.start({ stateDir: path.join(root, "a"), clientDir: path.resolve("dist"), githubCli: { repositories: async () => { if (github.signedOut) throw new HubError("github_cli_signed_out", 409); return github.value; } } });
-  const b = await HubServer.start({ stateDir: path.join(root, "b"), origins: [a.url], githubCli: { repositories: async () => { throw new HubError("github_cli_missing", 409); } } });
+  let releaseAlpha = () => {}, releaseBravo = () => {}, reverse = false;
+  const holdAlpha = new Promise<void>(resolve => { releaseAlpha = resolve; });
+  const holdBravo = new Promise<void>(resolve => { releaseBravo = resolve; });
+  const a = await HubServer.start({ stateDir: path.join(root, "a"), clientDir: path.resolve("dist"), githubCli: { repositories: async () => { await holdAlpha; if (github.signedOut) throw new HubError("github_cli_signed_out", 409); return github.value; } } });
+  const b = await HubServer.start({ stateDir: path.join(root, "b"), origins: [a.url], githubCli: { repositories: async () => { if (reverse) await holdBravo; throw new HubError("github_cli_missing", 409); } } });
   try {
     const checkout = path.join(root, "checkout");
     await run("git", ["init", "-q", checkout]);
@@ -57,12 +60,23 @@ test("projects collect conversations, groups and Teamwork from every Host by rep
     await expect(rail(page).getByRole("button").filter({ hasText: /^(按对话|按 Bot|按项目|最近|全览)$/ })).toHaveText(["按对话", "按 Bot", "按项目", "最近", "全览"]);
     await rail(page).getByRole("button", { name: "按项目", exact: true }).click();
     await expect(projectPage(page).getByRole("heading", { name: "按 GitHub 项目整理对话", exact: true })).toBeVisible();
+    // Force both arrival orders: the Host where signing in is enough should be suggested first.
+    const reply = (hub: HubServer) => page.waitForResponse(response => response.url() === hub.url + "/api/projects/repositories" && response.status() === 409, { timeout: 10_000 });
+    const first = reply(b);
     await projectPage(page).getByRole("button", { name: "选择仓库", exact: true }).click();
 
+    await (await first).finished();
+    releaseAlpha();
     // A signed-out GitHub CLI says so; repositories in use can still be picked.
     const picker = page.getByRole("dialog", { name: "选择要管理的仓库", exact: true });
     await expect(picker.getByRole("alert")).toContainText("Fixture Alpha 上的 GitHub CLI 还没有登录");
     await expect(picker.locator("[data-repository='octo/demo']")).toContainText("2 个对话");
+    reverse = true;
+    const second = reply(a);
+    await picker.getByRole("button", { name: "重试", exact: true }).click();
+    await (await second).finished();
+    releaseBravo();
+    await expect(picker.getByRole("alert")).toContainText("Fixture Alpha 上的 GitHub CLI 还没有登录");
     github.signedOut = false;
     await picker.getByRole("button", { name: "重试", exact: true }).click();
     // The signed-in account's repositories first, without archived ones.
@@ -176,5 +190,5 @@ test("projects collect conversations, groups and Teamwork from every Host by rep
     await rail(page).getByRole("button", { name: "按对话", exact: true }).click();
     await expect(list(page)).toHaveCount(0);
     await expect(projectPage(page)).toHaveCount(0);
-  } finally { await page.close(); await b.close(); await a.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { releaseAlpha(); releaseBravo(); await page.close(); await b.close(); await a.close(); await rm(root, { recursive: true, force: true }); }
 });
