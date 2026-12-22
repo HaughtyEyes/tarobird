@@ -15,13 +15,15 @@ const HOLD_MS = 420;
 
 /** Icon-only navigation of the phone home. The icons already name the page, so
  * the title beside them belongs to the Host filter. Holding one shows its name. */
-export function MobileNavRail({ place, go, disabled, unread, teamwork }: {
+export function MobileNavRail({ place, go, disabled, unread, teamwork, pins }: {
   place: MobilePlace;
   go: (place: MobilePlace) => void;
   disabled?: boolean;
   unread?: { content: ReactNode; label: string };
   /** Undefined hides the page; `badge` is its most urgent state. */
   teamwork?: { badge?: MobileNavBadge };
+  /** Conversations kept in the rail, above its pages. */
+  pins?: ReactNode;
 }) {
   useLocale();
   const id = useId();
@@ -42,6 +44,7 @@ export function MobileNavRail({ place, go, disabled, unread, teamwork }: {
     [{ id: "me", label: t("我的"), icon: <User size={RAIL_ICON} strokeWidth={1.75}/> }],
   ];
   return <nav className="mh-rail" aria-label={t("主导航")}>
+    {pins}
     {groups.map((items, index) => <div className="mh-rail-group" key={index}>
       {items.map(item => {
         const badge = item.id === "teamwork" ? teamwork?.badge : undefined;

@@ -9213,6 +9213,8 @@
   "当前任务未接收，将按原顺序执行。": "The current task did not accept this message. The original queue order is preserved.",
   "无法确认补充是否送达，未自动重发。请先核对原对话。": "Delivery could not be confirmed. Check the conversation before resending. No retry was made.",
   "导航栏": "Navigation",
+  "放到侧栏": "Add to side rail",
+  "移出侧栏": "Remove from side rail",
   "收起左侧导航栏": "Collapse navigation rail",
   "展开左侧导航栏": "Expand navigation rail",
   "显示左侧导航栏": "Show navigation rail",

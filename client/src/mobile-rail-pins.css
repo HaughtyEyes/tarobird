@@ -1,0 +1,77 @@
+/* Conversations kept in the phone rail (MobileRailPins.tsx), above its pages. */
+@media (max-width: 760px) {
+  .mobile-home .mh-rail-pins {
+    position: relative;
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    min-height: 72px;
+    margin: 0 0 8px;
+    padding: 12px 0 6px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    list-style: none;
+    /* More pins than room scroll here; the end that hides some fades out. */
+    --fade-up: 0px;
+    --fade-down: 0px;
+    mask-image: linear-gradient(transparent, #000 var(--fade-up), #000 calc(100% - var(--fade-down)), transparent);
+  }
+  .mobile-home .mh-rail-pins[data-more-up] { --fade-up: min(36px, 30%); }
+  .mobile-home .mh-rail-pins[data-more-down] { --fade-down: min(36px, 30%); }
+  .mobile-home .mh-rail-pins:not([data-more-up], [data-more-down]) { mask-image: none; }
+  .mobile-home .mh-rail-pins::-webkit-scrollbar { display: none; }
+  .mobile-home .mh-rail-pins::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: calc(50% - 11px);
+    width: 22px;
+    height: 1px;
+    background: var(--border-strong, var(--border));
+    opacity: .8;
+  }
+  .mobile-home .mh-rail-pins > li { flex: none; }
+  .mobile-home .mh-rail-pin {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 4px;
+    width: max(44px, calc(var(--mh-rail-width) - 6px));
+    min-height: 54px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--mh-rail-ink);
+    -webkit-touch-callout: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  .mobile-home .mh-rail-pin:active:not(:disabled) { background: var(--hover); }
+  .mobile-home .mh-rail-pin-name {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 13px;
+    white-space: nowrap;
+  }
+  .mobile-home .mh-rail-pin .mh-badge {
+    top: -5px;
+    right: -7px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    box-shadow: 0 0 0 2px var(--mh-rail-bg);
+    font-size: 10px;
+    line-height: 15px;
+  }
+  .mobile-home .mh-rail-pin .agent-badge { box-shadow: 0 0 0 2px var(--mh-rail-bg); }
+  /* On this size the count says it; the tick beside it would only crowd the face. */
+  .mobile-home .mh-rail-pin .mh-avatar:has(> .mh-badge) > .agent-badge[data-kind=done] { display: none; }
+}

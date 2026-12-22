@@ -57,6 +57,8 @@ import { nativePlatform } from './native.js';
 import { officialApns } from './official-push.js';
 import { MobileTeamworkList, useMobileTeamworks, type MobileTeamworkListProps } from './teamwork/MobileTeamworkList.js';
 import { TeamworkFlowGlyph } from './teamwork/TeamworkEntryIcon.js';
+import { MobileRailPins, type RailPin } from './MobileRailPins.js';
+import { useDesktopConversationShortcuts } from './desktop-conversation-shortcuts.js';
 import { MobileNavRail, MobileRailToggle, type MobileNavBadge, type MobilePlace } from './MobileNavRail.js';
 import './sidebar-layout.css';
 
@@ -235,6 +237,12 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
     }
   }, [hosts, actionTarget, visible, tab, byBot]);
 
+  const railOpen = !props.railCollapsed;
+  // The same pins as in the desktop rail, which stay on this device.
+  const railShortcuts = useDesktopConversationShortcuts(visible && railOpen, hosts.map(host => ({ ...host, open: (id: string) => props.select(host.id, id) })));
+  const railPins = railShortcuts.shortcuts.filter((item): item is RailPin => item.kind === 'conversation');
+  const railPinList = useRef<HTMLUListElement>(null);
+  const actionPinned = railOpen && actionHost && actionTarget ? railShortcuts.pinState(actionHost.connection, actionTarget.conversationId) : undefined;
   const openActions = (row: HTMLElement) => {
     if (bulk?.active) return;
     const hostId = row.dataset.hostId, conversationId = row.dataset.conversationId;
@@ -243,6 +251,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
     setActionTarget({ hostId, conversationId });
   };
   useConversationHold(body, `${tab}\0${scrollKey}\0${query}\0${filter}\0${botScope?.hostId}\0${botScope?.botId}\0${activeHostFilter}\0${props.groupByHost}\0${props.showDisconnectedBots}`, visible && tab === 'messages' && !overview && !bulk?.active, openActions);
+  useConversationHold(railPinList, scrollKey, visible && railPins.length > 0 && !bulk?.active, openActions, '.mh-rail-pin');
   useEffect(() => { setActionTarget(undefined); }, [visible, scrollKey, query, filter, botScope?.hostId, botScope?.botId, activeHostFilter, props.groupByHost, props.showDisconnectedBots]);
   useEffect(() => { if (actionTarget && !actionHost) setActionTarget(undefined); }, [actionTarget, actionHost]);
   const [searchTab, setSearchTab] = useState<MobileTab>();
@@ -356,6 +365,12 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
   const searchHost = !botScope && activeHostFilter ? selectedFilterHost : activeHost;
   const needle = query.trim().toLocaleLowerCase();
   const totalUnread = rows.reduce((sum, row) => sum + row.unread, 0);
+  // Pins stay available outside the list. A bulk operation needs its row
+  // in the current list, including the Host, search and filter scope.
+  const allowBulk = !!actionTarget && tab === 'messages' && !overview &&
+    (filter === 'working' ? scopedWorkingRows : scopedRows).some(row =>
+      row.hostId === actionTarget.hostId && row.conversation.id === actionTarget.conversationId &&
+      matchesRow(row, needle) && passesFilter(row, filter));
   const scoped = tab === 'messages' && !overview && !!botScope;
   const filterUnread = scoped
     ? scopedRows.reduce((sum, row) => sum + row.unread, 0)
@@ -363,7 +378,6 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
       ? scopedAllRows.reduce((sum, row) => sum + row.unread, 0)
       : totalUnread;
   const totalAttention = scopedRows.reduce((sum, row) => sum + row.attention.length, 0);
-  const railOpen = !props.railCollapsed;
   const place: MobilePlace = tab !== 'messages' ? tab : scoped ? 'byBot' : view === 'chats' ? 'chats' : view;
   const placeNames: Record<MobilePlace, string> = {
     chats: t('按对话'), byBot: t('按 Bot'), recent: t('最近'), overview: t('全览'), bots: t('Bot'), teamwork: 'TeamWork', me: t('我的'),
@@ -467,7 +481,8 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
   </>);
   return (
     <ListAvatarSize.Provider value={mobileListAvatarSizes[props.density ?? 'standard']}><div className="mobile-home" data-tab={tab} data-overview={overview || undefined} data-recent={recent || undefined} data-bulk={bulk?.active || undefined} data-rail={railOpen ? 'open' : 'collapsed'}>
-      {railOpen && <MobileNavRail place={place} go={go} disabled={!!bulk?.active} unread={totalUnread > 0 ? { content: badgeText(totalUnread), label: t('{0} 条未读', String(totalUnread)) } : undefined} teamwork={props.teamwork && { badge: workflowHint }}/>}
+      {railOpen && <MobileNavRail place={place} go={go} disabled={!!bulk?.active} unread={totalUnread > 0 ? { content: badgeText(totalUnread), label: t('{0} 条未读', String(totalUnread)) } : undefined} teamwork={props.teamwork && { badge: workflowHint }}
+        pins={railPins.length > 0 && <MobileRailPins pins={railPins} list={railPinList} showHostName={totalHosts > 1} disabled={!!bulk?.active} openActions={openActions}/>}/>}
       {props.changeRailCollapsed && !bulk?.active && <MobileRailToggle collapsed={!railOpen} change={props.changeRailCollapsed}/>}
       {tab !== 'me' && header}
       <div className="mh-body" key={scrollKey} ref={body} onScroll={(event) => { if (visible && !restoringScroll.current) positions.current[scrollKey] = event.currentTarget.scrollTop; }}>
@@ -492,7 +507,9 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
         {tab === 'me' && <>{header}<MePane {...pane} /></>}
       </div>
       {bulk?.active ? <ConversationBulkActions/> : !railOpen && <TabBar place={place} go={go}/>}
-      {visible && actionTarget && actionHost && <MobileConversationActions key={`${actionTarget.hostId}\0${actionTarget.conversationId}`} host={actionHost} conversationId={actionTarget.conversationId} returnFocus={actionTrigger} close={() => setActionTarget(undefined)}/>}
+      {visible && actionTarget && actionHost && <MobileConversationActions key={`${actionTarget.hostId}\0${actionTarget.conversationId}`} host={actionHost} conversationId={actionTarget.conversationId} returnFocus={actionTrigger}
+        allowBulk={allowBulk}
+        rail={actionPinned === undefined ? undefined : { pinned: actionPinned, change: pinned => railShortcuts.setPinned(actionHost.connection, actionTarget.conversationId, pinned) }} close={() => setActionTarget(undefined)}/>}
     </div></ListAvatarSize.Provider>
   );
 }, (previous, next) => previous.visible === false && next.visible === false);
