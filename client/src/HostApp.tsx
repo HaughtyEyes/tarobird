@@ -2,6 +2,7 @@ import { botConversationsPassFilter, type BotShortcutReveal, type BotShortcutTar
 import { PluginConversationBridge } from "./PluginConversationBridge.js";
 import { BotMessageHostsContext, LocalHostKeyContext } from "./bot-message-hosts.js";
 import { RELAY_CERT_ALERT_CONVERSATION_ID } from "../../src/client-protocol/relay-cert-alerts.js";
+import { PROJECT_ITEMS_LIMIT } from "../../src/client-protocol/projects.js";
 import { WorkbenchLibraryContext, type WorkbenchFileRequest, type WorkbenchFileTarget, type WorkbenchLibraryHost } from "./workbench-library-context.js";
 import { workbenchScope } from "./workbench-model.js";
 import { GlobalPinSection } from "./GlobalPinSection.js";
@@ -337,6 +338,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const [usageOverviewOpen, setUsageOverviewOpen] = useState(false);
   /** 按项目: the project in the main area, and the one a conversation or Teamwork is being created for. */
   const [projectPage, setProjectPage] = useState<{ open: boolean; id?: string }>({ open: false });
+  const lastProjectConnections = useRef<HubConnection[]>([]);
   const projectCreation = useRef<{ projectId: string; kind: ProjectCreation }>(undefined);
   const closeProjectPage = () => setProjectPage(old => old.open ? { ...old, open: false } : old);
   const [teamworkReturn, setTeamworkReturn] = useState<{ hostId: string; conversationId: string }>();
@@ -1242,10 +1244,24 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       canCreateTeamwork: !!sidebarCreationSource, controls,
     };
   })() : undefined;
+  // Keep syncing when the user changes views. Pairing changes can remove an existing
+  // target immediately; a new connection joins only when it is in the project view.
+  const visibleProjectHosts = projects && !pairingVisible && !teamworkOpen ? projects.allHosts : undefined;
+  const readyProjectConnections = hosts.flatMap(entry => entry.host.state === "ready" && entry.connection ? [entry.connection] : []);
+  const visibleProjectConnections = visibleProjectHosts?.map(host => host.connection)
+    .filter(connection => readyProjectConnections.includes(connection));
+  useEffect(() => {
+    if (visibleProjectConnections) lastProjectConnections.current = visibleProjectConnections;
+  }, [visibleProjectConnections]);
+  const projectSyncConnections = visibleProjectConnections ?? lastProjectConnections.current.filter(connection => readyProjectConnections.includes(connection));
   const addCreatedToProject = (hostId: string, kind: "conversation" | "teamwork", id: string) => {
     const pending = projectCreation.current, host = entriesRef.current.find(entry => entry.host.id === hostId)?.host.publicKey;
     projectCreation.current = undefined;
-    if (pending && host) void loadProjectViews().then(views => views.addCreatedToProject(pending.projectId, { host, kind, id }), () => undefined);
+    if (pending && host) void loadProjectViews().then(views => {
+      if (!views.addCreatedToProject(pending.projectId, { host, kind, id })) {
+        setError(t("已创建，但项目已达 {0} 项，未加入项目。", PROJECT_ITEMS_LIMIT));
+      }
+    }, () => undefined);
   };
   const creationClosed = () => { projectCreation.current = undefined; };
   useEffect(() => { if (!teamworkOpen && projectCreation.current?.kind === "teamwork") projectCreation.current = undefined; }, [teamworkOpen]);
@@ -1612,7 +1628,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         const data = other.host.id === entry.host.id ? current : (directories[other.host.id]?.registration === other.host.registrationId ? directories[other.host.id] : undefined);
         return [{ id: other.host.id, name: other.host.name, connection: other.connection, conversations: listedConversations(data?.conversations ?? []), activity: data?.activity, bots: data?.bots ?? other.connection.state.bots, currentHost: other.host.id === entry.host.id }];
       }), openForwardedConversation: (hostId, conversationId, messageId) => { setFilter(current => current === hostId ? current : ""); command(hostId, { kind: "select", conversationId, ...(messageId ? { messageId } : {}) }); } }}/></section>)}
-    {projects && <Suspense fallback={null}><ProjectUpdates hosts={projects.allHosts}/></Suspense>}
+    {projectSyncConnections.length > 0 && <Suspense fallback={null}><ProjectUpdates connections={projectSyncConnections} workspaceHosts={visibleProjectHosts}/></Suspense>}
     <DesktopUpdateNotice hasSidebarFooter={!!activeId && updateFooterHost === activeId && !pairingVisible && !teamworkOpen && !wideMobileTeamworkListOpen && !overviewBoardOpen && !adhd} onOpenSettings={activeId && !pairingVisible ? () => { setTeamworkOpen(false); setOverviewExpanded(false); setUsageOverviewOpen(false); setAdhd(false); command(activeId, { kind: "app-settings" }); } : undefined}/>
     {(pairingVisible || !state.hosts.length) && <Pairing directConnect={!!pairingOrigin} localHostReady={!!localHostKey && state.hosts.some(entry => entry.host.publicKey === localHostKey && !entry.connection?.identity.pendingPairing)} localHost={state.hosts.find(entry => !!localHostKey && entry.host.publicKey === localHostKey)?.connection} localHostSetup={localHostSetup} firstUse={firstUse} changeLocale={locale => setPreferences(old => ({ ...old, locale }))} key={pairingEpoch} manage={() => openNetwork()} manageHost={openNetwork} existingHostStatus={existingHostStatus} existingHost={existingHost} pendingHostName={pendingEntry?.host.name} browserImport={deliveredBrowserImport} consumeBrowserImport={consumeBrowserImport} pendingConnection={pendingConnection} save={savePairing} beforePair={beforePair} discard={discardPairing} connected={onConnected} cancel={!firstUse && state.hosts.some((entry) => entry.connection && !entry.connection.identity.pendingPairing) ? cancelPairing : undefined}/>}
     {!pairingVisible && !!state.hosts.length && !hosts.some((entry) => entry.connection) && !historyHostId && (() => {

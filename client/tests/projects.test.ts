@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Conversation } from "../../src/client-protocol/index.js";
-import type { Project, ProjectRecord } from "../../src/client-protocol/projects.js";
-import { addToProject, buildProjects, filterProjects, INACTIVE_AFTER_MS, projectCandidates, projectSections, takeFromProject, usedRepositories, type ProjectHost, type ProjectWorkflow } from "../src/project-model.js";
+import { mergeProjects, PROJECT_ITEMS_LIMIT, PROJECTS_LIMIT, projectsChangeSchema, projectsStateSchema, type Project, type ProjectRecord } from "../../src/client-protocol/projects.js";
+import { addToProject, buildProjects, editProjectRepositories, filterProjects, INACTIVE_AFTER_MS, projectCandidates, projectSections, takeFromProject, usedRepositories, type ProjectHost, type ProjectWorkflow } from "../src/project-model.js";
 import { acceptProjects, changeProject, ProjectSync, readProjects, removeProject, resetProjects, saveProject, type ProjectConnection } from "../src/project-store.js";
 
 const now = Date.now();
@@ -38,11 +38,32 @@ it("collects conversations from every Host by repository, groups through their t
 
 it("adds, removes and adds again", () => {
   const item = { host: "key-a", kind: "conversation", id: "same" } as const;
-  const taken = takeFromProject(project("demo", { items: [item] }), item);
+  const taken = takeFromProject(project("demo", { items: [item] }), item)!;
   expect([taken.items, taken.excluded]).toEqual([[], [item]]);
-  const again = addToProject(taken, [item]);
+  const again = addToProject(taken, [item])!;
   expect([again.items, again.excluded]).toEqual([[item], []]);
-  expect(addToProject(again, [item]).items).toEqual([item]);
+  expect(addToProject(again, [item])?.items).toEqual([item]);
+});
+
+it("keeps other devices' repository changes when saving the local selection", () => {
+  const initial = ["octo/unchanged", "octo/remove-here", "octo/removed-remotely"];
+  const current = ["Octo/Unchanged", "Octo/Remove-Here", "org/remote", "org/shared"];
+  const chosen = ["octo/unchanged", "octo/removed-remotely", "Org/Shared", "org/local"];
+  expect(editProjectRepositories(current, initial, chosen)).toEqual(["Octo/Unchanged", "org/remote", "org/shared", "org/local"]);
+  expect(editProjectRepositories(current, initial, initial)).toEqual(current);
+});
+
+it("preserves valid projects when an addition or exclusion would exceed its limit", () => {
+  const items = Array.from({ length: PROJECT_ITEMS_LIMIT }, (_, index) => ({ host: "key-a", kind: "conversation" as const, id: `chat-${index}` }));
+  const added = { host: "key-a", kind: "teamwork" as const, id: "added" };
+  const full = project("demo", { items, excluded: items });
+  expect(addToProject(full, [added])).toBeUndefined();
+  expect(takeFromProject(full, added)).toBeUndefined();
+  expect(addToProject(full, [items[0]!, items[0]!])?.items).toHaveLength(PROJECT_ITEMS_LIMIT);
+  expect(takeFromProject(full, items[0]!)?.excluded).toHaveLength(PROJECT_ITEMS_LIMIT);
+  const withSpace = project("demo", { items: items.slice(1), excluded: items.slice(1) });
+  expect(addToProject(withSpace, [added])?.items).toHaveLength(PROJECT_ITEMS_LIMIT);
+  expect(takeFromProject(withSpace, added)?.excluded).toHaveLength(PROJECT_ITEMS_LIMIT);
 });
 
 it("filters by state and words, and moves projects that rest into their own section", () => {
@@ -66,20 +87,19 @@ class FakeHost {
   records: ProjectRecord[] = [];
   projectsAvailable = true; sessionEpoch = 1; saves = 0;
   identity = { hubPublicKey: "key" };
-  private changed = new Set<() => void>(); private pushed = new Set<(state: { version: 1; projects: ProjectRecord[] }) => void>();
+  private changed = new Set<() => void>(); private pushed = new Set<(state: { version: 1; projects: ProjectRecord[] } | undefined) => void>();
   projects = async () => { if (!this.projectsAvailable) throw new Error("offline"); return { version: 1 as const, projects: this.records }; };
   saveProjects = async (projects: readonly ProjectRecord[]) => {
     if (!this.projectsAvailable) throw new Error("offline");
     this.saves++;
-    const known = new Map(this.records.map(record => [record.id, record]));
-    for (const record of projects) if ((known.get(record.id)?.updatedAt ?? -1) < record.updatedAt) known.set(record.id, record);
-    this.records = [...known.values()];
+    this.records = mergeProjects(this.records, projects).projects;
     return { version: 1 as const, projects: this.records };
   };
   projectWorkspaces = async () => ({});
   subscribe = (listener: () => void) => { this.changed.add(listener); return () => { this.changed.delete(listener); }; };
-  subscribeProjects = (listener: (state: { version: 1; projects: ProjectRecord[] }) => void) => { this.pushed.add(listener); return () => { this.pushed.delete(listener); }; };
+  subscribeProjects = (listener: (state: { version: 1; projects: ProjectRecord[] } | undefined) => void) => { this.pushed.add(listener); return () => { this.pushed.delete(listener); }; };
   online(value: boolean) { this.projectsAvailable = value; if (value) this.sessionEpoch++; for (const listener of this.changed) listener(); }
+  invalidate() { for (const listener of this.pushed) listener(undefined); }
   push() { for (const listener of this.pushed) listener({ version: 1, projects: this.records }); }
 }
 beforeEach(() => { vi.stubGlobal("localStorage", undefined); resetProjects(); });
@@ -108,4 +128,84 @@ it("brings every Host to the newest version, also one that was away", async () =
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(a.saves + b.saves).toBe(saves);
   sync.close();
+});
+
+it("does not overwrite a newer copy when an edit is a no-op", () => {
+  acceptProjects([project("unchanged", { updatedAt: 15 })]);
+  changeProject("unchanged", old => old);
+  expect(readProjects().projects[0]?.updatedAt).toBe(15);
+});
+
+it("catches up a new Host in batches within the wire limit, including UTF-8 bytes", async () => {
+  const items = Array.from({ length: 1000 }, (_, index) => ({ host: "机".repeat(52), id: String(index), kind: "conversation" as const }));
+  const records = Array.from({ length: 7 }, (_, i) => project("large" + i, { items }));
+  const size = (projects: readonly ProjectRecord[]) => new TextEncoder().encode(JSON.stringify({ projects })).byteLength;
+  expect(size(records)).toBeGreaterThan(1024 * 1024);
+  const host = new FakeHost();
+  const save = host.saveProjects;
+  const writes: number[] = [];
+  host.saveProjects = async batch => { writes.push(size(batch)); return save(batch); };
+  acceptProjects(records);
+  const sync = new ProjectSync([host] as unknown as ProjectConnection[]);
+  try {
+    await vi.waitFor(() => expect(host.records).toHaveLength(records.length));
+    expect(Math.max(...writes)).toBeLessThanOrEqual(1024 * 1024);
+    expect(writes.length).toBeGreaterThan(1);
+  } finally { sync.close(); }
+});
+
+it("refreshes on invalidation and propagates a removal to a returning Host with a newer rename", async () => {
+  const a = new FakeHost(), b = new FakeHost();
+  a.records = [project("demo")];
+  b.records = [project("demo", { name: "renamed", updatedAt: now + 60_000 })];
+  b.online(false);
+  const sync = new ProjectSync([a, b] as unknown as ProjectConnection[]);
+  try {
+    await vi.waitFor(() => expect(names(readProjects().projects)).toEqual(["demo"]));
+    a.records = [{ id: "demo", removed: true, updatedAt: now + 1 }];
+    a.invalidate();
+    await vi.waitFor(() => expect(names(readProjects().projects)).toEqual(["-demo"]));
+    b.online(true);
+    await vi.waitFor(() => expect(b.records).toEqual(a.records));
+    expect(names(readProjects().projects)).toEqual(["-demo"]);
+    expect(b.saves).toBe(1);
+    expect(a.saves).toBe(0);
+  } finally { sync.close(); }
+});
+
+it("copies old removals in valid chunks and never re-creates an offline project", async () => {
+  const host = new FakeHost();
+  host.records = [project("r0")];
+  const records = Array.from({ length: 2 * PROJECTS_LIMIT + 1 }, (_, i) => ({ id: "r" + i, removed: true as const, updatedAt: i }));
+  const save = host.saveProjects;
+  host.saveProjects = batch => save(projectsChangeSchema.parse({ projects: batch }).projects);
+  acceptProjects(records);
+  const sync = new ProjectSync([host] as unknown as ProjectConnection[]);
+  try {
+    await vi.waitFor(() => expect(host.records).toHaveLength(records.length));
+    expect(host.saves).toBe(2);
+    expect(projectsStateSchema.parse(await host.projects()).projects).toEqual(records);
+  } finally { sync.close(); }
+});
+
+it("syncs removals even when the combined live projects would exceed Host capacity", async () => {
+  const host = new FakeHost();
+  host.records = Array.from({ length: PROJECTS_LIMIT }, (_, i) => project("p" + i));
+  const save = host.saveProjects, batches: string[][] = [];
+  host.saveProjects = async batch => {
+    batches.push(names(batch));
+    if (mergeProjects(host.records, batch).projects.filter(record => !("removed" in record)).length > PROJECTS_LIMIT) throw new Error("projects_limit");
+    return save(batch);
+  };
+  acceptProjects([project("extra"), project("another"), { id: "p0", removed: true, updatedAt: 1 }]);
+  const sync = new ProjectSync([host] as unknown as ProjectConnection[]);
+  try {
+    await vi.waitFor(() => expect(batches.length).toBeGreaterThan(1));
+    expect(batches[0]).toEqual(["-p0"]);
+    expect(names(host.records)).toContain("-p0");
+    removeProject("extra");
+    await vi.waitFor(() => expect(names(host.records)).toContain("another"));
+    expect(names(host.records)).toContain("-extra");
+    expect(names(host.records)).not.toContain("p0");
+  } finally { sync.close(); }
 });

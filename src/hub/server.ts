@@ -4153,7 +4153,12 @@ export class HubServer {
         else {
           const result = await this.projects.change(userId, await this.jsonBody(req), owner);
           if (result.changed) {
-            for (const client of this.clients) if (client.session?.userId === userId) this.publishClient(client, { v: 1, type: "projects.updated", projects: result.state });
+            // Multiple valid edits can produce a snapshot larger than one WebSocket
+            // frame. Let subscribed devices fetch that snapshot over HTTP instead.
+            const update = { v: 1, type: "projects.updated", projects: result.state };
+            const notice = Buffer.byteLength(JSON.stringify(update)) <= MAX_FRAME_BYTES
+              ? update : { v: 1, type: "projects.invalidated" };
+            for (const client of this.clients) if (client.session?.userId === userId) this.publishClient(client, notice);
           }
           await reply(200, result.state);
         }

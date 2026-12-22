@@ -1413,6 +1413,8 @@ the Host owner only.
   `github.com` remote leaves the parser; a user name or token inside the URL is dropped
   there and is neither stored, logged nor sent.
 - Projects contain names, repositories and conversation or TeamWork identifiers. Each
-  Host stores the whole list; the owner's client passes newer versions on. An identifier
+  Host stores the whole list. For simultaneous edits to one project the latest whole
+  record wins. Removal takes precedence over any edit to the same ID. Hosts keep only
+  the ID, removal flag and timestamp for a removed project. An identifier
   gives no access: every conversation is still read from its own Host with that Host's
   checks.

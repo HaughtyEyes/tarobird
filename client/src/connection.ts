@@ -470,7 +470,7 @@ export class HubConnection {
   private readonly livePinChanges = new Map<string, { seq: number; epoch: number }>();
   private crossHostFolderOrderUpdates: Promise<void> = Promise.resolve();
   private crossHostFolderOrderVersion = 0;
-  private readonly projectListeners = new Set<(state: ProjectsState) => void>();
+  private readonly projectListeners = new Set<(state: ProjectsState | undefined) => void>();
   networkKnown?: SignedNetworkManifest;
   networkRemote?: SignedNetworkManifest;
   networkDeparture?: SignedNetworkManifest;
@@ -597,7 +597,7 @@ export class HubConnection {
       if (listeners.delete(listener) && !listeners.size) this.conversationHistoryListeners.delete(conversationId);
     };
   }
-  subscribeProjects(listener: (state: ProjectsState) => void): () => void { this.projectListeners.add(listener); return () => this.projectListeners.delete(listener); }
+  subscribeProjects(listener: (state: ProjectsState | undefined) => void): () => void { this.projectListeners.add(listener); return () => this.projectListeners.delete(listener); }
   subscribeOutboxSettlement(listener: (receipt: OutboxSettlement) => void): () => void { this.outboxSettlements.add(listener); return () => this.outboxSettlements.delete(listener); }
   subscribeOutboxQueued(listener: (frame: ClientFrame) => void): () => void { this.outboxQueued.add(listener); return () => this.outboxQueued.delete(listener); }
   private settleOutbox(entry: OutboxEntry | undefined, messageAccepted: boolean): void {
@@ -1290,6 +1290,7 @@ export class HubConnection {
         if (frame.type === "conversation-folders.updated") { await this.acceptConversationFolders(conversationFoldersSchema.parse(frame.folders), generation); return; }
         if (frame.type === "conversation-pins.updated") { await this.acceptConversationPins(conversationPinsSchema.parse(frame.pins), generation); return; }
         if (frame.type === "cross-host-folder-order.updated") { await this.acceptCrossHostFolderOrder(crossHostFolderOrderSchema.parse(frame.order), generation); return; }
+        if (frame.type === "projects.invalidated") { for (const listener of this.projectListeners) listener(undefined); return; }
         if (frame.type === "projects.updated") { const projects = projectsStateSchema.parse(frame.projects); for (const listener of this.projectListeners) listener(projects); return; }
         if (frame.type === "conversation.updated") {
           const conversation = conversationSchema.parse(frame.conversation);

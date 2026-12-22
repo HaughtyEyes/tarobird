@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const PROJECTS_CAPABILITY = "github-projects.v1";
 export const PROJECTS_LIMIT = 200;
+export const PROJECTS_BATCH_LIMIT = PROJECTS_LIMIT * 2;
 export const PROJECT_ITEMS_LIMIT = 1000;
 
 /** `owner/name` on github.com. GitHub treats both parts as case-insensitive. */
@@ -38,12 +39,17 @@ export const removedProjectSchema = z.object({ id: idSchema, removed: z.literal(
 export const projectRecordSchema = z.union([removedProjectSchema, projectSchema]);
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
-export const projectsStateSchema = z.object({ version: z.literal(1), projects: z.array(projectRecordSchema).max(PROJECTS_LIMIT * 2) });
+// A device can hold the union of multiple Hosts while they sync. The Host limits
+// live projects on write. Never expire removal IDs while a device may be offline.
+export const projectsStateSchema = z.object({
+  version: z.literal(1),
+  projects: z.array(projectRecordSchema),
+});
 export type ProjectsState = z.infer<typeof projectsStateSchema>;
-export const projectsChangeSchema = z.object({ projects: z.array(projectRecordSchema).min(1).max(PROJECTS_LIMIT * 2) }).strict();
+export const projectsChangeSchema = z.object({ projects: z.array(projectRecordSchema).min(1).max(PROJECTS_BATCH_LIMIT) }).strict();
 
 export const emptyProjectsState = (): ProjectsState => ({ version: 1, projects: [] });
-export const isProject = (record: ProjectRecord): record is Project => !("removed" in record);
+export function isProject(record: ProjectRecord): record is Project { return !("removed" in record); }
 
 /** The same bytes for the same content, whatever order the keys arrived in. */
 function canonical(record: ProjectRecord): string {
@@ -53,9 +59,12 @@ function canonical(record: ProjectRecord): string {
     : ["", "removed"]);
 }
 
-/** Whether `next` replaces `known`. Equal times fall back to the content, so every side picks the same one. */
+/** Removal is final for this ID, even if a disconnected device edits it later.
+ * Adding the same repository again uses a fresh ID. Live edits use time, then content. */
 export function supersedesProject(known: ProjectRecord | undefined, next: ProjectRecord): boolean {
-  if (!known || known.updatedAt !== next.updatedAt) return !known || known.updatedAt < next.updatedAt;
+  if (!known) return true;
+  if (isProject(known) !== isProject(next)) return !isProject(next);
+  if (known.updatedAt !== next.updatedAt) return known.updatedAt < next.updatedAt;
   return canonical(known) < canonical(next);
 }
 
@@ -69,12 +78,7 @@ export function mergeProjects(current: readonly ProjectRecord[], incoming: reado
     byId.set(record.id, record);
     changed = true;
   }
-  if (!changed) return { projects: [...current], changed };
-  const projects = [...byId.values()];
-  // Old removal markers go first when the list is full; living projects are never dropped here.
-  const removed = projects.filter(record => !isProject(record)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, PROJECTS_LIMIT);
-  const kept = new Set(removed.map(record => record.id));
-  return { projects: projects.filter(record => isProject(record) || kept.has(record.id)), changed };
+  return { projects: [...byId.values()], changed };
 }
 
 export const projectRepositorySchema = z.object({

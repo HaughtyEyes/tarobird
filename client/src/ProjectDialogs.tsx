@@ -5,10 +5,10 @@ import { formatRowTime } from "./conversation-inbox.js";
 import { CreationDialog } from "./CreationDialog.js";
 import { HubHttpError } from "./http-error.js";
 import { t, useLocale } from "./i18n.js";
-import { addToProject, usedRepositories, type ProjectEntry, type ProjectHost, type ProjectView } from "./project-model.js";
+import { addToProject, editProjectRepositories, usedRepositories, type ProjectEntry, type ProjectHost, type ProjectView } from "./project-model.js";
 import { changeProject, readProjects, saveProject, subscribeProjects } from "./project-store.js";
 
-const ROWS = 200;
+const ROWS = 200, REPOSITORIES_LIMIT = 50;
 type HostRepositories = { host: ProjectHost; value?: ProjectRepositories; error?: string };
 
 function problem({ host, error }: HostRepositories): string {
@@ -24,7 +24,8 @@ export function RepositoryDialog({ hosts, project, close, added }: { hosts: Proj
   const snapshot = useSyncExternalStore(subscribeProjects, readProjects, readProjects);
   const [answers, setAnswers] = useState<HostRepositories[]>([]), [loading, setLoading] = useState(true), [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState(""), [owner, setOwner] = useState<string>(), [hidden, setHidden] = useState(false), [together, setTogether] = useState(false);
-  const [chosen, setChosen] = useState<string[]>(() => [...project?.repositories ?? []]);
+  const [initial] = useState(() => [...project?.repositories ?? []]);
+  const [selection, setChosen] = useState<string[]>(initial);
   const search = useRef<HTMLInputElement>(null), reachable = useRef(hosts.filter(host => host.connection.projectsAvailable)).current;
   useEffect(() => {
     let alive = true;
@@ -56,14 +57,33 @@ export function RepositoryDialog({ hosts, project, close, added }: { hosts: Proj
   const others = matching.filter(repository => !used.has(repository.name.toLowerCase())).sort(newest);
   const projects = snapshot.projects.filter(isProject);
   const taken = new Set(projects.filter(item => item.id !== project?.id).flatMap(item => item.repositories.map(name => name.toLowerCase())));
+  // A different device may have linked a checked repository while the dialog was open.
+  // Keep any pre-existing overlaps intact. Do not silently remove either project.
+  const chosen = selection.filter(name => !taken.has(name.toLowerCase()) || initial.some(item => sameRepository(item, name)));
   const isChosen = (name: string) => chosen.some(item => sameRepository(item, name));
-  const toggle = (name: string) => setChosen(old => isChosen(name) ? old.filter(item => !sameRepository(item, name)) : [...old, name]);
+  const toggle = (name: string) => setChosen(old => old.some(item => sameRepository(item, name)) ? old.filter(item => !sameRepository(item, name)) : [...old, name]);
   const adding = together && chosen.length > 1 ? 1 : chosen.length, full = !project && projects.length + adding > PROJECTS_LIMIT;
+  const repositoryLimit = project ? editProjectRepositories(project.repositories, initial, chosen).length > REPOSITORIES_LIMIT
+    : together && chosen.length > REPOSITORIES_LIMIT;
   const failed = !loading && !answers.some(answer => answer.value) ? answers.find(answer => answer.error) : undefined;
 
   const submit = () => {
-    if (project) { changeProject(project.id, old => ({ ...old, repositories: chosen.slice(0, 50) })); added([project.id]); return; }
-    const groups = together ? [chosen.slice(0, 50)] : chosen.map(name => [name]);
+    if (full || repositoryLimit || (!project && !chosen.length)) return;
+    // Re-render against the latest selection before accepting a concurrent update.
+    if (readProjects() !== snapshot) return;
+    if (project) {
+      let saved = false;
+      changeProject(project.id, old => {
+        const repositories = editProjectRepositories(old.repositories, initial, chosen);
+        if (repositories.length > REPOSITORIES_LIMIT) return old;
+        saved = true;
+        return repositories.length === old.repositories.length && repositories.every((name, index) => name === old.repositories[index])
+          ? old : { ...old, repositories };
+      });
+      if (saved) added([project.id]);
+      return;
+    }
+    const groups = together ? [chosen] : chosen.map(name => [name]);
     added(groups.map(names => {
       const id = `prj_${crypto.randomUUID().replaceAll("-", "")}`;
       saveProject({ id, name: names[0]!.split("/")[1]!.slice(0, 80), repositories: names, pinned: false, items: [], excluded: [] });
@@ -93,8 +113,9 @@ export function RepositoryDialog({ hosts, project, close, added }: { hosts: Proj
     <footer className="project-dialog-foot">
       {!project && chosen.length > 1 && <label className="project-together"><input type="checkbox" checked={together} onChange={event => setTogether(event.target.checked)}/>{t("合为一个项目")}</label>}
       {full && <span role="alert">{t("最多 {0} 个项目", PROJECTS_LIMIT)}</span>}
+      {repositoryLimit && <span role="alert">{t("一个项目最多关联 {0} 个仓库", REPOSITORIES_LIMIT)}</span>}
       <button type="button" onClick={close}>{t("取消")}</button>
-      <button type="button" className="primary" disabled={full || !project && !chosen.length} onClick={submit}>{project ? t("保存") : chosen.length > 1 ? t("添加 {0} 个", chosen.length) : t("添加")}</button>
+      <button type="button" className="primary" disabled={full || repositoryLimit || !project && !chosen.length} onClick={submit}>{project ? t("保存") : chosen.length > 1 ? t("添加 {0} 个", chosen.length) : t("添加")}</button>
     </footer>
   </CreationDialog>;
 }
@@ -106,8 +127,17 @@ export function AddToProjectDialog({ project, candidates, kind, picture, close }
   const inside = new Set(project.entries.map(entry => entry.key)), words = query.trim().toLocaleLowerCase();
   const others = candidates.filter(entry => !inside.has(entry.key)).sort((a, b) => b.at - a.at);
   const listed = others.filter(entry => !words || [entry.title, entry.hostName, ...entry.row?.botNames ?? []].some(text => text.toLocaleLowerCase().includes(words)));
-  const items = others.filter(entry => chosen.has(entry.key)).map(entry => entry.item), full = project.items.length + items.length > PROJECT_ITEMS_LIMIT;
+  const items = others.filter(entry => chosen.has(entry.key)).map(entry => entry.item), full = !addToProject(project, items);
   const toggle = (key: string) => setChosen(old => { const next = new Set(old); if (!next.delete(key)) next.add(key); return next; });
+  const submit = () => {
+    let saved = false;
+    changeProject(project.id, old => {
+      const next = addToProject(old, items);
+      saved = !!next;
+      return next ?? old;
+    });
+    if (saved) close();
+  };
   return <CreationDialog className="project-dialog" title={t("加入「{0}」", project.name)} closeLabel={t("取消")} showHost={false} close={close} initialFocus={search}>
     <div className="project-dialog-search"><div className="search-box"><Search size={16}/><input ref={search} aria-label={t("查找对话、群组或 TeamWork")} placeholder={t("查找对话、群组或 TeamWork…")} maxLength={256} value={query} onChange={event => setQuery(event.target.value)}/></div></div>
     <div className="project-dialog-list">
@@ -117,6 +147,6 @@ export function AddToProjectDialog({ project, candidates, kind, picture, close }
       {listed.length > ROWS && <p className="project-dialog-note">{t("只列出前 {0} 个，请用搜索缩小范围。", ROWS)}</p>}
     </div>
     <footer className="project-dialog-foot">{full && <span role="alert">{t("一个项目最多 {0} 项", PROJECT_ITEMS_LIMIT)}</span>}<button type="button" onClick={close}>{t("取消")}</button>
-      <button type="button" className="primary" disabled={!items.length || full} onClick={() => { changeProject(project.id, old => addToProject(old, items)); close(); }}>{items.length > 1 ? t("加入 {0} 个", items.length) : t("加入项目")}</button></footer>
+      <button type="button" className="primary" disabled={!items.length || full} onClick={submit}>{items.length > 1 ? t("加入 {0} 个", items.length) : t("加入项目")}</button></footer>
   </CreationDialog>;
 }

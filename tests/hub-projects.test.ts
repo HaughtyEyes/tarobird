@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { WebSocket } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isProject, mergeProjects, PROJECTS_CAPABILITY, PROJECTS_LIMIT, type Project, type ProjectRecord } from "../src/client-protocol/projects.js";
+import { MAX_FRAME_BYTES } from "../src/client-protocol/index.js";
 import { deviceProof } from "../src/hub/auth.js";
 import { GithubCli } from "../src/hub/github-cli.js";
 import { githubRepository, WorkspaceRepositories } from "../src/hub/projects.js";
@@ -26,13 +27,25 @@ describe("project versions", () => {
     expect(mergeProjects(forward, versions).changed).toBe(false);
   });
 
-  it("forgets the oldest removals, never a living project", () => {
+  it("does not restore a removed project on a late rename, even with a fast clock", () => {
+    const gone = { id: "old", removed: true, updatedAt: 20 } as const;
+    for (const updatedAt of [19, 20, 500]) {
+      const edit = project("old", updatedAt, { name: "offline" });
+      expect(mergeProjects([gone], [edit])).toEqual({ projects: [gone], changed: false });
+      expect(mergeProjects([edit], [gone])).toEqual({ projects: [gone], changed: true });
+    }
+    // Re-adding the same repository creates a distinct project.
+    const added = project("new", 1);
+    expect(mergeProjects([gone], [added]).projects).toEqual([gone, added]);
+  });
+
+  it("keeps every removal alongside a full list of live projects", () => {
     const living = Array.from({ length: PROJECTS_LIMIT }, (_, index) => project(`p${index}`, 1));
     const removals = Array.from({ length: PROJECTS_LIMIT + 5 }, (_, index): ProjectRecord => ({ id: `r${index}`, removed: true, updatedAt: 10 + index }));
     const { projects } = mergeProjects(living, removals);
     expect(projects.filter(isProject)).toHaveLength(PROJECTS_LIMIT);
-    expect(projects.filter(record => !isProject(record)).map(record => record.id)).not.toContain("r4");
-    expect(projects.map(record => record.id)).toContain("r5");
+    expect(projects.filter(record => !isProject(record))).toEqual(removals);
+    expect(mergeProjects(projects, [project("r0", 9000)])).toEqual({ projects, changed: false });
   });
 });
 
@@ -145,10 +158,15 @@ describe("project routes", () => {
     expect((await call(token, "/api/projects", { projects: [{ ...project("a", 9), repositories: ["not a repository"] }] })).status).toBe(400);
     expect((await frame("projects.updated")).projects).toEqual({ version: 1, projects: [project("a", 5)] });
     expect(frames.filter(item => item.type === "projects.updated")).toHaveLength(1);
+    const items = Array.from({ length: 1000 }, (_, index) => ({ host: "机".repeat(52), kind: "conversation" as const, id: String(index) }));
+    const more = Array.from({ length: 6 }, (_, index) => project(`large${index}`, 30 + index, { items }));
+    for (const projects of [more.slice(0, 3), more.slice(3)]) expect((await call(token, "/api/projects", { projects })).status).toBe(200);
+    expect(await frame("projects.invalidated")).toEqual({ v: 1, type: "projects.invalidated" });
+    expect(frames.every(message => Buffer.byteLength(JSON.stringify(message)) <= MAX_FRAME_BYTES)).toBe(true);
     socket.close();
     await hub.close();
     hub = await HubServer.start({ stateDir: root, githubCli: { repositories } });
-    expect(await (await call(await session("owner", "again"), "/api/projects")).json()).toEqual({ version: 1, projects: [project("a", 5)] });
+    expect(await (await call(await session("owner", "again"), "/api/projects")).json()).toEqual({ version: 1, projects: [project("a", 5), ...more] });
   });
 
   it("belongs to the owner alone", async () => {

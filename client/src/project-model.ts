@@ -1,4 +1,4 @@
-import { isProject, sameRepository, type Project, type ProjectItem } from '../../src/client-protocol/projects.js';
+import { isProject, PROJECT_ITEMS_LIMIT, sameRepository, type Project, type ProjectItem } from '../../src/client-protocol/projects.js';
 import type { TeamworkWorkflow } from '../../src/client-protocol/teamwork.js';
 import type { AgentState } from './agent-state.js';
 import { buildConversationRows, type InboxHost, type InboxRow } from './conversation-inbox.js';
@@ -106,12 +106,28 @@ export function usedRepositories(snapshot: ProjectSnapshot, hosts: readonly Proj
 }
 
 const without = (items: readonly ProjectItem[], keys: ReadonlySet<string>) => items.filter(item => !keys.has(projectItemKey(item)));
-export function addToProject(project: Project, items: readonly ProjectItem[]): Project {
-  const keys = new Set(items.map(projectItemKey));
-  return { ...project, items: [...without(project.items, keys), ...items], excluded: without(project.excluded, keys) };
+export function addToProject(project: Project, items: readonly ProjectItem[]): Project | undefined {
+  const added = new Map(items.map(item => [projectItemKey(item), item]));
+  if (!added.size) return project;
+  const keys = new Set(added.keys());
+  const next = [...without(project.items, keys), ...added.values()];
+  if (next.length > PROJECT_ITEMS_LIMIT) return undefined;
+  return { ...project, items: next, excluded: without(project.excluded, keys) };
 }
 /** Conversations that belong through their workspace stay out until they are added again. */
-export function takeFromProject(project: Project, item: ProjectItem): Project {
+export function takeFromProject(project: Project, item: ProjectItem): Project | undefined {
   const keys = new Set([projectItemKey(item)]);
-  return { ...project, items: without(project.items, keys), excluded: [...without(project.excluded, keys), item] };
+  const excluded = [...without(project.excluded, keys), item];
+  if (excluded.length > PROJECT_ITEMS_LIMIT) return undefined;
+  return { ...project, items: without(project.items, keys), excluded };
+}
+
+/** Reapply the dialog's changes to the current project, including edits received while it was open. */
+export function editProjectRepositories(current: readonly string[], initial: readonly string[], chosen: readonly string[]): string[] {
+  const names = (repositories: readonly string[]) => new Set(repositories.map(name => name.toLowerCase()));
+  const initialNames = names(initial), chosenNames = names(chosen);
+  const removed = names(initial.filter(name => !chosenNames.has(name.toLowerCase())));
+  const retained = current.filter(name => !removed.has(name.toLowerCase()));
+  const retainedNames = names(retained);
+  return [...retained, ...chosen.filter(name => !initialNames.has(name.toLowerCase()) && !retainedNames.has(name.toLowerCase()))];
 }

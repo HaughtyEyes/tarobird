@@ -1,6 +1,6 @@
 import { ChevronRight, Ellipsis, Link2, MessageSquarePlus, Pencil, Pin, PinOff, Plus, Search, Trash2, Users, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { ProjectItem } from "../../src/client-protocol/projects.js";
+import { PROJECT_ITEMS_LIMIT, type ProjectItem } from "../../src/client-protocol/projects.js";
 import type { AgentState } from "./agent-state.js";
 import { AvatarProvider, ConversationAvatar } from "./Avatar.js";
 import { formatRowTime } from "./conversation-inbox.js";
@@ -11,7 +11,7 @@ import { getLocale, t, useLocale } from "./i18n.js";
 import { useLocalDay } from "./local-day.js";
 import { AddToProjectDialog, RepositoryDialog } from "./ProjectDialogs.js";
 import { addToProject, buildProjects, filterProjects, projectCandidates, projectSections, takeFromProject, type ProjectEntry, type ProjectFilter, type ProjectHost, type ProjectView, type ProjectWorkflow } from "./project-model.js";
-import { acceptProjectWorkspaces, changeProject, ProjectSync, readProjects, removeProject, subscribeProjects, type ProjectSnapshot } from "./project-store.js";
+import { acceptProjectWorkspaces, changeProject, ProjectSync, readProjects, removeProject, subscribeProjects, type ProjectConnection, type ProjectSnapshot } from "./project-store.js";
 import { latestTeamworkRun } from "./teamwork/run-attention.js";
 import { sidebarReminders } from "./teamwork/sidebar-reminders.js";
 import { teamworkRuntime } from "./teamwork/runtime-manager.js";
@@ -20,7 +20,15 @@ import type { TeamworkListSource, useTeamworkSidebarLists } from "./teamwork/Tea
 import "./projects.css";
 
 /** What was just created from a project's 新建 belongs to that project. */
-export function addCreatedToProject(projectId: string, item: ProjectItem): void { changeProject(projectId, old => addToProject(old, [item])); }
+export function addCreatedToProject(projectId: string, item: ProjectItem): boolean {
+  let atLimit = false;
+  changeProject(projectId, old => {
+    const next = addToProject(old, [item]);
+    atLimit = !next;
+    return next ?? old;
+  });
+  return !atLimit;
+}
 
 export type ProjectCreation = "direct" | "group" | "teamwork";
 /** What the projects sidebar and page need from the window: every Host, what is open, and how to open things. */
@@ -45,13 +53,13 @@ export type ProjectsControl = {
 
 const ITEMS_IN_SIDEBAR = 8, OPEN_KEY = "tarobird-projects-open", WORKSPACES_MS = 5 * 60_000;
 
-/** Keeps projects in step with every Host while the view is in use, and asks each Host where its conversations work. */
-export function ProjectUpdates({ hosts }: { hosts: ProjectHost[] }) {
-  const connections = hosts.map(host => host.connection), known = useRef(connections);
+/** Keeps opted-in Hosts synchronized and reads workspace details while the project view is visible. */
+export function ProjectUpdates({ connections, workspaceHosts }: { connections: ProjectConnection[]; workspaceHosts?: ProjectHost[] }) {
+  const known = useRef(connections);
   if (known.current.length !== connections.length || known.current.some((connection, index) => connection !== connections[index])) known.current = connections;
   const stable = known.current;
   useEffect(() => { const sync = new ProjectSync(stable); return () => sync.close(); }, [stable]);
-  return <>{hosts.map(host => <WorkspaceUpdates key={host.publicKey} host={host}/>)}</>;
+  return <>{workspaceHosts?.map(host => <WorkspaceUpdates key={host.publicKey} host={host}/>)}</>;
 }
 function WorkspaceUpdates({ host: { connection, publicKey, conversations, bots } }: { host: ProjectHost }) {
   const available = useSyncExternalStore(listener => connection.subscribe(listener), () => connection.projectsAvailable, () => false);
@@ -196,9 +204,10 @@ export function ProjectPage({ control, sidebarToggle }: { control: ProjectsContr
   const [tab, setTab] = useState<typeof TABS[number]>("all");
   const [menu, setMenu] = useState<"new" | "project" | string>();
   const [dialog, setDialog] = useState<"pick" | "repositories" | "add" | "rename" | "remove">();
+  const [exclusionLimit, setExclusionLimit] = useState(false);
   const newTrigger = useRef<HTMLButtonElement>(null), projectTrigger = useRef<HTMLButtonElement>(null), rowTrigger = useRef<HTMLButtonElement>(null), id = useId();
   const project = projects.find(item => item.id === control.project) ?? projects.find(item => item.pinned) ?? projects[0];
-  useEffect(() => { setTab("all"); setMenu(undefined); }, [project?.id]);
+  useEffect(() => { setTab("all"); setMenu(undefined); setDialog(undefined); setExclusionLimit(false); }, [project?.id]);
   // Without a choice the first project shows; the list marks it too.
   const { showPage } = control, unmarked = project && control.project !== project.id ? project.id : undefined;
   const show = useRef(showPage); show.current = showPage;
@@ -213,6 +222,15 @@ export function ProjectPage({ control, sidebarToggle }: { control: ProjectsContr
   const rows = tab === "all" ? project.entries : project.entries.filter(entry => entry.kind === tab);
   const chosen = project.entries.find(entry => entry.key === menu);
   const close = () => setMenu(undefined);
+  const remove = (item: ProjectItem) => {
+    let atLimit = false;
+    changeProject(project.id, old => {
+      const next = takeFromProject(old, item);
+      atLimit = !next;
+      return next ?? old;
+    });
+    setExclusionLimit(atLimit);
+  };
   return <main className="project-page" aria-label={project.name} data-project-id={project.id}>
     <header className="project-page-head">{sidebarToggle}
       <h1>{project.name}</h1>
@@ -234,6 +252,7 @@ export function ProjectPage({ control, sidebarToggle }: { control: ProjectsContr
         </DesktopMenu>
       </div>
     </header>
+    {exclusionLimit && <div className="project-dialog-note" role="alert">{t("排除项已达 {0} 项，未能移出。重新加入一项后可再试。", PROJECT_ITEMS_LIMIT)} <button type="button" onClick={() => setExclusionLimit(false)}>{t("关闭")}</button></div>}
     <div className="project-tabs" role="group" aria-label={t("显示")}>{TABS.map(kind => <button key={kind} type="button" aria-pressed={tab === kind} onClick={() => setTab(kind)}>{kind === "all" ? t("全部") : kind === "direct" ? t("对话") : kind === "group" ? t("群组") : "TeamWork"}<span>{count(kind)}</span></button>)}</div>
     {rows.length > 0 ? <ul className="project-rows">{rows.map(entry => <li key={entry.key} data-item={entry.key} data-state={entry.state}>
       <button type="button" className="project-row" onClick={() => openEntry(control, entry)}>
@@ -244,7 +263,7 @@ export function ProjectPage({ control, sidebarToggle }: { control: ProjectsContr
         <time>{formatRowTime(entry.at, locale)}</time>
       </button>
       <button ref={menu === entry.key ? rowTrigger : undefined} type="button" className="icon-button project-row-more" aria-label={t("「{0}」的选项", entry.title)} aria-expanded={menu === entry.key} onClick={event => { rowTrigger.current = event.currentTarget; setMenu(menu === entry.key ? undefined : entry.key); }}><Ellipsis size={16}/></button>
-      {chosen?.key === entry.key && <DesktopMenu id={`${id}-row`} label={t("「{0}」的选项", entry.title)} open close={close} trigger={rowTrigger} placement="down-end"><button type="button" onClick={() => changeProject(project.id, old => takeFromProject(old, entry.item))}><X size={16} aria-hidden="true"/>{t("移出项目")}</button></DesktopMenu>}
+      {chosen?.key === entry.key && <DesktopMenu id={`${id}-row`} label={t("「{0}」的选项", entry.title)} open close={close} trigger={rowTrigger} placement="down-end"><button type="button" onClick={() => remove(entry.item)}><X size={16} aria-hidden="true"/>{t("移出项目")}</button></DesktopMenu>}
     </li>)}</ul> : <div className="project-empty"><p>{tab === "all" ? t("还没有内容。在这些仓库的文件夹里工作的对话会自动出现，也可以加入已有的。") : t("这里还没有内容。")}</p>
       <button type="button" onClick={() => setDialog("add")}>{t("加入已有的…")}</button></div>}
     {dialog === "repositories" && <RepositoryDialog hosts={control.allHosts} project={project} close={() => setDialog(undefined)} added={() => setDialog(undefined)}/>}

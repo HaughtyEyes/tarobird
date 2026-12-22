@@ -161,6 +161,18 @@ test("projects collect conversations, groups and Teamwork from every Host by rep
     expect((await b.store.conversations("owner")).map(chat => chat.title)).toContain("Release notes");
     for (const hub of [a, b]) await expect.poll(async () => JSON.stringify(await hub.store.db.all("SELECT value FROM meta WHERE key='projects:owner'"))).toContain("removed");
 
+    // Choosing the same checkout again is a fresh group. No old exclusions or manual links carry over.
+    await workspace(page).getByRole("button", { name: "添加项目", exact: true }).click();
+    await picker.locator("[data-repository='octo/demo']").click();
+    await picker.getByRole("button", { name: "添加", exact: true }).click();
+    await expect(projectPage(page).getByRole("heading", { name: "demo", exact: true })).toBeVisible();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: "Fix login" })).toHaveCount(1);
+    await expect(rows.filter({ hasText: "Release notes" })).toHaveCount(1);
+    expect((await b.teamworks.list("owner")).map(item => item.name)).toContain("Nightly checks");
+    expect((await b.store.conversations("owner")).map(chat => chat.title)).toContain("Launch group");
+    expect((await run("git", ["-C", checkout, "remote", "get-url", "origin"])).stdout.trim()).toBe("git@github.com:octo/demo.git");
+
     await rail(page).getByRole("button", { name: "按对话", exact: true }).click();
     await expect(list(page)).toHaveCount(0);
     await expect(projectPage(page)).toHaveCount(0);
