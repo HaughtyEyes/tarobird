@@ -1,5 +1,5 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { openMobileSearch } from "./fixtures/mobile.js";
+import { openMobilePage, openMobileSearch } from "./fixtures/mobile.js";
 import { openSettings, openDevicePairing, closeDevicePairing, routeRow } from "./fixtures/settings.js";
 import { enterMobileChat, mobileChatAction, mobileHome } from "./fixtures/mobile.js";
 import { test, expect, type Page } from "@playwright/test";
@@ -62,7 +62,7 @@ test("phone Back respects nested dialogs, unsaved settings, busy effort saves an
     expect(await back(page)).toBe(true); expect(await back(page)).toBe(true);
     await expect(page.getByRole("button", { name: "关闭设置", exact: true })).toHaveCount(0);
 
-    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "消息", exact: true }).click();
+    await openMobilePage(page, "chats");
     await enterMobileChat(page, "返回操作");
     await mobileChatAction(page, "调整 Bot 思考强度");
     await expect(page.getByLabel("模型思考强度", { exact: true })).toHaveValue("high");

@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
-import { showDisconnectedBots, enterMobileChat, waitForClientOnline } from "./fixtures/mobile.js";
+import { enterMobileChat, openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 const title = "文档阅读验收";
@@ -181,7 +181,7 @@ test("the narrow dark English reader keeps controls reachable and document text 
     await openSettings(page);
     await page.locator("#theme").selectOption("dark"); await page.locator("#language").selectOption("en");
     await closeSettings(page, true);
-    await mobileHome(page).getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: /^Message/ }).click();
+    await openMobilePage(page, "chats");
     await enterMobileChat(page, title);
     await page.getByRole("region", { name: "reading.pdf", exact: true }).getByRole("button", { name: "Preview reading.pdf", exact: true }).click();
     const reader = page.getByRole("dialog", { name: "File preview", exact: true });

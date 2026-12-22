@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import type { PiSessionSnapshot } from "../../src/client-protocol/pi-session.js";
 import { fixtureInvitation, preparePairing } from "./fixtures/pairing-invite.js";
-import { selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
 import { pairingLink } from "../src/pairing-link.js";
 import { piSendChoiceFixture } from "./fixtures/pi-send-choice.js";
 
@@ -74,7 +74,7 @@ for (const width of [390, 1360]) for (const english of [false, true]) test(`Pi n
     await waitForClientOnline(page);
     if (english && width <= 760) {
       const home = page.locator('.host-workspace:not([hidden]) .mobile-home');
-      await home.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: /^Message/ }).click();
+      await openMobilePage(page, "chats");
       await home.locator(".mh-row").filter({ has: page.getByText(fixture.chats[0]!.title, { exact: true }) }).click();
     } else await selectConversation(page, fixture.chats[0]!.title);
     const input = page.getByRole("textbox", { name: english ? "Message" : "消息", exact: true }), menu = page.locator(".command-menu");
@@ -219,7 +219,7 @@ for (const platform of ['ios', 'android', 'web'] as const) test(`${platform}: ph
       if (locale === 'en') {
         const { openSettings, closeSettings } = await import('./fixtures/settings.js');
         await openSettings(page); await page.getByLabel('语言', { exact: true }).selectOption('en'); await closeSettings(page, true);
-        await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Message', exact: true }).click();
+        await openMobilePage(page, "chats");
         await page.locator('.mobile-home:visible .mh-row').filter({ hasText: fixture.chats[0]!.title }).click();
         await applyPlatform();
       }

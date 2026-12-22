@@ -1,4 +1,4 @@
-import { setListOption } from "./fixtures/mobile.js";
+import { openMobilePage, setListOption } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
 import { test, expect, type Page } from "@playwright/test";
@@ -55,7 +55,7 @@ test("desktop and phone rename an offline Bot, synchronize names and retain avat
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: "block" });
   try {
     await pair(page); await pair(phone);
-    await mobileHome(phone).getByRole("navigation").getByRole("button", { name: "Bot", exact: true }).tap();
+    await openMobilePage(phone, "bots", "tap");
     await mobileHome(phone).getByRole("button", { name: "研究助手 的 Bot 设置", exact: true }).tap();
     await openDesktop(page);
     const avatar = settings(page).locator('[data-avatar="bot:alpha"]');

@@ -5,7 +5,7 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import type { SharedItem, ShareDelivery } from "../src/share-controller.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { mobileHome, selectMobileView } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage } from "./fixtures/mobile.js";
 
 async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await hub.profile.update({ name, revision: (await hub.profile.read()).revision });
@@ -20,7 +20,7 @@ async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await page.getByRole("button", { name: "配对此设备", exact: true }).click();
   await hub.auth.approve(await page.getByLabel("配对码", { exact: true }).innerText(), "local-owner");
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" });
-  await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+  await openMobilePage(page, "chats");
 }
 
 // Real paired Hubs and uploads. Only the source of the system share is simulated.
@@ -58,7 +58,7 @@ test("phone share searches online paired conversations and delivers only to the 
     await pair(page, second, "Laptop", true);
     await expect(active).not.toHaveAttribute("data-active-host", firstHost!);
     await page.evaluate(() => { Object.assign(window, { androidBridge: {} }); document.documentElement.dataset.platform = "android"; });
-    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^Bot/ }).click();
+    await openMobilePage(page, "bots");
     await page.getByRole("button", { name: "待发送分享 (1)", exact: true }).click();
     const target = page.getByLabel("分享目标会话"), search = page.getByRole("searchbox");
     await target.click();
@@ -138,11 +138,11 @@ test("share History matches the phone inbox across Hosts and keeps selection unt
     await pair(page, first, "Studio");
     await pair(page, second, "Laptop", true);
     await page.evaluate(() => { Object.assign(window, { androidBridge: {} }); document.documentElement.dataset.platform = "android"; });
-    await selectMobileView(page, "历史");
+    await openMobilePage(page, "recent");
     const rows = mobileHome(page).locator(".mh-recent-list");
     await expect(rows.locator(".mh-row-title")).toHaveText(["同名会话", "同名会话", "旧分镜"]);
     await expect(rows.locator(".host-source-badge")).toHaveText(["Laptop", "Studio", "Laptop"]);
-    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^Bot/ }).click();
+    await openMobilePage(page, "bots");
 
     await mobileHome(page).getByRole("button", { name: "待发送分享 (2)", exact: true }).click();
     const picker = page.getByRole("dialog", { name: "选择会话", exact: true });

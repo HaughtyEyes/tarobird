@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { showDisconnectedBots, mobileHome } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, showDisconnectedBots } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
 
 let server: ViteDevServer, url: string;
@@ -100,7 +100,7 @@ for (const width of [1360, 390]) test(`visible conversation preview follows lang
     await openSettings(page, "general");
     await page.locator("#language").selectOption("en");
     await closeSettings(page, true);
-    const showMessages = async () => { if (width < 760) await mobileHome(page).getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: /^Message/ }).click(); };
+    const showMessages = async () => { if (width < 760) await openMobilePage(page, "chats"); };
     await showMessages();
     await expect(page.getByText("Task is running", { exact: true }).filter({ visible: true }).first()).toBeVisible();
     await page.reload(); await showMessages();
@@ -110,7 +110,7 @@ for (const width of [1360, 390]) test(`visible conversation preview follows lang
     await page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: /^General/ }).click();
     await page.locator("#language").selectOption("zh");
     await closeSettings(page);
-    if (width < 760) await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+    if (width < 760) await openMobilePage(page, "chats");
     await expect(page.getByText("任务处理中", { exact: true }).filter({ visible: true }).first()).toBeVisible();
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });

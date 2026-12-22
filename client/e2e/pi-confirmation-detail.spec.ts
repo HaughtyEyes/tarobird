@@ -10,7 +10,7 @@ import { createCoreServiceRuntime } from "../../src/core/runtime.js";
 import { piDialogQuestion, piDialogResponse } from "../../src/codex/pi-turn-mapper.js";
 import { pairingLink } from "../src/pairing-link.js";
 import { fixtureInvitation } from "./fixtures/pairing-invite.js";
-import { waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, waitForClientOnline } from "./fixtures/mobile.js";
 
 for (const [locale, width] of [["en", 390], ["zh", 1360]] as const) {
   test(`Pi confirmation shows the affected scope before an answer · ${locale} · ${width}`, async ({ browser }) => {
@@ -48,7 +48,7 @@ for (const [locale, width] of [["en", 390], ["zh", 1360]] as const) {
       await waitForClientOnline(page);
       if (width <= 760) {
         const home = page.locator('.host-workspace:not([hidden]) .mobile-home');
-        await home.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: /^Message/ }).click();
+        await openMobilePage(page, "chats");
         await home.locator(".mh-row").filter({ has: page.getByText("Pi confirmation fixture", { exact: true }) }).click();
       } else {
         await page.getByText("Pi confirmation fixture", { exact: true }).filter({ visible: true }).first().click();

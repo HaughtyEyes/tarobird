@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import type { RuntimeHost } from "../src/host-registry.js";
-import { mobileHome, openMobileHome, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobileHome, openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 
 test.use({ serviceWorkers: "block", hasTouch: true, viewport: { width: 344, height: 844 } });
@@ -240,7 +240,7 @@ test("phone engine path reads allow back and host switching while drafts and sav
     const nameA = "测试工作站甲", nameB = "测试工作站乙";
     await pairHost(page, a.hub, nameA);
     await pairHost(page, b.hub, nameB, true);
-    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(page, "chats");
     const match = (url: URL) => url.pathname === "/api/settings/engines";
     const hostIs = (url: URL, hub: HubServer) => url.origin === new URL(hub.url).origin;
     await page.route(match, async route => {
@@ -389,7 +389,7 @@ test("phone shortcuts reuse the same request after a lost reply and never send a
     expect(chats).toHaveLength(2);
     expect(chats[1]).toEqual(chats[0]);
     await active.getByRole("button", { name: "打开会话列表", exact: true }).click();
-    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "Bot", exact: true }).click();
+    await openMobilePage(page, "bots");
     await mobileHome(page).getByRole("button", { name: "与 排版助手 新建对话", exact: true }).click();
     const recover = page.getByRole("dialog", { name: "与 排版助手 的新对话", exact: true });
     await recover.getByRole("button", { name: "重试", exact: true }).click();
@@ -418,15 +418,14 @@ test("a phone connected to a host without Bots offers the first one", async ({ p
   let hub: HubServer | undefined = await HubServer.start({ stateDir: path.join(root, "hub"), clientDir: path.resolve("dist") });
   const { store } = hub;
   const home = mobileHome(page);
-  const tab = (name: string | RegExp) => home.getByRole("navigation", { name: "主导航" }).getByRole("button", { name }).click();
   const first = home.getByRole("button", { name: "创建第一个 Bot", exact: true });
   try {
     await pairHost(page, hub, "测试工作站");
     await expect(home.getByText("还没有 Bot。先创建一个，就能开始对话。", { exact: true })).toBeVisible();
     // Without a Bot there is nobody to start a conversation with.
     await expect(home.getByRole("button", { name: "新建对话", exact: true })).toHaveCount(0);
-    for (const name of [/^消息/, "Bot"]) {
-      await tab(name);
+    for (const place of ["chats", "bots"] as const) {
+      await openMobilePage(page, place);
       await expect(first).toHaveCount(1);
       await first.tap();
       const dialog = page.getByRole("dialog", { name: "新建 Bot", exact: true });
@@ -440,7 +439,7 @@ test("a phone connected to a host without Bots offers the first one", async ({ p
     await page.reload(); await waitForClientOnline(page);
     await expect(home.getByRole("button", { name: "新建对话", exact: true })).toBeVisible();
     await expect(first).toHaveCount(0);
-    await tab("Bot");
+    await openMobilePage(page, "bots");
     await expect(home.getByText("此主机暂无 Bot", { exact: true })).toBeVisible();
     await expect(first).toHaveCount(0);
 
@@ -448,7 +447,7 @@ test("a phone connected to a host without Bots offers the first one", async ({ p
     await store.db.run("UPDATE users SET role='owner' WHERE id='owner'");
     await store.db.run("INSERT INTO bots(id,name,secret_hash,online,engine,model) VALUES('away','离线助手','fixture',0,'codex','gpt-6.2-sol')");
     await page.reload(); await waitForClientOnline(page);
-    for (const name of [/^消息/, "Bot"]) { await tab(name); await expect(home).toBeVisible(); await expect(first).toHaveCount(0); }
+    for (const place of ["chats", "bots"] as const) { await openMobilePage(page, place); await expect(home).toBeVisible(); await expect(first).toHaveCount(0); }
 
     // Nor can a host that is out of reach take one.
     await store.db.run("DELETE FROM bots WHERE id='away'");

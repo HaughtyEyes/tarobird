@@ -9,7 +9,7 @@ import { hashSecret } from "../../src/hub/auth.js";
 import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
 import { HubServer } from "../../src/hub/server.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
-import { isPhone, mobileHome, openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
+import { isPhone, mobileHome, openMobilePage, openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 
 test.use({ serviceWorkers: "block" });
@@ -58,7 +58,7 @@ async function setLanguage(page: Page, value: "zh" | "en" | "ja") {
     if (await home.isVisible()) {
       const tab = await home.getAttribute("data-tab");
       if (tab !== "me") {
-        await home.locator(".mh-tabbar button").last().click();
+        await openMobilePage(page, "me");
       }
       await home.locator('[data-settings-entry="settings"]').click();
     }

@@ -10,19 +10,21 @@ const desktopLayouts: readonly DesktopLayout[] = ["modern", "classic"];
 const mirrorKey = "tarocub-appearance";
 
 describe("device-local desktop layout preferences", () => {
-  it.each(["registry", "legacy cache"] as const)("round-trips desktopLayout and desktopRailCollapsed in the %s", async store => {
+  it.each(["registry", "legacy cache"] as const)("round-trips desktopLayout and both collapsed rails in the %s", async store => {
     const databaseName = "desktop-layout-" + crypto.randomUUID();
     const preferences = store === "registry" ? new HostRegistry(databaseName) : new ClientCache(databaseName);
     try {
       const initial = await preferences.preferences();
       expect(initial.desktopLayout).toBe(DEFAULT_DESKTOP_LAYOUT);
       expect(initial.desktopRailCollapsed).toBe(false);
+      expect(initial.mobileRailCollapsed).toBe(false);
 
       for (const layout of desktopLayouts) {
-        await preferences.savePreferences({ ...defaultPreferences, desktopLayout: layout, desktopRailCollapsed: layout === "modern" });
+        await preferences.savePreferences({ ...defaultPreferences, desktopLayout: layout, desktopRailCollapsed: layout === "modern", mobileRailCollapsed: layout === "classic" });
         const loaded = await preferences.preferences();
         expect(loaded.desktopLayout).toBe(layout);
         expect(loaded.desktopRailCollapsed).toBe(layout === "modern");
+        expect(loaded.mobileRailCollapsed).toBe(layout === "classic");
       }
 
       const db = await openDB(databaseName);
@@ -30,8 +32,8 @@ describe("device-local desktop layout preferences", () => {
         const older = { theme: "dark", fontSize: 16 };
         for (const stored of [
           older,
-          { ...older, desktopLayout: "retired", desktopRailCollapsed: "yes" },
-          { ...older, desktopLayout: null, desktopRailCollapsed: null },
+          { ...older, desktopLayout: "retired", desktopRailCollapsed: "yes", mobileRailCollapsed: "yes" },
+          { ...older, desktopLayout: null, desktopRailCollapsed: null, mobileRailCollapsed: null },
         ]) {
           if (store === "registry") await db.put("meta", JSON.stringify(stored), "preferences");
           else await db.put("settings", stored, "preferences");
@@ -39,6 +41,7 @@ describe("device-local desktop layout preferences", () => {
             ...older,
             desktopLayout: DEFAULT_DESKTOP_LAYOUT,
             desktopRailCollapsed: false,
+            mobileRailCollapsed: false,
           });
         }
       } finally {

@@ -7,7 +7,7 @@ import { messageHostId } from "../../src/hub/bot-messages.js";
 import { HubServer } from "../../src/hub/server.js";
 import { defaultDispatcherSettings, type DispatchEngine } from "../../src/client-protocol/dispatch.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
-import { openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { closeSettings } from "./fixtures/settings.js";
 
@@ -36,7 +36,7 @@ async function openSettingsSection(page: Page, section: "general" | "network", l
   } else {
     if (phone) {
       const mobileHome = page.locator(".host-workspace:not([hidden]) .mobile-home");
-      await mobileHome.locator(".mh-tabbar .mh-tab").last().click();
+      await openMobilePage(page, "me");
       await mobileHome.getByRole("button", { name: "Settings", exact: true }).click();
     } else {
       await openWorkspacePage(page, "Settings");
@@ -289,7 +289,7 @@ test("390x844 phone load balancing settings and AutoHostDialog in Chinese and En
 
     // Phone Chinese: switch to Chats tab, then open New -> New conversation -> AutoHostDialog
     const activeWorkspace = page.locator(".host-workspace:not([hidden])");
-    await activeWorkspace.locator(".mh-tabbar .mh-tab").first().click();
+    await openMobilePage(page, "chats");
     await activeWorkspace.locator(".mh-create button[aria-label='新建']").click();
     await page.locator(".mh-create-menu").getByRole("menuitem", { name: "新建对话", exact: true }).click();
     const autoDialog = page.locator("dialog.lb-create-dialog[open]");
@@ -309,7 +309,7 @@ test("390x844 phone load balancing settings and AutoHostDialog in Chinese and En
     await page.getByRole("button", { name: "Back to settings categories", exact: true }).click();
     await page.getByRole("button", { name: "Close settings", exact: true }).click();
 
-    await activeWorkspace.locator(".mh-tabbar .mh-tab").first().click();
+    await openMobilePage(page, "chats");
     await activeWorkspace.locator(".mh-create button[aria-label='New']").click();
     await page.locator(".mh-create-menu").getByRole("menuitem", { name: "New conversation", exact: true }).click();
     await expect(autoDialog).toBeVisible();

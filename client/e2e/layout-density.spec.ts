@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { HubServer } from '../../src/hub/server.js';
 import { openSettings, closeSettings } from './fixtures/settings.js';
-import { showDisconnectedBots, mobileHome, openMobileHome, selectConversation, waitForClientOnline } from './fixtures/mobile.js';
+import { mobileHome, openMobileHome, openMobilePage, selectConversation, showDisconnectedBots, showMobileRail, waitForClientOnline } from './fixtures/mobile.js';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -39,13 +39,14 @@ for (const platform of ['web', 'android', 'ios']) test(`${platform} keeps its ow
       const expected = density === 'compact' ? compact : density === 'standard' ? { avatar: 48, title: 15, preview: 13, height: 68, gap: 12, padding: 9 } : { avatar: 56, title: 16, preview: 14, height: 80, gap: 14, padding: 13 };
       await expect(page.locator('.density-preview-avatar').first()).toHaveCSS('width', `${expected.avatar * .75}px`);
       await closeSettings(page); await openMobileHome(page);
-      await mobileHome(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: /^消息/ }).click();
+      await openMobilePage(page, 'chats');
       await expect(row.locator('.profile-avatar').first()).toHaveCSS('width', `${expected.avatar}px`);
       await expect(row.locator('.mh-row-title')).toHaveCSS('font-size', `${expected.title}px`);
       await expect(row.locator('.mh-row-preview')).toHaveCSS('font-size', `${expected.preview}px`);
       await expect(row).toHaveCSS('min-height', `${expected.height}px`);
       await expect(row).toHaveCSS('column-gap', `${expected.gap}px`);
       await expect(row).toHaveCSS('padding-top', `${expected.padding}px`);
+      await showMobileRail(page, false);
       const navigation = mobileHome(page).locator('.mh-tabbar');
       await navigation.screenshot({ path: info.outputPath(`${platform}-${density}-navigation.png`) });
       const tabHeight = (await navigation.locator('.mh-tab').first().boundingBox())!.height;
@@ -69,7 +70,7 @@ for (const platform of ['web', 'android', 'ios']) test(`${platform} keeps its ow
     await expect(row.locator('.profile-avatar').first()).toHaveCSS('width', `${compact.avatar}px`);
     await expect(row.locator('.mh-row-title')).toHaveCSS('font-size', `${compact.title}px`);
     await page.screenshot({ path: info.outputPath(`${platform}-compact.png`), animations: 'disabled' });
-    await mobileHome(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: 'Bot', exact: true }).click();
+    await openMobilePage(page, 'bots');
     const bot = mobileHome(page).getByRole('button', { name: '查看 研究助手 的全部对话', exact: true });
     await expect(bot.locator('.profile-avatar').first()).toHaveCSS('width', `${compact.avatar}px`);
     await expect(bot.locator('.mh-row-title')).toHaveCSS('font-size', `${compact.title}px`);
@@ -105,7 +106,7 @@ for (const platform of ['web', 'android', 'ios']) test(`${platform} keeps its ow
       await page.getByLabel('语言', { exact: true }).selectOption('en');
       await closeSettings(page, true); await openMobileHome(page);
       const navigation = mobileHome(page).locator('.mh-tabbar');
-      await expect(navigation.locator('.mh-tab-label').first()).toHaveText('Message');
+      await expect(navigation.locator('.mh-tab-label').first()).toHaveText('Recent');
       // A larger accessibility label must grow the row instead of being
       // clipped by a fixed height or spilling into the gesture area.
       await page.addStyleTag({ content: '.mobile-home .mh-tab-label { font-size: 24px !important; }' });

@@ -1051,7 +1051,8 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   const changeMobileHostFilter = (id: string) => {
     setFilter(id);
     if (id && id !== activeRef.current && entriesRef.current.some((entry) => entry.host.id === id && entry.connection && !networkHostBlocked(entry, localHostKey))) {
-      command(id, { kind: "home", tab: "messages" });
+      // The Host workspace changes; the page being filtered does not.
+      command(id, { kind: "home", tab: mobileTab });
     }
   };
   const allHosts = useMemo(() => state.hosts.map((entry) => ({ ...entry, host: { ...entry.host, name: state.hosts.filter((other) => other.host.name === entry.host.name).length > 1 ? `${entry.host.name} · ${entry.host.id.slice(4, 12)}` : entry.host.name } })), [state.hosts]);

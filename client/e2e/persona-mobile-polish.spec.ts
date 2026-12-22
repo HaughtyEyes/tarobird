@@ -9,7 +9,7 @@ import { HubServer } from '../../src/hub/server.js';
 import { hashSecret } from '../../src/hub/auth.js';
 import { attachGateway } from '../../src/gateway/service.js';
 import { createCoreServiceRuntime } from '../../src/core/runtime.js';
-import { showDisconnectedBots, mobileHome, waitForClientOnline } from './fixtures/mobile.js';
+import { mobileHome, openMobilePage, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 async function pair(page: Page, hub: HubServer) {
@@ -32,7 +32,7 @@ test('phone persona writes Bot instructions, preserves conflicting drafts and en
   page.on('request', request => { if (request.url().endsWith('/persona')) authorization = request.headers().authorization ?? authorization; });
   try {
     await hub.store.createConversation('owner', ['alpha'], '旅行计划', 'one'); await pair(page, hub);
-    await mobileHome(page).getByRole('navigation').getByRole('button', { name: 'Bot', exact: true }).tap();
+    await openMobilePage(page, 'bots', 'tap');
     await mobileHome(page).getByRole('button', { name: '研究助手 的 Bot 设置' }).tap();
     await page.getByRole('button', { name: /^人设/ }).tap();
     const editor = page.getByRole('dialog', { name: '编辑人设', exact: true }), input = editor.getByLabel('人设内容', { exact: true });

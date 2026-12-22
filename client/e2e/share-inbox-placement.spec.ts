@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { mobileHome, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 // The native share inbox entry is an in-flow notice row: on every phone page,
 // orientation and iPad layout it must not cover any reachable control, must stay
@@ -126,7 +126,6 @@ async function withHub(page: Page, run: (page: Page) => Promise<void>) {
   } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 }
 
-const nav = (page: Page) => mobileHome(page).getByRole("navigation", { name: "主导航" });
 
 async function keyboard(page: Page, height: number) {
   await page.evaluate(height => {
@@ -139,7 +138,7 @@ async function keyboard(page: Page, height: number) {
 async function chatScenarios(page: Page, label: string, keyboardHeight: number, phone: boolean) {
   const out: Record<string, Awaited<ReturnType<typeof measure>>> = {};
   if (phone) {
-    await nav(page).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(page, "chats");
     await mobileHome(page).getByRole("button").filter({ has: page.getByText(title, { exact: true }) }).click();
   } else await page.locator(".host-workspace:not([hidden])").getByRole("button").filter({ has: page.getByText(title, { exact: true }) }).first().click();
   await expect(page.locator(".message-scroll")).toContainText("第 30 条回复");
@@ -174,7 +173,7 @@ function expectClear(name: string, data: Geometry) {
 const workspace = (page: Page) => page.locator(".host-workspace:not([hidden])");
 async function openChat(page: Page, phone: boolean) {
   if (phone) {
-    await nav(page).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(page, "chats");
     await mobileHome(page).getByRole("button").filter({ has: page.getByText(title, { exact: true }) }).click();
   } else await workspace(page).getByRole("button").filter({ has: page.getByText(title, { exact: true }) }).first().click();
   await expect(page.locator(".message-scroll")).toContainText("第 30 条回复");
@@ -195,11 +194,11 @@ for (const [label, platform, width, height, insets, keyboardHeight] of [
     await goNative(page, platform, insets);
     if (phone) {
       // Any App render after the flip picks up the native share bridge.
-      await nav(page).getByRole("button", { name: /^Bot/ }).click();
+      await openMobilePage(page, "bots");
       await expect(entry(page)).toBeVisible();
-      for (const tab of ["消息", "Bot", "我的"]) {
-        await nav(page).getByRole("button", { name: new RegExp(`^${tab}`) }).click();
-        await expect(mobileHome(page)).toHaveAttribute("data-tab", tab === "消息" ? "messages" : tab === "Bot" ? "bots" : "me");
+      for (const tab of ["chats", "bots", "me"] as const) {
+        await openMobilePage(page, tab);
+        await expect(mobileHome(page)).toHaveAttribute("data-tab", tab === "chats" ? "messages" : tab);
         expectClear(`${label} ${tab}`, await record(page, `${label}-${tab}`));
       }
     }
@@ -238,7 +237,7 @@ test("one unreadable record does not hide the shares beside it", async ({ browse
     await page.evaluate(() => { (window as any).__share.mode = "mixed"; });
     await goNative(page, "android", NONE);
     // Any App render after the flip picks up the native share bridge.
-    await nav(page).getByRole("button", { name: /^Bot/ }).click(); await nav(page).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(page, "bots"); await openMobilePage(page, "chats");
     // Three records are listed and one cannot be read: the entry counts the two that can, and the dialog shows both.
     const two = page.getByRole("button", { name: "待发送分享 (2)", exact: true });
     await expect(two).toBeVisible({ timeout: 10_000 });
@@ -260,7 +259,7 @@ test("an empty or unreadable inbox shows no entry; pending shares still show the
   await withHub(await context.newPage(), async page => {
     await page.evaluate(() => { (window as any).__share.mode = "error"; });
     await goNative(page, "ios", IPHONE_PORTRAIT);
-    await nav(page).getByRole("button", { name: /^Bot/ }).click(); await nav(page).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(page, "bots"); await openMobilePage(page, "chats");
     // Several 2.5 s polls fail; no "(0)" entry ever appears, at home or in the chat.
     await expect.poll(() => page.evaluate(() => (window as any).__share.calls.filter((c: string) => c.endsWith(".list")).length), { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
     await expect(page.locator(".share-inbox-button")).toHaveCount(0);

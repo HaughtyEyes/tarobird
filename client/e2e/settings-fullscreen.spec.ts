@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { mobileHome, openFolderManager, openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
+import { openFolderManager, openMobilePage, openWorkspacePage, waitForClientOnline } from "./fixtures/mobile.js";
 import { openComputer } from "./fixtures/desktop-actions.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
 import { expectSettingsPage } from "./fixtures/settings-page.js";
@@ -83,7 +83,7 @@ for (const platform of ["android", "ios"] as const) test(`${platform} settings r
       await page.setViewportSize({ width: 390, height: 844 }); await insets();
       await closeSettings(page);
     }
-    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(page, "chats");
     await openFolderManager(page);
     const folders = dialog("管理分组"); await expectSettingsPage(folders, 390, 844);
     await folders.getByRole("button", { name: "新建分组", exact: true }).click();

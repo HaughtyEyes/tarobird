@@ -5,7 +5,7 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { createServer } from "./fixtures/vite.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { mobileHome, openMobileHome, openWorkspacePage, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobileHome, openMobilePage, openWorkspacePage, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block", hasTouch: true });
 
@@ -265,7 +265,7 @@ for (const platform of ["ios", "android"] as const) test(`portrait ${platform}: 
         await expect(page.locator("html")).toHaveAttribute("lang", "en");
         await page.getByRole("button", { name: "Back to settings categories", exact: true }).click();
         await page.getByRole("button", { name: "Close settings", exact: true }).click();
-        await mobileHome(page).getByRole("navigation", { name: loc.mainNav }).getByRole("button", { name: loc.messagesTab }).click();
+        await openMobilePage(page, "chats");
         await mobileHome(page).locator(".mh-row").filter({ has: page.getByText(activeChat.title, { exact: true }) }).click();
         await expect(page.getByRole("heading", { name: activeChat.title, exact: true, level: 1 })).toBeVisible();
       }

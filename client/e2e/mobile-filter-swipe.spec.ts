@@ -6,7 +6,7 @@ import path from 'node:path';
 import { ConversationFolders } from '../../src/hub/conversation-folders.js';
 import { HubServer } from '../../src/hub/server.js';
 import type { Block } from '../../src/client-protocol/index.js';
-import { mobileHome, openMobileSearch, openWorkspacePage, setListOption, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
+import { mobileHome, openMobilePage, openMobileSearch, openWorkspacePage, setListOption, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -491,7 +491,7 @@ test('handles scrolled-down commits, rapid consecutive/reverse swipes, multi-tou
     await expect(mobileHome(page).locator('.mh-row')).toContainText('待审批工单');
 
     // 4. Bot scope survives filter swipes (alpha has unread + group, NO pending attention!).
-    await mobileHome(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: 'Bot', exact: true }).tap();
+    await openMobilePage(page, 'bots', 'tap');
     await mobileHome(page).getByRole('button', { name: '查看 研发助手 的全部对话', exact: true }).tap();
     await expect(mobileHome(page).getByRole('heading', { name: '研发助手 的对话', exact: true })).toBeVisible();
     await expect(activeFilterChip(page)).toContainText('全部');

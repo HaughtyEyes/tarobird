@@ -6,7 +6,7 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { saveDispatcherSettingsInTransaction } from "../../src/hub/dispatch.js";
 import type { DispatcherSettings } from "../../src/client-protocol/dispatch.js";
-import { isPhone, mobileHome, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { isPhone, openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 const clientDir = () => path.resolve(process.env.TAROBOT_E2E_CLIENT_DIR ?? "dist");
@@ -26,7 +26,7 @@ async function start(settings: DispatcherSettings) {
 }
 async function openSettings(page: Page) {
   if (isPhone(page)) {
-    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "Bot", exact: true }).click();
+    await openMobilePage(page, "bots");
     await page.getByRole("button", { name: "调度员 的 Bot 设置", exact: true }).click();
   } else {
     await page.locator('.bot-tree[data-bot-id="disp"] .bot-identity').click({ button: "right" });

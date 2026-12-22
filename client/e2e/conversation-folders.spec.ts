@@ -1,4 +1,4 @@
-import { openFolderManager, setListOption, showDisconnectedBots, mobileHome, openMobileHome, waitForClientOnline } from './fixtures/mobile.js';
+import { mobileHome, openFolderManager, openMobileHome, openMobilePage, setListOption, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -705,7 +705,7 @@ test('phone folder actions rename, synchronizes and preserves tap and scroll beh
     await down(renamed);
     await mobileHome(phone).getByRole('button', { name: '我的', exact: true }).tap();
     await phone.waitForTimeout(620); await expect(actions).toHaveCount(0);
-    await mobileHome(phone).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: /^消息/ }).tap();
+    await openMobilePage(phone, 'chats', 'tap');
     await down(renamed); await expect(actions).toBeVisible(); await up(renamed);
     await phone.setViewportSize({ width: 1360, height: 900 });
     await expect(actions).toHaveCount(0);

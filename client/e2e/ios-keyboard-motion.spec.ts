@@ -104,7 +104,7 @@ test('iOS keyboard motion keeps the tail, reading position and draft through ope
     const back = await motion(0);
     expect(back.duration).toBe('0.25s');
     await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toBeVisible();
-    const tabBottom = await page.locator('.mh-tabbar').evaluate(e => e.getBoundingClientRect().bottom);
+    const tabBottom = await page.locator('.mh-rail').evaluate(e => e.getBoundingClientRect().bottom);
     expect(tabBottom).toBeCloseTo(932, 0);
     await selectConversation(page, chat.title);
     await input.focus();

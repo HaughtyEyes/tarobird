@@ -9,7 +9,7 @@ import { permissionOptions } from "../../src/state/permission-options.js";
 import { pairingLink } from "../src/pairing-link.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
-import { mobileHome, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 const clientDir = () => path.resolve(process.env.TAROBOT_E2E_CLIENT_DIR ?? "dist");
@@ -128,7 +128,6 @@ for (const [width, platform] of [[1360, "web"], [390, "ios"], [412, "android"]] 
     await pair(page, hub);
     await showDisconnectedBots(page); await waitForClientOnline(page);
     await page.evaluate(platform => { document.documentElement.dataset.platform = platform; }, platform);
-    const nav = (name: RegExp | string) => mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name });
     // Keep the ordinary reply unread on desktop by viewing the dispatcher's primary chat first.
     if (!phone) { await page.locator(`.conversation-row[data-conversation-id="${home.id}"]`).click(); await expect(page.getByRole("heading", { name: "调度台", exact: true, level: 1 })).toBeVisible(); }
     // Worker activity neither counts as unread nor animates the worker's avatar.
@@ -154,7 +153,7 @@ for (const [width, platform] of [[1360, "web"], [390, "ios"], [412, "android"]] 
       await expect(mobileHome(page).locator(`.mh-row[data-conversation-id="${research.id}"] .role-star`)).toHaveCount(0);
       await expect(mobileHome(page).locator(`.mh-row[data-conversation-id="${worker.id}"]`)).toHaveCount(0);
       await expect(mobileHome(page).locator(`.mh-row[data-conversation-id="${research.id}"] .mh-avatar`)).toHaveAttribute("data-agent-state", "done");
-      await nav("Bot").click();
+      await openMobilePage(page, "bots");
       const bots = mobileHome(page).locator(".mh-bot-row");
       await expectStar(bots.filter({ hasText: "调度员" }).locator(".mh-avatar"));
       await expect(bots.filter({ hasText: "研究助手" }).locator(".role-star")).toHaveCount(0);
@@ -296,7 +295,7 @@ for (const [width, platform] of [[1360, "web"], [390, "ios"], [412, "android"]] 
     await page.getByRole("switch", { name: "动态头像", exact: true }).click();
     await closeSettings(page);
     if (phone) {
-      await nav(/^消息/).click();
+      await openMobilePage(page, "chats");
       await mobileHome(page).getByRole("button", { name: "显示全部 Bot 的对话", exact: true }).click();
       await expect(mobileHome(page).locator(`.mh-row[data-conversation-id="${worker.id}"]`)).toBeVisible();
       await expect(mobileHome(page).locator(`.mh-row[data-conversation-id="${research.id}"] .mh-avatar`)).toHaveAttribute("data-agent-motion", "off");
