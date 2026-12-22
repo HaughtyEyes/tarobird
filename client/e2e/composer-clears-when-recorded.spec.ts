@@ -154,3 +154,83 @@ for (const typed of [false, true]) test(`a refused supplement comes back to the 
     expect(f.turns).toEqual(["开始"]); expect(f.received).toEqual(["被拒绝的补充"]);
   } finally { await f.close(); }
 });
+
+for (const engine of ["claude", "codex"] as const) for (const method of ["GET", "POST"] as const) {
+  test(`${engine}: typing while the steering ${method} is in flight never sends a sentence twice`, async ({ page }) => {
+    const f = await fixture(page, engine);
+    let release = () => {}, held = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+      await page.route(url => url.pathname.endsWith("/steer"), async route => {
+        if (route.request().method() === method) { held = true; await gate; }
+        await route.continue();
+      });
+      await f.input.fill("第一句"); await f.input.press("Enter");
+      await expect.poll(() => held).toBe(true);
+      await f.input.pressSequentially("第二句");
+      expect(f.received).toEqual([]);
+      if (method === "GET") {
+        // It is still a single editable draft until the request actually leaves.
+        release();
+        await expect(page.locator(".error-banner")).toContainText("发送时内容已修改，未发送");
+        await expect(f.input).toHaveValue("第一句第二句");
+        expect(f.received).toEqual([]);
+        await f.input.press("Enter");
+        await expect.poll(() => f.received).toEqual(["第一句第二句"]);
+      } else {
+        await f.input.press("Enter");
+        release();
+        await expect.poll(() => f.received).toEqual(["第一句", "第二句"]);
+        expect(await f.users()).toEqual(["开始", "第一句", "第二句"]);
+      }
+      await expect(f.input).toHaveValue("");
+    } finally { release(); await f.close(); }
+  });
+}
+
+for (const action of ["edit", "attach", "switch"] as const) test(`pending follow-up after ${action} stays unsent with a visible explanation`, async ({ page }) => {
+  const f = await fixture(page, "claude"); let release = () => {};
+  try {
+    f.options.admission = new Promise<void>(resolve => { release = resolve; });
+    await f.input.fill("先发的"); await f.input.press("Enter");
+    await expect.poll(() => f.received).toEqual(["先发的"]); await expect(f.input).toHaveValue("");
+    await f.input.fill("第二句"); await f.input.press("Enter");
+    if (action === "edit") await f.input.pressSequentially("修改");
+    if (action === "attach") {
+      await page.locator("input.attachment-picker-input").setInputFiles({ name: "next.txt", mimeType: "text/plain", buffer: Buffer.from("next") });
+      await expect(page.locator(".attachment-draft-file")).toHaveCount(1);
+    }
+    if (action === "switch") {
+      await f.open(f.other.title); await f.input.fill("另一对话");
+      await f.input.press("Enter");
+      await expect(page.locator(".error-banner")).toContainText("本条未发送");
+    }
+    release(); f.options.admission = "now";
+    await expect(page.locator(".error-banner")).toContainText(action === "switch" ? "原对话中的消息未发送" : "发送时内容已修改");
+    if (action === "switch") {
+      await expect(f.input).toHaveValue("另一对话");
+      expect((await f.hub.store.snapshot("owner", f.other.id)).messages).toHaveLength(0);
+      await f.open(f.chat.title);
+    }
+    await expect(f.input).toHaveValue(action === "edit" ? "第二句修改" : "第二句");
+    expect(f.received).toEqual(["先发的"]); expect(await f.users()).toEqual(["开始", "先发的"]);
+  } finally { release(); await f.close(); }
+});
+
+test("switching chats during preflight does not deliver a draft to either chat", async ({ page }) => {
+  const f = await fixture(page, "codex");
+  let release = () => {}, held = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await page.route("**/steer?botId=bot", async route => { held = true; await gate; await route.continue(); });
+    await f.input.fill("先别发"); await f.input.press("Enter");
+    await expect.poll(() => held).toBe(true);
+    await f.open(f.other.title); await f.input.fill("另一个草稿");
+    release();
+    await expect(page.locator(".error-banner")).toContainText("原对话中的消息未发送");
+    await expect(f.input).toHaveValue("另一个草稿");
+    await f.open(f.chat.title); await expect(f.input).toHaveValue("先别发");
+    expect(f.received).toEqual([]); expect(await f.users()).toEqual(["开始"]);
+    expect((await f.hub.store.snapshot("owner", f.other.id)).messages).toHaveLength(0);
+  } finally { release(); await f.close(); }
+});
