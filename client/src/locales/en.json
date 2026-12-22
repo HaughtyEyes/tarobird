@@ -9325,6 +9325,8 @@
   "没有符合此模型和思考强度的 Bot。": "No Bots match this model and reasoning effort.",
   "离线或状态已过期": "Offline or status expired",
   "等待原接单主机恢复连接": "Waiting for the original host to reconnect",
+  "接单主机已不在当前网络中": "The assigned host is no longer in this network",
+  "只从这里移除，执行对话会保留": "Removes it only here. The task conversation is kept.",
   "结果尚未确认。将核对原主机和原任务后重试。": "The result is unconfirmed. Retry checks the original task on the original host first.",
   "自动匹配": "Match automatically",
   "补充消息尚未确认，请在原执行对话核对。": "Follow-up unconfirmed. Check the original task conversation.",
