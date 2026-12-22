@@ -810,6 +810,7 @@
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   overflow-x: auto;
+  container-type: inline-size;
 }
 
 .usage-table {
@@ -872,7 +873,7 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 .usage-bot-host {
   font-size: 11.5px;
@@ -910,8 +911,11 @@
 .usage-cell-muted {
   color: var(--muted);
 }
+/* When the row runs out of room, the pill goes under the amount and the Bot
+ * cell takes a second line, so no column is pushed out of view. */
 .usage-cost-inline {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
@@ -935,7 +939,6 @@
   color: var(--orange);
   font-size: 11px;
   font-weight: 600;
-  white-space: nowrap;
 }
 
 .usage-table tfoot tr {
@@ -951,6 +954,19 @@
   font-size: 11.5px;
   font-weight: 650;
   color: var(--text);
+}
+
+@container (max-width: 760px) {
+  .usage-table :is(thead th, tbody td, tfoot td) {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  /* Zero intrinsic width: the long summary wraps instead of widening its column. */
+  .usage-total-summary-label {
+    display: block;
+    width: 0;
+    min-width: 100%;
+  }
 }
 
 .usage-table-empty {

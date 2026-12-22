@@ -330,6 +330,11 @@ test("cross-host usage overview matches Scheme C layout across desktop and phone
     expect(await overview.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     expect(await overview.locator(".usage-table-wrap").evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await desktop.screenshot({ path: info.outputPath("desktop-en.png"), animations: "disabled" });
+    // A 1280px window still shows every column; nothing is cut off at the right edge.
+    await desktop.setViewportSize({ width: 1280, height: 800 });
+    await expect.poll(() => overview.locator(".usage-table-wrap").evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+    await desktop.screenshot({ path: info.outputPath("desktop-en-1280.png"), animations: "disabled" });
+    await desktop.setViewportSize({ width: 1320, height: 800 });
 
     await setLanguage(desktop, "ja");
     await expect(overview.getByRole("heading", { name: "クロス Bot 使用量", exact: true })).toBeVisible();
