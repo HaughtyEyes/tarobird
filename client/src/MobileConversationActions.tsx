@@ -4,7 +4,7 @@ import { MoveToFolder } from "./ConversationFolders.js";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { AvatarProvider, canEditConversationAvatar } from "./Avatar.js";
 import { ConversationAvatarDialog } from "./ConversationAvatarDialog.js";
-import { ListChecks, Camera, FolderInput, Pencil, Pin, PinOff, Settings2, Trash2, UsersRound } from "lucide-react";
+import { ListChecks, Camera, FolderInput, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Settings2, Trash2, UsersRound } from "lucide-react";
 import { CreationDialog } from "./CreationDialog.js";
 import { RenameConversation } from "./RenameConversation.js";
 import { GroupSettings } from "./GroupSettings.js";
@@ -15,8 +15,10 @@ import { t, useLocale } from "./i18n.js";
 
 /** Resolve against the clicked host on every render; duplicate conversation IDs
  * in another host must never redirect a write or inherit its permission state. */
-export function MobileConversationActions({ host, conversationId, returnFocus, close }: {
+export function MobileConversationActions({ host, conversationId, rail, returnFocus, close }: {
   host: MobileHost; conversationId: string; returnFocus: RefObject<HTMLElement | null>; close: () => void;
+  /** Keeps this conversation in the phone rail. Undefined while there is no rail to keep it in. */
+  rail?: { pinned: boolean; change: (pinned: boolean) => Promise<void> };
 }) {
   useLocale();
   const bulk = useConversationBulk();
@@ -43,6 +45,13 @@ export function MobileConversationActions({ host, conversationId, returnFocus, c
     catch { cancelPinFocus(intent); if (alive.current) setError(t("操作失败")); }
     finally { saving.current = false; if (alive.current) setBusy(false); }
   };
+  const keepInRail = async () => {
+    if (!rail || saving.current) return;
+    saving.current = true; setBusy(true); setError("");
+    try { await rail.change(!rail.pinned); if (alive.current) close(); }
+    catch { if (alive.current) setError(t("操作失败")); }
+    finally { saving.current = false; if (alive.current) setBusy(false); }
+  };
   return <RuntimeHostContext.Provider value={host.name}><AvatarProvider connection={connection} conversations={host.conversations} directory={host.bots}>
     {view === "settings" && group ? <GroupSettings connection={connection} group={conversation} bots={state.bots} returnFocus={returnFocus} close={close}/> : view === "avatar" ? <ConversationAvatarDialog conversation={conversation} returnFocus={returnFocus} close={close}/> : view === "move" ? <MoveToFolder connection={connection} conversationId={conversation.id} returnFocus={returnFocus} close={close}/> : view === "remove" ? <RemoveConversation connection={connection} conversation={conversation} dissolve={group} returnFocus={returnFocus} close={close} removed={close}/> : view === "rename" ? <RenameConversation connection={connection} conversation={conversation} returnFocus={returnFocus} close={close}/> :
       <CreationDialog title={group ? t("群组操作") : t("对话操作")} closeLabel={t("关闭对话操作")} className="mobile-conversation-actions" busy={busy} returnFocus={returnFocus} close={close}>
@@ -50,6 +59,7 @@ export function MobileConversationActions({ host, conversationId, returnFocus, c
         <div className="mobile-chat-action-list">
           {bulk && <button type="button" disabled={busy} onClick={() => { bulk.begin(connection, conversation, returnFocus.current); close(); }}><ListChecks size={20}/><span>{t('多选')}</span></button>}
           {group && <button type="button" disabled={busy} onClick={() => setView("settings")}><Settings2 size={20}/><span>{t("群组设置")}</span></button>}
+          {rail && <button type="button" disabled={busy} onClick={() => { void keepInRail(); }}>{rail.pinned ? <PanelLeftOpen size={20}/> : <PanelLeftClose size={20}/>}<span>{rail.pinned ? t("移出侧栏") : t("放到侧栏")}</span></button>}
           <button type="button" disabled={busy} onClick={() => { void pin("global"); }}>{globallyPinned ? <PinOff size={20}/> : <Pin size={20}/>}<span>{globallyPinned ? t("取消全局置顶") : t("全局置顶")}</span></button>
           <button type="button" disabled={busy} onClick={() => { void pin(); }}>{pinned ? <PinOff size={20}/> : <Pin size={20}/>}<span>{pinned ? t("取消分组置顶") : t("分组置顶")}</span></button>
           {!conversation.parentId && <button type="button" disabled={busy || state.status !== "online" || !state.foldersAvailable} onClick={() => setView("move")}><FolderInput size={20}/><span>{t("移至分组")}</span></button>}

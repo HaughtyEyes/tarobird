@@ -49,7 +49,7 @@ test("phone hold opens real actions, suppresses release click, pins durably and 
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await cdp.detach();
     } else await hold(page, target);
-    await expect(sheet(page).getByRole("button")).toHaveText(["", "多选", "全局置顶", "分组置顶", "移至分组", "设置对话头像", "重命名", "删除对话"]);
+    await expect(sheet(page).getByRole("button")).toHaveText(["", "多选", "放到侧栏", "全局置顶", "分组置顶", "移至分组", "设置对话头像", "重命名", "删除对话"]);
     expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
     await expect(mobileHome(page)).toBeVisible();
     await page.screenshot({ path: info.outputPath("phone-conversation-actions.png") });
