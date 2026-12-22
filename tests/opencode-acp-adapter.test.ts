@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { EventEmitter } from "node:events";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { PassThrough } from "node:stream";
 import path from "node:path";
@@ -138,6 +138,7 @@ rl.on("line", async (line) => {
   }
 
   const { id, method, params } = msg;
+  if (process.env.MOCK_FOLDER_LOG && /^session\\/(new|resume|load)$/.test(method)) fs.appendFileSync(process.env.MOCK_FOLDER_LOG, JSON.stringify([method, params.cwd, params.additionalDirectories ?? null]) + "\\n");
   try {
     if (method === "initialize") {
       if (process.env.MOCK_NOISY_STDERR === "1") {
@@ -152,6 +153,7 @@ rl.on("line", async (line) => {
       }
       const caps = { close: {}, delete: {}, fork: {}, list: {} };
       if (process.env.MOCK_NO_RESUME !== "1") caps.resume = {};
+      if (process.env.MOCK_FOLDER_LOG) caps.additionalDirectories = {};
       send({
         jsonrpc: "2.0",
         id,
@@ -1330,6 +1332,29 @@ afterEach(async () => {
     // Windows can briefly hold the fixture directory while taskkill exits.
     await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+});
+
+describe("OpenCode extra project folders", () => {
+  it.each([false, true])("sends exactly this turn's folders on new, resume and load (no resume: %s)", async noResume => {
+    const dir = await makeTempDir("oc-folders-"), log = path.join(dir, "folders.log"), reopen = noResume ? "session/load" : "session/resume";
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [], childEnv: { ...process.env, MOCK_FOLDER_LOG: log, ...(noResume ? { MOCK_NO_RESUME: "1" } : {}) } });
+    try {
+      const first = await adapter.sendUserMessage("tarobot-1-folders", { files: [], text: "one", extraWorkspaces: ["/tmp/api"] });
+      await adapter.sendUserMessage(first.sessionId!, { files: [], text: "two", extraWorkspaces: ["/tmp/api"] });
+      await adapter.sendUserMessage(first.sessionId!, { files: [], text: "three" });
+      await adapter.sendUserMessage(first.sessionId!, { files: [], text: "four", extraWorkspaces: ["/tmp/docs"] });
+      expect((await readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line))).toEqual([
+        ["session/new", dir, ["/tmp/api"]], [reopen, dir, null], [reopen, dir, ["/tmp/docs"]],
+      ]);
+    } finally { await adapter.destroy(); }
+  });
+
+  it("does not start a session when this OpenCode version cannot take extra folders", async () => {
+    const dir = await makeTempDir("oc-old-");
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [] });
+    try { await expect(adapter.sendUserMessage("tarobot-1-old", { files: [], text: "x", extraWorkspaces: ["/tmp/api"] })).rejects.toMatchObject({ name: "ExtraWorkspacesUnsupportedError", reason: "cli_version" }); }
+    finally { await adapter.destroy(); }
+  });
 });
 
 describe("buildOpenCodeConfigContent", () => {

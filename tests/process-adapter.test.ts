@@ -478,6 +478,16 @@ describe("ProcessCodexAdapter", () => {
     expect(calls[0]?.options.env?.NODE_OPTIONS).toBeUndefined();
   });
 
+  it("adds the group's extra project folders only to the write sandbox", async () => {
+    const { spawnCodex, child, calls } = createSpawnHarness();
+    const adapter = new ProcessCodexAdapter("codex", spawnCodex);
+    const reply = adapter.sendUserMessage("telegram-12345", { text: "x", files: [], workspaceOverride: "/tmp/web", extraWorkspaces: ["/tmp/api \"v2\""], onApprovalRequest: async () => ({ behavior: "allow", scope: "once" }) });
+    await waitForSpawn(calls);
+    expect(calls[0]!.args).toContain('sandbox_workspace_write.writable_roots=["/tmp/api \\"v2\\""]');
+    child.stdout.emitData('{"type":"thread.started","thread_id":"thread-123"}\n'); child.close(0);
+    await reply.catch(() => undefined);
+  });
+
   it("pre-approves normal Codex turns before running them with full-auto", async () => {
     const { spawnCodex, child, calls } = createSpawnHarness();
     const approvals: unknown[] = [];

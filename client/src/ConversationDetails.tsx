@@ -1,6 +1,7 @@
 import { useId, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Activity, Camera, Cpu, Folder, Monitor, Users, ChevronDown, ChevronRight, FolderOpen, MessageSquare, MessageSquarePlus, Plug, Settings, Wifi, Zap } from "lucide-react";
 import type { Conversation } from "../../src/client-protocol/index.js";
+import { workspaceLabels } from "../../src/client-protocol/group-workspaces.js";
 import { workspaceDisplayName } from "../../src/client-protocol/saved-workspaces.js";
 import type { GroupRecipientOption } from "./group-recipient-options.js";
 import type { Bot, HubConnection } from "./connection.js";
@@ -59,6 +60,7 @@ export function ConversationDetails({ connection, conversation, group, groupMemb
     <section className="details-section" aria-label={t("当前对话")}>
       <h4>{t("当前对话")}</h4>
       {conversation.workspacePath && <div className="details-workspace-row" title={conversation.workspacePath}><Folder size={18} aria-hidden="true"/><span><strong>{t("对话工作区")} · {workspaceDisplayName(conversation.workspacePath)}</strong><small>{conversation.workspacePath}</small></span></div>}
+      {conversation.workspacePath && conversation.extraWorkspacePaths?.map((folder, index) => <div key={folder} className="details-workspace-row" title={folder}><Folder size={18} aria-hidden="true"/><span><strong>{t("附加文件夹")} · {workspaceLabels([conversation.workspacePath!, ...conversation.extraWorkspacePaths!])[index + 1]}</strong><small>{folder}</small></span></div>)}
       {canEditModel && bot && modelSummary && <button ref={modelTrigger} className="details-link" aria-label={t("此对话模型")} aria-describedby={`${scopeId}-model`} onClick={() => setModelOpen(true)}><Cpu size={20}/><span><strong>{t("此对话模型")}</strong><small id={`${scopeId}-model`}>{modelSummary.override ? t("{0} · 覆盖 Bot 默认", modelSummary.effective) : t("使用 Bot 默认（{0}）", modelSummary.botDefault || t("跟随默认"))}</small></span><ChevronRight size={16}/></button>}
       {canEditEffort && bot && effortSummary && <button ref={effortTrigger} className="details-link" aria-label={t("此对话思考强度")} aria-describedby={`${scopeId}-effort`} onClick={() => setEffortOpen(true)}><Zap size={20}/><span><strong>{t("此对话思考强度")}</strong><small id={`${scopeId}-effort`}>{effortSummary.summary}</small></span><ChevronRight size={16}/></button>}
       {conversation.type === "direct" && !conversation.parentId && <button ref={avatarTrigger} className="details-link" aria-label={t("设置{0}", t("对话头像"))} aria-describedby={`${scopeId}-avatar`} disabled={!canEditConversationAvatar(state, conversation)} onClick={() => setAvatarOpen(true)}><Camera size={20}/><span><strong>{t("设置{0}", t("对话头像"))}</strong><small id={`${scopeId}-avatar`}>{avatarHint}</small></span><ChevronRight size={16}/></button>}

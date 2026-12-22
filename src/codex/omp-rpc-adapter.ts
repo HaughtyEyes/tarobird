@@ -151,6 +151,10 @@ interface OmpWorker {
   readonly sessionDir: string;
   readonly cwd: string;
   readonly workspaceIdentity: string;
+  /** Exact `--add-dir` folders this process was started with, as JSON. */
+  readonly extraWorkspaces: string;
+  /** Message turns that hold this worker, from acquisition on. `activeTurn` is only set later. */
+  messageTurns: number;
   readonly client: OmpRpcClient;
   readonly endpoint?: OmpBridgeEndpoint;
   bridgePromise?: Promise<OmpBridgeConnection>;
@@ -214,6 +218,8 @@ function abortError(message = "omp turn was aborted"): Error {
 function interruptedTurnError(turn: ActiveOmpTurn): Error {
   return turn.timedOut ? new Error(turn.timedOut) : abortError("Turn aborted");
 }
+
+const OMP_FOLDERS_IN_USE = "This OMP session is still working with other project folders. Send the message again when it has finished";
 
 function destroyedError(): Error {
   return new Error("omp adapter is destroyed");
@@ -685,23 +691,33 @@ export class OmpRpcAdapter implements CodexAdapter {
     await worker.client.close().catch(() => { worker.client.terminate(); });
   }
 
+  /** `--add-dir` is fixed per process, so another folder list needs a new one on the same native session. */
+  private async releaseOtherFolders(sessionKey: string, extraWorkspaces: readonly string[]): Promise<void> {
+    // A process that is still starting belongs to the turn that started it. The caller compares its folders.
+    if (this.starting.has(sessionKey)) return;
+    const worker = this.workers.get(sessionKey);
+    if (!worker || worker.closed || !worker.client.alive || worker.extraWorkspaces === JSON.stringify(extraWorkspaces)) return;
+    if (this.workerInUse(worker)) throw new Error(OMP_FOLDERS_IN_USE);
+    await this.closeWorker(worker);
+  }
+
+  private workerInUse(worker: OmpWorker): boolean {
+    return worker.messageTurns > 0 || !!worker.activeTurn || !!worker.goalWatcher || hasPendingAside(worker) || worker.pendingUi.size > 0
+      || [...worker.subagents.values()].some(sub => sub.status === "running");
+  }
+
   private async sweepIdleWorkers(): Promise<void> {
     if (this.destroyed || this.idleWorkerTtlMs <= 0) return;
     const now = Date.now();
     for (const [, worker] of [...this.workers]) {
-      if (worker.closed) continue;
-      if (worker.activeTurn || worker.goalWatcher || hasPendingAside(worker) || worker.pendingUi.size > 0) continue;
-      let runningSub = false;
-      for (const sub of worker.subagents.values()) {
-        if (sub.status === "running") { runningSub = true; break; }
-      }
-      if (runningSub) continue;
+      if (worker.closed || this.workerInUse(worker)) continue;
       if (now - worker.lastUsedAt < this.idleWorkerTtlMs) continue;
       await this.closeWorker(worker);
     }
   }
 
-  private workerInWorkspace(worker: OmpWorker, workspaceIdentity: string): OmpWorker {
+  private workerInWorkspace(worker: OmpWorker, workspaceIdentity: string, extraWorkspaces?: readonly string[]): OmpWorker {
+    if (extraWorkspaces && worker.extraWorkspaces !== JSON.stringify(extraWorkspaces)) throw new Error(OMP_FOLDERS_IN_USE);
     if (worker.workspaceIdentity !== workspaceIdentity ||
       (process.platform === "win32" && ompWorkspaceIdentity(worker.cwd) !== worker.workspaceIdentity)) {
       throw new Error("OMP session is open in another workspace");
@@ -729,16 +745,26 @@ export class OmpRpcAdapter implements CodexAdapter {
     workspaceOverride?: string,
     signal?: AbortSignal,
     conversationKey?: string,
+    /** A message turn states its exact folders ([] for none). Other callers keep the running process. */
+    extraWorkspaces?: readonly string[],
   ): Promise<OmpWorker> {
     if (this.destroyed) throw destroyedError();
     throwIfAborted(signal);
+    if (extraWorkspaces) await this.releaseOtherFolders(sessionKey, extraWorkspaces);
     const requestedCwd = workspaceOverride || this.options.workspacePath;
     const workspaceIdentity = ompWorkspaceIdentity(requestedCwd);
     // Pin the POSIX launch path itself. Keep the logical path on Windows for
     // native session handling, while fencing it against an altered junction.
     const cwd = process.platform === "win32" ? path.resolve(requestedCwd) : workspaceIdentity;
+    // A message turn counts itself in the same step that hands out the worker, so no other
+    // turn can find it idle and close it for a different folder list.
+    const acquired = (worker: OmpWorker): OmpWorker => {
+      this.workerInWorkspace(worker, workspaceIdentity, extraWorkspaces);
+      if (extraWorkspaces) worker.messageTurns++;
+      return worker;
+    };
     const existing = this.workers.get(sessionKey);
-    if (existing && !existing.closed && existing.client.alive) return this.workerInWorkspace(existing, workspaceIdentity);
+    if (existing && !existing.closed && existing.client.alive) return acquired(existing);
     const waitSignal = signal ? AbortSignal.any([signal, this.retiring.signal]) : this.retiring.signal;
     const inflight = this.starting.get(sessionKey);
     if (inflight) {
@@ -752,7 +778,7 @@ export class OmpRpcAdapter implements CodexAdapter {
       }
       if (this.destroyed || worker.closed) throw destroyedError();
       throwIfAborted(signal);
-      return this.workerInWorkspace(worker, workspaceIdentity);
+      return acquired(worker);
     }
 
     const work = (async (): Promise<OmpWorker> => {
@@ -784,7 +810,7 @@ export class OmpRpcAdapter implements CodexAdapter {
         await untilAborted(mkdir(sessionDir, { recursive: true }), startSignal);
         assertRunning();
 
-        const extraArgs: string[] = [];
+        const extraArgs: string[] = (extraWorkspaces ?? []).map(folder => `--add-dir=${folder}`);
         let env: NodeJS.ProcessEnv = { ...this.options.childEnv };
 
         // Resolve conversation-scoped persisted speed tier (with Bot-default fallback).
@@ -858,6 +884,8 @@ export class OmpRpcAdapter implements CodexAdapter {
           sessionDir,
           cwd,
           workspaceIdentity,
+          extraWorkspaces: JSON.stringify(extraWorkspaces ?? []),
+          messageTurns: 0,
           client,
           ...(endpoint ? { endpoint } : {}),
           state: initialState,
@@ -1008,7 +1036,7 @@ export class OmpRpcAdapter implements CodexAdapter {
 
     this.starting.set(sessionKey, work);
     try {
-      return await work;
+      return acquired(await work);
     } finally {
       if (this.starting.get(sessionKey) === work) this.starting.delete(sessionKey);
     }
@@ -1384,6 +1412,15 @@ export class OmpRpcAdapter implements CodexAdapter {
   }
 
   async sendUserMessage(sessionId: string, input: CodexUserMessageInput): Promise<CodexAdapterResponse> {
+    const held: { worker?: OmpWorker } = {};
+    try {
+      return await this.runUserMessage(sessionId, input, held);
+    } finally {
+      if (held.worker) held.worker.messageTurns--;
+    }
+  }
+
+  private async runUserMessage(sessionId: string, input: CodexUserMessageInput, held: { worker?: OmpWorker }): Promise<CodexAdapterResponse> {
     if (this.destroyed) throw destroyedError();
     throwIfAborted(input.abortSignal);
     const runtime = await this.loadRuntimeConfig(input.engineOverride);
@@ -1401,7 +1438,7 @@ export class OmpRpcAdapter implements CodexAdapter {
     const nativeSpeedCommand = nativeFast ? "fast" : ultrafastInput !== null ? "ultrafast" : slowInput !== null ? "slow" : undefined;
     const worker = nativeSpeedCommand
       ? await this.ensureWorkerForExistingSession(sessionId, input.workspaceOverride, input.abortSignal)
-      : await this.getOrStartWorker(sessionId, input.workspaceOverride, input.abortSignal, input.conversationKey);
+      : held.worker = await this.getOrStartWorker(sessionId, input.workspaceOverride, input.abortSignal, input.conversationKey, input.extraWorkspaces ?? []);
     throwIfAborted(input.abortSignal);
     if (this.destroyed || worker?.closed) throw destroyedError();
     if (!worker) return { sessionId, text: hostT(input.locale, "请先在当前对话发送一条消息，再使用 OMP Fast Mode。") };

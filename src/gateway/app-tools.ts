@@ -164,6 +164,7 @@ export function createAppPlatformTools(input: {
   replyTo?: string;
   requestOutputDir?: string;
   workspaceOverride?: string;
+  groupWorkspaces?: readonly string[];
   options?: AppInstructionOptions;
   turnInstructions?: string;
   executionInstructions?: string;

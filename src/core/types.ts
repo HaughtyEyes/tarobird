@@ -77,6 +77,8 @@ export interface CoreChannelLike {
   /** Room stop also cancels Hub-dispatched task inputs in their separate queues. */
   stopGroupTaskTurns?(chatId: string, messageId?: string): boolean;
   conversationWorkspace?(conversationId: string): Promise<string | undefined>;
+  /** All folders selected for a multi-folder group; empty otherwise. */
+  groupWorkspaces?(conversationId: string): Promise<string[]>;
   profile?: import("./channel-profile.js").ChannelProfile;
   send(to: string, input: unknown, opts?: CoreSendOptions): Promise<{ messageId: string }>;
   stream(to: string, input: {
@@ -185,6 +187,7 @@ export interface CoreBridgeLike {
     teamworkBackgroundArtifactSignal?: AbortSignal;
     requestOutputDir?: string;
     workspaceOverride?: string;
+    extraWorkspaces?: readonly string[];
     instructions?: string;
     turnInstructions?: string;
     /** An authenticated discussion keeps its reply open for owned Claude background work. */

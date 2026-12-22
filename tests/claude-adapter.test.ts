@@ -136,6 +136,7 @@ describe("ProcessClaudeAdapter", () => {
       const promise = adapter.sendUserMessage("session-123", {
         text: "Review this",
         files: ["a.ts"],
+        extraWorkspaces: ["/tmp/api"],
       });
       await waitForSpawn(calls);
       expect(calls[0]?.command).toBe("claude");
@@ -153,6 +154,8 @@ describe("ProcessClaudeAdapter", () => {
         expect.stringContaining("instructions.md"),
         "--add-dir",
         workspacePath,
+        "--add-dir",
+        "/tmp/api",
       ]);
       expect(calls[0]?.options.cwd).toBe(workspacePath);
       expect(calls[0]?.options.windowsHide).toBe(true);

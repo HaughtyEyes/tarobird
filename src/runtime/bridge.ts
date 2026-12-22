@@ -150,6 +150,8 @@ export interface BridgeAuthorizedMessageInput {
   teamworkBackgroundArtifactSignal?: AbortSignal;
   requestOutputDir?: string;
   workspaceOverride?: string;
+  /** Exact folders of a multi-folder group besides the working directory. */
+  extraWorkspaces?: readonly string[];
   instructions?: string;
   turnInstructions?: string;
   /** An authenticated discussion keeps its reply open for owned Claude background work. */
@@ -758,6 +760,7 @@ export class Bridge {
             onNativeGoal: input.onNativeGoal,
             requestOutputDir: input.requestOutputDir,
             workspaceOverride: input.workspaceOverride,
+            ...(input.extraWorkspaces?.length ? { extraWorkspaces: input.extraWorkspaces } : {}),
             extraEnv: turnEnvSupported ? input.extraEnv : undefined,
             abortSignal: signal,
             disableRuntimeTimeout: disableRuntimeTimeout || undefined,

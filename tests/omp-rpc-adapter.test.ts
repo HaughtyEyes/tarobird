@@ -183,12 +183,12 @@ describe("Issue #83: oh-my-pi (omp) RPC engine integration", () => {
     while (dirs.length) await rm(dirs.pop()!, { recursive: true, force: true });
   });
 
-  function launchScriptedOmp(dir: string, handler: (cmd: Record<string, unknown>, p: FakeOmpProcess) => boolean, onSpawn?: (cwd: string) => void, carriesHostDirectives?: (text: string) => boolean) {
+  function launchScriptedOmp(dir: string, handler: (cmd: Record<string, unknown>, p: FakeOmpProcess) => boolean, onSpawn?: (cwd: string, args: string[]) => void, carriesHostDirectives?: (text: string) => boolean) {
     return new OmpRpcAdapter({
       launch: { command: "omp", args: [] }, workspacePath: dir, stateDir: dir, childEnv: {},
       carriesHostDirectives,
-      spawnFn: (_command, _args, options) => {
-        onSpawn?.(String(options.cwd));
+      spawnFn: (_command, args, options) => {
+        onSpawn?.(String(options.cwd), [...args]);
         const p = new FakeOmpProcess((cmd, proc) => {
           if (handler(cmd, proc)) return;
           const data = cmd.type === "get_state" ? defaultState()
@@ -253,6 +253,73 @@ describe("Issue #83: oh-my-pi (omp) RPC engine integration", () => {
       await expect.soft(send("/fast on", other, "/fast on")).rejects.toThrow("OMP session is open in another workspace");
       await send("still reusable");
       expect(prompts).toEqual(["first", "same directory", "still reusable"]);
+    } finally { await adapter.destroy(); }
+  });
+
+  it("restarts an idle OMP worker when the group's extra folders change, on the same session", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "omp-folders-"));
+    dirs.push(dir);
+    const launches: string[][] = [];
+    const adapter = launchScriptedOmp(dir, (cmd, p) => {
+      if (cmd.type !== "prompt") return false;
+      p.send({ id: cmd.id, type: "response", command: cmd.type, success: true, data: {} });
+      p.send({ type: "prompt_result", id: cmd.id, agentInvoked: false, status: "completed", sessionSettled: true });
+      return true;
+    }, (_cwd, args) => launches.push(args.filter(arg => arg.startsWith("--add-dir"))));
+    const send = (extraWorkspaces?: string[]) => adapter.sendUserMessage("folder-session", { text: "x", files: [], ...(extraWorkspaces ? { extraWorkspaces } : {}) });
+    try {
+      await send(["/tmp/api", "/tmp/docs"]); await send(["/tmp/api", "/tmp/docs"]);
+      await send(); await send();
+      expect(launches).toEqual([["--add-dir=/tmp/api", "--add-dir=/tmp/docs"], []]);
+    } finally { await adapter.destroy(); }
+  });
+
+  it("never answers a message in an OMP process that has another message's folders", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "omp-folder-race-"));
+    dirs.push(dir);
+    const launches: string[][] = [], prompts: unknown[] = [];
+    let finish: (() => void) | undefined;
+    const adapter = launchScriptedOmp(dir, (cmd, p) => {
+      if (cmd.type !== "prompt") return false;
+      prompts.push(cmd.message);
+      p.send({ id: cmd.id, type: "response", command: cmd.type, success: true, data: {} });
+      finish = () => p.send({ type: "prompt_result", id: cmd.id, agentInvoked: false, status: "completed", sessionSettled: true });
+      return true;
+    }, (_cwd, args) => launches.push(args.filter(arg => arg.startsWith("--add-dir"))));
+    const send = (text: string, extraWorkspaces?: string[]) => adapter.sendUserMessage("race-session", { text, files: [], ...(extraWorkspaces ? { extraWorkspaces } : {}) });
+    const busy = /still working with other project folders/;
+    try {
+      // The other two arrive while the first one's process is starting.
+      const first = send("first", ["/tmp/api"]);
+      const refused = [expect(send("second", ["/tmp/private"])).rejects.toThrow(busy), expect(send("none")).rejects.toThrow(busy)];
+      await Promise.all(refused);
+      await vi.waitFor(() => expect(prompts).toHaveLength(1));
+      // Nor may a message close the process that is answering.
+      await expect(send("later", [])).rejects.toThrow(busy);
+      finish!(); await first;
+      expect(prompts).toEqual(["first"]); expect(launches).toEqual([["--add-dir=/tmp/api"]]);
+      const next = send("later", ["/tmp/private"]);
+      await vi.waitFor(() => expect(prompts).toHaveLength(2)); finish!(); await next;
+      expect(launches).toEqual([["--add-dir=/tmp/api"], ["--add-dir=/tmp/private"]]);
+    } finally { await adapter.destroy(); }
+  });
+
+  it("keeps an OMP process that a message has taken but not started yet", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "omp-folder-admission-"));
+    dirs.push(dir);
+    const adapter = launchScriptedOmp(dir, (cmd, p) => {
+      if (cmd.type !== "prompt") return false;
+      p.send({ id: cmd.id, type: "response", command: cmd.type, success: true, data: {} });
+      p.send({ type: "prompt_result", id: cmd.id, agentInvoked: false, status: "completed", sessionSettled: true });
+      return true;
+    });
+    const send = (extraWorkspaces: string[]) => adapter.sendUserMessage("admission-session", { text: "x", files: [], extraWorkspaces });
+    try {
+      await send(["/tmp/api"]);
+      const [same, other] = await Promise.allSettled([send(["/tmp/api"]), send(["/tmp/private"])]);
+      expect(same.status).toBe("fulfilled");
+      expect(other).toMatchObject({ status: "rejected", reason: { message: expect.stringMatching(/other project folders/) } });
+      await send(["/tmp/private"]);
     } finally { await adapter.destroy(); }
   });
 

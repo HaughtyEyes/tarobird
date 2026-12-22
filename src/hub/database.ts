@@ -175,6 +175,7 @@ export class HubDatabase {
         if (!conversationColumns.some((c) => c.name === "hidden")) await result.exec("ALTER TABLE conversations ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
         if (!conversationColumns.some((c) => c.name === "ticket_json")) await result.exec("ALTER TABLE conversations ADD COLUMN ticket_json TEXT");
         if (!conversationColumns.some((c) => c.name === "workspace_path")) await result.exec("ALTER TABLE conversations ADD COLUMN workspace_path TEXT");
+        if (!conversationColumns.some((c) => c.name === "extra_workspaces_json")) await result.exec("ALTER TABLE conversations ADD COLUMN extra_workspaces_json TEXT");
         if (!conversationColumns.some((c) => c.name === "effort_overrides_json")) await result.exec("ALTER TABLE conversations ADD COLUMN effort_overrides_json TEXT");
         if (!conversationColumns.some((c) => c.name === "model_overrides_json")) await result.exec("ALTER TABLE conversations ADD COLUMN model_overrides_json TEXT");
         if (!conversationColumns.some((c) => c.name === "title_pending")) await result.exec("ALTER TABLE conversations ADD COLUMN title_pending INTEGER NOT NULL DEFAULT 0");

@@ -532,6 +532,8 @@ type ClaudeWorker = {
   /** Spawned without `-r`: the CLI's cumulative cost ledger starts at zero. */
   freshCostLedger: boolean;
   workspacePath: string | undefined;
+  /** Exact `--add-dir` folders beside the workspace, fixed for this process. */
+  extraWorkspaces: string;
   pendingTurn: PendingTurn | null;
   onEngineEvent?: (event: EngineStreamEvent) => void | Promise<void>;
   backgroundTasks: Map<string, ClaudeBackgroundTask>;
@@ -1760,7 +1762,7 @@ export class ClaudeStreamAdapter implements CodexAdapter {
     input.assertBeforeInputCommit?.();
     let worker: ClaudeWorker;
     try {
-      worker = await this.getOrCreateWorker(sessionId, agentInstructions, bridgeInstructions, approvalMode, effectiveWorkspace, engineOptions, requestedTools, { assertBeforeChildSpawn: input.assertBeforeChildSpawn });
+      worker = await this.getOrCreateWorker(sessionId, agentInstructions, bridgeInstructions, approvalMode, effectiveWorkspace, engineOptions, requestedTools, { assertBeforeChildSpawn: input.assertBeforeChildSpawn }, input.extraWorkspaces);
     } catch (error) {
       if ((error as { name?: string })?.name !== "ReceiptDeferredError") {
         input.onPreInputStartupFailure?.(error);
@@ -1804,7 +1806,7 @@ export class ClaudeStreamAdapter implements CodexAdapter {
             if (!(error instanceof ClaudeWorkerReplacedBeforeWriteError) || replaced >= 2 || input.abortSignal?.aborted || this.destroyPromise) throw error;
             input.assertBeforeInputCommit?.();
             try {
-              worker = await this.getOrCreateWorker(sessionId, agentInstructions, bridgeInstructions, approvalMode, effectiveWorkspace, engineOptions, requestedTools, { assertBeforeChildSpawn: input.assertBeforeChildSpawn });
+              worker = await this.getOrCreateWorker(sessionId, agentInstructions, bridgeInstructions, approvalMode, effectiveWorkspace, engineOptions, requestedTools, { assertBeforeChildSpawn: input.assertBeforeChildSpawn }, input.extraWorkspaces);
             } catch (spawnError) {
               if ((spawnError as { name?: string })?.name !== "ReceiptDeferredError") {
                 input.onPreInputStartupFailure?.(spawnError);
@@ -1822,7 +1824,7 @@ export class ClaudeStreamAdapter implements CodexAdapter {
         if (!(error instanceof ClaudeAppMcpInitializationError) || input.abortSignal?.aborted || this.destroyPromise) throw error;
         const notice = hostT(input.locale, "Claude 原生 App 工具初始化失败，本轮已改用兼容文件交付；其他会话不受影响。");
         await this.emitEngineEvent(worker, { type: "assistant_text", text: notice, sessionId: worker.currentSessionId ?? undefined }, input.onEngineEvent);
-        worker = await this.getOrCreateWorker(sessionId, agentInstructions, input.instructions ?? null, approvalMode, effectiveWorkspace, engineOptions);
+        worker = await this.getOrCreateWorker(sessionId, agentInstructions, input.instructions ?? null, approvalMode, effectiveWorkspace, engineOptions, undefined, undefined, input.extraWorkspaces);
         // A deterministic rejection disables only this fallback worker. A slow
         // initialization can retry next turn, and healthy sessions stay native.
         if (error.reason === "rejected") this.appMcpUnavailable.add(worker);
@@ -2131,7 +2133,7 @@ export class ClaudeStreamAdapter implements CodexAdapter {
     return { ...base, ...rejection, state: "unverified", ...named, ...(turn.lastReason ? { lastReason: turn.lastReason } : {}), ...(turn.capped ? { capped: true } : {}), verifiedBy };
   }
 
-  private async getOrCreateWorker(sessionId: string, agentInstructions: string | null, bridgeInstructions: string | null, approvalMode: ApprovalMode, workspacePath: string | undefined, engineOptions?: { effort?: string; model?: string; permissionMode?: string; chrome?: boolean; fastMode?: boolean }, appTools?: AppPlatformTools, hooks?: { assertBeforeChildSpawn?: () => void }): Promise<ClaudeWorker> {
+  private async getOrCreateWorker(sessionId: string, agentInstructions: string | null, bridgeInstructions: string | null, approvalMode: ApprovalMode, workspacePath: string | undefined, engineOptions?: { effort?: string; model?: string; permissionMode?: string; chrome?: boolean; fastMode?: boolean }, appTools?: AppPlatformTools, hooks?: { assertBeforeChildSpawn?: () => void }, extraWorkspaces: readonly string[] = []): Promise<ClaudeWorker> {
     if (this.destroyPromise) {
       throw new Error("Adapter destroyed");
     }
@@ -2141,14 +2143,16 @@ export class ClaudeStreamAdapter implements CodexAdapter {
     const chromeIntegration = engineOptions?.chrome ?? this.enableChromeIntegration;
     const fastMode = engineOptions?.fastMode;
     const optionsKey = `${engineOptions?.effort ?? ""}:${engineOptions?.model ?? ""}:${permissionMode}:${chromeIntegration}:${fastMode ?? ""}`;
+    const extraWorkspacesKey = JSON.stringify(extraWorkspaces);
     const existing = this.workers.get(sessionId);
     if (existing) {
+      const sameWorkspaces = existing.workspacePath === workspacePath && existing.extraWorkspaces === extraWorkspacesKey;
       if (
         existing.instructions === combinedKey &&
         existing.approvalMode === approvalMode &&
         existing.engineOptionsKey === optionsKey &&
         (appTools ? existing.appMcp?.matches(appTools) : !existing.appMcp) &&
-        existing.workspacePath === workspacePath
+        sameWorkspaces
       ) {
         existing.deferredSettingsKey = undefined;
         return existing;
@@ -2174,7 +2178,7 @@ export class ClaudeStreamAdapter implements CodexAdapter {
         if (existing.chromeIntegration !== chromeIntegration) {
           throw new Error("Claude browser integration changed while background tasks are still running. Wait for them to finish before sending the next task; the current work was not interrupted.");
         }
-        if (existing.workspacePath !== workspacePath) {
+        if (!sameWorkspaces) {
           throw new Error(
             `Claude session has ${count} background task${count === 1 ? "" : "s"} still running, so its workspace cannot be changed yet. ` +
             `Retry once ${count === 1 ? "it finishes" : "they finish"}, or send /reset to start a fresh session.`,
@@ -2244,6 +2248,7 @@ export class ClaudeStreamAdapter implements CodexAdapter {
     if (workspacePath) {
       args.push("--add-dir", workspacePath);
     }
+    for (const folder of extraWorkspaces) args.push("--add-dir", folder);
 
     // One additive --mcp-config (no --strict-mcp-config): user, project and
     // plugin servers still load. The search entry carries no credential values.
@@ -2303,6 +2308,7 @@ export class ClaudeStreamAdapter implements CodexAdapter {
       currentSessionId: isLogicalTelegramSessionId(sessionId) ? null : sessionId,
       freshCostLedger: isLogicalTelegramSessionId(sessionId),
       workspacePath,
+      extraWorkspaces: extraWorkspacesKey,
       pendingTurn: null,
       onEngineEvent: undefined,
       backgroundTasks: new Map(),

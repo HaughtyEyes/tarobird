@@ -47,6 +47,7 @@ import { effortValueSchema, type EffortValue } from "../client-protocol/effort.j
 import { modelValueSchema } from "../client-protocol/model.js";
 import { teamworkTurnSchema, type TeamworkTurn } from "../client-protocol/teamwork-turn.js";
 
+import { extraWorkspacePathsSchema, supportsGroupWorkspaces, type GroupWorkspaceErrorDetail } from "../client-protocol/group-workspaces.js";
 import { HubError } from "./errors.js";
 import { firstPromptTitle } from "./first-prompt-title.js";
 export { HubError } from "./errors.js";
@@ -54,7 +55,7 @@ export type User = { id: string; name: string; role: "owner" | "member" };
 export type Device = { id: string; user_id: string; name: string; platform: string; public_key: string; revoked: number; created_at: number; last_seen: number };
 export type DeviceSummary = Omit<Device, "public_key"> & { nameSource?: "host" };
 export type Bot = { id: string; name: string; engine: string; model: string; effort: string; online: number; managed?: number; deletedAt?: number; defaultAvatar?: string; role?: BotRole; workspacePath?: string };
-type ConversationRow = { history_origin_json?: string | null; id: string; type: "direct" | "group"; title: string; title_pending: number; owner_id: string; parent_id: string | null; session_id: string | null; binding_id: string | null; workspace_path?: string | null; model_overrides_json?: string | null; effort_overrides_json?: string | null; archived: number; created_at: number; hidden: number; ticket_json: string | null };
+type ConversationRow = { history_origin_json?: string | null; id: string; type: "direct" | "group"; title: string; title_pending: number; owner_id: string; parent_id: string | null; session_id: string | null; binding_id: string | null; workspace_path?: string | null; extra_workspaces_json?: string | null; model_overrides_json?: string | null; effort_overrides_json?: string | null; archived: number; created_at: number; hidden: number; ticket_json: string | null };
 function parseConversationModelOverrides(raw: string | null | undefined): Record<string, string> | undefined {
   if (!raw) return undefined;
   try {
@@ -83,10 +84,15 @@ function parseConversationEffortOverrides(raw: string | null | undefined): Recor
     return Object.keys(out).length ? out : undefined;
   } catch { return undefined; }
 }
+function parseExtraWorkspacePaths(raw: string | null | undefined): string[] | undefined {
+  if (!raw) return undefined;
+  try { return extraWorkspacePathsSchema.parse(JSON.parse(raw)); }
+  catch { throw new HubError("conversation_workspaces_invalid", 500); }
+}
 export const USER_CONVERSATION_ROWS = `FROM conversations c JOIN conversation_members m ON c.id=m.conversation_id
   WHERE m.member_type='user' AND m.member_id=?
   AND NOT EXISTS(SELECT 1 FROM history_operations h WHERE h.destination_conversation_id=c.id AND h.state!='applied')`;
-type ConversationCreateOptions = { type?: "direct" | "group"; parentId?: string; dispatchWorker?: true; workspacePath?: string; titleFromFirstPrompt?: true };
+type ConversationCreateOptions = { type?: "direct" | "group"; parentId?: string; dispatchWorker?: true; workspacePath?: string; extraWorkspacePaths?: readonly string[]; titleFromFirstPrompt?: true };
 type MessageRow = { auto_sealed_version?: number | null; teamwork_context_json?: string | null; teamwork_background?: number | null; teamwork_handoff?: number | null; group_recipient_keys_json?: string | null; history_json?: string | null; workbench_receipt_json?: string | null; discussion_json?: string | null; bot_source_json?: string | null; preview_style: string | null; preview_url: string | null; link_preview_json: string | null; forwarded_json: string | null; mentions_json: string; id: string; conversation_id: string; author_id: string; author_type: "user" | "bot" | "system"; blocks_json: string; status: Message["status"]; version: number; client_msg_id: string | null; reply_to: string | null; created_at: number };
 type MessageHeader = Pick<MessageRow, "id" | "conversation_id" | "author_id" | "author_type" | "created_at" | "version" | "client_msg_id">;
 function deletedMessageRow(row: MessageHeader): Message {
@@ -448,7 +454,8 @@ export class HubStore {
       ? await this.remoteGroupAvatarMembers(id, GROUP_AVATAR_LIMIT - bots.length) : undefined;
     const modelOverrides = parseConversationModelOverrides(row.model_overrides_json);
     const effortOverrides = parseConversationEffortOverrides(row.effort_overrides_json);
-    return conversationSchema.parse({ ...(row.title_pending ? { titleFromFirstPrompt: true } : {}), ...(remoteRoster?.count ? { remoteMemberCount: remoteRoster.count } : {}), ...(remoteAvatarMembers && remoteAvatarMembers.length ? { remoteAvatarMembers } : {}), ...(row.history_origin_json ? { historyOrigin: JSON.parse(row.history_origin_json) } : {}), id: row.id, type: row.type, title: row.title, ownerId: row.owner_id, ...(row.parent_id ? { parentId: row.parent_id } : {}), botIds: bots.map((b) => b.member_id), archived: !!row.archived, ...(row.session_id ? { sessionId: row.session_id } : {}), ...(row.binding_id ? { bindingId: row.binding_id } : {}), ...(includeWorkspace && row.workspace_path ? { workspacePath: row.workspace_path } : {}), ...(modelOverrides ? { modelOverrides } : {}), ...(effortOverrides ? { effortOverrides } : {}), createdAt: row.created_at,
+    const extraWorkspacePaths = parseExtraWorkspacePaths(row.extra_workspaces_json);
+    return conversationSchema.parse({ ...(row.title_pending ? { titleFromFirstPrompt: true } : {}), ...(remoteRoster?.count ? { remoteMemberCount: remoteRoster.count } : {}), ...(remoteAvatarMembers && remoteAvatarMembers.length ? { remoteAvatarMembers } : {}), ...(row.history_origin_json ? { historyOrigin: JSON.parse(row.history_origin_json) } : {}), id: row.id, type: row.type, title: row.title, ownerId: row.owner_id, ...(row.parent_id ? { parentId: row.parent_id } : {}), botIds: bots.map((b) => b.member_id), archived: !!row.archived, ...(row.session_id ? { sessionId: row.session_id } : {}), ...(row.binding_id ? { bindingId: row.binding_id } : {}), ...(includeWorkspace && row.workspace_path ? { workspacePath: row.workspace_path } : {}), ...(includeWorkspace && extraWorkspacePaths ? { extraWorkspacePaths } : {}), ...(modelOverrides ? { modelOverrides } : {}), ...(effortOverrides ? { effortOverrides } : {}), createdAt: row.created_at,
       ...(row.hidden ? { hidden: true } : {}), ...(row.ticket_json ? { ticket: conversationTicketSchema.parse(JSON.parse(row.ticket_json)) } : {}) });
   }
   /** Persist or clear a single Bot's model override on one conversation (#343).
@@ -679,6 +686,9 @@ export class HubStore {
       return row.workspace_path?.trim() || undefined;
     });
   }
+  hasExtraWorkspaces(conversationId: string): Promise<boolean> {
+    return this.db.serial(async () => !!(await this.db.get<{ extra_workspaces_json: string | null }>("SELECT extra_workspaces_json FROM conversations WHERE id=?", [conversationId]))?.extra_workspaces_json);
+  }
   /** Pin legacy single-Bot conversations (direct chats and 1-Bot groups/topics)
    * that have no explicit workspace yet before changing the Bot's default workspace,
    * so they remain in their original folder. */
@@ -728,6 +738,12 @@ export class HubStore {
       return conversation;
     });
   }
+  /** Caller holds the database queue. Names every Bot whose engine cannot be limited to a group's exact folders. */
+  async requireGroupWorkspaceBotsInTransaction(botIds: readonly string[]): Promise<void> {
+    const bots = await this.db.all<{ id: string; name: string; engine: string }>("SELECT id,name,engine FROM bots WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name,id", [JSON.stringify(botIds)]);
+    const unsupported = bots.filter(bot => !supportsGroupWorkspaces(bot.engine));
+    if (unsupported.length) throw new HubError("group_workspaces_engine_unsupported", 409, { bots: unsupported } satisfies GroupWorkspaceErrorDetail);
+  }
   /** Caller holds db.transaction; Agent Bus creates its dedicated chats atomically with the workspace. */
   async createConversationInTransaction(userId: string, botIds: string[], title: string, clientActionId: string, options: ConversationCreateOptions = {}): Promise<Conversation> {
     const existing = await this.db.get<{ id: string }>("SELECT id FROM conversations WHERE owner_id=? AND client_action_id=?", [userId, clientActionId]);
@@ -759,8 +775,14 @@ export class HubStore {
     const type = parent ? "group" : options.type ?? (ids.length === 1 ? "direct" : "group");
     if (type === "direct" && ids.length !== 1) throw new HubError("direct_requires_one_bot");
     const workspacePath = options.workspacePath?.trim() || parent?.workspacePath || null;
+    // A topic works in its group's folders; a direct chat has exactly one.
+    const extraWorkspacePaths = parent ? parent.extraWorkspacePaths : options.extraWorkspacePaths?.length ? extraWorkspacePathsSchema.parse(options.extraWorkspacePaths) : undefined;
+    if (extraWorkspacePaths) {
+      if (type !== "group" || !workspacePath) throw new HubError("group_workspaces_group_only");
+      if (!parent) await this.requireGroupWorkspaceBotsInTransaction(ids);
+    }
     const titlePending = type === "direct" && options.titleFromFirstPrompt === true && !options.dispatchWorker;
-    await this.db.run("INSERT INTO conversations(id,type,title,owner_id,created_at,client_action_id,parent_id,workspace_path,title_pending,title_generation) VALUES(?,?,?,?,?,?,?,?,?,?)", [id, type, title, userId, Date.now(), clientActionId, parent?.id ?? null, workspacePath, Number(titlePending), titlePending ? "pending" : null]);
+    await this.db.run("INSERT INTO conversations(id,type,title,owner_id,created_at,client_action_id,parent_id,workspace_path,extra_workspaces_json,title_pending,title_generation) VALUES(?,?,?,?,?,?,?,?,?,?,?)", [id, type, title, userId, Date.now(), clientActionId, parent?.id ?? null, workspacePath, extraWorkspacePaths ? JSON.stringify(extraWorkspacePaths) : null, Number(titlePending), titlePending ? "pending" : null]);
     if (parent) await this.db.run("INSERT INTO conversation_members SELECT ?,'user',member_id,0 FROM conversation_members WHERE conversation_id=? AND member_type='user'", [id, parent.id]);
     else await this.db.run("INSERT INTO conversation_members VALUES(?,'user',?,0)", [id, userId]);
     for (const bot of ids) await this.db.run("INSERT INTO conversation_members VALUES(?,'bot',?,0)", [id, bot]);
@@ -825,7 +847,7 @@ export class HubStore {
       await validate?.(); await this.requireMember(userId, groupId);
       const settings = compatGroupSettings(await this.groupSettingsInTransaction(groupId), options.designatedCapable ?? true, options.remoteSpeakersCapable ?? true);
       if (settings.group.workspacePath && !await this.isOwnerInTransaction(userId)) {
-        const { workspacePath: _workspacePath, ...group } = settings.group;
+        const { workspacePath: _workspacePath, extraWorkspacePaths: _extraWorkspacePaths, ...group } = settings.group;
         return { ...settings, group };
       }
       return settings;
@@ -892,6 +914,7 @@ export class HubStore {
         if (added.role === "dispatcher" && user?.role !== "owner") throw new HubError("bot_forbidden", 403);
         if (user?.role !== "owner" && !await this.db.get("SELECT 1 FROM bot_grants WHERE user_id=? AND bot_id=?", [userId, bot])) throw new HubError("bot_forbidden", 403);
       }
+      if (current.extraWorkspacePaths) await this.requireGroupWorkspaceBotsInTransaction(change.botIds.filter(bot => !current.botIds.includes(bot)));
       // A running discussion keeps its participant snapshot; removing one of
       // them would strand its next turn. Mode/order/round edits apply next time.
       const active = await this.db.get<{ participants_json: string }>("SELECT participants_json FROM group_discussions WHERE group_id=? AND status IN ('running','pausing','paused','ending')", [id]);

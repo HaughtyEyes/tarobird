@@ -32,6 +32,7 @@ import { sendCoreCardWithFallback } from "./card-delivery.js";
 import { normalizeCoreMarkdown } from "./card-renderer.js";
 import {
   extractWholeResponseFileBlock,
+  groupDeliveryFolders,
   isCoreSendToolName,
   CORE_BATCH_UPLOAD_MAX_BYTES,
   CORE_FILE_UPLOAD_MAX_BYTES,
@@ -40,6 +41,8 @@ import {
   resolveReplyArtifactPath,
   preflightCoreInlineFile,
   resolveCoreDeliveryRoots,
+  type CoreDeliveryPreflightInput,
+  type ResolvedCoreDeliveryRoots,
   type CoreFileRejectReason,
   type CoreSendPathKind,
 } from "./delivery-preflight.js";
@@ -268,6 +271,10 @@ export function buildCoreRecoveryResponse(text: string): string {
   return [cleanedText, toolCall, legacyTags].filter(Boolean).join("\n\n");
 }
 
+async function resolveChatDeliveryRoots(input: CoreDeliveryPreflightInput & { channel: CoreChannelLike; chatId: string }): Promise<ResolvedCoreDeliveryRoots> {
+  return resolveCoreDeliveryRoots({ ...input, ...await groupDeliveryFolders(input.channel, input.chatId, input.workspaceOverride) });
+}
+
 export async function deliverCoreResponse(input: {
   channel: CoreChannelLike;
   runtime: CoreServiceRuntime;
@@ -459,7 +466,7 @@ export async function deliverCoreResponse(input: {
   }
 
   if (deliveryMatches.length > 0) {
-    const deliveryRoots = await resolveCoreDeliveryRoots(input);
+    const deliveryRoots = await resolveChatDeliveryRoots(input);
     // One identical failure notice per delivery, not one per file: a reply
     // carrying five refused tags posted the same lecture five times. The
     // timeline still records every rejected path individually.
@@ -1006,7 +1013,7 @@ async function sendCorePath(input: {
   // Models still occasionally emit send.file/[send-file:] for videos, so repair
   // that unambiguous mismatch at the final delivery boundary.
   const deliveryKind = effectiveCoreSendPathKind(input.kind, input.filePath);
-  const deliveryRoots = await resolveCoreDeliveryRoots(input);
+  const deliveryRoots = await resolveChatDeliveryRoots(input);
   const pathPreflight = await preflightCoreDeliveryPath(input.filePath, deliveryRoots);
   if (!pathPreflight.ok) {
     await appendCoreFileRejectedTimeline(input, {
@@ -1246,7 +1253,7 @@ async function sendCoreImageArtifactBatch(
   artifacts: ReadonlyArray<{ path: string; caption?: string }>,
   replyOptions: CoreSendOptions | undefined,
 ): Promise<boolean> {
-  const deliveryRoots = await resolveCoreDeliveryRoots(input);
+  const deliveryRoots = await resolveChatDeliveryRoots(input);
   const pendingImages: Array<{ caption?: string; real: string; originalPath: string; bytes: number }> = [];
   let ok = true;
 

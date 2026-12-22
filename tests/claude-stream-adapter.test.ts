@@ -4388,6 +4388,29 @@ describe("ClaudeStreamAdapter", () => {
     }
   });
 
+  it("gives a session exactly this turn's project folders and drops them for the next group", async () => {
+    const { children, calls, spawnFn } = createSpawnHarness();
+    const adapter = new ClaudeStreamAdapter("claude", { spawnFn, workspacePath: "/tmp/web" });
+    const folders = (index: number) => calls[index]!.args.flatMap((arg, at, all) => arg === "--add-dir" ? [all[at + 1]] : []);
+    const turn = async (index: number, line: number, extraWorkspaces?: string[]) => {
+      const reply = adapter.sendUserMessage("session-folders", { text: "x", files: [], ...(extraWorkspaces ? { extraWorkspaces } : {}) });
+      await waitFor(() => children.length === index + 1 && children[index]!.stdin.lines.length === line);
+      children[index]!.stdout.emitData('{"type":"system","subtype":"init","session_id":"session-folders"}\n');
+      children[index]!.stdout.emitData('{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"session-folders"}\n');
+      await reply;
+    };
+    try {
+      await turn(0, 1, ["/tmp/api, v2", "/tmp/docs"]);
+      expect(folders(0)).toEqual(["/tmp/web", "/tmp/api, v2", "/tmp/docs"]);
+      await turn(0, 2, ["/tmp/api, v2", "/tmp/docs"]);
+      await turn(1, 1);
+      expect(folders(1)).toEqual(["/tmp/web"]);
+      children[1]!.stdout.emitData('{"type":"system","subtype":"task_started","task_id":"task-1","session_id":"session-folders"}\n');
+      await expect(adapter.sendUserMessage("session-folders", { text: "x", files: [], extraWorkspaces: ["/tmp/api"] })).rejects.toThrow(/workspace cannot be changed/);
+      expect(children).toHaveLength(2);
+    } finally { await adapter.destroy(); }
+  });
+
   it("clears background tasks when a foreground result arrives between task notification events", async () => {
     vi.useFakeTimers();
     const { children, spawnFn } = createSpawnHarness();

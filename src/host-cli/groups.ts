@@ -50,7 +50,7 @@ export async function runGroupsCommand(client: Client, command: string | undefin
     members: [], "add-member": ["host", "bot", "session", "history"], "remove-member": ["member"], "switch-session": ["member", "session", "new-session"], room: ["title", "request-id"], stop: [], "stop-waiting": ["member"], handoffs: [],
     items: ["member", "needs-you"],
   };
-  if (!command || !Object.hasOwn(allowed, command)) throw new Error("用法：tarobot groups show|update|members|add-member|remove-member|switch-session|room|stop|stop-waiting|items|handoffs|status|start|note|pause|resume|end|retry；请执行 tarobot --help。");
+  if (!command || !Object.hasOwn(allowed, command)) throw new Error("用法：tarobot groups create|show|update|members|add-member|remove-member|switch-session|room|stop|stop-waiting|items|handoffs|status|start|note|pause|resume|end|retry；请执行 tarobot --help。");
   for (const [key, value] of Object.entries(options)) if (value !== undefined && !allowed[command]!.includes(key)) throw new Error(`groups ${command} 不支持 --${key}。`);
   if (command === "items") {
     const capabilities = client.ready.serverCapabilities;

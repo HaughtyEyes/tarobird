@@ -2437,6 +2437,12 @@ async function applyCoreGoalCommand(
     return true;
   }
 
+  // This engine starts goal turns by itself, outside the message turn that carries the group's folders.
+  if ((action.kind === "set" || action.kind === "resume") && (await input.channel.groupWorkspaces?.(normalized.chatId))?.length) {
+    await sendCoreCommandMarkdown(input, normalized, "/goal", hostT(locale, "本群使用多个项目文件夹，当前引擎的原生 /goal 只能使用主文件夹，因此没有启动。请直接发送任务，或在单文件夹对话中使用 /goal。"));
+    return true;
+  }
+
   const goalInput = {
     chatId: normalized.bridgeChatId,
     userId: normalized.bridgeUserId,

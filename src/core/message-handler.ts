@@ -117,6 +117,7 @@ import {
   renderUnverifiedCoreDeliveryClaim,
   shouldRepairCoreDeliveryFollowup,
 } from "./delivery-followup.js";
+import { groupDeliveryFolders } from "./delivery-preflight.js";
 import { isReplaySafeCoreToolName, isSuspectedStaleCoreResponse } from "./stale-response-guard.js";
 import {
   hasTranscribableMediaExtension,
@@ -2694,7 +2695,7 @@ async function runNormalizedCoreMessage(
           await runCard?.settlePendingSplits?.();
           return await cleanAppDeliveryText(resolveRunCardFinalText(text, scope));
         };
-        const deliveryPreflight = { stateDir: input.stateDir, requestOutputDir, workspaceOverride };
+        const deliveryPreflight = { stateDir: input.stateDir, requestOutputDir, workspaceOverride, ...await groupDeliveryFolders(input.channel, normalized.chatId, workspaceOverride) };
         const bridgeTurnInput: Parameters<CoreBridgeLike["handleAuthorizedMessage"]>[0] = {
           chatId: normalized.bridgeAccessChatId,
           userId: normalized.bridgeUserId,

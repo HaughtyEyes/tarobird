@@ -54,6 +54,14 @@ export class CodexModelUnavailableError extends Error {
 }
 
 /** A local native history mutation excludes ordinary input until it settles. */
+/** The engine cannot be given a multi-folder group's exact folders; the turn must not run with fewer. */
+export class ExtraWorkspacesUnsupportedError extends Error {
+  constructor(readonly reason: "engine" | "cli_version" = "engine") {
+    super(reason === "engine" ? "This engine cannot use the extra project folders of this group." : "This engine CLI version cannot use the extra project folders of this group. Update the CLI and try again.");
+    this.name = "ExtraWorkspacesUnsupportedError";
+  }
+}
+
 export class EngineHistoryBusyError extends Error {
   constructor() { super("Native conversation history operation is still in progress"); this.name = "EngineHistoryBusyError"; }
 }
@@ -594,6 +602,9 @@ export interface CodexUserMessageInput {
   onNativeGoal?: (update: ClaudeNativeGoalUpdate) => void;
   requestOutputDir?: string;
   workspaceOverride?: string;
+  /** Exact folders to use beside the working directory for this turn only. Absent means none:
+   * a reused native worker or thread must drop folders that an earlier turn had. */
+  extraWorkspaces?: readonly string[];
   extraEnv?: Record<string, string>;
   abortSignal?: AbortSignal;
   disableRuntimeTimeout?: boolean;

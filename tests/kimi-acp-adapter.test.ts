@@ -147,6 +147,7 @@ class FakeWritable {
 
 class FakeAcpServer {
   agentVersion = "test";
+  sessionCapabilities: Record<string, object> = { list: {} };
   readonly clientMessages: JsonRpcMessage[] = [];
   readonly clientResponses = new Map<number | string, JsonRpcMessage>();
   readonly cancels: JsonRpcMessage[] = [];
@@ -320,7 +321,7 @@ class FakeAcpServer {
       this.respond(message, {
         protocolVersion: 1,
         agentInfo: { name: "Fake Kimi", version: this.agentVersion },
-        agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } },
+        agentCapabilities: { loadSession: true, sessionCapabilities: this.sessionCapabilities },
         authMethods: [],
       });
       return;
@@ -6886,6 +6887,32 @@ describe("KimiAcpAdapter", () => {
       await adapter.destroy();
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it("sends exactly this turn's extra folders to a new or reloaded session, and none for the next group", async () => {
+    const harness = createHarness(server => { server.sessionCapabilities = { list: {}, additionalDirectories: {} }; });
+    const adapter = new KimiAcpAdapter("kimi", adapterOptions(harness));
+    const turn = async (index: number, count: number, id: string, extraWorkspaces?: string[]) => {
+      const reply = adapter.sendUserMessage(id, { text: "x", files: [], ...(extraWorkspaces ? { extraWorkspaces } : {}) });
+      await waitFor(() => harness.children[index]?.server.prompts.length === count);
+      harness.children[index]!.server.respondPrompt(); await reply;
+    };
+    const opened = (index: number) => harness.children[index]!.server.clientMessages.filter(message => ["session/new", "session/load"].includes(message.method ?? "")).map(message => [message.method, message.params?.additionalDirectories]);
+    try {
+      await turn(0, 1, "telegram-71", ["/tmp/api"]); await turn(0, 2, "kimi-session-1", ["/tmp/api"]);
+      await turn(1, 1, "kimi-session-1");
+      await turn(2, 1, "kimi-session-1", ["/tmp/docs"]);
+      expect([0, 1, 2].map(opened)).toEqual([[["session/new", ["/tmp/api"]]], [["session/load", undefined]], [["session/load", ["/tmp/docs"]]]]);
+    } finally { await adapter.destroy(); }
+  });
+
+  it("does not start a session when this Kimi version cannot take extra folders", async () => {
+    const harness = createHarness();
+    const adapter = new KimiAcpAdapter("kimi", adapterOptions(harness));
+    try {
+      await expect(adapter.sendUserMessage("telegram-71", { text: "x", files: [], extraWorkspaces: ["/tmp/api"] })).rejects.toMatchObject({ name: "ExtraWorkspacesUnsupportedError", reason: "cli_version" });
+      expect(harness.children[0]!.server.clientMessages.map(message => message.method)).not.toContain("session/new");
+    } finally { await adapter.destroy(); }
   });
 
   it("blocks a workspace change while a background task is active", async () => {
