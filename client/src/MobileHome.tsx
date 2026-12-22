@@ -370,19 +370,22 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
   };
   const go = (next: MobilePlace) => {
     if (next === 'bots' || next === 'teamwork' || next === 'me') { setTab(next); return; }
+    // 最近 is a switch: pressed again it returns to the list it opened over.
+    if (next === 'recent' && place === 'recent') { returnToList(); return; }
     changeView(next);
     if (tab !== 'messages') setTab('messages');
   };
-  // Collapsed, the top-left corner is itself a key: it holds the pages that have
-  // no icon in the bottom bar, and never repeats the name of one that has.
+  // Collapsed, the top-left corner is itself a key: every way to list the
+  // conversations, and the page that has no icon in the bottom bar.
   const workflowHint = props.teamwork && workflowBadge(workflows.counts);
   const keyPlaces = [
     // The compact Japanese synonym leaves a narrow phone room for the Host's name.
     { id: 'chats', name: locale === 'ja' ? t('对话') : placeNames.chats, icon: MessageSquare },
     { id: 'byBot', name: placeNames.byBot, icon: BotViewIcon },
+    { id: 'recent', name: placeNames.recent, icon: History },
     ...(props.teamwork ? [{ id: 'teamwork', name: placeNames.teamwork, icon: TeamworkFlowGlyph, badge: workflowHint } as const] : []),
   ] as const;
-  const keyPlace = place === 'chats' || place === 'byBot' || place === 'teamwork' ? place : undefined;
+  const keyPlace = place === 'chats' || place === 'byBot' || place === 'recent' || place === 'teamwork' ? place : undefined;
   const keyRest = inbox.byBot ? 'byBot' : 'chats';
   const scopeTitle = scopeBot ? t('{0} 的对话', scopeBot.name) : t('Bot 已不可用');
   const hostSwitch = tab !== 'me' && !scoped && hostFilterOptions.length > 1 && changeHostFilter;

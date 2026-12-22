@@ -37,7 +37,8 @@ export async function showMobileRail(page: Page, shown = true, action: 'click' |
  * belongs to the bottom bar. */
 export async function openMobilePage(page: Page, place: MobilePlace, action: 'click' | 'tap' = 'click') {
   await showMobileRail(page, place !== 'bots', action);
-  await mobileNavItem(page, place)[action]();
+  // Pressing 最近 while it is open would leave it.
+  if (place !== 'recent' || await mobileNavItem(page, place).getAttribute('aria-current') !== 'page') await mobileNavItem(page, place)[action]();
   await expectMobilePage(page, place);
 }
 export async function expectMobilePage(page: Page, place: MobilePlace) {
