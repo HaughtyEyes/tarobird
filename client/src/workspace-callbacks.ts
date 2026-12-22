@@ -18,16 +18,18 @@ import { workbenchErrorText } from "./workbench-error.js";
 
 // Memoized Workspace functions live here, outside the component.
 //
-// A function written inside a component keeps that render's whole scope alive:
-// its message list, its rows and every other function of that render. When two
-// memoized functions are replaced at different times, each new scope holds an
-// older function, which holds its own older scope, and so on back to the first
-// render. Nothing in that chain can be collected, so memory grows with every
-// update for as long as the App stays open.
+// Functions written inside a component share one scope per render, holding every
+// value that any of them uses: message lists, rows and each other. When two
+// memoized functions are replaced at different times, a new scope can hold an
+// older function, which holds its own older scope, and so on. Nothing in that
+// chain can be collected, so memory grows for as long as the component stays
+// mounted.
 //
-// A function created here can hold only its explicit arguments. Pass values,
-// refs, state setters and functions that are themselves created this way;
-// never a function written in the component body.
+// A function created here holds its explicit arguments and no render scope.
+// Its arguments can still lead back to one, so pass values, refs, state setters
+// and functions that are themselves created this way; never a function written
+// in the component body. A function nobody compares or subscribes to needs no
+// factory: leave it plain.
 // client/tests/workspace-callbacks.test.ts keeps App.tsx on this pattern.
 
 export type RightMode = "side" | "workbench" | "files" | "screen" | "workspace" | "terminal" | "plugin" | "closed";

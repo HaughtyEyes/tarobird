@@ -126,6 +126,7 @@ import {
   snapNodePosition,
   type AlignmentGuide,
 } from "./layout.js";
+import { createFocusWaitingNode, createNodeStatus, createUnsavedGuard, createWaitingNodeOpener, nodeSnapshotStatus, type NodeDisplayStatus } from "./canvas-callbacks.js";
 import { teamworkRuntime } from "./runtime-manager.js";
 import { canWakeCoordinator, isParticipantRun, participantRoute, planParticipantLaunch } from "./participant.js";
 import { TEAMWORK_CONTINUE_CAPABILITY } from "../../../src/client-protocol/teamwork-participant.js";
@@ -293,8 +294,6 @@ function emptyWorkflowConfig(name = ""): TeamworkWorkflowConfig {
   };
 }
 
-type NodeDisplayStatus = TeamworkNodeRuntimeStatus | "stopped" | "not_started";
-
 function reviewErrorLabel(error: string | undefined): string {
   switch (error) {
     case TEAMWORK_REVIEW_ERRORS.noReturn:
@@ -316,14 +315,6 @@ function nodeStatusLabel(status: TeamworkNodeRuntimeStatus): string {
   if (status === "disconnected") return t("已断开");
   if (status === "queued") return t("排队中");
   return t("待机");
-}
-
-function nodeSnapshotStatus(run: TeamworkRun | undefined, nodeId: string): NodeDisplayStatus | undefined {
-  const node = run?.nodeStates[nodeId];
-  if (run?.status === "stopped" && node?.status === "idle") {
-    return node.error === TEAMWORK_STOPPED ? "stopped" : "not_started";
-  }
-  return node?.status;
 }
 
 function nodeDisplayStatusLabel(status: NodeDisplayStatus): string {
@@ -607,7 +598,7 @@ export function TeamworkWorkspace({
     if (restoreFocus) pastGoalsButtonRef.current?.focus();
   }, []);
 
-  const reuseRunGoal = useCallback((run: TeamworkRun) => {
+  const reuseRunGoal = (run: TeamworkRun) => {
     if (!canReuseTeamworkRunGoal(run, running)) return;
     goalRef.current = run.goal;
     setGoal(run.goal);
@@ -618,7 +609,7 @@ export function TeamworkWorkspace({
       input.focus();
       input.setSelectionRange(run.goal.length, run.goal.length);
     }
-  }, [running]);
+  };
 
   const inspectPastRun = useCallback((run: TeamworkRun) => {
     setActiveRun(run);
@@ -1245,13 +1236,7 @@ export function TeamworkWorkspace({
     setDirty(true);
   }, []);
 
-  const guardUnsaved = useCallback((action: () => void) => {
-    if (dirty) {
-      setPendingLeaveAction({ run: action });
-    } else {
-      action();
-    }
-  }, [dirty]);
+  const guardUnsaved = useMemo(() => createUnsavedGuard(dirty, setPendingLeaveAction), [dirty]);
   useImperativeHandle(leaveGuard, () => guardUnsaved, [guardUnsaved]);
 
   const handleStageKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -1341,7 +1326,7 @@ export function TeamworkWorkspace({
   const phoneReady = !phoneLoadFailed && !phoneStale && !!currentWorkflow && currentWorkflow.id === initialWorkflowId &&
     loadedDetailId === currentWorkflow.id && !!onlineTeamworkConnection(target) && !!target.remote;
   const phoneCanEditPolicy = phoneReady && !runSyncPending && supportsTeamworkCommandDraft(target);
-  const handleSave = useCallback(async (
+  const handleSave = async (
     { saveGoal = true, proposal }: { saveGoal?: boolean; proposal?: TeamworkWorkflowConfig } = {},
   ): Promise<TeamworkWorkflow | undefined> => {
     if (savingRef.current) return undefined;
@@ -1434,7 +1419,7 @@ export function TeamworkWorkspace({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [assistantScope, cleanGoal, currentWorkflow, target, updateConfig, phoneView, phoneReady, phoneCanEditPolicy, phonePolicyDirty, phoneDraftPolicy, runSyncPending]);
+  };
 
   const resetToBlankWorkflow = useCallback(() => {
     resetAssistant();
@@ -1540,17 +1525,14 @@ export function TeamworkWorkspace({
   );
 
   // Canvas drag-over & drop from left palette
-  const screenToCanvas = useCallback(
-    (clientX: number, clientY: number) => {
-      const rect = stageRef.current?.getBoundingClientRect();
-      if (!rect) return { x: 160, y: 160 };
-      return {
-        x: (clientX - rect.left - viewport.x) / viewport.zoom - NODE_WIDTH / 2,
-        y: (clientY - rect.top - viewport.y) / viewport.zoom - NODE_HEIGHT / 2,
-      };
-    },
-    [viewport],
-  );
+  const screenToCanvas = (clientX: number, clientY: number) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 160, y: 160 };
+    return {
+      x: (clientX - rect.left - viewport.x) / viewport.zoom - NODE_WIDTH / 2,
+      y: (clientY - rect.top - viewport.y) / viewport.zoom - NODE_HEIGHT / 2,
+    };
+  };
 
   const handleStageDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
     if (event.dataTransfer.types.includes(DRAG_MIME)) {
@@ -1574,9 +1556,7 @@ export function TeamworkWorkspace({
     }
   };
 
-  const fitToView = useCallback(() => {
-    fitNodesToView(config.nodes);
-  }, [config.nodes, fitNodesToView]);
+  const fitToView = () => fitNodesToView(config.nodes);
 
   // Layout preset switch with smooth animation + auto-fit so all nodes stay cleanly framed
   const applyLayoutPreset = (preset: TeamworkLayoutPreset) => {
@@ -1698,7 +1678,7 @@ export function TeamworkWorkspace({
     }
   };
 
-  const handleStagePointerUp = useCallback(() => {
+  const handleStagePointerUp = () => {
     if (panning) {
       setPanning(false);
       panOrigin.current = undefined;
@@ -1736,7 +1716,7 @@ export function TeamworkWorkspace({
       setConnectingFrom(undefined);
       setHoverTargetNodeId(undefined);
     }
-  }, [connectingFrom, connectNodes, hoverTargetNodeId, panning]);
+  };
 
   const handleStagePointerUpRef = useRef(handleStagePointerUp);
   handleStagePointerUpRef.current = handleStagePointerUp;
@@ -2075,75 +2055,13 @@ export function TeamworkWorkspace({
     storageKey: target.key && currentWorkflowId ? JSON.stringify([target.key, currentWorkflowId]) : undefined,
     focusId: phoneFocusId ?? phoneResumeId,
   });
-  const focusWaitingCanvasNode = useCallback((nodeId: string) => {
-    if (phoneView) return focusPhoneNode(nodeId);
-    const allNodes = configRef.current.nodes;
-    const node = allNodes.find(item => item.id === nodeId);
-    const stageRect = stageRef.current?.getBoundingClientRect();
-    if (!node || !stageRect || stageRect.width < 200 || stageRect.height < 180) return;
-    const isNarrow = stageRect.width <= 760;
-    const cardHeight = focusCardWrapRef.current?.offsetHeight ?? (isNarrow ? Math.min(stageRect.height * 0.58, 460) : 284);
-    const cmdHeight = isNarrow ? 0 : (commandBarRef.current?.offsetHeight ?? 88) + 38;
-    const bottomOcclusion = isNarrow
-      ? Math.min(stageRect.height * 0.62, Math.max(cardHeight, 340))
-      : cardHeight + cmdHeight;
-    const topSafe = isNarrow ? 54 : 52;
-    const visibleTopHeight = Math.max(150, stageRect.height - bottomOcclusion);
-    const usableBandHeight = Math.max(110, visibleTopHeight - topSafe);
+  const focusWaitingCanvasNode = useMemo(() => createFocusWaitingNode({ phoneView, focusPhoneNode, configRef, stageRef, focusCardWrapRef, commandBarRef, setViewport, zoom: viewport.zoom }),
+    [viewport.zoom, phoneView, focusPhoneNode]);
 
-    if (!isNarrow && allNodes.length > 0 && allNodes.length <= 6) {
-      const minX = Math.min(...allNodes.map(n => n.x)) - 44;
-      const minY = Math.min(...allNodes.map(n => n.y)) - 14;
-      const maxX = Math.max(...allNodes.map(n => n.x + NODE_WIDTH)) + 44;
-      const maxY = Math.max(...allNodes.map(n => n.y + NODE_HEIGHT + 56)) + 14;
-      const bw = Math.max(260, maxX - minX);
-      const bh = Math.max(160, maxY - minY);
-      const fitZoom = Math.min(0.96, Math.min(stageRect.width / bw, usableBandHeight / bh));
-      if (fitZoom >= 0.62) {
-        const zoom = Number(fitZoom.toFixed(2));
-        const x = Math.round((stageRect.width - bw * zoom) / 2 - minX * zoom);
-        const y = Math.round(topSafe + (usableBandHeight - bh * zoom) / 2 - minY * zoom);
-        setViewport({ x, y, zoom });
-        return;
-      }
-    }
-
-    const zoom = isNarrow
-      ? Number(Math.min(0.84, Math.max(0.68, stageRect.width / (NODE_WIDTH * 1.44))).toFixed(2))
-      : viewport.zoom;
-    setViewport({
-      zoom,
-      x: Math.round(stageRect.width / 2 - (node.x + NODE_WIDTH / 2) * zoom),
-      y: Math.round(topSafe + usableBandHeight / 2 - (node.y + NODE_HEIGHT / 2) * zoom),
-    });
-  }, [viewport.zoom, phoneView, focusPhoneNode]);
-
-  const openWaitingNode = useCallback(
-    (nodeId?: string) => {
-      const targetId =
-        nodeId ??
-        pickNextWaitingNodeId(waitingNodes, waitingCardStates, focusedWaitingNodeId) ??
-        waitingNodes[0]?.node.id;
-      setSelectedEdgeId(undefined);
-      setSelectedNodeId(undefined);
-      setWaitingTransitionNotice("");
-      setFrozenFocusSession(undefined);
-      setWaitingCollapsedByUser(false);
-      setWaitingPanelOpen(true);
-      if (typeof window !== "undefined" && window.innerWidth <= 760) {
-        setPaletteOpen(false);
-      }
-      if (targetId) {
-        setFocusedWaitingNodeId(targetId);
-        // Reframe after the focus card mounts so the upper canvas band stays completely unobstructed.
-        window.requestAnimationFrame(() => {
-          focusWaitingCanvasNode(targetId);
-          window.requestAnimationFrame(() => focusWaitingCanvasNode(targetId));
-        });
-      }
-    },
-    [waitingNodes, waitingCardStates, focusedWaitingNodeId, focusWaitingCanvasNode],
-  );
+  const openWaitingNode = useMemo(() => createWaitingNodeOpener({ waitingNodes, cardStates: waitingCardStates, focusedNodeId: focusedWaitingNodeId, focusNode: focusWaitingCanvasNode,
+    setSelectedEdgeId, setSelectedNodeId, setTransitionNotice: setWaitingTransitionNotice, setFrozenFocusSession, setCollapsedByUser: setWaitingCollapsedByUser,
+    setPanelOpen: setWaitingPanelOpen, setPaletteOpen, setFocusedNodeId: setFocusedWaitingNodeId }),
+  [waitingNodes, waitingCardStates, focusedWaitingNodeId, focusWaitingCanvasNode]);
 
   // Resolve clicks only after the exact workflow and run have been loaded.
   // A stale notice must not silently target the newest run or a different card.
@@ -2240,7 +2158,7 @@ export function TeamworkWorkspace({
     }, workflow ? { workflow, run, nodeHostKey: item.node.hostPublicKey } : undefined);
   }, [target, phoneView, phoneReady]);
 
-  const collapseWaitingPanel = useCallback(() => {
+  const collapseWaitingPanel = () => {
     setWaitingTransitionNotice("");
     setWaitingPanelOpen(false);
     if (frozenDraft) {
@@ -2252,7 +2170,7 @@ export function TeamworkWorkspace({
       setWaitingCollapsedByUser(true);
     }
     window.requestAnimationFrame(() => fitNodesToView(configRef.current.nodes));
-  }, [fitNodesToView, frozenDraft, frozenFocusSession, waitingCount]);
+  };
 
   const handleWaitingDraftChange = useCallback((itemKey: string, values: QuestionDraft["values"]) => {
     setWaitingDrafts(prev => ({ ...prev, [itemKey]: values }));
@@ -2384,22 +2302,8 @@ export function TeamworkWorkspace({
     ? target.connection?.state.status === "online" && target.connection.state.hostCapabilities?.includes(TEAMWORK_CONTINUE_CAPABILITY)
     : !!currentWorkflow && !!activeRun?.finishedAt && currentWorkflow.updatedAt <= activeRun.finishedAt;
 
-  const effectiveNodeStatus = useCallback(
-    (node: TeamworkNode): NodeDisplayStatus => {
-      const runState = nodeSnapshotStatus(activeRun, node.id);
-      if (runState && (activeRun?.status === "stopped" || runState === "completed" || runState === "failed"
-        || (activeRun && isParticipantRun(activeRun)))) return runState;
-      const host = hosts.find(h => h.host.publicKey === node.hostPublicKey) ?? hosts.find(h => h.host.id === node.hostId);
-      const online = !!host?.connection && !host.blocked && host.connection.state.status === "online";
-      if (!online) return "disconnected";
-      if (runState) return runState;
-      const blocked = config.edges.some(
-        e => e.toNodeId === node.id && edgePermissionByEdgeId.get(e.id)?.status && edgePermissionByEdgeId.get(e.id)!.status !== "allowed",
-      );
-      return blocked ? "blocked" : "idle";
-    },
-    [hosts, activeRun, config.edges, edgePermissionByEdgeId],
-  );
+  const effectiveNodeStatus = useMemo(() => createNodeStatus({ hosts, activeRun, edges: config.edges, permissions: edgePermissionByEdgeId }),
+    [hosts, activeRun, config.edges, edgePermissionByEdgeId]);
 
   const effectiveEdgeStatus = useCallback(
     (edge: TeamworkEdge): EdgeDisplayStatus => {
