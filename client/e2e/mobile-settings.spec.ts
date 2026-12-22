@@ -1,6 +1,6 @@
 import { expectSettingsPage } from "./fixtures/settings-page.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { showDisconnectedBots, openMobileSearch } from "./fixtures/mobile.js";
+import { openMobilePage, openMobileSearch, showDisconnectedBots } from "./fixtures/mobile.js";
 import { test, expect, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -121,7 +121,7 @@ test('phone Bot list settings work before any chat, isolate matching IDs across 
     await mobileHome(page).getByRole('button', { name: '设备与网络', exact: true }).click();
     await page.getByRole('button', { name: '连接另一台电脑', exact: true }).click();
     await pair(page, b, '主机乙');
-    await mobileHome(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: 'Bot', exact: true }).click();
+    await openMobilePage(page, 'bots');
     await page.setViewportSize({ width: 320, height: 568 });
     const trigger = mobileHome(page).getByRole('button', { name: '甲助手 的 Bot 设置', exact: true });
     const box = (await trigger.boundingBox())!;
@@ -146,7 +146,7 @@ test('phone Bot list settings work before any chat, isolate matching IDs across 
     expect(JSON.parse(await readFile(path.join(root, 'a/alpha/config.json'), 'utf8')).model).toBe('gpt-6-astra');
     expect(JSON.parse(await readFile(path.join(root, 'b/alpha/config.json'), 'utf8')).model).not.toBe('gpt-6-astra');
     // The search results use the same Bot row and settings action.
-    await mobileHome(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: /^消息/ }).click();
+    await openMobilePage(page, 'chats');
     await openMobileSearch(page); await mobileHome(page).getByLabel('查找会话或 Bot', { exact: true }).fill('乙助手');
     await mobileHome(page).getByRole('button', { name: '乙助手 的 Bot 设置', exact: true }).click();
     await expect(settings(page)).toContainText('运行于 主机乙');

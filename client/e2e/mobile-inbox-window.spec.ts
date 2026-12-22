@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HubServer } from '../../src/hub/server.js';
-import { mobileHome, selectMobileView, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
+import { mobileHome, openMobilePage, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
 import { preparePairing } from './fixtures/pairing-invite.js';
 import { openSettings, closeSettings } from './fixtures/settings.js';
 
@@ -55,7 +55,7 @@ for (const [platform, density, densityLabel, rowHeight] of [
     await closeSettings(page);
 
     const home = mobileHome(page);
-    await home.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: /^消息/ }).tap();
+    await openMobilePage(page, 'chats', 'tap');
     // Exercise the actual platform-specific density styles without replacing
     // the working browser connection with a native transport.
     await page.evaluate(value => { document.documentElement.dataset.platform = value; }, platform);
@@ -111,17 +111,17 @@ for (const [platform, density, densityLabel, rowHeight] of [
     await expect.poll(scrollTop).toBe(messagesPosition);
     await expect(row(0)).toBeInViewport({ ratio: 0.9 });
 
-    await selectMobileView(page, '历史', 'tap');
+    await openMobilePage(page, 'recent', 'tap');
     await expectTop(newest);
     await expectWindow();
     const historyPosition = await scrollToEnd(0);
-    await selectMobileView(page, '会话', 'tap');
+    await openMobilePage(page, 'chats', 'tap');
     await expect.poll(scrollTop).toBe(messagesPosition);
     await expect(row(0)).toBeInViewport({ ratio: 0.9 });
-    await selectMobileView(page, '历史', 'tap');
+    await openMobilePage(page, 'recent', 'tap');
     await expect.poll(scrollTop).toBe(historyPosition);
     await expect(row(0)).toBeInViewport({ ratio: 0.9 });
-    await selectMobileView(page, '会话', 'tap');
+    await openMobilePage(page, 'chats', 'tap');
 
     await unread.tap();
     await expect(unread).toHaveAttribute('aria-pressed', 'true');
@@ -135,12 +135,12 @@ for (const [platform, density, densityLabel, rowHeight] of [
     await expectTop(newest);
 
     // A shared filter change also clears the previous Recent offset.
-    await selectMobileView(page, '历史', 'tap');
+    await openMobilePage(page, 'recent', 'tap');
     await expectTop(newest);
 
     // Start outside a scrolled section, in both directions. A keyboard user
     // should reach the same first and last buttons as in a non-windowed list.
-    await selectMobileView(page, '会话', 'tap');
+    await openMobilePage(page, 'chats', 'tap');
     await expect(all).toHaveAttribute('aria-pressed', 'true');
     for (const backwards of [false, true]) {
       await body.evaluate(node => { node.scrollTop = node.scrollHeight / 2; });

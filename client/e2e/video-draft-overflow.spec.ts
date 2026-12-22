@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { showDisconnectedBots, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
 import en from "../src/locales/en.json" with { type: "json" };
 
@@ -64,7 +64,7 @@ for (const variant of variants) test(`oversized video draft keeps preview and re
     await showDisconnectedBots(page); await waitForClientOnline(page); await selectConversation(page, chat.title);
     if (english) {
       await openSettings(page); await page.getByLabel("语言", { exact: true }).selectOption("en"); await closeSettings(page, true);
-      await page.locator(".mobile-home").getByRole("navigation").getByRole("button", { name: new RegExp(`^${en["消息"]}`) }).click();
+      await openMobilePage(page, "chats");
       await page.locator(".mh-row").filter({ has: page.getByText(chat.title, { exact: true }) }).click();
     }
     // Exercise the platform CSS without claiming a native keyboard/picker test.
@@ -132,6 +132,7 @@ for (const variant of variants) test(`oversized video draft keeps preview and re
     if (!english) await selectConversation(page, chat.title);
     else {
       const row = page.locator(".mh-row").filter({ has: page.getByText(chat.title, { exact: true }) });
+      await expect(row.or(tray).first()).toBeVisible();
       if (await row.isVisible()) await row.click();
     }
     await expect(tray).toContainText("screen-one.mp4");

@@ -11,7 +11,7 @@ import type { GatewayChannel } from "../../src/gateway/channel.js";
 import { createCoreServiceRuntime } from "../../src/core/runtime.js";
 import { preparePairing, fixtureInvitation } from "./fixtures/pairing-invite.js";
 import { pairingLink } from "../src/pairing-link.js";
-import { selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
 import type { PiSessionSnapshot, PiSessionChange } from "../../src/client-protocol/pi-session.js";
 
 test.use({ actionTimeout: 15_000 });
@@ -61,7 +61,7 @@ for (const width of [390, 1360]) for (const en of [false, true]) test(`Pi conver
     await waitForClientOnline(page);
     if (en && width <= 760) {
       const home = page.locator('.host-workspace:not([hidden]) .mobile-home');
-      await home.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: /^Message/ }).click();
+      await openMobilePage(page, "chats");
       await home.locator(".mh-row").filter({ has: page.getByText("Pi session fixture", { exact: true }) }).click();
     } else await selectConversation(page, "Pi session fixture");
     const trigger = page.getByRole("button", { name: en ? "Pi conversation settings" : "Pi 对话设置", exact: true });

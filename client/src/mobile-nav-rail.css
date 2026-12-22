@@ -1,0 +1,186 @@
+/* Phone home navigation (MobileNavRail.tsx): an icon-only rail beside the list.
+ * Collapsed, the bottom bar in mobile-im.css takes its place. */
+
+@media (max-width: 760px) {
+  .mobile-home {
+    --mh-rail-width: 54px;
+    --mh-rail-bg: #f2f0ec;
+    --mh-rail-line: rgba(0, 0, 0, .055);
+    --mh-rail-ink: #5c5852;
+    --mh-rail-on: #ffffff;
+    --mh-rail-on-shadow: 0 1px 3px rgba(0, 0, 0, .08), 0 0 0 1px rgba(0, 0, 0, .04);
+    position: relative;
+  }
+  :root[data-palette=mono]:is([data-mono-accent=none], [data-mono-accent=graphite]) .mobile-home { --mh-rail-bg: #f3f3f3; --mh-rail-ink: #606060; }
+  :root:is([data-palette^=white-], [data-palette=sage], [data-palette=ocean], [data-palette=cli]) .mobile-home,
+  :root[data-theme=dark] .mobile-home {
+    --mh-rail-bg: var(--canvas, var(--surface-alt));
+    --mh-rail-line: var(--border);
+    --mh-rail-ink: var(--muted);
+    --mh-rail-on: var(--raised, var(--bg));
+  }
+  :root[data-theme=dark] .mobile-home { --mh-rail-on-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 0 0 .5px rgba(255, 255, 255, .08); }
+  :root[data-theme=dark]:is([data-palette=mono], :not([data-palette])) .mobile-home { --mh-rail-bg: #1a1917; --mh-rail-line: rgba(255, 255, 255, .065); --mh-rail-ink: #9c9891; --mh-rail-on: #262523; }
+
+  /* The rail covers the notch side, so nothing beside it needs that inset again. */
+  .mobile-home[data-rail=open] { padding-left: calc(var(--mh-rail-width) + var(--app-safe-left)); }
+  .mobile-home[data-rail=open] > :not(.mh-rail, .mh-rail-toggle) { --app-safe-left: 0px; }
+
+  .mobile-home .mh-rail {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: calc(var(--mh-rail-width) + var(--app-safe-left));
+    padding: max(10px, var(--app-safe-top)) 0 max(14px, var(--app-safe-bottom)) var(--app-safe-left);
+    overflow: hidden auto;
+    scrollbar-width: none;
+    border-right: 1px solid var(--mh-rail-line);
+    background: var(--mh-rail-bg);
+    animation: mh-rail-in var(--t-med) var(--ease-out);
+  }
+  .mobile-home .mh-rail::-webkit-scrollbar { display: none; }
+  /* The icons sit low, within reach of the thumb. */
+  .mobile-home .mh-rail-group:first-child { margin-top: auto; }
+  .mobile-home .mh-rail-group { display: grid; flex: none; gap: 4px; }
+  .mobile-home .mh-rail-group + .mh-rail-group { margin-top: 7px; padding-top: 7px; }
+  .mobile-home .mh-rail-group + .mh-rail-group::before {
+    content: "";
+    position: absolute;
+    width: 22px;
+    height: 1px;
+    margin: -7px 0 0 11px;
+    background: var(--border-strong, var(--border));
+    opacity: .8;
+  }
+
+  .mobile-home .mh-rail-item {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--mh-rail-ink);
+    -webkit-touch-callout: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  .mobile-home .mh-rail-item[aria-current=page] { background: var(--mh-rail-on); box-shadow: var(--mh-rail-on-shadow); color: var(--text); }
+  .mobile-home .mh-rail-item:active:not(:disabled, [aria-current=page]) { background: var(--hover); }
+  .mobile-home .mh-rail-icon { position: absolute; inset: 0; display: grid; place-items: center; }
+  .mobile-home .mh-rail-icon :is(.mh-tab-badge, .mh-workflow-badge) { top: 3px; left: 24px; place-self: start; box-shadow: 0 0 0 2px var(--mh-rail-bg); }
+  .mobile-home .mh-rail-item[aria-current=page] .mh-rail-icon :is(.mh-tab-badge, .mh-workflow-badge) { box-shadow: 0 0 0 2px var(--mh-rail-on); }
+  .mobile-home .mh-rail-icon .mh-workflow-badge[data-state=running] { top: 8px; left: 29px; }
+
+  /* A held icon says its name. Fixed, so the scrolling rail cannot clip it. */
+  .mobile-home .mh-rail-name {
+    position: fixed;
+    left: calc(var(--mh-rail-width) + var(--app-safe-left) + 6px);
+    padding: 7px 12px;
+    border-radius: 10px;
+    background: var(--text);
+    color: var(--bg);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .mobile-home .mh-rail-toggle {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    z-index: 4;
+    display: grid;
+    place-items: center;
+    width: 13px;
+    height: 30px;
+    padding: 0;
+    transform: translateY(-50%);
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: 999px;
+    background: var(--raised, var(--bg));
+    box-shadow: none;
+    color: var(--muted);
+    touch-action: manipulation;
+  }
+  .mobile-home[data-rail=open] .mh-rail-toggle { left: calc(var(--mh-rail-width) + var(--app-safe-left) - 7px); }
+  .mobile-home[data-rail=collapsed] .mh-rail-toggle { left: var(--app-safe-left); border-left: 0; border-radius: 0 999px 999px 0; }
+  /* The handle stays slim; the finger gets the gutter around it. */
+  .mobile-home .mh-rail-toggle::before { content: ""; position: absolute; inset: -14px -7px -14px -5px; }
+
+  /* The Host choice as the page title. */
+  .mobile-home .mh-host-switch[data-title] { display: flex; flex: 0 1 auto; min-width: 0; }
+  .mobile-home .mh-titlebar .mh-host-switch[data-title] .mh-host-trigger {
+    justify-content: flex-start;
+    gap: 4px;
+    min-width: 0;
+    max-width: none;
+    margin-left: -6px;
+    padding: 0 6px;
+    font: inherit;
+  }
+  .mobile-home .mh-host-switch[data-title] .mh-create-menu.mh-host-menu { left: -4px; right: auto; max-width: min(290px, calc(100vw - var(--mh-rail-width) - 32px)); transform-origin: top left; }
+  .mobile-home[data-rail=open] .mh-titlebar[data-inbox] .mh-heading { flex: 1 1 0; }
+  .mobile-home .mh-host-name { overflow: hidden; text-overflow: ellipsis; }
+  .mobile-home .mh-header[data-bare] { padding-bottom: 0; }
+
+  /* The top-left key while another page is open: a way back, not a title. */
+  .mobile-home .mh-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    min-height: 44px;
+    margin-left: -6px;
+    padding: 0 6px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--muted);
+  }
+  .mobile-home .mh-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 22px; font-weight: 500; line-height: 1.25; letter-spacing: -.02em; }
+  .mobile-home .mh-key-mark { flex: none; align-self: flex-start; width: 7px; height: 7px; margin: 12px -1px 0 -1px; border-radius: 50%; background: #e47c0a; }
+  .mobile-home .mh-key-mark[data-state=failed] { background: #d13e42; }
+  .mobile-home .mh-key-mark[data-state=running] { background: #367fe5; }
+  .mobile-home .mh-view-option .mh-workflow-badge { position: static; flex: none; box-shadow: none; }
+
+  /* Lists grouped by Bot carry the Bot's state and settings. */
+  .mobile-home .mh-bot-head { display: flex; align-items: center; padding-right: max(6px, var(--app-safe-right)); }
+  .mobile-home .mh-bot-head .mh-bot-toggle { flex: 1; width: auto; min-width: 0; padding-right: 0; }
+  .mobile-home .mh-bot-copy { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+  .mobile-home .mh-bot-line { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+  /* Beside the rail the Host goes under the Bot, so neither name is cut short. */
+  .mobile-home[data-rail=open] .mh-bot-copy { flex-direction: column; align-items: flex-start; gap: 0; }
+  .mobile-home[data-rail=open] .mh-bot-copy > .host-source-badge { max-width: 100%; margin-left: 0; }
+  .mobile-home .mh-bot-head .mh-bot-settings { display: grid; place-items: center; margin-left: 0; }
+}
+
+/* Beside the rail the filters still share one row on a narrow phone. */
+@media (max-width: 360px) {
+  .mobile-home[data-rail=open] .mh-filter-toolbar { gap: 0; }
+  .mobile-home[data-rail=open] .mh-filters { column-gap: 0; }
+  :root .mobile-home[data-rail=open] .mh-filter-toolbar .mh-chip { --mh-chip-give: 3px; min-width: 36px; padding-inline: 1px; font-size: 12.5px; }
+  .mobile-home[data-rail=open] .mh-chip-label { gap: 3px; }
+  .mobile-home[data-rail=open] .mh-list-more { margin-right: -8px; }
+}
+@media (max-width: 340px) {
+  .mobile-home { --mh-rail-width: 48px; }
+  .mobile-home .mh-rail-item { width: 40px; }
+  .mobile-home .mh-rail-group + .mh-rail-group::before { margin-left: 9px; }
+  .mobile-home .mh-rail-icon :is(.mh-tab-badge, .mh-workflow-badge) { left: 21px; }
+  .mobile-home[data-tab=bots] .mh-host-switch .mh-host-trigger-name { display: none; }
+}
+
+@keyframes mh-rail-in {
+  from { opacity: 0; transform: translateX(-12px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .mobile-home .mh-rail { animation: none; } }

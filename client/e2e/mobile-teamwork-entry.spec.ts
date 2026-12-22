@@ -6,7 +6,7 @@ import { createServer } from "./fixtures/vite.js";
 import type { TeamworkNode, TeamworkWorkflow } from "../../src/client-protocol/teamwork.js";
 import { messageHostId } from "../../src/hub/bot-messages.js";
 import { HubServer } from "../../src/hub/server.js";
-import { mobileHome, setListOption, waitForClientOnline } from "./fixtures/mobile.js";
+import { expectMobilePage, mobileHome, mobileNavItem, openMobilePage, setListOption, waitForClientOnline } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 
 test.use({ serviceWorkers: "block", hasTouch: true });
@@ -71,7 +71,7 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
     await pair(page, a);
 
     const tabs = nav(page).getByRole("button");
-    await expect(tabs).toHaveText(["消息", "Bot", "工作流", "我的"]);
+    expect(await tabs.evaluateAll(buttons => buttons.map(button => button.getAttribute("aria-label")))).toEqual(["按对话", "按 Bot", "最近", "全览", "TeamWork", "我的"]);
     for (const button of await tabs.all()) {
       const box = await button.boundingBox();
       expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -80,7 +80,7 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
     }
     const workflows = /\/api\/teamworks(?:\?.*)?$/;
     await page.route(workflows, route => route.abort());
-    await nav(page).getByRole("button", { name: "工作流", exact: true }).click();
+    await openMobilePage(page, "teamwork");
     await expect(list(page).getByText("工作流暂时无法读取", { exact: true })).toBeVisible();
     await expect(list(page).getByRole("button", { name: "重试" })).toBeVisible();
     // A refresh can succeed before a user clicks Retry. Allow one automatic polling cycle.
@@ -105,7 +105,7 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
     await page.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
     await pair(page, b);
 
-    await nav(page).getByRole("button", { name: "消息", exact: true }).click();
+    await openMobilePage(page, "chats");
     await mobileHome(page).getByRole("button", { name: "全部主机", exact: true }).click();
     await mobileHome(page).getByRole("menuitemradio", { name: "Fixture Alpha", exact: true }).click();
     const alphaWorkspace = page.locator(`.host-workspace[data-active-host="${messageHostId(a.auth.publicKey)}"]`);
@@ -115,7 +115,12 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
     page.on("request", request => {
       if (new URL(request.url()).pathname.startsWith("/api/teamworks") && request.method() !== "GET") writes.push(request.method());
     });
-    await nav(page).getByRole("button", { name: "工作流", exact: true }).click();
+    await openMobilePage(page, "teamwork");
+    // The Host filter in the title covers this page too.
+    await expect(list(page).locator("strong")).toHaveText(["Alpha Running", "Alpha Idle"]);
+    await mobileHome(page).locator(".mh-host-trigger").click();
+    await mobileHome(page).getByRole("menuitemradio", { name: "全部主机", exact: true }).click();
+    await expectMobilePage(page, "teamwork");
     await expect(list(page).locator("strong")).toHaveText(["Bravo Pending", "Alpha Running", "Alpha Idle"]);
     const pendingRow = list(page).getByRole("button", { name: /Bravo Pending/ });
     await expect(pendingRow).toContainText("2 个 Bot · 2 台主机");
@@ -135,7 +140,7 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
 
     await page.setViewportSize({ width: 320, height: 690 });
     await expect(alphaWorkspace).toBeVisible();
-    await expect(nav(page).getByRole("button", { name: "工作流", exact: true })).toHaveAttribute("aria-current", "page");
+    await expectMobilePage(page, "teamwork");
     await b.close();
     await expect(list(page).getByRole("button", { name: /Bravo Pending/ })).toHaveCount(0);
     await expect(list(page).getByRole("button", { name: /Alpha Running/ })).toBeVisible();
@@ -145,8 +150,8 @@ test("phone lists saved workflows across real paired Hosts and opens the exact o
     expect(writes).toEqual([]);
 
     expect(await nativeBack(page)).toBe(true);
-    await expect(mobileHome(page).locator(".mh-host-trigger")).toHaveAccessibleName("Fixture Alpha");
-    await expect(mobileHome(page).locator(".mh-host-trigger-name")).toHaveText("Fixture Alpha");
+    await expectMobilePage(page, "chats");
+    await expect(alphaWorkspace).toBeVisible();
     await page.setViewportSize({ width: 1100, height: 700 });
     await expect(page.getByRole("button", { name: "打开 Team work", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "工作流", exact: true })).toHaveCount(0);
@@ -213,7 +218,7 @@ test("a conversation opened from a phone workflow goes back to that workflow", a
     await create(hub, "Linked workflow", [{ ...botNode(hub, "Studio", "linked", 30), kind: "conversation", conversationId: chat.id, conversationTitle: chat.title }]);
     await page.goto(hub.url); await pair(page, hub);
     const open = async () => {
-      await nav(page).getByRole("button", { name: "工作流", exact: true }).click();
+      await openMobilePage(page, "teamwork");
       await list(page).getByRole("button", { name: /Linked workflow/ }).click();
       await phoneWorkflow(page).getByRole("button", { name: "对话", exact: true }).click();
       await expect(page.locator(".conversation-header").getByRole("heading", { name: chat.title })).toBeVisible();
@@ -229,13 +234,13 @@ test("a conversation opened from a phone workflow goes back to that workflow", a
     await phoneWorkflow(page).getByRole("button", { name: "返回工作流列表", exact: true }).click();
     await expect(list(page)).toBeVisible();
     // The way back belongs to that one visit: other chats still lead to the messages list.
-    await nav(page).getByRole("button", { name: "消息", exact: true }).click();
+    await openMobilePage(page, "chats");
     await setListOption(page, "显示未连接 Bot", true);
     for (const name of [other.title, chat.title]) {
       await mobileHome(page).getByText(name, { exact: true }).first().click();
       await expect(page.locator(".conversation-header").getByRole("heading", { name })).toBeVisible();
       await back.click();
-      await expect(nav(page).getByRole("button", { name: "消息", exact: true })).toHaveAttribute("aria-current", "page");
+      await expectMobilePage(page, "chats");
       await expect(phoneWorkflow(page)).toHaveCount(0);
     }
   } finally {
@@ -264,8 +269,8 @@ test("workflow tab acknowledges only visible occurrences and keeps the actual ro
     };
     await page.goto(hub.url);
     await pair(page, hub);
-    const tab = nav(page).getByRole("button", { name: "工作流", exact: true });
-    const messages = nav(page).getByRole("button", { name: "消息", exact: true });
+    const tab = mobileNavItem(page, "teamwork");
+    const messages = mobileNavItem(page, "chats");
     const mark = tab.locator(".mh-workflow-badge");
     await expect(tab).toBeVisible();
     await expect(mark).toHaveCount(0);

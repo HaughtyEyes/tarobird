@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { HubServer } from '../../src/hub/server.js';
 import { openSettings, closeSettings } from './fixtures/settings.js';
-import { mobileHome, openMobileHome, selectConversation, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
+import { mobileHome, openMobileHome, openMobilePage, selectConversation, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, hasTouch: true });
 async function captureMotion(page: Page) {
@@ -99,7 +99,7 @@ test('phone navigation is directional, short and interruptible without replaying
     expect(back.frames[0]!.transform).toContain('-28px');
     await mobileHome(page).getByRole('button', { name: '我的', exact: true }).click();
     expect((await calls(page)).find(c => c.target === 'mh-body')!.options.duration).toBeLessThanOrEqual(140);
-    await mobileHome(page).getByRole('navigation', { name: '主导航' }).getByRole('button', { name: /^消息/ }).click();
+    await openMobilePage(page, 'chats');
     await selectConversation(page, h.chat.title);
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('连续切换后保留草稿');
     await expect(page.locator('.message')).not.toHaveCount(0);

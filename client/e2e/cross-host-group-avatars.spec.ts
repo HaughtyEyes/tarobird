@@ -9,7 +9,7 @@ import { avatarDataUrl, avatarFixture } from "../../tests/helpers/avatar-fixture
 import { defaultBotAvatar } from "../src/bot-avatar-catalog.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
-import { mobileHome, openMobileHome, openWorkspacePage, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobileHome, openMobilePage, openWorkspacePage, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
 
 async function pairMember(page: Page, hub: HubServer, name: string) {
   await page.getByLabel("主机名称", { exact: true }).fill(name);
@@ -132,7 +132,7 @@ test("members see the mixed-host portrait on desktop and phone without a directo
     await openWorkspacePage(phone, "设备与网络");
     await phone.getByRole("button", { name: "连接另一台电脑", exact: true }).click();
     await pairMember(phone, peerB, "示例远端");
-    await mobileHome(phone).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(phone, "chats");
     for (const page of [desktop, phone]) {
       await expectPortrait(row(page, group.id), [null, "orange-cat", null]);
       await expectCustomTile(localImage(page), localColor);

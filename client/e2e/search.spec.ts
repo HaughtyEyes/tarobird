@@ -1,5 +1,5 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { showDisconnectedBots, openMobileSearch } from "./fixtures/mobile.js";
+import { openMobilePage, openMobileSearch, showDisconnectedBots } from "./fixtures/mobile.js";
 import { test, expect, type Page } from "@playwright/test";
 import { mobileHome } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
@@ -56,7 +56,7 @@ for (const scenario of [
     }
     if (!scenario.english) await search(page, "Archive");
     else if (scenario.width <= 760) {
-      await mobileHome(page).getByRole("navigation", { name: "Main navigation", exact: true }).getByRole("button", { name: /^Message/ }).click();
+      await openMobilePage(page, "chats");
       await mobileHome(page).getByRole("button", { name: "Search conversations or Bots", exact: true }).click();
       await mobileHome(page).getByLabel("Find chats or bots", { exact: true }).fill("Archive");
       await mobileHome(page).getByRole("button", { name: "Search message history", exact: true }).click();

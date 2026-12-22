@@ -9,7 +9,7 @@ import { HubServer } from "../../src/hub/server.js";
 import { avatarFixture } from "../../tests/helpers/avatar-fixture.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { messageAction } from "./fixtures/message-actions.js";
-import { mobileHome, openMobileHome, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobileHome, openMobilePage, waitForClientOnline } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 
 test.use({ serviceWorkers: "block" });
@@ -45,7 +45,7 @@ async function pairHost(page: Page, hub: HubServer, name: string, add: boolean, 
   if (phone) {
     const home = page.locator(".host-workspace:not([hidden]) .mobile-home");
     await expect(home).toBeVisible();
-    await home.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(page, "chats");
   } else {
     await waitForClientOnline(page);
   }
@@ -54,7 +54,7 @@ async function pairHost(page: Page, hub: HubServer, name: string, add: boolean, 
 async function openChat(page: Page, title: string, phone: boolean) {
   if (phone) {
     await openMobileHome(page);
-    await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(page, "chats");
     await mobileHome(page).locator(".mh-row").filter({ has: page.getByText(title, { exact: true }) }).click();
   } else {
     await workspace(page).locator(".conversation-row").filter({ has: page.getByText(title, { exact: true }) }).click();

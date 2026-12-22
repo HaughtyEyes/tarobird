@@ -9,7 +9,7 @@ import { attachGateway } from "../../src/gateway/service.js";
 import { createCoreServiceRuntime } from "../../src/core/runtime.js";
 import { preparePairing, fixtureInvitation } from "./fixtures/pairing-invite.js";
 import { pairingLink } from "../src/pairing-link.js";
-import { selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
 import { openBotSettings } from "./fixtures/bot-settings.js";
 import type { PiSessionSnapshot, PiSessionChange } from "../../src/client-protocol/pi-session.js";
 import type { ModelSettings } from "../../src/client-protocol/model.js";
@@ -37,7 +37,7 @@ async function pairClient(page: Page, hub: HubServer, en: boolean) {
 async function openChat(page: Page, title: string, width: number, en: boolean) {
   if (en && width <= 760) {
     const home = page.locator(".host-workspace:not([hidden]) .mobile-home");
-    await home.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: /^Message/ }).click();
+    await openMobilePage(page, "chats");
     await home.locator(".mh-row").filter({ has: page.getByText(title, { exact: true }) }).click();
   } else {
     await selectConversation(page, title);

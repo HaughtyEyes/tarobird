@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
-import { openDesktopListOptions, showDisconnectedBots, selectConversation, waitForClientOnline, openMobileHome, mobileHome } from "./fixtures/mobile.js";
+import { mobileHome, openDesktopListOptions, openMobileHome, openMobilePage, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
 import { openWorkspacePage } from "./fixtures/mobile.js";
 
@@ -220,7 +220,7 @@ test("narrow phones draw the Bot tab plus as a small soft disc inside its 44px t
   try {
     await fixture(page, async () => {
       await openMobileHome(page);
-      await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "Bot", exact: true }).click();
+      await openMobilePage(page, "bots");
       const plus = mobileHome(page).getByRole("button", { name: "与 研究助手 新建对话", exact: true });
       const paint = () => plus.evaluate(node => { const style = getComputedStyle(node); return { ring: style.boxShadow, clip: style.backgroundClip, padding: style.paddingTop }; });
       for (const palette of ["white-violet", "mono"]) {

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import type { BotManager } from "../../src/hub/bot-manager.js";
-import { mobileHome, waitForClientOnline, selectConversation, openWorkspacePage } from "./fixtures/mobile.js";
+import { mobileHome, openMobilePage, openWorkspacePage, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
 
 test.use({ serviceWorkers: "block" });
 const settings = (page: Page) => page.getByRole("dialog", { name: "Bot 设置", exact: true });
@@ -18,7 +18,7 @@ async function pair(page: Page, hub: HubServer) {
 }
 async function openSettings(page: Page, id: string, name: string) {
   if (page.viewportSize()!.width <= 760) {
-    await mobileHome(page).getByRole("navigation").getByRole("button", { name: "Bot", exact: true }).click();
+    await openMobilePage(page, "bots");
     await mobileHome(page).getByRole("button", { name: `${name} 的 Bot 设置`, exact: true }).click();
   } else {
     await page.locator(`.host-workspace:not([hidden]) [data-bot-id="${id}"] .bot-identity`).click({ button: "right" });

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { HubServer } from '../../src/hub/server.js';
 import type { BoardDocument } from '../src/workbench-model.js';
 import { preparePairing } from './fixtures/pairing-invite.js';
-import { selectConversation, waitForClientOnline } from './fixtures/mobile.js';
+import { openMobilePage, selectConversation, waitForClientOnline } from './fixtures/mobile.js';
 import { closeSettings, openSettings } from './fixtures/settings.js';
 
 test.use({ viewport: { width: 430, height: 932 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
@@ -44,7 +44,7 @@ async function fixture(page: Page, english = false, font = 18) {
     await selectConversation(page, conversation.title);
     if (english) {
       await openSettings(page, 'general'); await page.locator('#language').selectOption('en'); await closeSettings(page, true);
-      await page.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('button', { name: 'Message', exact: true }).click();
+      await openMobilePage(page, 'chats');
       await page.locator('.mh-row').filter({ has: page.getByText(conversation.title, { exact: true }) }).click();
     }
     await page.evaluate(font => {

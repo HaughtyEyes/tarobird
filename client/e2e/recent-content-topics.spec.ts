@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
-import { mobileHome, openMobileHome, selectMobileView, waitForClientOnline } from "./fixtures/mobile.js";
+import { mobileHome, openMobileHome, openMobilePage, waitForClientOnline } from "./fixtures/mobile.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
 
 test.use({ serviceWorkers: "block" });
@@ -53,7 +53,7 @@ test("desktop and phone Recent show topic rows and rank a later reply completion
     await page.setViewportSize({ width: 390, height: 844 });
     await openMobileHome(page);
     const phone = mobileHome(page);
-    await selectMobileView(page, "历史");
+    await openMobilePage(page, "recent");
     const list = phone.locator(".mh-recent-list");
     await expect(list.locator(".mh-row-title")).toHaveText(expected);
     await expect(list.locator(`[data-conversation-id="${older.id}"] .mh-row-tag`)).toHaveText(group.title);

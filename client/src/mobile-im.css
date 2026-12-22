@@ -1317,14 +1317,10 @@
   .mobile-home .mh-tabbar {
     display: grid;
     flex: none;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     padding: 0 var(--app-safe-right) var(--app-safe-bottom) var(--app-safe-left);
     border-top: 1px solid var(--border);
     background: var(--bg);
-  }
-
-  .mobile-home .mh-tabbar[data-teamwork] {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .mobile-home .mh-tab {

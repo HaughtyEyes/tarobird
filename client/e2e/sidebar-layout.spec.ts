@@ -1,4 +1,4 @@
-import { setListOption, expectListOption, openMobileListOptions, closeMobileListOptions, openFolderManager } from './fixtures/mobile.js';
+import { closeMobileListOptions, expectListOption, openFolderManager, openMobileListOptions, openMobilePage, setListOption } from './fixtures/mobile.js';
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -118,7 +118,7 @@ test('disconnected Bots default hidden across hosts, layouts and phone; presence
     await setListOption(page, '显示未连接 Bot', false);
     await home().getByRole('button', { name: '关闭搜索', exact: true }).click();
     await page.screenshot({ path: info.outputPath('phone-hidden.png') });
-    await home().locator('.mh-tabbar').getByRole('button', { name: 'Bot', exact: true }).click();
+    await openMobilePage(page, 'bots');
     await expect(home().locator('.mh-bot-main')).toHaveCount(1);
     await setListOption(page, '显示未连接 Bot', true); await expect(home().locator('.mh-bot-main')).toHaveCount(3);
     await setListOption(page, '显示未连接 Bot', false);
@@ -135,7 +135,7 @@ test('disconnected Bots default hidden across hosts, layouts and phone; presence
     await expect(home()).toContainText('未连接的 Bot 已隐藏');
     await presence(1);
     await expect(home().locator('.mh-bot-main')).toHaveCount(1);
-    await home().locator('.mh-tabbar').getByRole('button', { name: /^消息/ }).click();
+    await openMobilePage(page, 'chats');
     await expect(home().locator('.mh-row')).toHaveCount(2);
     await expect(home().locator(`[data-conversation-id="${group.id}"]`)).toBeVisible();
     await setListOption(page, '显示未连接 Bot', true);

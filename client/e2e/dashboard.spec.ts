@@ -1,7 +1,7 @@
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { openSettings } from "./fixtures/settings.js";
-import { mobileHome, openMobileHome, openWorkspacePage, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobileHome, openMobilePage, openWorkspacePage, selectConversation, waitForClientOnline } from "./fixtures/mobile.js";
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -144,7 +144,7 @@ test("large task lists stay searchable and paged on both devices while phone sto
     }
     // Both use the real authenticated Hub/Gateway transport; no paid engine call.
     await phone!.locator(".settings-page-back").click(); await phone!.locator(".settings-page-back").click();
-    await mobileHome(phone!).getByRole("navigation", { name: "主导航", exact: true }).getByRole("button", { name: /^消息/ }).click();
+    await openMobilePage(phone!, "chats");
     await selectConversation(phone!, "性能验收对话");
     let maxGap = 0, tick = performance.now();
     const heartbeat = setInterval(() => { const now = performance.now(); maxGap = Math.max(maxGap, now - tick); tick = now; }, 5);

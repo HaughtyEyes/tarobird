@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
+import { openMobilePage, selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
 import { createFromStartPage, openWebPageFromStart } from "./fixtures/side-panel.js";
 
@@ -39,9 +39,8 @@ async function fixture(page: Page, native = false, english = false) {
   if (english) {
     await openSettings(page,"general"); await page.locator("#language").selectOption("en"); await closeSettings(page,true);
     // Phone settings return to Me; re-enter the conversation before Workbench.
-    const navigation = page.getByRole("navigation", { name: "Main navigation", exact: true });
-    if (await navigation.isVisible()) {
-      await navigation.getByRole("button", { name: "Message", exact: true }).click();
+    if (await page.getByRole("navigation", { name: "Main navigation", exact: true }).isVisible()) {
+      await openMobilePage(page, "chats");
       await page.locator(".mh-row").filter({ has: page.getByText(conversation.title, { exact: true }) }).click();
     }
   }
