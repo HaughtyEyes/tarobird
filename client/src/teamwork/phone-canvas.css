@@ -71,7 +71,7 @@
 .teamwork-phone .teamwork-approval-callout { gap: 4px; font-size: 11px; padding: 3px 4px; }
 .teamwork-phone .teamwork-approval-callout button { min-height: 36px; font-size: 12px; padding: 6px; }
 .teamwork-phone .teamwork-node-actions > div { width: 100%; }
-.teamwork-phone .teamwork-node-continue { width: 100%; min-height: 38px; justify-content: center; font-size: 13px; }
+.teamwork-phone .teamwork-node-actions .teamwork-node-mini-btn { flex: 1 1 0; min-width: 0; min-height: 38px; justify-content: center; font-size: 13px; }
 .teamwork-phone .teamwork-phone-locate {
   margin-left: auto;
   color: inherit;

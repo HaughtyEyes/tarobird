@@ -1925,7 +1925,8 @@ export function TeamworkWorkspace({
   };
 
   const handleRetryNode = async (nodeId: string) => {
-    if (phoneView && (!phoneReady || graphDirty || !activeRun || teamworkContinuation(config, activeRun, nodeId) !== "continue")) return;
+    if (phoneView && (!phoneReady || graphDirty || !activeRun || (activeRun.nodeStates[nodeId]?.error === "node_host_disconnected"
+      && teamworkContinuation(config, activeRun, nodeId) !== "continue"))) return;
     if (!currentWorkflow || activeRun?.status !== "failed" || running || startingRunRef.current || savingRef.current) return;
     const snapshot = configRef.current;
     if (!snapshot.nodes.some(node => node.id === nodeId)) return;
@@ -2064,7 +2065,8 @@ export function TeamworkWorkspace({
   const phoneFocusId = activeWaitingNodes[0]?.node.id ??
     displayNodes.find(node => activeRun?.nodeStates[node.id]?.status === "running")?.id;
   const phoneResumeId = phoneView && activeRun?.status === "failed" && !phoneFocusId
-    ? displayNodes.find(node => teamworkContinuation(config, activeRun, node.id) === "continue")?.id : undefined;
+    ? (displayNodes.find(node => teamworkContinuation(config, activeRun, node.id) === "continue")
+      ?? displayNodes.find(node => activeRun.nodeStates[node.id]?.status === "failed"))?.id : undefined;
   const { stageProps, controls, focus: focusPhoneNode } = usePhoneViewport({
     enabled: phoneView, stageRef, viewport, setViewport, boxes: phoneBoxes,
     storageKey: target.key && currentWorkflowId ? JSON.stringify([target.key, currentWorkflowId]) : undefined,
@@ -3672,6 +3674,8 @@ export function TeamworkWorkspace({
               const canWake = liveWakeAvailable && nodeRun?.status === "disconnected" && !nodeRun.pendingApproval;
               const canContinue = (!phoneView || phoneReady) && hostOnline && !host?.connection?.isReadOnly && host?.host.publicKey === node.hostPublicKey && !graphDirty
                 && !unavailableInBrowser(node.hostPublicKey) && (canWake || (!running && savedResumeAvailable && recovery === "continue"));
+              const canRetry = status === "failed" && activeRun?.status === "failed" && nodeRun?.error !== "node_host_disconnected"
+                && (!phoneView || (phoneReady && !graphDirty));
               const isSelected = selectedNodeId === node.id;
               const isReplacing = !running && replacingNodeId === node.id;
               const isConnectTarget = !!connectingFrom && hoverTargetNodeId === node.id && connectingFrom.nodeId !== node.id;
@@ -3875,12 +3879,13 @@ export function TeamworkWorkspace({
                     </div>
                   )}
 
-                  {(!phoneView || canContinue) && <div className="teamwork-node-actions">
+                  {(!phoneView || canContinue || canRetry || node.conversationId) && <div className="teamwork-node-actions">
                     <div style={{ display: "flex", gap: 4 }}>
-                      {!phoneView && node.conversationId && (
+                      {node.conversationId && (
                         <button
                           type="button"
                           className="teamwork-node-mini-btn"
+                          inert={phoneView && controls.overview}
                           title={t("打开原对话")}
                           onClick={e => {
                             e.stopPropagation();
@@ -3907,10 +3912,11 @@ export function TeamworkWorkspace({
                           {t("继续")}
                         </button>
                       )}
-                      {!phoneView && status === "failed" && activeRun?.status === "failed" && nodeRun?.error !== "node_host_disconnected" && (
+                      {canRetry && (
                         <button
                           type="button"
-                          className="teamwork-node-mini-btn"
+                          className="teamwork-node-mini-btn teamwork-node-retry"
+                          inert={phoneView && controls.overview}
                           disabled={running || saving}
                           onClick={e => {
                             e.stopPropagation();

@@ -1982,6 +1982,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     else if (voice.phase === "recording") voice.finish();
     setFocusTarget(undefined); closeSearch(); setSidebar(true); setMobileTab("messages");
   };
+  // A conversation opened from a workflow goes back to that workflow.
+  const leaveMobileChat = () => { openMobileHome(); shell?.returnToTeamwork?.(); };
   const exitHistorySearch = () => {
     if (phone) openMobileHome();
     else { closeSearch(); requestAnimationFrame(() => (conversationSearchTrigger.current ?? composer.current)?.focus({ preventScroll: true })); }
@@ -2002,7 +2004,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     if (!phone) return false;
     if (workbenchVisible) { returnFromWorkbench(); return; }
     if (sidebar) { if (mobileTab !== "messages") { setMobileTab("messages"); return; } return false; }
-    openMobileHome();
+    leaveMobileChat();
   }, 0);
   useLayoutEffect(() => {
     const node = scroll.current;
@@ -3385,7 +3387,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   <main ref={attachmentDrop.ref} hidden={usageOverviewOpen && !phone} className={`conversation-main${attachmentDrop.hover ? " is-file-drop-target" : ""}`} {...attachmentDrop.events}>{searching ? <header className="conversation-header history-search-header">
     {phone ? <button className="icon-button" aria-label={t("打开会话列表")} onClick={exitHistorySearch}><ChevronLeft size={24}/></button> : <>{expandSidebarButton}<Search className="history-search-symbol" size={20} aria-hidden="true"/></>}
     {pane?.headerLeading}<div className="header-title"><h1>{searchConversation ? t("搜索当前对话") : t("搜索历史消息")}</h1><span title={searchScope}>{searchScope}</span></div>{side.shown && sideButton}{pane?.headerTrailing}
-  </header> : <header className="conversation-header"><button className="icon-button mobile-menu" aria-label={t("打开会话列表")} onClick={openMobileHome}><ChevronLeft size={24}/></button>{expandSidebarButton}{!phone && group && current?.parentId && <button className="icon-button header-group-back" aria-label={t("返回群组「{0}」", group.title)} title={t("返回群组「{0}」", group.title)} onClick={() => selectChat(group.id)}><ArrowLeft size={18}/></button>}{pane?.headerLeading}<div className="header-title">
+  </header> : <header className="conversation-header"><button className="icon-button mobile-menu" aria-label={t("打开会话列表")} onClick={leaveMobileChat}><ChevronLeft size={24}/></button>{expandSidebarButton}{!phone && group && current?.parentId && <button className="icon-button header-group-back" aria-label={t("返回群组「{0}」", group.title)} title={t("返回群组「{0}」", group.title)} onClick={() => selectChat(group.id)}><ArrowLeft size={18}/></button>}{pane?.headerLeading}<div className="header-title">
     <div className="header-heading-row"><h1 className={compactDesktopTitle ? "desktop-chat-title" : undefined} aria-label={current?.title}>{current ? <button ref={detailTrigger} className="chat-identity" aria-label={t("查看对话详情")} aria-expanded={details} onClick={() => setDetails(value => !value)}><ConversationAvatar conversation={current} size={compactDesktopTitle ? 24 : 30}/><span title={current.title}>{current.title}</span><ChevronDown size={14}/></button> : t("欢迎回来")}</h1>
       {pane?.headerMeta}
       {!phone && directBotName && <span className="header-bot-name" title={directBotName}><BotName id={directBotId!} name={directBotName} compact/></span>}
