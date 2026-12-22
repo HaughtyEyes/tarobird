@@ -485,8 +485,8 @@ export function WorkspaceFilesPanel({
   }, [botId, connection, conversationId]);
 
   // This and getEffectiveEntries are plain on purpose. Memoized, they were
-  // replaced at different times and kept every earlier render of this panel
-  // and its parent reachable. See workspace-callbacks.ts.
+  // replaced at different times and kept earlier renders of this panel and its
+  // parent reachable. See workspace-callbacks.ts.
   const openInAnotherApp = async () => {
     if (!canOpenAttachmentExternally() || !selectedPath || !preview || preview.kind === "sensitive") return;
     if (connection.state.workspaceFilesDownloadAvailable === false) {

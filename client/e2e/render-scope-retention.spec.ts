@@ -92,7 +92,8 @@ test("the files panel releases earlier renders while files keep changing", async
       await panel.getByText("notes.txt", { exact: true }).first().click();
       await expect(panel.locator(".wf-preview")).toContainText(`Revision ${revision}`);
       const tree = page.waitForResponse(response => response.url().includes("/workspace-files/tree"));
-      await panel.getByRole("button", { name: "刷新文件树", exact: true }).click(); await tree;
+      const refresh = panel.getByRole("button", { name: "刷新文件树", exact: true });
+      await refresh.click(); expect((await tree).ok()).toBe(true); await expect(refresh.locator(".spin")).toHaveCount(0);
       await panel.getByRole("button", { name: "返回目录", exact: true }).click();
       await expect(panel.locator(".wf-preview")).toHaveCount(0);
     } };
@@ -109,12 +110,16 @@ test("the files panel releases earlier renders while files keep changing", async
       expect(panel.live).toBeGreaterThan(0); expect(panel.live).toBeLessThanOrEqual(LIMIT);
       expect(workspace.live).toBeGreaterThan(0); expect(workspace.live).toBeLessThanOrEqual(LIMIT);
     }
+    // Leaving the chat unmounts the panel, so nothing of it has to remain.
+    expect(left.panel.live).toBeLessThanOrEqual(closed.panel.live); expect(left.workspace.live).toBeGreaterThan(0); expect(left.workspace.live).toBeLessThanOrEqual(LIMIT);
     expect(second.panel.live - first.panel.live).toBeLessThan(10); expect(second.workspace.live - first.workspace.live).toBeLessThan(10);
     expect(errors).toEqual([]);
   } finally { await server.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("the Team work canvas releases earlier renders while messages arrive", async ({ page, browserName }, info) => {
+// A function kept across renders leaks only when another one is replaced without
+// it, so each gesture is paired with both things that update an idle canvas.
+for (const partner of ["message", "permission check"] as const) test(`the Team work canvas releases earlier renders between gestures and each ${partner}`, async ({ page, browserName }, info) => {
   test.skip(browserName !== "chromium", "Collection counts use the Chromium inspector");
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -123,43 +128,52 @@ test("the Team work canvas releases earlier renders while messages arrive", asyn
   await server.listen();
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   try {
-    const stage = page.getByRole("group", { name: "工作流画布" });
+    await page.clock.install();
+    const stage = page.getByRole("group", { name: "工作流画布" }), node = stage.locator(".teamwork-node[data-node-id]").first();
     const frame = () => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-    // A new message on any connected Host gives the canvas new Host objects.
-    const message = async () => { await page.evaluate(() => window.dispatchEvent(new CustomEvent("teamwork-refresh-fixture", { detail: "message" }))); await frame(); };
+    const rendered = () => page.evaluate(() => (window as unknown as { __renderScopes: { rendered: Record<string, number> } }).__renderScopes.rendered.TeamworkWorkspace!);
+    const update = async () => {
+      const before = await rendered();
+      // A message on any connected Host gives the canvas new Host objects. The
+      // permission check runs every eight seconds and leaves the Hosts alone.
+      if (partner === "message") await page.evaluate(() => window.dispatchEvent(new CustomEvent("teamwork-refresh-fixture", { detail: "message" })));
+      else await page.clock.fastForward(8_000);
+      await expect.poll(rendered).toBeGreaterThan(before); await frame();
+    };
+    const place = () => stage.evaluate(stage => {
+      const node = stage.querySelector<HTMLElement>(".teamwork-node[data-node-id]")!, box = node.getBoundingClientRect(), at = stage.getBoundingClientRect();
+      return [box.x - at.x, box.y - at.y, box.width].map(Math.round).join();
+    });
     const drag = async (x: number, y: number, dx: number) => {
       await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + 12, { steps: 2 }); await page.mouse.up(); await frame();
     };
     const gestures: Record<string, (round: number) => Promise<void>> = {
-      zoom: async (round: number) => { await page.getByRole("button", { name: round % 2 ? "缩小画布" : "放大画布", exact: true }).click(); await frame(); },
-      pan: async (round: number) => {
-        const box = (await stage.boundingBox())!; await drag(box.x + box.width / 2, box.y + 70, round % 2 ? 24 : -24);
-      },
-      node: async (round: number) => {
-        const box = (await stage.locator(".teamwork-node[data-node-id]").first().boundingBox())!; await drag(box.x + box.width / 2, box.y + 10, round % 2 ? 36 : -36);
-      },
-      save: async (round: number) => {
+      zoom: async round => { await page.getByRole("button", { name: round % 2 ? "缩小画布" : "放大画布", exact: true }).click(); await frame(); },
+      pan: async round => { const box = (await stage.boundingBox())!; await drag(box.x + box.width / 2, box.y + 70, round % 2 ? 24 : -24); },
+      node: async round => { const box = (await node.boundingBox())!; await drag(box.x + box.width / 2, box.y + 10, round % 2 ? 36 : -36); },
+      save: async round => {
         await gestures.node!(round);
+        const saved = page.evaluate(() => new Promise<void>(resolve => window.addEventListener("teamwork-fixture-saved", () => resolve(), { once: true })));
         const save = page.locator(".teamwork-topbar").getByRole("button", { name: "保存", exact: true });
-        await expect(save).toBeEnabled(); await save.click(); await expect(save).toBeDisabled(); await frame();
+        await expect(save).toBeEnabled(); await save.click(); await saved; await expect(save).toBeDisabled(); await frame();
       },
     };
     const report: Record<string, ScopeSample[]> = {};
     for (const [name, gesture] of Object.entries(gestures)) {
-      await page.goto(`${server.resolvedUrls!.local[0]}e2e/fixtures/teamwork-canvas.html?seeded=1`); await expect(stage).toBeVisible();
-      const rounds = async () => { for (let i = 0; i < 14; i++) { await message(); await gesture(i); } };
+      await page.goto(`${server.resolvedUrls!.local[0]}e2e/fixtures/teamwork-canvas.html?seeded=1&idle=1`); await expect(stage).toBeVisible(); await expect(node).toBeVisible();
+      const rounds = async () => { for (let i = 0; i < 14; i++) { await update(); const before = await place(); await gesture(i); expect(await place()).not.toBe(before); } };
       const before = await sampleScopes(page, "TeamworkWorkspace");
       await rounds(); const first = await sampleScopes(page, "TeamworkWorkspace");
       await rounds(); report[name] = [before, first, await sampleScopes(page, "TeamworkWorkspace")];
     }
-    console.log("Team work retention", JSON.stringify(report));
+    console.log(`Team work retention, ${partner}`, JSON.stringify(report));
     await info.attach("teamwork-retention", { body: JSON.stringify(report, null, 2), contentType: "application/json" });
     for (const samples of Object.values(report)) {
       expect(samples[2]!.rendered - samples[1]!.rendered).toBeGreaterThanOrEqual(28);
       for (const { live } of samples) { expect(live).toBeGreaterThan(0); expect(live).toBeLessThanOrEqual(LIMIT); }
       expect(samples[2]!.live - samples[1]!.live).toBeLessThan(10);
     }
-    await expectProbeSeesRetention(page, "TeamworkWorkspace", async () => { for (let i = 0; i < 28; i++) await message(); }, LIMIT);
+    await expectProbeSeesRetention(page, "TeamworkWorkspace", async () => { for (let i = 0; i < 28; i++) await update(); }, LIMIT);
     expect(errors).toEqual([]);
   } finally { await server.close(); }
 });

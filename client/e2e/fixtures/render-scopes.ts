@@ -44,11 +44,10 @@ export async function expectProbeSeesRetention(page: Page, name: string, update:
     const scopes = (window as unknown as { __renderScopes: Scopes }).__renderScopes;
     scopes.hold = value; if (!value) scopes.held.length = 0;
   }, value);
-  const before = await sampleScopes(page, name);
-  await hold(true); await update(); const held = await sampleScopes(page, name);
-  const renders = held.rendered - before.rendered;
-  expect(renders).toBeGreaterThan(limit);
-  expect(held.live).toBeGreaterThanOrEqual(renders);
+  await hold(true); await update();
+  const kept = await page.evaluate(() => (window as unknown as { __renderScopes: Scopes }).__renderScopes.held.length), held = await sampleScopes(page, name);
+  expect(kept).toBeGreaterThan(limit);
+  expect(held.live).toBeGreaterThanOrEqual(kept);
   await hold(false); await update(); const released = await sampleScopes(page, name);
   expect(released.live).toBeLessThanOrEqual(limit);
 }

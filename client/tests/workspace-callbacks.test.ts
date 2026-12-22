@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { HubConnection } from "../src/connection.js";
 import { retainedScopes } from "./retained-scopes.js";
-import { createFocusWaitingNode, createUnsavedGuard } from "../src/teamwork/canvas-callbacks.js";
+import { createFocusWaitingNode, createNodeStatus, createUnsavedGuard, createWaitingNodeOpener } from "../src/teamwork/canvas-callbacks.js";
 import { createCloseWorkspace, createDraftStatusReader, createFilePreviewOpener, createNativeContext, createOpenWorkbench, createPanelAvailable, createPanelScope,
   createPiCommandReceiver, createRailJump, createRightModeSetter, createRowAnchor, createToggleWorkspace, createWorkbenchErrorReporter, createWorkspaceToolOpener,
   type CoveredMode, type RightMode } from "../src/workspace-callbacks.js";
@@ -15,9 +15,11 @@ const FILES_PANEL = [
   "WorkspaceFilesPanel.refreshExpanded [fetchDir]",
   "WorkspaceFilesPanel.triggerManualRefresh [refreshExpanded]",
 ];
-/** The status functions and openWaitingNode are all replaced by every Host
- * update, which ends any chain between them. The others follow the target, the
- * phone view, which rarely change. */
+/** Of the edge functions, whatever replaces one also replaces those listed after
+ * it here: unavailableInBrowser, edgeLabel, effectiveEdgeStatus, edgeLabelWidth.
+ * The one exception is a changed browser route, which is rare. The others follow
+ * the target, its connection or the phone view. The browser test covers the
+ * pairs measured so far; this list does not prove that no other pair exists. */
 const TEAMWORK = [
   "TeamworkWorkspace.addNodeToCanvas [updateConfig]",
   "TeamworkWorkspace.answerWaitingTextQuestion [target, phoneView, phoneReady]",
@@ -25,11 +27,9 @@ const TEAMWORK = [
   "TeamworkWorkspace.edgeLabel [nodeById, unavailableInBrowser, config.edges, activeRun?.status, phoneView]",
   "TeamworkWorkspace.edgeLabelWidth [config.edges, effectiveEdgeStatus, edgeLabel, activeRun]",
   "TeamworkWorkspace.effectiveEdgeStatus [nodeById, effectiveNodeStatus, edgePermissionByEdgeId, activeRun]",
-  "TeamworkWorkspace.effectiveNodeStatus [hosts, activeRun, config.edges, edgePermissionByEdgeId]",
   "TeamworkWorkspace.fitNodesToView [phoneView]",
   "TeamworkWorkspace.handleReplaceNodeAgent [updateConfig]",
   "TeamworkWorkspace.loadWorkflows [fitNodesToView, target, resetAssistant, phoneView]",
-  "TeamworkWorkspace.openWaitingNode [waitingNodes, waitingCardStates, focusedWaitingNodeId, focusWaitingCanvasNode]",
   "TeamworkWorkspace.resetToBlankWorkflow [resetAssistant]",
   "TeamworkWorkspace.selectAssistantEditor [clearAssistantThread]",
   "TeamworkWorkspace.syncCommandBarLayout [phoneView]",
@@ -52,6 +52,11 @@ describe("render scope retention", () => {
     ["functions made in a loop", "const a = useMemo(() => xs.map(x => () => x + y), [xs, y]);"],
     ["a function handed to a constructor function", "const a = useMemo(() => createReadingScroll(() => rows.current), [connection]);"],
     ["a returned local function", "const a = useMemo(() => { const f = () => x; return f; }, [x]);"],
+    ["a component function returned from a memo", "const f = () => x; const a = useMemo(() => f, [x]);"],
+    ["a component function handed to a factory", "const f = () => x; const a = useMemo(() => createReader({ f }), [x]);"],
+    ["a factory call given to useCallback", "const a = useCallback(createReader(() => x), [x]);"],
+    ["a function that starts a reduction", "const a = useMemo(() => xs.reduce(add, { read: () => x }), [xs, x]);"],
+    ["a function kept by another builder option", "const a = useMemo(() => buildMessageRailItems(rows, { open: () => x }), [rows, x]);"],
     ["missing dependencies", "const a = useCallback(() => x);"],
   ])("recognizes %s that keeps a render alive", (_name, body) => { expect(component(body)).toHaveLength(1); });
   it("follows a renamed hook", () => {
@@ -63,6 +68,9 @@ describe("render scope retention", () => {
     ["options of a synchronous builder", "const a = useMemo(() => buildMessageRailItems(rows, { botName: id => names.get(id) }), [rows, names]);"],
     ["a sorted copy", "const a = useMemo(() => [...x].sort((a, b) => a - b), [x]);"],
     ["a helper used only while computing", "const a = useMemo(() => { const f = () => x; return f(); }, [x]);"],
+    ["a parenthesized call of a helper", "const a = useMemo(() => { const f = () => x; return (f)(); }, [x]);"],
+    ["a component function called while computing", "const f = () => x; const a = useMemo(() => f() + 1, [x]);"],
+    ["constant empty dependencies", "const a = useCallback(() => setX(1), [] as const);"],
     ["a module-level factory", "const a = useMemo(() => createThing({ x }), [x]);"],
     ["a plain function", "const a = () => x;"],
   ])("accepts %s", (_name, body) => { expect(component(body)).toEqual([]); });
@@ -71,14 +79,14 @@ describe("render scope retention", () => {
   it("keeps App.tsx free of them; create the function in workspace-callbacks.ts instead", () => {
     expect(scopes("App.tsx")).toEqual([]);
   });
-  // These two still memoize functions in the component. That is safe only while
-  // all the ones that change often change together, so an entry names its exact
-  // dependencies. Before adding or widening one, prefer a plain function, or a
-  // module-level factory when something compares its identity.
-  it("lets the files panel memoize only what changes with the chat or connection", () => {
+  // These two still memoize functions in the component. Old renders chain up when
+  // two such functions can each be replaced without the other, so an entry names
+  // its exact dependencies. Before adding or widening one, prefer a plain
+  // function, or a module-level factory when something compares its identity.
+  it("lists what the files panel may memoize: it changes with the chat or connection", () => {
     expect(scopes("WorkspaceFilesPanel.tsx")).toEqual(FILES_PANEL);
   });
-  it("lets the Team work canvas memoize only functions that change together or rarely", () => {
+  it("lists what the Team work canvas may memoize", () => {
     expect(scopes("teamwork/TeamworkWorkspace.tsx")).toEqual(TEAMWORK);
   });
 });
@@ -204,5 +212,27 @@ describe("workspace functions", () => {
     focus()("n3"); expect(setViewport).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 0.8, x: Math.round(600 - (1200 + 128) * 0.8) }));
     setViewport.mockClear(); focus()("missing"); focus({ stageRef: box(100, 100) })("n3"); expect(setViewport).not.toHaveBeenCalled();
     focus({ phoneView: true })("n3"); expect(focusPhoneNode).toHaveBeenCalledWith("n3"); expect(setViewport).not.toHaveBeenCalled();
+  });
+  it("shows a node's run, connection or missing permission", () => {
+    const node = { id: "n", hostId: "h", hostPublicKey: "key" } as never, edges = [{ id: "e", fromNodeId: "m", toNodeId: "n" }] as never;
+    const online = [{ host: { id: "h", publicKey: "key" }, connection: { state: { status: "online" } } }] as never;
+    const run = (status: string, state: object) => ({ status, nodeStates: { n: state } }) as never;
+    const status = (over: object = {}) => createNodeStatus({ hosts: online, activeRun: undefined, edges, permissions: new Map(), ...over })(node);
+    expect(status()).toBe("idle"); expect(status({ hosts: [] })).toBe("disconnected");
+    expect(status({ permissions: new Map([["e", { status: "missing" }]]) })).toBe("blocked"); expect(status({ permissions: new Map([["e", { status: "allowed" }]]) })).toBe("idle");
+    expect(status({ hosts: [], activeRun: run("running", { status: "completed" }) })).toBe("completed"); expect(status({ hosts: [], activeRun: run("running", { status: "running" }) })).toBe("disconnected");
+    expect(status({ activeRun: run("running", { status: "running" }) })).toBe("running"); expect(status({ activeRun: run("stopped", { status: "idle" }) })).toBe("not_started");
+  });
+  it("opens the asked waiting node, or the next one, and frames it after the card mounts", () => {
+    const frames: (() => void)[] = []; vi.stubGlobal("window", { innerWidth: 700, requestAnimationFrame: (run: () => void) => frames.push(run) });
+    try {
+      const focusNode = vi.fn(), setFocusedNodeId = vi.fn(), setPanelOpen = vi.fn(), setPaletteOpen = vi.fn(), other = vi.fn();
+      const waiting = ["a", "b"].map(id => ({ key: id, node: { id } })) as never[];
+      const open = createWaitingNodeOpener({ waitingNodes: waiting, cardStates: {}, focusedNodeId: undefined, focusNode, setSelectedEdgeId: other, setSelectedNodeId: other, setTransitionNotice: other,
+        setFrozenFocusSession: other, setCollapsedByUser: other, setPanelOpen, setPaletteOpen, setFocusedNodeId });
+      open("b"); expect(setFocusedNodeId).toHaveBeenLastCalledWith("b"); expect(setPanelOpen).toHaveBeenCalledWith(true); expect(setPaletteOpen).toHaveBeenCalledWith(false);
+      expect(focusNode).not.toHaveBeenCalled(); frames.shift()!(); frames.shift()!(); expect(focusNode.mock.calls).toEqual([["b"], ["b"]]);
+      open(); expect(setFocusedNodeId).toHaveBeenLastCalledWith("a");
+    } finally { vi.unstubAllGlobals(); }
   });
 });

@@ -126,7 +126,7 @@ import {
   snapNodePosition,
   type AlignmentGuide,
 } from "./layout.js";
-import { createFocusWaitingNode, createUnsavedGuard } from "./canvas-callbacks.js";
+import { createFocusWaitingNode, createNodeStatus, createUnsavedGuard, createWaitingNodeOpener, nodeSnapshotStatus, type NodeDisplayStatus } from "./canvas-callbacks.js";
 import { teamworkRuntime } from "./runtime-manager.js";
 import { canWakeCoordinator, isParticipantRun, participantRoute, planParticipantLaunch } from "./participant.js";
 import { TEAMWORK_CONTINUE_CAPABILITY } from "../../../src/client-protocol/teamwork-participant.js";
@@ -294,8 +294,6 @@ function emptyWorkflowConfig(name = ""): TeamworkWorkflowConfig {
   };
 }
 
-type NodeDisplayStatus = TeamworkNodeRuntimeStatus | "stopped" | "not_started";
-
 function reviewErrorLabel(error: string | undefined): string {
   switch (error) {
     case TEAMWORK_REVIEW_ERRORS.noReturn:
@@ -317,14 +315,6 @@ function nodeStatusLabel(status: TeamworkNodeRuntimeStatus): string {
   if (status === "disconnected") return t("已断开");
   if (status === "queued") return t("排队中");
   return t("待机");
-}
-
-function nodeSnapshotStatus(run: TeamworkRun | undefined, nodeId: string): NodeDisplayStatus | undefined {
-  const node = run?.nodeStates[nodeId];
-  if (run?.status === "stopped" && node?.status === "idle") {
-    return node.error === TEAMWORK_STOPPED ? "stopped" : "not_started";
-  }
-  return node?.status;
 }
 
 function nodeDisplayStatusLabel(status: NodeDisplayStatus): string {
@@ -2068,32 +2058,10 @@ export function TeamworkWorkspace({
   const focusWaitingCanvasNode = useMemo(() => createFocusWaitingNode({ phoneView, focusPhoneNode, configRef, stageRef, focusCardWrapRef, commandBarRef, setViewport, zoom: viewport.zoom }),
     [viewport.zoom, phoneView, focusPhoneNode]);
 
-  const openWaitingNode = useCallback(
-    (nodeId?: string) => {
-      const targetId =
-        nodeId ??
-        pickNextWaitingNodeId(waitingNodes, waitingCardStates, focusedWaitingNodeId) ??
-        waitingNodes[0]?.node.id;
-      setSelectedEdgeId(undefined);
-      setSelectedNodeId(undefined);
-      setWaitingTransitionNotice("");
-      setFrozenFocusSession(undefined);
-      setWaitingCollapsedByUser(false);
-      setWaitingPanelOpen(true);
-      if (typeof window !== "undefined" && window.innerWidth <= 760) {
-        setPaletteOpen(false);
-      }
-      if (targetId) {
-        setFocusedWaitingNodeId(targetId);
-        // Reframe after the focus card mounts so the upper canvas band stays completely unobstructed.
-        window.requestAnimationFrame(() => {
-          focusWaitingCanvasNode(targetId);
-          window.requestAnimationFrame(() => focusWaitingCanvasNode(targetId));
-        });
-      }
-    },
-    [waitingNodes, waitingCardStates, focusedWaitingNodeId, focusWaitingCanvasNode],
-  );
+  const openWaitingNode = useMemo(() => createWaitingNodeOpener({ waitingNodes, cardStates: waitingCardStates, focusedNodeId: focusedWaitingNodeId, focusNode: focusWaitingCanvasNode,
+    setSelectedEdgeId, setSelectedNodeId, setTransitionNotice: setWaitingTransitionNotice, setFrozenFocusSession, setCollapsedByUser: setWaitingCollapsedByUser,
+    setPanelOpen: setWaitingPanelOpen, setPaletteOpen, setFocusedNodeId: setFocusedWaitingNodeId }),
+  [waitingNodes, waitingCardStates, focusedWaitingNodeId, focusWaitingCanvasNode]);
 
   // Resolve clicks only after the exact workflow and run have been loaded.
   // A stale notice must not silently target the newest run or a different card.
@@ -2334,22 +2302,8 @@ export function TeamworkWorkspace({
     ? target.connection?.state.status === "online" && target.connection.state.hostCapabilities?.includes(TEAMWORK_CONTINUE_CAPABILITY)
     : !!currentWorkflow && !!activeRun?.finishedAt && currentWorkflow.updatedAt <= activeRun.finishedAt;
 
-  const effectiveNodeStatus = useCallback(
-    (node: TeamworkNode): NodeDisplayStatus => {
-      const runState = nodeSnapshotStatus(activeRun, node.id);
-      if (runState && (activeRun?.status === "stopped" || runState === "completed" || runState === "failed"
-        || (activeRun && isParticipantRun(activeRun)))) return runState;
-      const host = hosts.find(h => h.host.publicKey === node.hostPublicKey) ?? hosts.find(h => h.host.id === node.hostId);
-      const online = !!host?.connection && !host.blocked && host.connection.state.status === "online";
-      if (!online) return "disconnected";
-      if (runState) return runState;
-      const blocked = config.edges.some(
-        e => e.toNodeId === node.id && edgePermissionByEdgeId.get(e.id)?.status && edgePermissionByEdgeId.get(e.id)!.status !== "allowed",
-      );
-      return blocked ? "blocked" : "idle";
-    },
-    [hosts, activeRun, config.edges, edgePermissionByEdgeId],
-  );
+  const effectiveNodeStatus = useMemo(() => createNodeStatus({ hosts, activeRun, edges: config.edges, permissions: edgePermissionByEdgeId }),
+    [hosts, activeRun, config.edges, edgePermissionByEdgeId]);
 
   const effectiveEdgeStatus = useCallback(
     (edge: TeamworkEdge): EdgeDisplayStatus => {

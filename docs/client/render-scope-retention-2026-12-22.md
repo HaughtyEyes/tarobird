@@ -20,15 +20,18 @@ A review the same day found the same pattern in two more components:
 - The files panel, through `openInAnotherApp` and `getEffectiveEntries`, when
   files keep changing. It also held the renders of its parent, and closing the
   side panel did not release them.
-- The Team work canvas, through `screenToCanvas` and `focusWaitingCanvasNode`
-  against the status functions, when messages arrive while the canvas is zoomed
-  or panned; and through `handleSave` and `guardUnsaved` on every edit and save.
+- The Team work canvas, wherever two memoized functions could each be replaced
+  without the other. Host updates, the permission check every eight seconds,
+  zooming, moving a node and saving each replace a different set. Heap snapshots
+  showed `effectiveNodeStatus` alternating with `edgeLabel`, and
+  `effectiveEdgeStatus` with `openWaitingNode`, while no Host changed at all.
 
 ## Change
 
 These functions are now created in `client/src/workspace-callbacks.ts` from
-explicit arguments, with the same dependencies as before, so they no longer
-capture a render scope. Their arguments, such as refs and controllers, can still
+explicit arguments, so they no longer capture a render scope. Dependencies are
+the same as before, except that `toggleWorkspace` now names only the stable
+`designOpener.revoke`. Their arguments, such as refs and controllers, can still
 lead to other objects. Functions that belong to one conversation, such as the
 workbench error report and the file preview check, still use the conversation
 they were created for. Memoized functions with no dependencies may stay in the
@@ -36,8 +39,9 @@ component: they normally keep one early render, not a growing chain.
 
 In the files panel and the canvas, functions whose identity nothing uses are now
 plain functions. Those that an effect or the opener compares come from
-`client/src/teamwork/canvas-callbacks.ts`. The memoized functions that remain in
-those two components change together or rarely.
+`client/src/teamwork/canvas-callbacks.ts`. Some memoized functions remain in
+those two components. The combinations measured below stay level; that is not a
+proof that no other combination exists.
 
 ## Evidence
 
@@ -51,15 +55,21 @@ collection. `8cc71cbf` compared with `c7dd2f06`:
 | DOM nodes, about 190 conversation switches | 8,000 → 36,772 | 2,657 → 3,006 |
 
 Renders still reachable after a forced collection, same browser test on
-`c7dd2f06` and on this follow-up. Each step is 14 rounds:
+`c7dd2f06` and on this follow-up. Each arrow is 14 rounds:
 
 | Scenario | Before | After |
 | --- | ---: | ---: |
-| Files panel, file changed and previewed each round | 12 → 41 → 68 | 5 → 7 → 5 |
-| `Workspace` during the same rounds | 15 → 32 → 48 | 12 → 11 → 9 |
-| Canvas, a message and a zoom each round | 5 → 33 → 59 | 5 → 7 → 7 |
-| Canvas, a message and a pan each round | 5 → 34 → 62 | 5 → 6 → 6 |
-| Canvas, a message, an edit and a save each round | 5 → 36 → 65 | 5 → 10 → 12 |
+| Files panel, file changed and previewed each round | 13 → 40 → 67 | 6 → 7 → 5 |
+| `Workspace` during the same rounds | 18 → 32 → 50 | 12 → 12 → 12 |
+| Canvas, a message and a zoom | 6 → 31 → 59 | 6 → 5 → 5 |
+| Canvas, a message and a pan | 7 → 34 → 62 | 6 → 6 → 6 |
+| Canvas, a message, an edit and a save | 7 → 38 → 66 | 6 → 10 → 12 |
+| Canvas, a permission check and a zoom | 6 → 32 → 60 | 6 → 6 → 6 |
+| Canvas, a permission check and a pan | 7 → 34 → 62 | 6 → 6 → 6 |
+| Canvas, a permission check and a moved node | 6 → 36 → 64 | 6 → 10 → 10 |
+
+A message with a moved node, and a permission check with a save, were level
+before and after.
 
 This is a renderer fix. It was not measured in an installed App, and the share
 of the 2.4 GB it accounts for is unknown until then. CPU use did not change
@@ -74,9 +84,11 @@ measurably. The CLI and Host are not affected.
   reads syntax only and is not an escape analysis.
 - `client/e2e/render-scope-retention.spec.ts` counts the renders still alive after
   a collection: chats at desktop and phone widths, the files panel, and four
-  canvas gestures. Chats rose to about 165 before the first change and now stay
-  below 16. Each count must be above zero, and the chat and canvas tests also
-  keep functions on purpose to prove that the probe sees retention.
+  canvas gestures, each paired with messages and with the permission check.
+  Chats rose to about 165 before the first change; the runs since stayed below
+  16, and the test allows 24. Counts of a mounted component must be above zero,
+  and the chat and canvas tests also keep functions on purpose to prove that the
+  probe sees retention.
 
 ## Not covered
 
