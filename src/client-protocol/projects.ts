@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 export const PROJECTS_CAPABILITY = "github-projects.v1";
+/** The Host also reads the open pull requests and Issues of a repository. */
+export const PROJECT_WORK_CAPABILITY = "github-project-work.v1";
+/** Pull requests, and Issues, read from one repository at a time. */
+export const PROJECT_WORK_LIMIT = 100;
 export const PROJECTS_LIMIT = 200;
 export const PROJECTS_BATCH_LIMIT = PROJECTS_LIMIT * 2;
 export const PROJECT_ITEMS_LIMIT = 1000;
@@ -102,3 +106,35 @@ export type ProjectRepositories = z.infer<typeof projectRepositoriesSchema>;
 /** Which GitHub repositories the workspaces of this Host's conversations belong to. */
 export const projectWorkspacesSchema = z.object({ conversations: z.record(z.string(), z.array(repositoryNameSchema).max(32)) });
 export type ProjectWorkspaces = z.infer<typeof projectWorkspacesSchema>;
+
+const workNumber = z.number().int().positive().safe();
+const workTitle = z.string().max(1024);
+export const projectPullSchema = z.object({
+  number: workNumber,
+  title: workTitle,
+  /** `checking`: GitHub is still working out whether it can be merged. `blocked`: no conflict,
+   * but the repository's rules (reviews, checks, an up-to-date branch) do not allow it yet. */
+  state: z.enum(["ready", "conflict", "blocked", "draft", "checking"]),
+  updatedAt: timestamp,
+});
+export type ProjectPull = z.infer<typeof projectPullSchema>;
+export const projectIssueSchema = z.object({ number: workNumber, title: workTitle, updatedAt: timestamp });
+export type ProjectIssue = z.infer<typeof projectIssueSchema>;
+/** What is open in one repository. A full list means that there may be more. */
+export const projectWorkSchema = z.object({
+  pulls: z.array(projectPullSchema).max(PROJECT_WORK_LIMIT),
+  issues: z.array(projectIssueSchema).max(PROJECT_WORK_LIMIT),
+});
+export type ProjectWork = z.infer<typeof projectWorkSchema>;
+
+/** The conversation on this Host that a pull request or Issue belongs to, and since when. */
+export const projectLinkSchema = z.object({ number: workNumber, conversation: idSchema, at: timestamp });
+export type ProjectLink = z.infer<typeof projectLinkSchema>;
+export const projectLinksSchema = z.object({
+  pulls: z.array(projectLinkSchema).max(PROJECT_WORK_LIMIT),
+  issues: z.array(projectLinkSchema).max(PROJECT_WORK_LIMIT),
+});
+export type ProjectLinks = z.infer<typeof projectLinksSchema>;
+/** `12,15` in an address. */
+export const projectNumbersSchema = z.string().max(PROJECT_WORK_LIMIT * 17).regex(/^(?:[1-9]\d{0,15}(?:,[1-9]\d{0,15})*)?$/)
+  .transform(text => text ? text.split(",").map(Number) : []).pipe(z.array(workNumber).max(PROJECT_WORK_LIMIT));

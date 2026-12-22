@@ -97,6 +97,7 @@ import { ConversationPins } from "./conversation-pins.js";
 import { CrossHostFolderOrder } from "./cross-host-folder-order.js";
 import { GithubCli } from "./github-cli.js";
 import { HubProjects, WorkspaceRepositories } from "./projects.js";
+import { projectNumbersSchema, repositoryNameSchema } from "../client-protocol/projects.js";
 import { HostProfile } from "./host-profile.js";
 import { TemporaryTasks } from "./temporary-tasks.js";
 import { TEMPORARY_TASKS_PATH, temporaryRequestSchema } from "../client-protocol/temporary-tasks.js";
@@ -240,7 +241,7 @@ type BotConnection = { groupWorkspaces: boolean; teamworkStop: boolean; teamwork
 type QueueTakeResult = { payload: { message: Message } & Record<string, unknown>; peerProjectTask?: true; reviewResume?: true };
 type Rpc = { resolve: (value: Json) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; ws: WebSocket };
 export interface HubTlsListener { exposure?: ListenerExposure; host: string; port: number; tls: TlsOptions; managed?: boolean }
-export interface HubServerOptions { /** Replaces the WeChat service and its timing in isolated tests. */ weixin?: Pick<HubWeixinOptions, "client" | "pause">; pluginArtifactsDir?: string; officialPluginCatalog?: OfficialPluginCatalogOptions; voiceSettings?: HubVoiceSettings; asrSetup?: QwenAsrSetup; /** Internal lease duration override for isolated tests. */ drainLeaseMs?: number; /** Max silence before a foreground client socket stops suppressing pushes. */ foregroundTimeoutMs?: number; pushSender?: PushSender; /** Loopback integration tests only. */ pushTestOrigin?: string; relayCertMonitor?: Omit<RelayCertMonitorOptions, "db" | "stateDir" | "hubPublicKey" | "getHostName" | "getSharedRoutes" | "onAlertsChanged" | "onAlertTriggered" | "onAudit" | "onWarning">; relaySources?: RelaySources; screenUdpRelay?: ConstructorParameters<typeof HubRemoteScreen>[4]; exposure?: ListenerExposure; maxFileBytes?: number; managedBots?: BotManagerOptions; hostResourcesSampler?: () => Promise<OsProcessSample[]>; hostResourcesBotPids?: () => Map<string, number>; hostResourcesTurnPids?: (botId: string) => ReadonlyMap<string, readonly number[]> | undefined; hostResourcesKillPid?: (pid: number) => Promise<void>; hostResourcesStopBotTurn?: (botId: string, conversationId: string, userId: string) => Promise<boolean>; hostResourcesDesktopAppPid?: number | (() => number | undefined); hostResourcesSampleCacheTtlMs?: number; hostResourcesNow?: () => number; hostTerminalSpawner?: (options: { cwd: string; cols: number; rows: number }) => Promise<TerminalProcessHandle>; hostTerminalDefaultWorkspace?: string; /** Isolated tests never start the real `gh`. */ githubCli?: Pick<GithubCli, "repositories">; hostTerminalIdleTimeoutMs?: number; stateDir: string; host?: string; port?: number; tls?: TlsOptions; instancePort?: number; edgePort?: number; tlsListeners?: HubTlsListener[]; push?: PushConfig; origins?: string[]; clientDir?: string; googleDocs?: () => Promise<GoogleDocs>; onWarning?: (code: string) => void; networkExchange?: typeof exchangeNetworkPeer; selfCheckRoute?: HostRoutesOptions["selfCheckRoute"] }
+export interface HubServerOptions { /** Replaces the WeChat service and its timing in isolated tests. */ weixin?: Pick<HubWeixinOptions, "client" | "pause">; pluginArtifactsDir?: string; officialPluginCatalog?: OfficialPluginCatalogOptions; voiceSettings?: HubVoiceSettings; asrSetup?: QwenAsrSetup; /** Internal lease duration override for isolated tests. */ drainLeaseMs?: number; /** Max silence before a foreground client socket stops suppressing pushes. */ foregroundTimeoutMs?: number; pushSender?: PushSender; /** Loopback integration tests only. */ pushTestOrigin?: string; relayCertMonitor?: Omit<RelayCertMonitorOptions, "db" | "stateDir" | "hubPublicKey" | "getHostName" | "getSharedRoutes" | "onAlertsChanged" | "onAlertTriggered" | "onAudit" | "onWarning">; relaySources?: RelaySources; screenUdpRelay?: ConstructorParameters<typeof HubRemoteScreen>[4]; exposure?: ListenerExposure; maxFileBytes?: number; managedBots?: BotManagerOptions; hostResourcesSampler?: () => Promise<OsProcessSample[]>; hostResourcesBotPids?: () => Map<string, number>; hostResourcesTurnPids?: (botId: string) => ReadonlyMap<string, readonly number[]> | undefined; hostResourcesKillPid?: (pid: number) => Promise<void>; hostResourcesStopBotTurn?: (botId: string, conversationId: string, userId: string) => Promise<boolean>; hostResourcesDesktopAppPid?: number | (() => number | undefined); hostResourcesSampleCacheTtlMs?: number; hostResourcesNow?: () => number; hostTerminalSpawner?: (options: { cwd: string; cols: number; rows: number }) => Promise<TerminalProcessHandle>; hostTerminalDefaultWorkspace?: string; /** Isolated tests never start the real `gh`. */ githubCli?: Pick<GithubCli, "repositories" | "work">; hostTerminalIdleTimeoutMs?: number; stateDir: string; host?: string; port?: number; tls?: TlsOptions; instancePort?: number; edgePort?: number; tlsListeners?: HubTlsListener[]; push?: PushConfig; origins?: string[]; clientDir?: string; googleDocs?: () => Promise<GoogleDocs>; onWarning?: (code: string) => void; networkExchange?: typeof exchangeNetworkPeer; selfCheckRoute?: HostRoutesOptions["selfCheckRoute"] }
 export class HubServer {
   private readonly relaySources: RelaySources;
   private readonly fragmentSockets = new WeakSet<WebSocket>();
@@ -468,7 +469,7 @@ export class HubServer {
   private readonly crossHostFolderOrder: CrossHostFolderOrder;
   private readonly projects: HubProjects;
   private readonly workspaceRepositories = new WorkspaceRepositories();
-  private readonly githubCli: Pick<GithubCli, "repositories">;
+  private readonly githubCli: Pick<GithubCli, "repositories" | "work">;
   private readonly avatars: HubAvatars;
   private constructor(readonly store: HubStore, readonly auth: HubAuth, readonly attachments: HubAttachments, readonly options: HubServerOptions) {
     this.conversationHistory = new HubConversationHistory(store, {
@@ -4168,6 +4169,15 @@ export class HubServer {
         await this.store.db.serial(async () => { await validateInQueue(); await this.store.requireOwner(userId); });
         await reply(200, route === "/api/projects/repositories" ? await this.githubCli.repositories()
           : { conversations: await this.workspaceRepositories.conversations(await this.store.conversations(userId), botId => this.resolveBotDefaultWorkspace(botId)) });
+        return;
+      }
+      if ((route === "/api/projects/work" || route === "/api/projects/links") && req.method === "GET") {
+        await this.store.db.serial(async () => { await validateInQueue(); await this.store.requireOwner(userId); });
+        const repository = repositoryNameSchema.parse(url.searchParams.get("repository"));
+        if (route === "/api/projects/work") await reply(200, await this.githubCli.work(repository));
+        else await reply(200, await this.store.projectLinks(userId, repository, {
+          pulls: projectNumbersSchema.parse(url.searchParams.get("pulls") ?? ""), issues: projectNumbersSchema.parse(url.searchParams.get("issues") ?? ""),
+        }));
         return;
       }
       const queueRoute = route.match(/^\/api\/conversations\/([A-Za-z0-9_-]+)\/queue$/);

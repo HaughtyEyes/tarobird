@@ -553,6 +553,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     return value;
   };
   const [draftSaving, setDraftSaving] = useState(false);
+  const [handedDraft, setHandedDraft] = useState<{ conversationId: string; text: string }>();
   const draftSaveFailed = !draftSaving && unsavedDrafts.current.has(selected);
   // Routine autosaves stay quiet, including live-region announcements while typing.
   const draftSaveNeedsAttention = draftSaveFailed || !!richDraftError;
@@ -1199,6 +1200,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     }
     shell?.consumed(action.serial);
     if (action.kind === "select" && (!phone || action.focusComposer) && !action.showGroupItems) pendingComposerFocus.current = action.conversationId;
+    setHandedDraft(action.kind === "select" && action.conversationId && action.draft ? { conversationId: action.conversationId, text: action.draft } : undefined);
   }, [shell?.command?.serial]);
   // Resolve explicit focus after the new conversation has committed.
   // A frame scheduled in an async creation callback can precede React's commit
@@ -1517,6 +1519,12 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     if (current?.type === "direct" && (activeBot?.engine === "codex" || activeBot?.engine === "pi" || activeBot?.engine === "omp" || activeBot?.engine === "opencode")) void retireEditedSteeringDraft(connection, selected, current.botIds[0]!, text).catch(() => undefined);
     if (current?.type === "direct" && activeBot?.engine === "claude") void retireEditedNativeInputDraft(connection, selected, current.botIds[0]!, text).catch(() => undefined);
   };
+  // A request handed over from a project joins the draft once the conversation and its saved draft are here.
+  useLayoutEffect(() => {
+    if (!handedDraft || handedDraft.conversationId !== selected || draftScope !== selected || current?.id !== selected) return;
+    setHandedDraft(undefined);
+    if (!draft.includes(handedDraft.text)) changeDraft(draft.trim() ? `${draft.trimEnd()}\n\n${handedDraft.text}` : handedDraft.text);
+  }, [handedDraft, selected, draftScope, current?.id]);
   const composeWidget = (message: Message, raw: string): boolean => {
     const text = widgetComposeText(raw);
     if (!text || message.forwardedFrom || message.botSource || !chatVisible || currentSelection.current !== selected || message.conversationId !== selected ||

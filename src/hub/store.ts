@@ -23,6 +23,7 @@ import { backgroundTaskGroup } from "../client-protocol/background-task-group.js
 import { answerFollowup, activeAnswerFollowup } from "../client-protocol/answer-followup.js";
 import { queueNotice } from "../client-protocol/queue-notice.js";
 import { transcriptionState } from "../client-protocol/voice-presentation.js";
+import { repositoryNameSchema, type ProjectLink, type ProjectLinks } from "../client-protocol/projects.js";
 import { SEARCH_EXCERPT_CHARS, SEARCH_PAGE_SIZE, searchCursorSchema, searchPageSchema, type SearchFilters, type SearchPage } from "../client-protocol/search.js";
 import { steerResultSchema, type SteerResult } from "../client-protocol/steering.js";
 import { extractLinks, normalizedLink, linkPreviewSchema, linkPreviewStyleSchema, type LinkPreview, type LinkPreviewStyle } from "../client-protocol/links.js";
@@ -3066,6 +3067,34 @@ export class HubStore {
     return this.readSearch(async (db) => {
       const { conditions, params } = historySearchWhere(userId, query, filters);
       return (await db.all<MessageRow>(`SELECT m.* FROM messages m WHERE ${conditions.join(" AND ")} ORDER BY m.created_at DESC,m.id DESC LIMIT 100`, params)).map((r) => this.decodeMessage(r));
+    });
+  }
+  /** Which conversations the pull requests and Issues of a repository belong to, from the links in
+   * their messages. A pull request belongs to the conversation where a Bot named it first; an
+   * Issue to the one it was last handed to, that is, where a person sent its link. */
+  projectLinks(userId: string, repository: string, numbers: { pulls: readonly number[]; issues: readonly number[] }): Promise<ProjectLinks> {
+    return this.readSearch(async (db) => {
+      const wanted = { pull: new Set(numbers.pulls), issues: new Set(numbers.issues) };
+      const found = { pull: new Map<number, ProjectLink>(), issues: new Map<number, ProjectLink>() };
+      const prefix = `github.com/${repositoryNameSchema.parse(repository)}/`;
+      const phrases = (["pull", "issues"] as const).filter(kind => wanted[kind].size).map(kind => `"${prefix}${kind}/"`);
+      if (phrases.length) {
+        const rows = await db.all<{ conversation: string; author: string; at: number; body: string }>(`
+          SELECT m.conversation_id AS conversation,m.author_type AS author,m.created_at AS at,f.body
+          FROM messages_fts f JOIN messages m ON m.id=f.message_id
+          WHERE messages_fts MATCH ? AND m.status='complete'
+            AND EXISTS(SELECT 1 FROM conversation_members c WHERE c.conversation_id=m.conversation_id AND c.member_type='user' AND c.member_id=?)
+            AND NOT EXISTS(SELECT 1 FROM message_deletions d WHERE d.user_id=? AND d.message_id=m.id)
+            AND NOT EXISTS(SELECT 1 FROM group_discussion_turns t WHERE t.input_message_id=m.id)
+          ORDER BY m.created_at,m.id`, [phrases.join(" OR "), userId, userId]);
+        const link = new RegExp(`${prefix.replaceAll(".", "\\.")}(pull|issues)/([1-9]\\d{0,15})(?!\\d)`, "gi");
+        for (const { conversation, author, at, body } of rows) for (const match of body.matchAll(link)) {
+          const kind = match[1]!.toLowerCase() as "pull" | "issues", number = Number(match[2]);
+          if (!wanted[kind].has(number) || author !== (kind === "pull" ? "bot" : "user")) continue;
+          if (kind === "issues" || !found.pull.has(number)) found[kind].set(number, { number, conversation, at });
+        }
+      }
+      return { pulls: [...found.pull.values()], issues: [...found.issues.values()] };
     });
   }
   searchPage(userId: string, query: string, filters: SearchFilters = {}, cursor?: string): Promise<SearchPage> {

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { ProjectRepositories } from "../../src/client-protocol/projects.js";
+import type { ProjectRepositories, ProjectWork } from "../../src/client-protocol/projects.js";
 import { HubError } from "../../src/hub/store.js";
 import { HubServer } from "../../src/hub/server.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
@@ -18,6 +18,8 @@ const list = (page: Page) => workspace(page).locator(".project-list");
 const projectPage = (page: Page) => workspace(page).locator(".project-page");
 const rail = (page: Page) => workspace(page).getByRole("group", { name: "列表排列方式", exact: true });
 const repository = (name: string, daysAgo: number, fields = {}) => ({ name, fork: false, archived: false, private: false, pushedAt: Date.now() - daysAgo * 86_400_000, ...fields });
+
+const noWork = async (): Promise<ProjectWork> => ({ pulls: [], issues: [] });
 
 async function pair(page: Page, hub: HubServer, name: string, add = false) {
   await hub.profile.update({ name, revision: (await hub.profile.read()).revision });
@@ -39,8 +41,8 @@ test("projects collect conversations, groups and Teamwork from every Host by rep
   let releaseAlpha = () => {}, releaseBravo = () => {}, reverse = false;
   const holdAlpha = new Promise<void>(resolve => { releaseAlpha = resolve; });
   const holdBravo = new Promise<void>(resolve => { releaseBravo = resolve; });
-  const a = await HubServer.start({ stateDir: path.join(root, "a"), clientDir: path.resolve("dist"), githubCli: { repositories: async () => { await holdAlpha; if (github.signedOut) throw new HubError("github_cli_signed_out", 409); return github.value; } } });
-  const b = await HubServer.start({ stateDir: path.join(root, "b"), origins: [a.url], githubCli: { repositories: async () => { if (reverse) await holdBravo; throw new HubError("github_cli_missing", 409); } } });
+  const a = await HubServer.start({ stateDir: path.join(root, "a"), clientDir: path.resolve("dist"), githubCli: { repositories: async () => { await holdAlpha; if (github.signedOut) throw new HubError("github_cli_signed_out", 409); return github.value; }, work: noWork } });
+  const b = await HubServer.start({ stateDir: path.join(root, "b"), origins: [a.url], githubCli: { repositories: async () => { if (reverse) await holdBravo; throw new HubError("github_cli_missing", 409); }, work: noWork } });
   try {
     const checkout = path.join(root, "checkout");
     await run("git", ["init", "-q", checkout]);
@@ -191,4 +193,100 @@ test("projects collect conversations, groups and Teamwork from every Host by rep
     await expect(list(page)).toHaveCount(0);
     await expect(projectPage(page)).toHaveCount(0);
   } finally { releaseAlpha(); releaseBravo(); await page.close(); await b.close(); await a.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("a project shows its open pull requests and Issues, and hands them to a conversation", async ({ page }) => {
+  test.setTimeout(120_000);
+  const root = await mkdtemp(path.join(os.tmpdir(), "project-work-")), at = Date.now();
+  const github: { problem?: string; value: ProjectWork } = { problem: "github_cli_signed_out", value: {
+    pulls: [{ number: 21, title: "Sign in again after a restart", state: "ready", updatedAt: at }, { number: 22, title: "Shorten the release notes", state: "conflict", updatedAt: at - 9_000 },
+      { number: 23, title: "Update a dependency", state: "conflict", updatedAt: at - 10_000 }, { number: 24, title: "Try a new layout", state: "draft", updatedAt: at - 11_000 }],
+    issues: [{ number: 7, title: "Broken link on the first page", updatedAt: at }, { number: 8, title: "Slow start", updatedAt: at - 1_000 }],
+  } };
+  const a = await HubServer.start({ stateDir: path.join(root, "a"), clientDir: path.resolve("dist"), githubCli: { repositories: async () => { throw new HubError("github_cli_missing", 409); }, work: async () => { throw new HubError("github_cli_missing", 409); } } });
+  const b = await HubServer.start({ stateDir: path.join(root, "b"), origins: [a.url], githubCli: { repositories: async () => ({ login: "octo", repositories: [repository("octo/demo", 0)], truncated: false }), work: async () => { if (github.problem) throw new HubError(github.problem, 409); return github.value; } } });
+  try {
+    const checkout = path.join(root, "checkout");
+    await run("git", ["init", "-q", checkout]);
+    await run("git", ["-C", checkout, "remote", "add", "origin", "https://github.com/octo/demo.git"]);
+    for (const hub of [a, b]) await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online,engine) VALUES('writer','Writer','x',1,'codex')");
+    const say = async (hub: HubServer, title: string, text: string) => {
+      const chat = await hub.store.createConversation("owner", ["writer"], title, title, { workspacePath: checkout });
+      await hub.store.publishBotMessage("writer", { conversationId: chat.id, blocks: [{ type: "text", text }], status: "complete" });
+      return chat;
+    };
+    const login = await say(a, "Fix login", "Opened https://github.com/octo/demo/pull/21");
+    const notes = await say(b, "Release notes", "Opened https://github.com/octo/demo/pull/22");
+    for (let index = 0; index < 10; index++) await say(a, `Older chat ${index}`, "Done");
+    await page.setViewportSize({ width: 1360, height: 860 });
+    await pair(page, a, "Fixture Alpha");
+    await pair(page, b, "Fixture Bravo", true);
+    await rail(page).getByRole("button", { name: "按项目", exact: true }).click();
+    await projectPage(page).getByRole("button", { name: "选择仓库", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "选择要管理的仓库", exact: true });
+    await picker.locator("[data-repository='octo/demo']").click();
+    await picker.getByRole("button", { name: "添加", exact: true }).click();
+
+    // One Host without the GitHub CLI and one that is signed out: the second is worth fixing.
+    await expect(projectPage(page).getByRole("alert")).toContainText("Fixture Bravo 上的 GitHub CLI 还没有登录");
+    github.problem = undefined;
+    await projectPage(page).getByRole("button", { name: "重试", exact: true }).click();
+    const work = (number: number) => projectPage(page).locator(`[data-work="octo/demo#${number}"]`);
+    const pulls = projectPage(page).getByRole("region", { name: "PR", exact: true });
+    // Conflicts first, three to begin with; each with the conversation that made it, on either Host.
+    await expect(pulls.locator("li")).toHaveCount(3);
+    expect(await pulls.locator("li").evaluateAll(items => items.map(item => (item as HTMLElement).dataset.work))).toEqual(["octo/demo#22", "octo/demo#23", "octo/demo#21"]);
+    await expect(projectPage(page).getByRole("alert")).toHaveCount(0);
+    await expect(work(21)).toContainText("Fix login"); await expect(work(21)).toContainText("可合并");
+    await expect(work(22)).toContainText("Release notes"); await expect(work(22)).toContainText("有冲突");
+    await expect(work(21).getByRole("link", { name: "在 GitHub 打开 #21", exact: true })).toHaveAttribute("href", "https://github.com/octo/demo/pull/21");
+    await pulls.getByRole("button", { name: "查看全部", exact: true }).click();
+    await expect(work(24)).toContainText("草稿");
+    // A long list of conversations is cut so that this stays in reach; its rows name their pull request.
+    const rows = projectPage(page).locator(".project-rows > li[data-item]");
+    await expect(rows).toHaveCount(8);
+    await projectPage(page).getByRole("button", { name: "查看全部 12 个", exact: true }).click();
+    await expect(rows).toHaveCount(12);
+    await expect(rows.filter({ hasText: "Fix login" }).locator(".project-row-pulls")).toHaveText("#21");
+
+    // A conflict goes back to its conversation, as a request in the message box.
+    const box = workspace(page).getByRole("textbox", { name: "消息", exact: true });
+    const back = () => list(page).locator(".project-group-name").filter({ hasText: "demo" }).click();
+    await work(22).getByRole("button", { name: "让它处理 #22", exact: true }).click();
+    await expect(workspace(page).getByRole("heading", { name: "Release notes", exact: true })).toBeVisible();
+    await expect(box).toHaveValue("这个 PR 和目标分支有冲突，请解决：Shorten the release notes\nhttps://github.com/octo/demo/pull/22");
+    expect(await b.store.db.all("SELECT id FROM messages WHERE conversation_id=? AND author_type='user'", [notes.id])).toHaveLength(0);
+
+    // An Issue joins what is already written there; doing it twice does not repeat it.
+    await back();
+    await work(21).locator(".project-work-owner").click();
+    await expect(workspace(page).getByRole("heading", { name: "Fix login", exact: true })).toBeVisible();
+    await box.fill("Look at this first.");
+    const request = "请处理这个 Issue：Broken link on the first page\nhttps://github.com/octo/demo/issues/7";
+    for (let turn = 0; turn < 2; turn++) {
+      await back();
+      await work(7).getByRole("button", { name: "指派 #7", exact: true }).click();
+      const menu = page.getByRole("group", { name: "交给项目里的对话", exact: true });
+      await expect(menu.getByRole("button").filter({ hasText: "Release notes" })).toContainText("Fixture Bravo");
+      await menu.getByRole("button").filter({ hasText: "Fix login" }).click();
+      await expect(box).toHaveValue(`Look at this first.\n\n${request}`);
+    }
+    await expect(box).toBeFocused();
+    await box.press("Enter");
+    await expect.poll(async () => JSON.stringify(await a.store.db.all("SELECT blocks_json FROM messages WHERE conversation_id=? AND author_type='user'", [login.id]))).toContain("issues/7");
+    // Once sent, the Issue names the conversation that has it.
+    await back();
+    await expect(work(7).locator(".project-work-owner")).toHaveText("Fix login");
+    await expect(work(8).locator(".project-work-owner")).toHaveCount(0);
+
+    // Or a new conversation, which joins the project.
+    await work(8).getByRole("button", { name: "指派 #8", exact: true }).click();
+    await page.getByRole("group", { name: "交给项目里的对话", exact: true }).getByRole("button", { name: /^新开对话…/ }).click();
+    const creation = page.getByRole("dialog", { name: "新建对话", exact: true });
+    await creation.locator(".creation-host-rail").getByRole("button", { name: /Fixture Bravo/ }).click();
+    await creation.getByRole("checkbox", { name: "Writer" }).check();
+    await creation.getByRole("button", { name: "创建对话", exact: true }).click();
+    await expect(box).toHaveValue("请处理这个 Issue：Slow start\nhttps://github.com/octo/demo/issues/8");
+    await expect(list(page).locator(".project-count")).toHaveText("13");
+  } finally { await page.close(); await b.close(); await a.close(); await rm(root, { recursive: true, force: true }); }
 });
