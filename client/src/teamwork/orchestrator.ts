@@ -1600,6 +1600,9 @@ export class TeamworkOrchestrator {
           const feedback = feedbackIds.has(edge.id);
           if (feedback) {
             if (!recordTeamworkFeedback(run, edge, used, approved, finishedAt)) continue;
+            // Its author is already revising and will hand this reviewer the
+            // next draft, so a verdict on the old one uses up no rework.
+            if (activeNodes.has(edge.toNodeId)) continue;
           } else if (used > 0 && !revising) {
             continue;
           }
