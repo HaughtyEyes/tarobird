@@ -254,6 +254,9 @@ function workflowError(error: unknown, fallback: string): string {
   if (error instanceof HubHttpError && error.code === "teamwork_active_run") return t("这个工作流已有任务在运行。");
   if (error instanceof HubHttpError && error.code === "teamwork_conflict") return t("工作流已更新，请重新打开后重试。");
   if (error instanceof Error && error.message === "teamwork_participant_offline") return t("执行主机未连接，请在主机恢复后重试。");
+  if (error instanceof HubHttpError && ["teamwork_run_host_unknown", "teamwork_run_on_another_host"].includes(error.code)) {
+    return t("无法确认哪台主机正在执行这个任务，因此没有停止。请连接执行主机；主机版本较旧时请先更新。");
+  }
   return error instanceof Error ? error.message : fallback;
 }
 

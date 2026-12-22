@@ -9171,6 +9171,7 @@
   "添加插件": "Add plugin",
   "等待主机恢复": "Waiting for host to reconnect",
   "执行主机未连接，请在主机恢复后重试。": "The execution host is offline. Try again after it reconnects.",
+  "无法确认哪台主机正在执行这个任务，因此没有停止。请连接执行主机；主机版本较旧时请先更新。": "Not stopped: could not confirm which host is running this task. Connect that host, or update your hosts first if they run an older version.",
   "执行主机上找不到工作流指定的 Bot。请重新选择 Bot。": "The selected Bot was not found on the host running this workflow. Select another Bot.",
   "这个工作流已有任务在运行。": "This workflow already has a task running.",
   "上次启动请求已失效，请重新执行。": "The previous start request has expired. Start the workflow again.",

@@ -267,7 +267,7 @@ it("uses the exact coordinator completion before starting again from stale saved
     { workflow: { ...workflow, latestRun: old }, runs: [old] });
   let live = snapshot({ status: "completed", finishedAt: 30, snapshotSequence: 1 });
   coordinator.http.mockImplementation(async (path, init) => path.endsWith("/start") ? snapshot({ id: body(init).runId, startedAt: 40 }) :
-    { detail: { workflow, runs: [live] } });
+    { detail: { workflow: { ...workflow, latestRun: live }, runs: [live] } });
   peer.http.mockResolvedValue({ ok: true });
   await expect(runtime.start(target, workflow, "again")).rejects.toThrow("teamwork_active_run");
   live = { ...live, snapshotSequence: 3, cancellationAttempt: "twretry_new" };
@@ -278,6 +278,90 @@ it("uses the exact coordinator completion before starting again from stale saved
   expect(run?.id).not.toBe(old.id);
   expect(run?.status).toBe("running");
   expect(body(source.http.mock.calls.find(([p]) => p.endsWith("/runs"))![1]).run.status).toBe("completed");
+});
+
+/** The entry step moved to the peer after the run had started on the coordinator. */
+const movedEntry: TeamworkWorkflow = { ...workflow, edges: [teamworkEdgeSchema.parse({ id: "edge", fromNodeId: "review", toNodeId: "draft" })] };
+
+function movedRig(live: () => TeamworkRun, saved = movedEntry) {
+  const parts = rig(true);
+  let mirrored = snapshot();
+  parts.source.http.mockImplementation(async (path, init) => path === `${originApi}/runs` ? mirrored = body(init).run
+    : { workflow: { ...saved, latestRun: mirrored }, runs: [mirrored] });
+  parts.coordinator.http.mockImplementation(async path => path.endsWith("/stop") ? { ...live(), status: "stopped", snapshotSequence: 9 }
+    : path.endsWith("/prepare") ? { ok: true } : { detail: { workflow, runs: [live()] } });
+  parts.peer.http.mockImplementation(async (path, init) => path.endsWith("/start") ? snapshot({ id: body(init).runId, startedAt: 40 })
+    : path.endsWith("/prepare") ? { ok: true } : {});
+  return parts;
+}
+const posts = (http: ReturnType<typeof owner>["http"]) => http.mock.calls.filter(([, init]) => init?.method === "POST").map(([path]) => path);
+
+it("starts again after the entry step moved to another Host and the earlier run has ended", async () => {
+  let live = snapshot({ snapshotSequence: 5 });
+  const { source, coordinator, peer, runtime, target } = movedRig(() => live);
+  await expect(runtime.start(target, movedEntry, "again")).rejects.toThrow("teamwork_active_run");
+  coordinator.state.status = "offline"; live = { ...live, status: "completed", finishedAt: 30, snapshotSequence: 6 };
+  await expect(runtime.start(target, movedEntry, "again")).rejects.toThrow("teamwork_participant_offline");
+  expect([...posts(source.http), ...posts(coordinator.http), ...posts(peer.http)]).toEqual([]);
+  coordinator.state.status = "online";
+  const run = await runtime.start(target, movedEntry, "again");
+  expect(run).toMatchObject({ status: "running" }); expect(run?.id).not.toBe(live.id);
+  expect(body(source.http.mock.calls.find(([path]) => path.endsWith("/runs"))![1]).run).toEqual(live);
+  expect(posts(peer.http)).toEqual([`${route}/start`]);
+});
+
+it("starts again after the entry step moved to the workflow's own Host", async () => {
+  const saved = { ...movedEntry, nodes: [node("review", "origin"), workflow.nodes[1]!] };
+  let live = snapshot({ snapshotSequence: 5 });
+  const { source, coordinator, runtime, target } = movedRig(() => live, saved);
+  const read = source.http.getMockImplementation()!;
+  source.http.mockImplementation(async (path, init) => path.endsWith("/start") ? snapshot({ id: body(init).runId, startedAt: 40 }) : read(path, init));
+  await expect(runtime.start(target, saved, "again")).rejects.toThrow("teamwork_active_run");
+  live = { ...live, status: "failed", finishedAt: 30, snapshotSequence: 6 };
+  await expect(runtime.start(target, saved, "again")).resolves.toMatchObject({ status: "running" });
+  expect(posts(source.http)).toEqual([`${originApi}/runs`, `${route}/start`]);
+  expect(posts(coordinator.http)).toEqual([`${route}/prepare`]);
+});
+
+it("follows and stops a run on the Host that coordinates it after the entry step moved", async () => {
+  let live = snapshot({ snapshotSequence: 5 });
+  const { source, coordinator, peer, runtime, target } = movedRig(() => live);
+  await vi.waitFor(async () => expect(await runtime.read(target, movedEntry)).toMatchObject({ runs: [{ id: live.id, snapshotSequence: 5 }] }));
+  await expect(runtime.stop(target, movedEntry, live)).resolves.toMatchObject({ status: "stopped" });
+  expect(posts(coordinator.http)).toEqual([`${route}/stop`]); expect(posts(peer.http)).toEqual([]);
+  expect(posts(source.http)).toContain(`${originApi}/runs`);
+  // A phone only reads, and still stops the run where it is.
+  const phone = movedRig(() => live);
+  live = { ...live, snapshotSequence: 7 };
+  await vi.waitFor(async () => expect(await phone.runtime.observe(phone.target, movedEntry)).toMatchObject({ runs: [{ id: live.id, snapshotSequence: 7 }] }));
+  expect([...posts(phone.source.http), ...posts(phone.coordinator.http)]).toEqual([]);
+  await expect(phone.runtime.stop(phone.target, movedEntry, live)).resolves.toMatchObject({ status: "stopped" });
+  expect(posts(phone.coordinator.http)).toEqual([`${route}/stop`]);
+});
+
+it("stops a run its own Host coordinates after the entry step moved away", async () => {
+  const live = snapshot({ snapshotSequence: 5 });
+  const { source, coordinator, runtime, target } = movedRig(() => live);
+  coordinator.http.mockResolvedValue({});
+  const read = source.http.getMockImplementation()!;
+  source.http.mockImplementation(async (path, init) => path.includes("/stop") ? { ...live, status: "stopped", finishedAt: 30 }
+    : path.startsWith(`${route}?`) ? { detail: { workflow: movedEntry, runs: [live] }, coordinatedRunIds: [live.id] } : read(path, init));
+  await expect(runtime.stop(target, movedEntry, live)).resolves.toMatchObject({ status: "stopped" });
+  expect(posts(source.http)).toEqual([expect.stringContaining(`/runs/${live.id}/stop`)]);
+  expect(posts(coordinator.http)).toEqual([]);
+});
+
+it("refuses another start while the Host of an earlier run cannot be asked", async () => {
+  const { source, coordinator, peer, runtime, target } = movedRig(() => snapshot());
+  coordinator.state.status = "offline";
+  await expect(runtime.start(target, movedEntry, "again")).rejects.toThrow("teamwork_active_run");
+  expect([...posts(source.http), ...posts(coordinator.http), ...posts(peer.http)]).toEqual([]);
+});
+
+it("does not ask every Host again on each poll for a run it cannot find", async () => {
+  const { coordinator, runtime, target } = movedRig(() => snapshot({ id: `twp_${"9".repeat(32)}` }));
+  for (let count = 0; count < 4; count++) await runtime.read(target, movedEntry);
+  expect(coordinator.http).toHaveBeenCalledTimes(1);
 });
 
 it.each([undefined, "archived"])("resolves a mobile question without saving over binding %s", async previous => {

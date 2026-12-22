@@ -104,6 +104,13 @@ The Hub attaches the automatic-question policy to the exact input of a local hea
   requires a task handle with proven input ownership. The cancellation receipt
   distinguishes cancelled work, pending confirmation, unsupported controls,
   unknown ownership, and work that already ended.
+- Each participant run is carried out by one Host. The workflow's own Host
+  keeps a copy when another Host coordinates it, and refuses to stop such a
+  copy while it runs (`teamwork_run_on_another_host`). `GET
+  /api/teamworks/participant` returns `coordinatedRunIds`, the runs the asked
+  Host carries out itself. The App stops a run only on the Host that started
+  it for this App, holds it, or lists it there. Otherwise it reports that the
+  Host is unknown and changes nothing.
 - Participating peer Hosts receive signed requests scoped to work attributed
   to the sender. Pending stops retry after disconnects. A retried node has a
   fresh attempt ID, which `teamwork show` exposes as `cancellationAttempt`.

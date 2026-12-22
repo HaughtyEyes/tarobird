@@ -101,12 +101,14 @@ export class HubTeamworkParticipants {
   async detail(userId: string, raw: unknown, guard: TransactionGuard) {
     const { originKey, workflowId } = teamworkParticipantLookup.parse(raw);
     try {
-      const detail = await this.workflows.detail(userId, executionWorkflowId(this.key, originKey, workflowId), guard);
+      const { detail, coordinatedRunIds } = await this.workflows.participantDetail(
+        userId, executionWorkflowId(this.key, originKey, workflowId), guard);
       const { latestRun } = detail.workflow;
+      // Beside the detail, whose strict schema earlier Apps also read.
       return { detail: {
         workflow: { ...detail.workflow, id: workflowId, latestRun: latestRun && externalRun(latestRun, workflowId) },
         runs: detail.runs.map(run => externalRun(run, workflowId)),
-      } };
+      }, coordinatedRunIds };
     } catch (error) {
       if (error instanceof HubError && error.code === "teamwork_not_found") return {};
       throw error;
