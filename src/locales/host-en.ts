@@ -1377,5 +1377,6 @@ export const HOST_EN = {
   "内容已整理好，全文请在电脑上查看。摘要和原文太接近，没有发到微信。": "It’s finished and ready to read on your computer. The summary was too close to the original text, so it wasn’t sent to WeChat.",
   "内容写好了，但没能存成文件。请在电脑上检查资料文件夹后再试。": "It’s written, but it couldn’t be saved. Check the material folder on your computer and try again.",
   "这件事要在电脑上确认，但待确认的请求已满，请先在电脑上的 TaroBird 里处理。": "This needs to be confirmed on your computer, but the list of requests is full. Clear some in TaroBird first.",
+  "这件事没有执行，待确认的请求也没能保存。请在电脑上的 TaroBird 里查看。": "Nothing was carried out, and the request for you to confirm couldn’t be saved. Please check TaroBird on your computer.",
   "这件事超出了微信的授权范围，没有执行。我在电脑上的 TaroBird 里留了一条待确认的请求：设置 → 微信。24 小时内有效。": "This goes beyond what WeChat may do, so nothing was carried out. I left a request for you to confirm in TaroBird on your computer: Settings → WeChat. It is valid for 24 hours.",
 } as const satisfies Record<string, string>;

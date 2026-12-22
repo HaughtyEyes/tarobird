@@ -638,6 +638,12 @@ describe("requests beyond the authorization", () => {
     await writeFile(path.join(h.stateDir, WEIXIN_STATE_DIR, "requests.json"), JSON.stringify({ ...saved, items: [expired, current] }));
     return { h, expired, current };
   };
+  const UNSAVED = {
+    zh: "这件事没有执行，待确认的请求也没能保存。请在电脑上的 TaroBird 里查看。",
+    en: "Nothing was carried out, and the request for you to confirm couldn’t be saved. Please check TaroBird on your computer.",
+    ja: "実行していません。確認待ちのリクエストも保存できませんでした。コンピュータの TaroBird で確認してください。",
+  };
+  const busy = () => Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
   const save = WeixinStateStore.prototype.saveRequests;
   /** Lets saving requests fail, or wait, the way a file in use does. */
   const onSave = () => {
@@ -651,7 +657,7 @@ describe("requests beyond the authorization", () => {
       const failing = writes.fail > 0;
       if (failing) writes.fail--;
       await held;
-      if (failing) throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+      if (failing) throw busy();
       await save.call(this, linkId, items);
       writes.saved++;
     });
@@ -741,9 +747,9 @@ describe("requests beyond the authorization", () => {
     // What the owner or the person asks for is tried once, not again and again.
     await expect(h.run({ action: "close-request", requestId: current.id, outcome: "rejected" })).rejects.toThrow("EBUSY");
     await h.say("存不下的事");
-    await until(async () => (await h.view()).problem === "storage");
+    expect((await h.replies(2))[1]).toBe(UNSAVED.zh);
     await h.quiet();
-    expect(h.ilink.state.sent).toHaveLength(1);
+    expect(h.ilink.state.sent).toHaveLength(2);
     expect(writes.seen.filter((texts) => !texts.length)).toHaveLength(1);
     expect(writes.seen.filter((texts) => texts.includes("存不下的事"))).toHaveLength(1);
     expect(writes.seen.flat()).not.toContain(expired.text);
@@ -832,6 +838,69 @@ describe("requests beyond the authorization", () => {
     const { requests } = await h.view();
     expect(requests.map((item) => item.text)).toEqual(["新的请求"]);
     expect(JSON.parse(await h.state("requests.json")).items).toEqual(requests);
+  });
+
+  it.each(["zh", "en", "ja"] as const)("are reported once as not saved when the disk refuses them (%s)", async (locale) => {
+    const h = await harness({ answer: () => ({ type: "outside" }) });
+    await h.connect("claude-1", locale);
+    await h.say("先前的事"); await h.replies(1);
+    const before = (await h.view()).requests, writes = onSave();
+    expect(before.map((item) => item.text)).toEqual(["先前的事"]);
+    writes.fail = 1;
+    await h.say("存不下的事");
+    expect((await h.replies(2))[1]).toBe(UNSAVED[locale]);
+    await h.quiet();
+    expect(h.ilink.state.sent).toHaveLength(2);
+    expect(h.asked.map((item) => item.message)).toEqual(["先前的事", "存不下的事"]);
+    expect(writes.seen).toEqual([["先前的事", "存不下的事"]]);
+    // The App still says so when the owner looks, although the inbox was saved since.
+    expect(await h.view()).toMatchObject({ phase: "active", problem: "storage", waiting: 0, requests: before });
+    expect(JSON.parse(await h.state("requests.json")).items).toEqual(before);
+    await h.say("存得下的事"); await h.replies(3);
+    const after = await h.view();
+    expect(after).not.toHaveProperty("problem");
+    expect(after.requests.map((item) => item.text)).toEqual(["先前的事", "存得下的事"]);
+  });
+
+  it("are not reported when the report itself cannot be stored first", async () => {
+    const h = await withRequest(), before = (await h.view()).requests, writes = onSave(), saveInbox = WeixinStateStore.prototype.saveInbox;
+    let refused = 0;
+    vi.spyOn(WeixinStateStore.prototype, "saveInbox").mockImplementation(async function (this: WeixinStateStore, inbox) {
+      if (inbox.items[0]?.phase === "sending") { refused++; throw busy(); }
+      await saveInbox.call(this, inbox);
+    });
+    writes.fail = 1;
+    await h.say("存不下的事");
+    await until(() => refused === 1, "refused");
+    await until(async () => (await h.view()).waiting === 0, "dropped");
+    await h.quiet();
+    expect(refused).toBe(1);
+    expect(h.ilink.state.sent).toHaveLength(1);
+    expect(h.asked).toHaveLength(2);
+    expect(writes.seen).toHaveLength(1);
+    expect(await h.view()).toMatchObject({ problem: "storage", requests: before });
+  });
+
+  it.each(["pause", "disconnect", "select-bot", "stop"] as const)("are not reported when %s comes while they are being saved", async (how) => {
+    const h = await withRequest(), before = (await h.view()).requests, writes = onSave(), ends = sessionEnds();
+    writes.fail = 1; writes.hold();
+    let changed!: Promise<void>;
+    try {
+      await h.say("存不下的事");
+      await until(() => writes.seen.length === 1, "saving");
+      if (how === "stop") changed = h.service.close();
+      else { changed = h.run(how === "select-bot" ? { action: how, botId: "claude-2" } : { action: how }); await ends(); }
+    } finally { writes.release(); }
+    await changed;
+    // Another Bot only says that the message was not finished, as for any other.
+    if (how === "select-bot") { expect((await h.replies(2))[1]).toBe("刚才的消息没有处理完，如仍需要请重新发送。"); await h.quiet(); }
+    expect(await h.view()).not.toHaveProperty("problem");
+    await h.service.close();
+    expect(h.ilink.texts()).not.toContain(UNSAVED.zh);
+    expect(h.ilink.state.sent).toHaveLength(how === "select-bot" ? 2 : 1);
+    expect(h.asked).toHaveLength(2);
+    if (how === "disconnect") expect(await readdir(h.stateDir)).toEqual([]);
+    else expect(JSON.parse(await h.state("requests.json")).items).toEqual(how === "select-bot" ? [] : before);
   });
 
   it("stop at a limit instead of pushing out older ones", async () => {

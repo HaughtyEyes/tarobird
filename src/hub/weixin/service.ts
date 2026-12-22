@@ -58,6 +58,9 @@ type Attempt = {
 type Session = {
   controller: AbortController; link: WeixinLink; inbox: WeixinInbox; history: IsolatedExchange[]; historyAt: number;
   failures: number; expired: boolean; wake?: () => void; done?: Promise<unknown>;
+  /** The last request could not be kept. Shown until the next message, also when
+   * the inbox itself can be saved again. */
+  requestUnsaved: boolean;
 };
 
 export class HubWeixin {
@@ -111,7 +114,7 @@ export class HubWeixin {
     void this.clearExpiredRequests();
     const { attempt, link, session } = this;
     const botReady = !link || bots.find((bot) => bot.id === link.botId)?.state === "ready";
-    const problem = this.problem ?? (link && !link.paused && !botReady ? "bot_unavailable" as const : undefined);
+    const problem = this.problem ?? (session?.requestUnsaved ? "storage" as const : link && !link.paused && !botReady ? "bot_unavailable" as const : undefined);
     return weixinViewSchema.parse({
       v: 1, manageable,
       phase: attempt ? "connecting" : !link ? "off" : link.paused ? "paused" : session?.expired ? "expired" : (session?.failures ?? 0) >= OFFLINE_AFTER_FAILURES ? "offline" : "active",
@@ -401,7 +404,7 @@ export class HubWeixin {
   // --- Receiving -----------------------------------------------------------
 
   private open(link: WeixinLink, inbox: WeixinInbox, received: IlinkMessage[] = []): void {
-    const session: Session = { controller: new AbortController(), link, inbox: structuredClone(inbox), history: [], historyAt: 0, failures: 0, expired: false };
+    const session: Session = { controller: new AbortController(), link, inbox: structuredClone(inbox), history: [], historyAt: 0, failures: 0, expired: false, requestUnsaved: false };
     this.session = session;
     session.done = Promise.allSettled([this.receive(session, received), this.work(session)]);
   }
@@ -582,6 +585,7 @@ export class HubWeixin {
 
   private async turn(session: Session, item: WeixinItem): Promise<string> {
     const { signal } = session.controller, { link } = session, { locale, folder } = link, message = item.text!;
+    session.requestUnsaved = false;
     if (Date.now() - session.historyAt > HISTORY_IDLE_MS) session.history = [];
     let files: MaterialFile[] | undefined;
     if (folder) {
@@ -644,7 +648,13 @@ export class HubWeixin {
   private async request(session: Session, text: string): Promise<string> {
     const { link } = session, locale = link.locale, now = Date.now();
     if (this.openRequests().length >= WEIXIN_REQUEST_LIMIT) return hostT(locale, "这件事要在电脑上确认，但待确认的请求已满，请先在电脑上的 TaroBird 里处理。");
-    await this.updateRequests(link.id, (items) => [...items, { id: randomUUID(), text, botId: link.botId, createdAt: now, expiresAt: now + REQUEST_LIFETIME_MS }], session.controller.signal);
+    try { await this.updateRequests(link.id, (items) => [...items, { id: randomUUID(), text, botId: link.botId, createdAt: now, expiresAt: now + REQUEST_LIFETIME_MS }], session.controller.signal); }
+    catch (error) {
+      session.controller.signal.throwIfAborted();
+      if (this.session !== session) throw error;
+      session.requestUnsaved = true;
+      return hostT(locale, "这件事没有执行，待确认的请求也没能保存。请在电脑上的 TaroBird 里查看。");
+    }
     return hostT(locale, "这件事超出了微信的授权范围，没有执行。我在电脑上的 TaroBird 里留了一条待确认的请求：设置 → 微信。24 小时内有效。");
   }
   /** Computed when it is written, so two changes at once cannot undo each other. */
