@@ -271,9 +271,12 @@ describe("answering linked messages", () => {
   });
 
   it.each(["text", "text, pictures and long text"])("answers what fits in a full queue and the rest with one notice: %s", async (rest) => {
-    const h = await harness(), kinds = [["后来的"], ["", { item_list: [{ type: 2 }] }], ["长".repeat(8_001)]] as const;
+    const h = await harness(), kinds: [string, Record<string, unknown>?][] = [["后来的"], ["", { item_list: [{ type: 2 }] }], ["长".repeat(8_001)]];
     await h.connect();
-    h.ilink.deliver(...Array.from({ length: 50 }, (_, index) => h.ilink.message(...(index < 20 ? [`第 ${index}`] : kinds[rest === "text" ? 0 : index % 3]!) as [string, object?])));
+    h.ilink.deliver(...Array.from({ length: 50 }, (_, index) => {
+      const [text, fields] = index < 20 ? [`第 ${index}`] : kinds[rest === "text" ? 0 : index % 3]!;
+      return h.ilink.message(text, fields);
+    }));
     await h.replies(21); await h.quiet();
     expect(h.asked.map((item) => item.message)).toEqual(Array.from({ length: 20 }, (_, index) => `第 ${index}`));
     expect(h.ilink.texts()).toEqual([...Array.from({ length: 20 }, (_, index) => `答：第 ${index}`), "消息太多，请等前面的回复后再发。"]);
