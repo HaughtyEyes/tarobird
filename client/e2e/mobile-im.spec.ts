@@ -1,4 +1,4 @@
-import { openMobilePage, setListOption, showDisconnectedBots } from './fixtures/mobile.js';
+import { openMobilePage, setListOption, showDisconnectedBots, showMobileRail } from './fixtures/mobile.js';
 import { preparePairing } from "./fixtures/pairing-invite.js";
 import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
 import { openMobileSearch } from "./fixtures/mobile.js";
@@ -683,6 +683,22 @@ test('phone filters with counts give up padding before wrapping, and keep full p
       },pixels);
       return centre-(label!.x+label!.width/2-box!.x);
     };
+    // With the rail open a 412 px screen has only 352 px left for the list.
+    // Its filters should tighten evenly without losing a button or wrapping.
+    await showMobileRail(page);
+    for (const width of [412, 472]) {
+      await page.setViewportSize({width,height:844});
+      const layout=await geometry();
+      expect(layout,`open rail at ${width}px`).toMatchObject({rows:1,reachable:true});
+      expect(Math.abs(layout.gaps[1]-layout.gaps[2])).toBeLessThan(0.6);
+      expect(Math.min(...layout.gaps)).toBeGreaterThanOrEqual(8);
+      for (const gap of layout.gaps.slice(1)) {
+        if (width===472) expect(gap).toBeCloseTo(24,0);
+        else expect(gap).toBeLessThan(24);
+      }
+    }
+    // Retain the full-width checks with the rail put away.
+    await showMobileRail(page,false);
     for (const name of ['全部','待处理']) {
       await filters.getByRole('button',{name,exact:true}).click();
       for (const width of [412,360,340]) {
