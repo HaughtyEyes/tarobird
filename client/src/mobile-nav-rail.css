@@ -34,7 +34,7 @@
     flex-direction: column;
     align-items: center;
     width: calc(var(--mh-rail-width) + var(--app-safe-left));
-    padding: max(10px, var(--app-safe-top)) 0 max(14px, var(--app-safe-bottom)) var(--app-safe-left);
+    padding: max(5px, var(--app-safe-top)) 0 max(10px, var(--app-safe-bottom)) var(--app-safe-left);
     overflow: hidden auto;
     scrollbar-width: none;
     border-right: 1px solid var(--mh-rail-line);
@@ -42,8 +42,6 @@
     animation: mh-rail-in var(--t-med) var(--ease-out);
   }
   .mobile-home .mh-rail::-webkit-scrollbar { display: none; }
-  /* The icons sit low, within reach of the thumb. */
-  .mobile-home .mh-rail-group:first-child { margin-top: auto; }
   .mobile-home .mh-rail-group { display: grid; flex: none; gap: 4px; }
   .mobile-home .mh-rail-group + .mh-rail-group { margin-top: 7px; padding-top: 7px; }
   .mobile-home .mh-rail-group + .mh-rail-group::before {
@@ -55,6 +53,9 @@
     background: var(--border-strong, var(--border));
     opacity: .8;
   }
+  /* As on the desktop, pages fill the rail from the top and Me stays at its foot. */
+  .mobile-home .mh-rail-group:last-child { margin-top: auto; }
+  .mobile-home .mh-rail-group:last-child::before { content: none; }
 
   .mobile-home .mh-rail-item {
     position: relative;

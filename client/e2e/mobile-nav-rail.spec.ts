@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,9 +63,12 @@ test('the phone rail names pages by icon, keeps the Host choice as the title and
     for (const item of await rail.getByRole('button').all()) {
       const box = (await item.boundingBox())!;
       expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44);
-      // Within reach of the thumb: the icons fill the rail from the bottom.
-      expect(box.y).toBeGreaterThan(780 / 2);
     }
+    // Pages fill the rail from the top, level with the title; Me stays at its foot.
+    const centre = async (item: Locator) => { const box = (await item.boundingBox())!; return box.y + box.height / 2; };
+    expect(Math.abs(await centre(mobileNavItem(page, 'chats')) - await centre(hosts))).toBeLessThanOrEqual(2);
+    expect(await centre(mobileNavItem(page, 'teamwork'))).toBeLessThan(780 / 2);
+    expect(await centre(mobileNavItem(page, 'me'))).toBeGreaterThan(780 - 60);
     // The count sits on its icon, inside the rail.
     const badge = mobileNavItem(page, 'chats').locator('.mh-tab-badge');
     await expect(badge).toHaveText('2');
