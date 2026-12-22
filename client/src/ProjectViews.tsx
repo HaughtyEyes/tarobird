@@ -10,7 +10,9 @@ import { GithubIcon } from "./GithubIcon.js";
 import { getLocale, t, useLocale } from "./i18n.js";
 import { useLocalDay } from "./local-day.js";
 import { AddToProjectDialog, RepositoryDialog } from "./ProjectDialogs.js";
-import { addToProject, buildProjects, filterProjects, projectCandidates, projectSections, takeFromProject, type ProjectEntry, type ProjectFilter, type ProjectHost, type ProjectView, type ProjectWorkflow } from "./project-model.js";
+import { ProjectWork, RowPulls } from "./ProjectWork.js";
+import { useProjectWork } from "./project-work.js";
+import { addToProject, buildProjects, filterProjects, openWork, projectCandidates, projectSections, takeFromProject, type ProjectEntry, type ProjectFilter, type ProjectHost, type ProjectView, type ProjectWorkflow, type PullRow } from "./project-model.js";
 import { acceptProjectWorkspaces, changeProject, ProjectSync, readProjects, removeProject, subscribeProjects, type ProjectConnection, type ProjectSnapshot } from "./project-store.js";
 import { latestTeamworkRun } from "./teamwork/run-attention.js";
 import { sidebarReminders } from "./teamwork/sidebar-reminders.js";
@@ -43,15 +45,16 @@ export type ProjectsControl = {
   pageOpen: boolean;
   showPage: (projectId: string | undefined) => void;
   current?: { hostId: string; conversationId: string };
-  openConversation: (hostId: string, conversationId: string) => void;
+  /** `draft` goes into the message box, after anything already written there. */
+  openConversation: (hostId: string, conversationId: string, draft?: string) => void;
   openTeamwork: (source: TeamworkListSource, workflowId: string) => void;
-  create: (kind: ProjectCreation, projectId: string) => void;
+  create: (kind: ProjectCreation, projectId: string, draft?: string) => void;
   canCreateTeamwork: boolean;
   /** The Host filter shared with the other lists. */
   controls: ReactNode;
 };
 
-const ITEMS_IN_SIDEBAR = 8, OPEN_KEY = "tarobird-projects-open", WORKSPACES_MS = 5 * 60_000;
+const ITEMS_IN_SIDEBAR = 8, ROWS_ABOVE_WORK = 8, NO_REPOSITORIES: string[] = [], OPEN_KEY = "tarobird-projects-open", WORKSPACES_MS = 5 * 60_000;
 
 /** Keeps opted-in Hosts synchronized and reads workspace details while the project view is visible. */
 export function ProjectUpdates({ connections, workspaceHosts }: { connections: ProjectConnection[]; workspaceHosts?: ProjectHost[] }) {
@@ -207,7 +210,10 @@ export function ProjectPage({ control, sidebarToggle }: { control: ProjectsContr
   const [exclusionLimit, setExclusionLimit] = useState(false);
   const newTrigger = useRef<HTMLButtonElement>(null), projectTrigger = useRef<HTMLButtonElement>(null), rowTrigger = useRef<HTMLButtonElement>(null), id = useId();
   const project = projects.find(item => item.id === control.project) ?? projects.find(item => item.pinned) ?? projects[0];
+  const [allRows, setAllRows] = useState(false);
   useEffect(() => { setTab("all"); setMenu(undefined); setDialog(undefined); setExclusionLimit(false); }, [project?.id]);
+  useEffect(() => setAllRows(false), [project?.id, tab]);
+  const github = useProjectWork(project?.repositories ?? NO_REPOSITORIES, control.allHosts);
   // Without a choice the first project shows; the list marks it too.
   const { showPage } = control, unmarked = project && control.project !== project.id ? project.id : undefined;
   const show = useRef(showPage); show.current = showPage;
@@ -219,7 +225,12 @@ export function ProjectPage({ control, sidebarToggle }: { control: ProjectsContr
     {dialog === "pick" && <RepositoryDialog hosts={control.allHosts} close={() => setDialog(undefined)} added={ids => { setDialog(undefined); unfold(...ids); if (ids[0]) control.showPage(ids[0]); }}/>}
   </main>;
   const count = (kind: typeof TABS[number]) => kind === "all" ? project.entries.length : project.entries.filter(entry => entry.kind === kind).length;
-  const rows = tab === "all" ? project.entries : project.entries.filter(entry => entry.kind === tab);
+  const matching = tab === "all" ? project.entries : project.entries.filter(entry => entry.kind === tab);
+  const withWork = github.offered && project.repositories.length > 0;
+  // A long list must not push what is open on GitHub out of sight.
+  const rows = withWork && !allRows && matching.length > ROWS_ABOVE_WORK + 1 ? matching.slice(0, ROWS_ABOVE_WORK) : matching;
+  const work = openWork(project.repositories, github.snapshot, control.allHosts), pullsOf = new Map<string, PullRow[]>();
+  for (const pull of work.pulls) if (pull.owner) pullsOf.set(pull.owner.item, [...pullsOf.get(pull.owner.item) ?? [], pull]);
   const chosen = project.entries.find(entry => entry.key === menu);
   const close = () => setMenu(undefined);
   const remove = (item: ProjectItem) => {
@@ -254,18 +265,21 @@ export function ProjectPage({ control, sidebarToggle }: { control: ProjectsContr
     </header>
     {exclusionLimit && <div className="project-dialog-note" role="alert">{t("排除项已达 {0} 项，未能移出。重新加入一项后可再试。", PROJECT_ITEMS_LIMIT)} <button type="button" onClick={() => setExclusionLimit(false)}>{t("关闭")}</button></div>}
     <div className="project-tabs" role="group" aria-label={t("显示")}>{TABS.map(kind => <button key={kind} type="button" aria-pressed={tab === kind} onClick={() => setTab(kind)}>{kind === "all" ? t("全部") : kind === "direct" ? t("对话") : kind === "group" ? t("群组") : "TeamWork"}<span>{count(kind)}</span></button>)}</div>
-    {rows.length > 0 ? <ul className="project-rows">{rows.map(entry => <li key={entry.key} data-item={entry.key} data-state={entry.state}>
+    {rows.length > 0 ? <ul className="project-rows" data-pulls={rows.some(entry => pullsOf.has(entry.key)) || undefined}>{rows.map(entry => <li key={entry.key} data-item={entry.key} data-state={entry.state}>
       <button type="button" className="project-row" onClick={() => openEntry(control, entry)}>
         <EntryPicture entry={entry} hosts={control.hosts} size={36}/>
         <span className="project-row-copy"><span className="project-row-title"><strong>{entry.title}</strong>{kindLabel(entry) && <em>{kindLabel(entry)}</em>}</span>{entry.teamwork ? <WorkflowSteps teamwork={entry.teamwork}/> : <small>{entry.row!.preview || entry.row!.botNames.join("、")}</small>}</span>
+        <RowPulls pulls={pullsOf.get(entry.key) ?? []}/>
         <span className="project-row-host">{hostLabel(entry)}</span>
         <span className="project-row-state" data-state={entry.state}><StateMark state={entry.state}/>{stateLabel(entry.state)}</span>
         <time>{formatRowTime(entry.at, locale)}</time>
       </button>
       <button ref={menu === entry.key ? rowTrigger : undefined} type="button" className="icon-button project-row-more" aria-label={t("「{0}」的选项", entry.title)} aria-expanded={menu === entry.key} onClick={event => { rowTrigger.current = event.currentTarget; setMenu(menu === entry.key ? undefined : entry.key); }}><Ellipsis size={16}/></button>
       {chosen?.key === entry.key && <DesktopMenu id={`${id}-row`} label={t("「{0}」的选项", entry.title)} open close={close} trigger={rowTrigger} placement="down-end"><button type="button" onClick={() => remove(entry.item)}><X size={16} aria-hidden="true"/>{t("移出项目")}</button></DesktopMenu>}
-    </li>)}</ul> : <div className="project-empty"><p>{tab === "all" ? t("还没有内容。在这些仓库的文件夹里工作的对话会自动出现，也可以加入已有的。") : t("这里还没有内容。")}</p>
+    </li>)}{rows.length < matching.length && <li className="project-rows-more"><button type="button" onClick={() => setAllRows(true)}>{t("查看全部 {0} 个", matching.length)}</button></li>}</ul> : <div className="project-empty"><p>{tab === "all" ? t("还没有内容。在这些仓库的文件夹里工作的对话会自动出现，也可以加入已有的。") : t("这里还没有内容。")}</p>
       <button type="button" onClick={() => setDialog("add")}>{t("加入已有的…")}</button></div>}
+    {withWork && <ProjectWork key={project.id} project={project} work={work} snapshot={github.snapshot} loading={github.loading} retry={github.retry}
+      picture={entry => <EntryPicture entry={entry} hosts={control.hosts} size={24}/>} hostLabel={hostLabel} open={control.openConversation} start={draft => control.create("direct", project.id, draft)}/>}
     {dialog === "repositories" && <RepositoryDialog hosts={control.allHosts} project={project} close={() => setDialog(undefined)} added={() => setDialog(undefined)}/>}
     {dialog === "add" && <AddToProjectDialog project={project} candidates={candidates} kind={kindLabel} picture={entry => <EntryPicture entry={entry} hosts={control.hosts} size={28}/>} close={() => setDialog(undefined)}/>}
     {dialog === "rename" && <RenameDialog project={project} close={() => setDialog(undefined)}/>}

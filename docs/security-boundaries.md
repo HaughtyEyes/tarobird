@@ -1402,13 +1402,23 @@ User guide: [WeChat](client/weixin.md).
 
 ## GitHub project view
 
-`/api/projects`, `/api/projects/repositories` and `/api/projects/workspaces` answer
-the Host owner only.
+`/api/projects`, `/api/projects/repositories`, `/api/projects/workspaces`,
+`/api/projects/work` and `/api/projects/links` answer the Host owner only.
 
 - The repository list comes from the `gh` program that the owner signed in to on the
   Host (`gh api user` and `gh api user/repos`, `GET` only, without a shell). The Host
   never asks `gh` for its token, never reads its configuration, and answers with an
   error code instead of what `gh` printed.
+- Open pull requests and Issues come from the same program (`gh pr list` and
+  `gh issue list` with a fixed list of fields, for one checked `owner/name` on
+  `github.com`). These commands only read. TaroBird merges, closes, comments on and
+  assigns nothing on GitHub.
+- A pull request or Issue is matched to a conversation by its `github.com` link in the
+  messages of conversations the owner is a member of. The answer holds numbers,
+  conversation identifiers and times, never message text.
+- Handing a pull request or Issue to a conversation only fills the message box. Its title
+  is text from GitHub that others may have written, so nothing is sent until the owner
+  has seen it and sends it.
 - A workspace is matched to a repository by its own Git remotes. Only `owner/name` of a
   `github.com` remote leaves the parser; a user name or token inside the URL is dropped
   there and is neither stored, logged nor sent.

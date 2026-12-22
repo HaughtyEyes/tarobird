@@ -70,6 +70,13 @@
 .project-row-title strong{min-width:0;overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
 .project-row-title em,.project-dialog-list em{flex:none;padding:0 6px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--muted);font-size:10.5px;font-style:normal;line-height:17px}
 .project-row-copy>small{overflow:hidden;color:var(--muted);font-size:12.5px;text-overflow:ellipsis;white-space:nowrap}
+.project-rows[data-pulls] .project-row{grid-template-columns:auto minmax(0,1fr) 98px minmax(0,132px) 84px 74px}
+.project-rows:not([data-pulls]) .project-row-pulls{display:none}
+.project-row-pulls{display:flex;align-items:center;gap:6px;min-width:0;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.project-row-pulls>small{font-size:11px}
+.project-rows>.project-rows-more{padding:0}
+.project-rows-more>button{flex:1;min-height:42px;border:0;border-radius:inherit;background:none;color:var(--muted);font-size:12.5px;cursor:pointer}
+.project-rows-more>button:hover{color:var(--text)}
 .project-row-host,.project-row time{overflow:hidden;color:var(--muted);text-overflow:ellipsis;white-space:nowrap}
 .project-row time{text-align:right;font-variant-numeric:tabular-nums}
 .project-row-state{display:flex;align-items:center;gap:7px;min-width:0;color:var(--muted);white-space:nowrap}
@@ -81,6 +88,45 @@
 .project-steps i[data-state=completed]{background:var(--green,#2f9e58)}
 .project-steps i:is([data-state=running],[data-state=waiting]){background:#2b6ce5}
 .project-steps i[data-state=failed]{background:var(--red)}
+/* What is open on GitHub, below the conversations. */
+.project-page>.project-rows:has(~.project-work,~.project-work-note){margin-bottom:26px}
+.project-empty:has(~.project-work,~.project-work-note){padding-block:36px}
+.project-work{margin-bottom:26px}
+.project-work:last-child{margin-bottom:40px}
+.project-work>header{display:flex;align-items:center;gap:9px;min-height:30px;margin-bottom:6px}
+.project-work h2{margin:0;font-size:14px;font-weight:600}
+.project-work>header>span{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.project-work>header>button{margin-left:auto;padding:4px 0;border:0;background:none;color:var(--muted);font-size:12.5px;cursor:pointer}
+.project-work>header>button:hover{color:var(--text)}
+.project-work>p,.project-work-note{color:var(--muted);font-size:12.5px;line-height:1.6}
+.project-work>p{margin:0}
+.project-work-note{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-block:0 32px}
+.project-work-note>button{padding:0;border:0;background:none;color:var(--text);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.project-work>ul{margin:0;padding:0;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg,14px);list-style:none}
+.project-work li{display:grid;grid-template-columns:auto auto minmax(0,1fr) minmax(0,150px) 92px 88px;align-items:center;gap:14px;min-width:0;min-height:46px;padding:5px 14px 5px 16px;font-size:12.5px}
+.project-work[data-kind=issues] li{grid-template-columns:auto auto minmax(0,1fr) minmax(0,150px) 88px}
+.project-work li+li{border-top:1px solid var(--border)}
+.project-work li:hover{background:var(--canvas-hover)}
+.project-work li>svg{color:var(--muted)}
+.project-work-number{min-width:48px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.project-work-number[data-repository]{display:flex;align-items:baseline;gap:5px;width:148px}
+.project-work-number>small{min-width:0;overflow:hidden;font-size:11.5px;text-overflow:ellipsis}
+.project-work-title{overflow:hidden;color:var(--text);font-size:13.5px;text-decoration:none;text-overflow:ellipsis;white-space:nowrap}
+.project-work-title:hover{text-decoration:underline;text-underline-offset:3px}
+.project-work-owner{display:flex;align-items:center;gap:7px;min-width:0;min-height:30px;padding:0 4px;border:0;background:none;color:var(--muted);font-size:12.5px;text-align:left;cursor:pointer}
+.project-work-owner:hover{color:var(--text)}
+.project-work-owner>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-work-state{display:flex;align-items:center;gap:7px;color:var(--muted);white-space:nowrap}
+.project-work-state>i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--border-strong)}
+.project-work-state[data-state=ready]>i{background:var(--green,#2f9e58)}
+.project-work-state[data-state=conflict]>i{background:var(--red)}
+.project-work-state[data-state=conflict]{color:var(--text)}
+.project-work-end{display:flex;justify-content:flex-end}
+.project-work-link{display:grid;place-items:center;width:30px;height:30px;border-radius:var(--radius-sm);color:var(--muted)}
+.project-work-link:hover{color:var(--text)}
+.project-work-action{min-height:30px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised);color:var(--text);font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer}
+.project-work-action:is(:hover,[aria-expanded=true]){background:var(--canvas-hover)}
+.desktop-menu.project-assign{width:300px}
 .project-empty,.project-welcome{display:flex;flex-direction:column;align-items:center;gap:12px;padding-block:72px;color:var(--muted);text-align:center}
 .project-empty p,.project-welcome p{max-width:420px;margin:0;font-size:13.5px;line-height:1.7}
 .project-welcome{margin-block:auto}
@@ -115,7 +161,11 @@
 }
 @media (max-width:1100px){
   .project-row{grid-template-columns:auto minmax(0,1fr) minmax(0,96px) 72px;gap:10px}
+  .project-rows[data-pulls] .project-row{grid-template-columns:auto minmax(0,1fr) 88px minmax(0,96px) 72px}
   .project-row time{display:none}
+  .project-work li{grid-template-columns:auto auto minmax(0,1fr) minmax(0,104px) 100px 84px;gap:10px}
+  .project-work-number[data-repository]{width:104px}
+  .project-work[data-kind=issues] li{grid-template-columns:auto auto minmax(0,1fr) minmax(0,104px) 84px}
 }
 @media (prefers-reduced-motion:reduce){.project-state-mark[data-state=working]{animation:none}.project-inactive>svg,.project-fold>svg{transition:none}}
-@media (forced-colors:active){.project-state-mark,.project-steps i{background:CanvasText;forced-color-adjust:none}}
+@media (forced-colors:active){.project-state-mark,.project-steps i,.project-work-state>i{background:CanvasText;forced-color-adjust:none}}

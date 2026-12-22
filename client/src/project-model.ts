@@ -1,8 +1,9 @@
-import { isProject, PROJECT_ITEMS_LIMIT, sameRepository, type Project, type ProjectItem } from '../../src/client-protocol/projects.js';
+import { isProject, PROJECT_ITEMS_LIMIT, PROJECT_WORK_LIMIT, sameRepository, type Project, type ProjectItem, type ProjectLink, type ProjectPull } from '../../src/client-protocol/projects.js';
 import type { TeamworkWorkflow } from '../../src/client-protocol/teamwork.js';
 import type { AgentState } from './agent-state.js';
 import { buildConversationRows, type InboxHost, type InboxRow } from './conversation-inbox.js';
 import type { ProjectSnapshot } from './project-store.js';
+import type { WorkSnapshot } from './project-work.js';
 import type { TeamworkListSource } from './teamwork/TeamworkList.js';
 import type { TeamworkSidebarStatus } from './teamwork/sidebar-status.js';
 
@@ -130,4 +131,48 @@ export function editProjectRepositories(current: readonly string[], initial: rea
   const retained = current.filter(name => !removed.has(name.toLowerCase()));
   const retainedNames = names(retained);
   return [...retained, ...chosen.filter(name => !initialNames.has(name.toLowerCase()) && !retainedNames.has(name.toLowerCase()))];
+}
+
+/** A conversation on one of the Hosts. A topic is shown with the picture of its group. */
+export type WorkOwner = { host: ProjectHost; id: string; title: string; picture: InboxHost['conversations'][number]; item: string };
+export type WorkRow = { key: string; repository: string; number: number; title: string; url: string; updatedAt: number; owner?: WorkOwner };
+export type PullRow = WorkRow & { state: ProjectPull['state'] };
+export type OpenWork = {
+  pulls: PullRow[];
+  issues: WorkRow[];
+  /** A repository has more open than the Host reads. */
+  morePulls: boolean;
+  moreIssues: boolean;
+};
+
+/** Everything open in the project's repositories. A pull request belongs to the conversation, on
+ * whichever Host, that named it first; an Issue to the one it was handed to last. */
+export function openWork(repositories: readonly string[], snapshot: WorkSnapshot, hosts: readonly ProjectHost[]): OpenWork {
+  const work: OpenWork = { pulls: [], issues: [], morePulls: false, moreIssues: false };
+  for (const repository of repositories) {
+    const known = snapshot[repository.toLowerCase()];
+    if (!known?.work) continue;
+    const owner = (kind: 'pulls' | 'issues', number: number): WorkOwner | undefined => {
+      let found: { host: string; link: ProjectLink } | undefined;
+      for (const [host, links] of Object.entries(known.links)) for (const link of links[kind]) {
+        if (link.number === number && (!found || (kind === 'pulls' ? link.at < found.link.at : link.at > found.link.at))) found = { host, link };
+      }
+      const host = found && hosts.find(host => host.publicKey === found.host);
+      const chat = host?.conversations.find(chat => chat.id === found!.link.conversation);
+      if (!host || !chat || chat.archived) return undefined;
+      const picture = chat.parentId ? host.conversations.find(parent => parent.id === chat.parentId) ?? chat : chat;
+      return { host, id: chat.id, title: chat.title, picture, item: projectItemKey({ host: host.publicKey, kind: 'conversation', id: picture.id }) };
+    };
+    const row = (kind: 'pulls' | 'issues', { number, title, updatedAt }: { number: number; title: string; updatedAt: number }): WorkRow => ({
+      key: `${repository.toLowerCase()}#${number}`, repository, number, title, updatedAt, url: `https://github.com/${repository}/${kind === 'pulls' ? 'pull' : 'issues'}/${number}`, owner: owner(kind, number) });
+    work.pulls.push(...known.work.pulls.map(pull => ({ ...row('pulls', pull), state: pull.state })));
+    work.issues.push(...known.work.issues.map(issue => row('issues', issue)));
+    work.morePulls ||= known.work.pulls.length >= PROJECT_WORK_LIMIT;
+    work.moreIssues ||= known.work.issues.length >= PROJECT_WORK_LIMIT;
+  }
+  const newest = (a: WorkRow, b: WorkRow) => b.updatedAt - a.updatedAt || b.number - a.number || a.key.localeCompare(b.key);
+  // A conflict is what needs somebody, so it is not hidden behind 查看全部.
+  work.pulls.sort((a, b) => Number(b.state === 'conflict') - Number(a.state === 'conflict') || newest(a, b));
+  work.issues.sort(newest);
+  return work;
 }

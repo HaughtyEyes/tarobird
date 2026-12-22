@@ -73,7 +73,7 @@ import { addGlobalListener } from "./global-event-hub.js";
 import { conversationFoldersSchema, emptyConversationFolders, type ConversationFoldersState, type FolderEdit } from "../../src/client-protocol/conversation-folders.js";
 import { CONVERSATION_PINS_CAPABILITY, conversationPinsSchema, emptyConversationPins, type ConversationPinsState, type PinScope } from "../../src/client-protocol/conversation-pins.js";
 import { CROSS_HOST_FOLDER_ORDER_CAPABILITY, crossHostFolderOrderSchema, type CrossHostFolderOrderState } from "../../src/client-protocol/cross-host-folder-order.js";
-import { PROJECTS_CAPABILITY, projectsStateSchema, projectRepositoriesSchema, projectWorkspacesSchema, type ProjectRecord, type ProjectRepositories, type ProjectsState } from "../../src/client-protocol/projects.js";
+import { PROJECT_WORK_CAPABILITY, PROJECTS_CAPABILITY, projectLinksSchema, projectsStateSchema, projectRepositoriesSchema, projectWorkSchema, projectWorkspacesSchema, type ProjectLinks, type ProjectRecord, type ProjectRepositories, type ProjectsState, type ProjectWork } from "../../src/client-protocol/projects.js";
 import { connectionTiming } from "./connection-timing.js";
 import { RoutePerformance, ROUTE_OBSERVATION_MS, ROUTE_DWELL_MS, ROUTE_STABLE_PROBE_MS, ROUTE_CANDIDATE_PROBE_MS } from "./route-performance.js";
 import { rememberRouteTrust } from "./route-trust.js";
@@ -1589,6 +1589,15 @@ export class HubConnection {
   }
   async projectWorkspaces(): Promise<Record<string, string[]>> {
     return projectWorkspacesSchema.parse(await this.http("/api/projects/workspaces", { signal: timeoutSignal(20_000) })).conversations;
+  }
+  /** This Host can also read what is open on GitHub, and knows which conversations it belongs to. */
+  get projectWorkAvailable(): boolean { return this.projectsAvailable && !!this.state.hostCapabilities?.includes(PROJECT_WORK_CAPABILITY); }
+  async projectWork(repository: string): Promise<ProjectWork> {
+    return projectWorkSchema.parse(await this.http(`/api/projects/work?${new URLSearchParams({ repository })}`, { signal: timeoutSignal(40_000) }));
+  }
+  async projectLinks(repository: string, numbers: { pulls: readonly number[]; issues: readonly number[] }): Promise<ProjectLinks> {
+    const query = new URLSearchParams({ repository, pulls: numbers.pulls.join(","), issues: numbers.issues.join(",") });
+    return projectLinksSchema.parse(await this.http(`/api/projects/links?${query}`, { signal: timeoutSignal(20_000) }));
   }
   private acceptConversationPins(
     value: ConversationPinsState,

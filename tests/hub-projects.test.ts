@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { WebSocket } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isProject, mergeProjects, PROJECTS_CAPABILITY, PROJECTS_LIMIT, type Project, type ProjectRecord } from "../src/client-protocol/projects.js";
+import { isProject, mergeProjects, PROJECT_WORK_CAPABILITY, PROJECTS_CAPABILITY, PROJECTS_LIMIT, type Project, type ProjectRecord } from "../src/client-protocol/projects.js";
 import { MAX_FRAME_BYTES } from "../src/client-protocol/index.js";
 import { deviceProof } from "../src/hub/auth.js";
 import { GithubCli } from "../src/hub/github-cli.js";
@@ -121,9 +121,56 @@ describe.skipIf(process.platform === "win32")("the Host's GitHub CLI", () => {
   });
 });
 
+describe.skipIf(process.platform === "win32")("what is open in a repository", () => {
+  let root: string, calls: string, now = 0;
+  const fake = async (body: string) => {
+    const file = path.join(root, "gh");
+    await writeFile(file, `#!/bin/sh\necho "$@" >> '${calls}'\n${body}\n`); await chmod(file, 0o755);
+    return new GithubCli({ env: { PATH: "/usr/bin:/bin" }, find: async () => file, now: () => now });
+  };
+  const count = async () => (await readFile(calls, "utf8")).trim().split("\n").length;
+  beforeEach(async () => { now = 0; root = await mkdtemp(path.join(os.tmpdir(), "hub-projects-work-")); calls = path.join(root, "calls"); });
+  afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+  const pull = (number: number, mergeable: string, mergeStateStatus: string, isDraft = false) => ({ number, title: `Pull ${number}`, isDraft, mergeable, mergeStateStatus, updatedAt: "2026-01-02T00:00:00Z" });
+
+  it("reads pull requests with their merge state, and Issues, with the two list commands only", async () => {
+    const pulls = [pull(1, "MERGEABLE", "CLEAN"), pull(2, "CONFLICTING", "DIRTY"), pull(3, "MERGEABLE", "BLOCKED"), pull(4, "MERGEABLE", "UNSTABLE"), pull(5, "MERGEABLE", "CLEAN", true), pull(6, "CONFLICTING", "DIRTY", true), { number: "7" }];
+    const cli = await fake(`case "$1" in pr) echo '${JSON.stringify(pulls)}';; *) echo '[{"number":9,"title":"Broken link","updatedAt":"2026-01-03T00:00:00Z"}]';; esac`);
+    const work = await cli.work("Octo/demo");
+    expect(work.pulls.map(item => [item.number, item.state])).toEqual([[1, "ready"], [2, "conflict"], [3, "blocked"], [4, "ready"], [5, "draft"], [6, "conflict"]]);
+    expect(work.issues).toEqual([{ number: 9, title: "Broken link", updatedAt: Date.parse("2026-01-03T00:00:00Z") }]);
+    for (const line of (await readFile(calls, "utf8")).trim().split("\n")) expect(line).toMatch(/^(pr|issue) list --repo github\.com\/Octo\/demo --state open --limit 100 --json [a-zA-Z,]+$/);
+    // Another device asking for the same repository does not ask GitHub again, for a while.
+    await Promise.all([cli.work("octo/demo"), cli.work("octo/demo")]);
+    expect(await count()).toBe(2);
+    now = 60_000; await cli.work("octo/demo");
+    expect(await count()).toBe(4);
+    expect(() => cli.work("--repo=x/y")).toThrow();
+  });
+
+  it("looks again soon while GitHub is working out the merge state", async () => {
+    const cli = await fake(`case "$1" in pr) echo '${JSON.stringify([pull(1, "UNKNOWN", "UNKNOWN")])}';; *) echo '[]';; esac`);
+    expect((await cli.work("octo/demo")).pulls[0]!.state).toBe("checking");
+    now = 4_000; await cli.work("octo/demo");
+    expect(await count()).toBe(4);
+  });
+
+  it("shows pull requests of a repository without Issues, and keeps no failed answer", async () => {
+    const without = await fake(`case "$1" in pr) echo '${JSON.stringify([pull(1, "MERGEABLE", "CLEAN")])}';; *) echo "the 'octo/demo' repository has disabled issues" >&2; exit 1;; esac`);
+    expect(await without.work("octo/demo")).toMatchObject({ pulls: [{ number: 1 }], issues: [] });
+    const failing = await fake("echo boom >&2; exit 1");
+    await expect(failing.work("octo/demo")).rejects.toMatchObject({ message: "github_cli_failed" });
+    const after = await count();
+    await expect(failing.work("octo/demo")).rejects.toMatchObject({ message: "github_cli_failed" });
+    expect(await count()).toBeGreaterThan(after);
+    await expect((await fake("exit 4")).work("octo/demo")).rejects.toMatchObject({ message: "github_cli_signed_out" });
+  });
+});
+
 describe("project routes", () => {
   let root: string, hub: HubServer;
   const repositories = vi.fn(async () => ({ login: "octo", repositories: [], truncated: false }));
+  const work = vi.fn(async () => ({ pulls: [{ number: 12, title: "Fix login", state: "ready" as const, updatedAt: 1 }], issues: [] }));
   async function session(userId: string, device: string) {
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
     await hub.store.db.run("INSERT INTO devices(id,user_id,name,platform,public_key,revoked,created_at,last_seen) VALUES(?,?,?,'web',?,0,?,?)", [device, userId, device, publicKey.export({ format: "der", type: "spki" }).toString("base64"), Date.now(), Date.now()]);
@@ -134,7 +181,7 @@ describe("project routes", () => {
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(os.tmpdir(), "hub-projects-"));
-    hub = await HubServer.start({ stateDir: root, githubCli: { repositories } });
+    hub = await HubServer.start({ stateDir: root, githubCli: { repositories, work } });
     await hub.store.db.run("INSERT INTO users(id,name,role) VALUES('guest','Guest','member')");
   });
   afterEach(async () => { await hub.close(); await rm(root, { recursive: true, force: true }); });
@@ -149,7 +196,7 @@ describe("project routes", () => {
     const frame = (type: string) => vi.waitFor(() => { const found = frames.find(item => item.type === type); expect(found).toBeDefined(); return found!; });
     socket.send(JSON.stringify({ v: 1, type: "hello", deviceId: "phone", nonce, protocolVersions: [1], capabilities: [], cursors: {} }));
     socket.send(JSON.stringify({ v: 1, type: "auth", signature: sign(null, deviceProof("phone", (await frame("challenge")).nonce, nonce), keys.privateKey).toString("base64") }));
-    expect(JSON.stringify(await frame("ready"))).toContain(PROJECTS_CAPABILITY);
+    for (const capability of [PROJECTS_CAPABILITY, PROJECT_WORK_CAPABILITY]) expect(JSON.stringify(await frame("ready"))).toContain(capability);
     const saved = await call(token, "/api/projects", { projects: [project("a", 5)] });
     expect(saved.status).toBe(200);
     expect(await saved.json()).toEqual({ version: 1, projects: [project("a", 5)] });
@@ -165,17 +212,39 @@ describe("project routes", () => {
     expect(frames.every(message => Buffer.byteLength(JSON.stringify(message)) <= MAX_FRAME_BYTES)).toBe(true);
     socket.close();
     await hub.close();
-    hub = await HubServer.start({ stateDir: root, githubCli: { repositories } });
+    hub = await HubServer.start({ stateDir: root, githubCli: { repositories, work } });
     expect(await (await call(await session("owner", "again"), "/api/projects")).json()).toEqual({ version: 1, projects: [project("a", 5), ...more] });
   });
 
   it("belongs to the owner alone", async () => {
     const guest = await session("guest", "guest-phone"), owner = await session("owner", "desk");
-    for (const route of ["/api/projects", "/api/projects/repositories", "/api/projects/workspaces"]) expect((await call(guest, route)).status).toBe(403);
+    for (const route of ["/api/projects", "/api/projects/repositories", "/api/projects/workspaces", "/api/projects/work?repository=octo/demo", "/api/projects/links?repository=octo/demo&pulls=12"]) expect((await call(guest, route)).status).toBe(403);
     expect((await call(guest, "/api/projects", { projects: [project("a", 1)] })).status).toBe(403);
-    expect(repositories).not.toHaveBeenCalled();
+    expect(repositories).not.toHaveBeenCalled(); expect(work).not.toHaveBeenCalled();
     expect(await (await call(owner, "/api/projects")).json()).toEqual({ version: 1, projects: [] });
     expect(await (await call(owner, "/api/projects/repositories")).json()).toEqual({ login: "octo", repositories: [], truncated: false });
     expect(await (await call(owner, "/api/projects/workspaces")).json()).toEqual({ conversations: {} });
+  });
+
+  it("finds the conversation a pull request was made in and the one an Issue was handed to", async () => {
+    const token = await session("owner", "desk"), at = Date.now();
+    await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,online,engine) VALUES('writer','Writer','x',1,'codex')");
+    const chats: Record<string, string> = {};
+    for (const title of ["Made here", "Reviewed here", "Handed first", "Handed last"]) chats[title] = (await hub.store.createConversation("owner", ["writer"], title, title)).id;
+    const say = async (chat: string, author: "bot" | "user", text: string, after: number) => {
+      const message = await hub.store.publishBotMessage("writer", { conversationId: chats[chat]!, blocks: [{ type: "text", text }], status: "complete" });
+      await hub.store.db.run("UPDATE messages SET created_at=?,author_type=?,author_id=? WHERE id=?", [at + after, author, author === "bot" ? "writer" : "owner", message.id]);
+    };
+    await say("Reviewed here", "user", "Please make https://github.com/octo/demo/pull/12 unnecessary", 0);
+    await say("Made here", "bot", "Opened https://github.com/Octo/Demo/pull/12 and [another](https://github.com/octo/demo/pull/120).", 1);
+    await say("Reviewed here", "bot", "Reviewed https://github.com/octo/demo/pull/12 and https://github.com/octo/demo-site/pull/13", 2);
+    await say("Handed first", "user", "https://github.com/octo/demo/issues/7", 3);
+    await say("Handed last", "user", "Please work on https://github.com/octo/demo/issues/7#issuecomment-1", 4);
+    await say("Made here", "bot", "Related: https://github.com/octo/demo/issues/7", 5);
+    const links = async (query: string) => (await call(token, `/api/projects/links?repository=octo/demo&${query}`)).json();
+    expect(await links("pulls=12,13&issues=7,8")).toEqual({ pulls: [{ number: 12, conversation: chats["Made here"], at: at + 1 }], issues: [{ number: 7, conversation: chats["Handed last"], at: at + 4 }] });
+    expect(await links("")).toEqual({ pulls: [], issues: [] });
+    expect(await (await call(token, "/api/projects/work?repository=octo/demo")).json()).toMatchObject({ pulls: [{ number: 12, state: "ready" }], issues: [] });
+    for (const query of ["repository=octo/demo&pulls=0", "repository=octo/demo&pulls=1,,2", "repository=--help&pulls=1", "pulls=1"]) expect((await call(token, `/api/projects/links?${query}`)).status).toBe(400);
   });
 });

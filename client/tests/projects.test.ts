@@ -1,8 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Conversation } from "../../src/client-protocol/index.js";
 import { mergeProjects, PROJECT_ITEMS_LIMIT, PROJECTS_LIMIT, projectsChangeSchema, projectsStateSchema, type Project, type ProjectRecord } from "../../src/client-protocol/projects.js";
-import { addToProject, buildProjects, editProjectRepositories, filterProjects, INACTIVE_AFTER_MS, projectCandidates, projectSections, takeFromProject, usedRepositories, type ProjectHost, type ProjectWorkflow } from "../src/project-model.js";
+import { addToProject, buildProjects, editProjectRepositories, filterProjects, INACTIVE_AFTER_MS, openWork, projectCandidates, projectSections, takeFromProject, usedRepositories, type ProjectHost, type ProjectWorkflow } from "../src/project-model.js";
 import { acceptProjects, changeProject, ProjectSync, readProjects, removeProject, resetProjects, saveProject, type ProjectConnection } from "../src/project-store.js";
+import { readWork, refreshWork, resetWork, type WorkHost } from "../src/project-work.js";
+import { HubHttpError } from "../src/http-error.js";
 
 const now = Date.now();
 function chat(id: string, fields: Partial<Conversation> = {}): Conversation {
@@ -208,4 +210,51 @@ it("syncs removals even when the combined live projects would exceed Host capaci
     expect(names(host.records)).toContain("-extra");
     expect(names(host.records)).not.toContain("p0");
   } finally { sync.close(); }
+});
+
+const links = (pulls: [number, string, number][], issues: [number, string, number][] = []) => {
+  const list = (rows: [number, string, number][]) => rows.map(([number, conversation, at]) => ({ number, conversation, at }));
+  return { pulls: list(pulls), issues: list(issues) };
+};
+it("shows each pull request with the conversation that made it, on whichever Host, conflicts first", () => {
+  const a = host("a", [chat("author"), chat("gone", { archived: true })]), b = host("b", [chat("room", { type: "group" }), chat("topic", { type: "group", parentId: "room" }), chat("reviewer")]);
+  const pull = (number: number, state: "ready" | "conflict", updatedAt: number) => ({ number, title: `Pull ${number}`, state, updatedAt });
+  const issue = { number: 9, title: "Issue 9", updatedAt: 1 };
+  const work = openWork(["Octo/Demo", "octo/site", "octo/unread"], {
+    "octo/demo": { at: 1, work: { pulls: [pull(1, "ready", 30), pull(2, "ready", 40), pull(3, "conflict", 10), pull(4, "ready", 5)], issues: [issue] },
+      links: { "key-a": links([[1, "author", 10], [4, "gone", 1]], [[9, "author", 10]]), "key-b": links([[1, "reviewer", 20], [3, "topic", 5], [4, "reviewer", 9]], [[9, "reviewer", 20]]), "key-removed": links([[2, "author", 1]]) } },
+    "octo/site": { at: 1, work: { pulls: [pull(1, "ready", 35)], issues: [] }, links: {} },
+  }, [a, b]);
+  expect(work.pulls.map(row => [row.key, row.owner?.title])).toEqual([["octo/demo#3", "topic"], ["octo/demo#2", undefined], ["octo/site#1", undefined], ["octo/demo#1", "author"], ["octo/demo#4", undefined]]);
+  // A topic counts for its group's row in the project.
+  expect(work.pulls[0]!.owner).toMatchObject({ id: "topic", picture: { id: "room" }, item: JSON.stringify(["key-b", "conversation", "room"]) });
+  expect(work.pulls[0]!.url).toBe("https://github.com/Octo/Demo/pull/3");
+  expect(work.issues).toMatchObject([{ url: "https://github.com/Octo/Demo/issues/9", owner: { title: "reviewer" } }]);
+  expect([work.morePulls, work.moreIssues]).toEqual([false, false]);
+});
+
+it("reads from a Host that can, keeps the last lists on a failure, and says the most useful reason", async () => {
+  resetWork();
+  let answers: Record<string, () => unknown> = {}, asked: string[] = [];
+  const fail = (code: string) => () => { throw new HubHttpError(409, code); };
+  const hub = (name: string, projectLinks = async () => links([[1, `chat-${name}`, 1]])): WorkHost => ({ name, publicKey: `key-${name}`, connection: { projectWorkAvailable: true, subscribe: () => () => {}, projectWork: async () => { asked.push(name); return answers[name]!(); }, projectLinks } as unknown as WorkHost["connection"] });
+  let quiet = false;
+  const hosts = [hub("a"), hub("b"), hub("c", async () => { if (quiet) throw new Error("offline"); return links([[1, "chat-c", 1]]); })];
+  const open = (state: string) => () => ({ pulls: [{ number: 1, title: "One", state, updatedAt: 1 }], issues: [] });
+  answers = { a: fail("github_cli_missing"), b: fail("github_cli_signed_out"), c: fail("github_cli_missing") };
+  await refreshWork(["Octo/Demo"], hosts);
+  expect(readWork()["octo/demo"]).toMatchObject({ error: { code: "github_cli_signed_out", host: "b" } });
+  answers.b = open("checking"); asked = [];
+  expect(await refreshWork(["Octo/Demo"], hosts)).toBe(true);
+  expect(asked).toEqual(["a", "b"]);
+  expect(readWork()["octo/demo"]!.error).toBeUndefined();
+  expect(Object.keys(readWork()["octo/demo"]!.links)).toEqual(["key-a", "key-b", "key-c"]);
+  // The Host that answered is asked first; one that is away keeps its conversations.
+  answers.b = open("ready"); asked = []; quiet = true;
+  expect(await refreshWork(["octo/demo"], hosts)).toBe(false);
+  expect(asked).toEqual(["b"]);
+  expect(readWork()["octo/demo"]!.links["key-c"]!.pulls).toHaveLength(1);
+  answers.b = fail("github_cli_failed");
+  await refreshWork(["octo/demo"], hosts);
+  expect(readWork()["octo/demo"]).toMatchObject({ error: { code: "github_cli_failed", host: "b" }, work: { pulls: [{ number: 1 }] } });
 });

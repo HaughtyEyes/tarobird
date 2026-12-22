@@ -9560,5 +9560,22 @@
   "选择仓库": "Choose repositories",
   "选择要管理的仓库": "Choose repositories to manage",
   "重命名项目": "Rename project",
-  "项目选项": "Project options"
+  "项目选项": "Project options",
+  "可合并": "Mergeable",
+  "暂不能合并": "Blocked",
+  "草稿": "Draft",
+  "在 {0} 上安装并登录 GitHub CLI（gh）后，这里会显示 PR 和 Issue。": "Install GitHub CLI (gh) on {0} and sign in to see pull requests and Issues here.",
+  "暂时读不到 {0} 的 PR 和 Issue，请重试。": "Could not read the pull requests and Issues of {0}. Try again.",
+  "交给项目里的对话": "Hand to a conversation in this project",
+  "新开对话…": "New conversation…",
+  "选主机和 Bot": "Choose Host and Bot",
+  "这个 PR 和目标分支有冲突，请解决：{0}": "This pull request conflicts with its base branch. Please resolve it: {0}",
+  "还没满足仓库的合并要求，例如审阅或检查。": "The repository's merge requirements, such as reviews or checks, are not met yet.",
+  "在 GitHub 打开 #{0}": "Open #{0} on GitHub",
+  "让它处理": "Ask it to fix",
+  "指派": "Assign",
+  "请处理这个 Issue：{0}": "Please work on this Issue: {0}",
+  "正在读取 PR 和 Issue…": "Reading pull requests and Issues…",
+  "没有打开的 PR": "No open pull requests",
+  "没有打开的 Issue": "No open Issues"
 }

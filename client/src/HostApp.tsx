@@ -127,7 +127,7 @@ const ConversationList = lazy(() => import("./ConversationList.js").then(module 
 const LocalReset = lazy(() => import("./LocalReset.js").then(module => ({ default: module.LocalReset })));
 import type { UsageOverviewHostSource } from "./UsageOverviewWorkspace.js";
 
-export type HostCommand = { serial: number; focusComposer?: boolean; integrations?: { bot: Bot; features: IntegrationFeature[] }; kind: "archive-selection" | "connection-settings" | "app-settings" | "bot-capabilities" | "bot-settings" | "select" | "bot" | "group" | "direct" | "schedule" | "home" | "search-history"; conversationId?: string; conversationIds?: string[]; messageId?: string; botId?: string; showGroupItems?: boolean; tab?: MobileTab; query?: string };
+export type HostCommand = { serial: number; focusComposer?: boolean; /** With `select`: goes into the message box, after what is already written there. */ draft?: string; integrations?: { bot: Bot; features: IntegrationFeature[] }; kind: "archive-selection" | "connection-settings" | "app-settings" | "bot-capabilities" | "bot-settings" | "select" | "bot" | "group" | "direct" | "schedule" | "home" | "search-history"; conversationId?: string; conversationIds?: string[]; messageId?: string; botId?: string; showGroupItems?: boolean; tab?: MobileTab; query?: string };
 export type HostDirectory = { conversations: Conversation[]; activity: Record<string, ConversationActivity>; pins: string[]; globalPins?: string[]; bots: Bot[]; traySession?: number; trayAuthors?: TrayReplyAuthors };
 export type ManagedWorkspace = {
   updateFooterVisibility: (hostId: string, visible: boolean) => void;
@@ -339,7 +339,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   /** 按项目: the project in the main area, and the one a conversation or Teamwork is being created for. */
   const [projectPage, setProjectPage] = useState<{ open: boolean; id?: string }>({ open: false });
   const lastProjectConnections = useRef<HubConnection[]>([]);
-  const projectCreation = useRef<{ projectId: string; kind: ProjectCreation }>(undefined);
+  const projectCreation = useRef<{ projectId: string; kind: ProjectCreation; draft?: string }>(undefined);
   const closeProjectPage = () => setProjectPage(old => old.open ? { ...old, open: false } : old);
   const [teamworkReturn, setTeamworkReturn] = useState<{ hostId: string; conversationId: string }>();
   const teamworkLeaveGuard = useRef<((action: () => void) => void) | null>(null);
@@ -1234,12 +1234,12 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       project: projectPage.id, pageOpen: projectPageOpen && !usageOverviewOpen,
       showPage: id => { setUsageOverviewOpen(false); setProjectPage({ open: true, id }); },
       current: activeId ? { hostId: activeId, conversationId: selected[activeId] ?? "" } : undefined,
-      openConversation: (hostId, conversationId) => command(hostId, { kind: "select", conversationId }),
+      openConversation: (hostId, conversationId, draft) => command(hostId, { kind: "select", conversationId, draft }),
       openTeamwork: (source, id) => openTeamwork(id, false, source.target.key),
-      create: (kind, projectId) => {
+      create: (kind, projectId, draft) => {
         if (kind !== "teamwork") create(kind);
         else if (sidebarCreationSource) openTeamwork(undefined, true, sidebarCreationSource.target.key);
-        projectCreation.current = { projectId, kind };
+        projectCreation.current = { projectId, kind, draft };
       },
       canCreateTeamwork: !!sidebarCreationSource, controls,
     };
@@ -1254,7 +1254,8 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     if (visibleProjectConnections) lastProjectConnections.current = visibleProjectConnections;
   }, [visibleProjectConnections]);
   const projectSyncConnections = visibleProjectConnections ?? lastProjectConnections.current.filter(connection => readyProjectConnections.includes(connection));
-  const addCreatedToProject = (hostId: string, kind: "conversation" | "teamwork", id: string) => {
+  /** Returns what the new conversation was started for. */
+  const addCreatedToProject = (hostId: string, kind: "conversation" | "teamwork", id: string): string | undefined => {
     const pending = projectCreation.current, host = entriesRef.current.find(entry => entry.host.id === hostId)?.host.publicKey;
     projectCreation.current = undefined;
     if (pending && host) void loadProjectViews().then(views => {
@@ -1262,6 +1263,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         setError(t("已创建，但项目已达 {0} 项，未加入项目。", PROJECT_ITEMS_LIMIT));
       }
     }, () => undefined);
+    return pending?.draft;
   };
   const creationClosed = () => { projectCreation.current = undefined; };
   useEffect(() => { if (!teamworkOpen && projectCreation.current?.kind === "teamwork") projectCreation.current = undefined; }, [teamworkOpen]);
@@ -1594,7 +1596,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       && (!adhd || workspaceLocks[entry.host.registrationId]?.panels)).map((entry) => <section key={entry.host.registrationId} inert={firstRunCovered} hidden={adhd || pairingVisible || activeId !== entry.host.id || overviewBoardOpen || teamworkOpen || wideMobileTeamworkListOpen} style={adhd || pairingVisible || activeId !== entry.host.id ? { display: "none" } : undefined} className="host-workspace" data-active-host={entry.host.id}><Workspace connection={entry.connection!} forget={async () => { setManaging(true); }} shell={{ host: entry.host, lifecycleChanged, updateFooterVisibility, openAgentBus: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined) : undefined, browseTeamwork, teamworkDirectory: activeId === entry.host.id ? teamworkDirectory : undefined,
       projects: projects && activeId === entry.host.id ? { sidebar: <Suspense fallback={null}><ProjectSidebar control={projects}/></Suspense>,
         page: projectPageOpen ? toggle => <Suspense fallback={<div className="usage-overview-loading"/>}><ProjectPage control={projects} sidebarToggle={toggle}/></Suspense> : undefined } : undefined,
-      conversationCreated: id => addCreatedToProject(entry.host.id, "conversation", id), creationClosed, createTeamwork: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined, true, sidebarCreationSource?.target.key) : undefined, openUsageOverview: !networkHostBlocked(entry, localHostKey) ? () => { setOverviewExpanded(false); closeProjectPage(); setUsageOverviewOpen(true); } : undefined, closeUsageOverview: () => { setUsageOverviewOpen(false); closeProjectPage(); }, usageOverviewOpen: usageOverviewOpen && !pairingVisible && activeId === entry.host.id, usageOverviewHosts, adhdBlocked: workspaceLocked, adhdOwnsDrafts: adhd, openAdhd: adhdBoard && !networkHostBlocked(entry, localHostKey) ? enterBoard : undefined, sidebarCollapsed, toggleSidebar: () => setSidebarCollapsed(old => !old), localHost: isDesktop() && !!localHostKey && entry.host.publicKey === localHostKey, soleHost: state.hosts.length === 1, active: !adhd && !pairingVisible && activeId === entry.host.id && !overviewBoardOpen && !teamworkOpen && !wideMobileTeamworkListOpen, command: commands[entry.host.id], directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, networkNotice: networkHostBlocked(entry, localHostKey) ? <div className="network-change-notice" role="status"><span>{t("这是已停用连接的本机历史。历史和草稿保留。")}</span><button onClick={() => openNetwork(entry.host.publicKey)}>{t("设备与网络")}</button></div> : networkNotice, controls, navigation: (current, query) => navigation(entry.host.id, current, undefined, query), unreadCount, pendingCount, workingCount, inboxFilter, changeInboxFilter, revealDesktopBot, desktopBotReveal, revealedDesktopBot, desktopShortcutHosts: current => hosts.flatMap(other => {
+      conversationCreated: id => { const draft = addCreatedToProject(entry.host.id, "conversation", id); if (draft) command(entry.host.id, { kind: "select", conversationId: id, draft }); }, creationClosed, createTeamwork: desktopBoard && !networkHostBlocked(entry, localHostKey) ? () => openTeamwork(undefined, true, sidebarCreationSource?.target.key) : undefined, openUsageOverview: !networkHostBlocked(entry, localHostKey) ? () => { setOverviewExpanded(false); closeProjectPage(); setUsageOverviewOpen(true); } : undefined, closeUsageOverview: () => { setUsageOverviewOpen(false); closeProjectPage(); }, usageOverviewOpen: usageOverviewOpen && !pairingVisible && activeId === entry.host.id, usageOverviewHosts, adhdBlocked: workspaceLocked, adhdOwnsDrafts: adhd, openAdhd: adhdBoard && !networkHostBlocked(entry, localHostKey) ? enterBoard : undefined, sidebarCollapsed, toggleSidebar: () => setSidebarCollapsed(old => !old), localHost: isDesktop() && !!localHostKey && entry.host.publicKey === localHostKey, soleHost: state.hosts.length === 1, active: !adhd && !pairingVisible && activeId === entry.host.id && !overviewBoardOpen && !teamworkOpen && !wideMobileTeamworkListOpen, command: commands[entry.host.id], directory: directories[entry.host.id]?.registration === entry.host.registrationId ? directories[entry.host.id] : undefined, networkNotice: networkHostBlocked(entry, localHostKey) ? <div className="network-change-notice" role="status"><span>{t("这是已停用连接的本机历史。历史和草稿保留。")}</span><button onClick={() => openNetwork(entry.host.publicKey)}>{t("设备与网络")}</button></div> : networkNotice, controls, navigation: (current, query) => navigation(entry.host.id, current, undefined, query), unreadCount, pendingCount, workingCount, inboxFilter, changeInboxFilter, revealDesktopBot, desktopBotReveal, revealedDesktopBot, desktopShortcutHosts: current => hosts.flatMap(other => {
         if (other.host.state !== "ready" || !other.connection) return [];
         const data = other.host.registrationId === entry.host.registrationId ? current
           : directories[other.host.id]?.registration === other.host.registrationId ? directories[other.host.id] : undefined;
@@ -1643,7 +1645,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       loadBalancing={preferences.loadBalancing} recentAssignments={recentBalancedHosts}
       onAssigned={id => setRecentBalancedHosts(old => [...old.slice(-9), id])}
       close={() => { creationClosed(); setHostCreation(undefined); }}
-      onCreated={(id, conversation) => { addCreatedToProject(id, "conversation", conversation.id); setHostCreation(undefined); command(id, { kind: "select", conversationId: conversation.id, focusComposer: hostCreation.phone }); }}
+      onCreated={(id, conversation) => { const draft = addCreatedToProject(id, "conversation", conversation.id); setHostCreation(undefined); command(id, { kind: "select", conversationId: conversation.id, focusComposer: hostCreation.phone, draft }); }}
       onSetup={(id, bot, features) => { creationClosed(); setHostCreation(undefined); command(id, { kind: "bot-capabilities", integrations: { bot, features } }); }}
     />}
     {chooseCreation === "direct" && hosts.length >= 2 ? (
@@ -1653,7 +1655,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
         recentAssignments={recentBalancedHosts}
         onAssigned={(hostId) => setRecentBalancedHosts((old) => [...old.slice(-9), hostId])}
         onManualHost={(hostId) => { command(hostId, { kind: "direct" }); setChooseCreation(undefined); }}
-        onCreated={(hostId, conversation) => { addCreatedToProject(hostId, "conversation", conversation.id); setChooseCreation(undefined); command(hostId, { kind: "select", conversationId: conversation.id }); }}
+        onCreated={(hostId, conversation) => { const draft = addCreatedToProject(hostId, "conversation", conversation.id); setChooseCreation(undefined); command(hostId, { kind: "select", conversationId: conversation.id, draft }); }}
         close={() => { creationClosed(); setChooseCreation(undefined); }}
       />
     ) : chooseCreation && <CreationDialog title={t("选择运行主机")} close={() => { creationClosed(); setChooseCreation(undefined); }}><p>{chooseCreation === "group" ? t("所选主机保存这个群组。创建后，可在群组设置中加入其他主机上已授权的 Bot。") : t("Bot、工作区和会话将保存在所选主机上。")}</p><div className="host-choices">{hosts.map((entry) => <button key={entry.host.id} disabled={!entry.connection || entry.connection.state.status !== "online" || (chooseCreation === "bot" || chooseCreation === "schedule") && entry.connection.state.user?.role !== "owner"} onClick={() => { command(entry.host.id, { kind: chooseCreation }); setChooseCreation(undefined); }}><Monitor size={20}/><span><strong>{entry.host.name}</strong><small>{(chooseCreation === "bot" || chooseCreation === "schedule") && entry.connection?.state.user?.role !== "owner" ? t("需要管理员权限") : hostConnectionLabel(entry)}</small></span></button>)}</div></CreationDialog>}
