@@ -229,6 +229,12 @@ export class CliUpdateChecker {
         try {
           signal.throwIfAborted();
           const name = path.basename(executable).replace(launcherExtension, "").toLowerCase();
+          // OpenCode Desktop owns its sidecar, including the macOS Install CLI symlink.
+          if (id === "opencode") {
+            if (name === "opencode-cli") continue;
+            const target = await realpath(executable).catch(() => "");
+            if (/\.app\/Contents\/Resources\/opencode-cli$/i.test(target)) continue;
+          }
           if (name !== ENGINE_COMMANDS[id]) { unavailable.push(id); continue; }
           const current = await this.probe(id, executable, env, signal);
           if (!current) { unavailable.push(id); continue; }

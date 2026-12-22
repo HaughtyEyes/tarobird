@@ -5,7 +5,7 @@ import { finishScan, finishScanAsync, type ExecutableScan } from "./executable-s
 import crossSpawn from "cross-spawn";
 
 export function executableCandidates(command: string, env: NodeJS.ProcessEnv, platform = process.platform): string[] {
-  const windows = platform === "win32", paths = windows ? path.win32 : path;
+  const windows = platform === "win32", paths = windows ? path.win32 : path.posix;
   const name = command.trim().replace(/^"(.*)"$/, "$1");
   if (!name || /[\x00-\x1f\x7f]/.test(name)) return [];
   const lookup = (key: string) => env[key] ?? (windows ? Object.entries(env).find(([name]) => name.toUpperCase() === key)?.[1] : undefined);

@@ -11,7 +11,10 @@ injection, `/compact`, `/context`, `/resume`/`/detach`, `/restart`, whole-sessio
 `session/fork`, and native `/btw` side sessions (`session/fork` + `plan` mode +
 `session/delete` on close). Executable discovery lives in
 `src/runtime/opencode-executable.ts` (`OPENCODE_EXECUTABLE`, PATH, `~/.opencode/bin`,
-Bun/local/Homebrew/Windows); browser-safe model helpers live in
+Bun/local/Homebrew/Windows, then the stable OpenCode Desktop bundled CLI on macOS,
+Windows and Linux). The desktop fallback stays out of the shared PATH and CLI
+update offers. For custom install locations, select the bundled `opencode-cli`
+(`opencode-cli.exe` on Windows) in Engine Settings. Browser-safe model helpers live in
 `src/codex/opencode-models.ts`; dynamic model & per-model effort discovery lives in
 `src/runtime/opencode-model-discovery.ts` (ACP probe + `opencode models` fallback);
 skills/MCP capability discovery is wired in `src/runtime/bot-capabilities.ts`.

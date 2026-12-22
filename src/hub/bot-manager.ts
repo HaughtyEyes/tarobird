@@ -3,7 +3,8 @@ import type { DeepSeekConfigSource } from "../state/deepseek-config-source.js";
 import { deepseekSourceSettings } from "../runtime/deepseek-source-settings.js";
 import { resolvePiExecutable } from "../runtime/pi-executable.js";
 import { resolveOmpExecutable } from "../runtime/omp-executable.js";
-import { resolveOpenCodeExecutable } from "../runtime/opencode-executable.js";
+import { openCodeExecutableOverride, resolveOpenCodeExecutable, scanOpenCodeAuto } from "../runtime/opencode-executable.js";
+import { finishScanAsync } from "../runtime/executable-scan.js";
 import { isValidOpenCodeModelId } from "../runtime/opencode-model-discovery.js";
 import { HubEngineSettings } from "./engine-settings.js";
 import { HubCustomAgents } from "./custom-agents.js";
@@ -285,14 +286,17 @@ export class BotManager {
     const env = await this.engineSettings.catalogEnvironment(), bins = this.engineBinaries(env);
     const ids = Object.keys(bins) as Exclude<InstanceEngine, "custom-acp">[];
     const deepseekConfigSource = options.deepseekConfigSource ?? "web";
-    // These three installers check PATH before trying their own locations.
+    // These installers check PATH before trying their own locations.
     // Look up PATH asynchronously once, then check only those locations on a miss.
     const fallback = this.engineBinaries({ ...env, PATH: "" });
     const engines = await Promise.all(ids.map(async id => {
-      const searchFirst = (id === "pi" && !env.PI_EXECUTABLE) || (id === "omp" && !env.OMP_EXECUTABLE)
-        || (id === "opencode" && !env.OPENCODE_EXECUTABLE);
+      const searchFirst = (id === "pi" && !env.PI_EXECUTABLE) || (id === "omp" && !env.OMP_EXECUTABLE);
       let command: string, resolved: string | undefined;
-      if (searchFirst && process.platform !== "win32") {
+      if (id === "opencode" && openCodeExecutableOverride(env) === undefined) {
+        const match = await finishScanAsync(scanOpenCodeAuto(env, process.platform));
+        resolved = match?.executable;
+        command = match?.command ?? id;
+      } else if (searchFirst && process.platform !== "win32") {
         resolved = await findCatalogExecutable(id, env);
         command = resolved ?? fallback[id];
         if (!resolved && command !== id) resolved = await findCatalogExecutable(command, env);
