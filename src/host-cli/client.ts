@@ -31,7 +31,8 @@ type AuthenticatedReady = z.infer<typeof readySchema>;
 export type HostReady = Omit<AuthenticatedReady, "sessionToken">;
 
 export class HostCliError extends Error {
-  constructor(readonly code: string, readonly status?: number) { super(code); this.name = "HostCliError"; }
+  /** `detail` is the Host's optional machine-readable reason (which folder, which Bots); validate before use. */
+  constructor(readonly code: string, readonly status?: number, readonly detail?: unknown) { super(code); this.name = "HostCliError"; }
 }
 
 /** Only explicit enrollment can generate a new controller. A read cannot create a Hub. */
@@ -216,7 +217,7 @@ export class LocalHostClient {
         response.on("end", () => {
           try {
             const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-            if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) throw new HostCliError(typeof value?.error === "string" ? value.error : "cli_http_error", response.statusCode);
+            if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) throw new HostCliError(typeof value?.error === "string" ? value.error : "cli_http_error", response.statusCode, value?.detail);
             resolve(value as T);
           } catch (error) { reject(error); }
         });

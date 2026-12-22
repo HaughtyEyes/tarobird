@@ -47,6 +47,7 @@ import { runAgentBusCommand } from "./agent-bus.js";
 import { runTemporaryCommand } from "./temporary-tasks.js";
 import { runTeamworkCommand } from "./teamwork.js";
 import { runGroupsCommand } from "./groups.js";
+import { runGroupCreateCommand } from "./group-create.js";
 import { runGroupAssignCommand } from "./group-assign.js";
 import { executeNetworkTransfer, exportNetworkTransfer } from "./network-transfer.js";
 import { HostNetwork, verifyCliNetworkMembership, verifyCliNetworkProposal } from "./network-cli.js";
@@ -251,6 +252,9 @@ export const HOST_CLI_HELP = `TaroBird — 同一台主机，桌面与命令行�
   queue cancel CONVERSATION --bot BOT --message ID
     修改队列时必填 --revision REV；可用 --request-id ID 核对同一操作
     仅管理主机尚未下发的消息；不改变正在执行的任务或对话历史顺序
+  groups create --title TITLE --bot BOT [--bot BOT]... [--workspace DIR]... [--request-id ID]
+    建群；--workspace 可重复，最多 8 个，第一个是工作目录，其余同时可用。省略则沿用各 Bot 的默认目录
+    旧主机或不支持多个文件夹的引擎会直接拒绝，不会少带文件夹建群
   groups show GROUP                      查看模式、发言顺序、最多轮数和 revision（仅接受群 ID）
   groups update GROUP --from FILE         用完整设置 JSON 保存（title、botIds、expectedTitle、expectedBotIds，
     可选 policy {mode: designated|mentions|parallel|sequential|independent, botOrder, maxRounds} 与 expectedRevision）
@@ -415,7 +419,7 @@ export async function runHostCli(argv: string[]): Promise<void> {
   const [command, sub, argument, ...extra] = p;
   const seenOptions = new Set<string>();
   for (const token of tokens) if (token.kind === "option") {
-    const repeatable = token.name === "file" && ((command === "groups" && (sub === "start" || sub === "note")) || (command === "side" && sub === "ask") || (command === "messages" && sub === "send"));
+    const repeatable = command === "groups" && sub === "create" && (token.name === "bot" || token.name === "workspace") || token.name === "file" && ((command === "groups" && (sub === "start" || sub === "note")) || (command === "side" && sub === "ask") || (command === "messages" && sub === "send"));
     if (seenOptions.has(token.name) && !repeatable) throw new Error(`${command} 命令不能重复 --${token.name}。`);
     seenOptions.add(token.name);
   }
@@ -449,7 +453,7 @@ export async function runHostCli(argv: string[]): Promise<void> {
     bus: ["from", "revision", "text-file", "request-id", "run", "yes", "coordinator", "members", "abandon"],
     temporary: ["from"],
     teamwork: ["from", "revision", "text-file", "request-id", "run", "yes"],
-    groups: ["from", "revision", "text-file", "file", "run", "request-id", "reply-to", "participants", "supersedes", "then", "if-running", "host", "bot", "session", "member", "history", "new-session", "title", "to", "text", "context-message", "needs-you"],
+    groups: ["from", "revision", "text-file", "file", "run", "request-id", "reply-to", "participants", "supersedes", "then", "if-running", "host", "bot", "session", "member", "history", "new-session", "title", "to", "text", "context-message", "needs-you", "workspace"],
   };
   for (const key of Object.keys(v)) if (!["state-dir", "json", "help", ...(allowed[command] ?? [])].includes(key)) throw new Error(`此命令不支持 --${key}。请执行 tarobot --help。`);
   let piSessionUpdate: Omit<PiSessionChange, "botId"> | undefined;
@@ -478,6 +482,8 @@ export async function runHostCli(argv: string[]): Promise<void> {
   if (command === "conversations" && (sub === "pi-session" || sub === "pin")) positionalLimit.conversations = 3;
   if (command === "bus" && ["list", "create", "prepare"].includes(sub ?? "")) positionalLimit.bus = 2;
   if (command === "teamwork" && ["list", "create"].includes(sub ?? "")) positionalLimit.teamwork = 2;
+  if (command === "groups" && sub === "create") positionalLimit.groups = 2;
+  if (command === "groups" && sub !== "create" && v.workspace !== undefined) throw new Error("--workspace 仅支持 groups create。");
   if (command === "bots" && ["list", "catalog", "create"].includes(sub ?? "") || command === "devices" && ["list", "pending", "invites"].includes(sub ?? "") || command === "network" && !["remove", "reinstate"].includes(sub ?? "") || command === "update" && sub !== "apply") positionalLimit[command] = 2;
   if (p.length > (positionalLimit[command] ?? 1)) throw new Error("此命令不接受额外的位置参数。请执行 tarobot --help。");
   if (v.force && !["stop", "restart", "tickets"].includes(command)) throw new Error("--force 仅支持 stop、restart 或 tickets dispatch。");
@@ -1111,6 +1117,14 @@ export async function runHostCli(argv: string[]): Promise<void> {
         from: v.from, revision: v.revision, "text-file": v["text-file"], "request-id": v["request-id"], run: v.run, yes: v.yes, abandon: v.abandon,
         coordinator: v.coordinator, members: v.members,
       }, id => console.error(`Agent Bus 请求编号：${id}。断线或超时不会自动重发；请保留此编号和原参数核对结果。`)));
+      return;
+    }
+    if (command === "groups" && sub === "create") {
+      const extra = Object.keys(v).find(key => !["title", "bot", "workspace", "request-id", "state-dir", "json"].includes(key));
+      if (extra) throw new Error(`groups create 不支持 --${extra}。`);
+      const repeated = (name: string) => tokens.flatMap(token => token.kind === "option" && token.name === name && token.value !== undefined ? [token.value] : []);
+      await output(await runGroupCreateCommand(management.client, { bots: repeated("bot"), workspaces: repeated("workspace"), title: v.title, "request-id": v["request-id"] },
+        id => console.error(`建群请求编号：${id}。结果未确认时用同一 --request-id 和原参数重试，不会重复建群。`)));
       return;
     }
     if (command === "groups") {

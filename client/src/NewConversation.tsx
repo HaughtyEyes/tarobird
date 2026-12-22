@@ -2,9 +2,10 @@ import { CreationWorkspace } from "./CreationWorkspace.js";
 import { Avatar } from "./Avatar.js";
 import { useBotLabels } from "./BotReferences.js";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Bot as BotIcon, Check, Folder, FolderPlus, LoaderCircle, Plus } from "lucide-react";
+import { Bot as BotIcon, Check, Folder, FolderPlus, LoaderCircle, Plus, X } from "lucide-react";
 import type { ClientFrame, Conversation } from "../../src/client-protocol/index.js";
 import { groupMembersStateSchema, type GroupMemberSession } from "../../src/client-protocol/group-members.js";
+import { groupWorkspaceErrorDetailSchema, GROUP_WORKSPACES_LIMIT, supportsGroupWorkspaces, workspaceLabels, type WorkspaceProblem } from "../../src/client-protocol/group-workspaces.js";
 import { workspaceDisplayName } from "../../src/client-protocol/saved-workspaces.js";
 import { anySignal, timeoutSignal } from "./abort-signals.js";
 import type { Bot, HubConnection } from "./connection.js";
@@ -13,12 +14,19 @@ import { HubHttpError } from "./http-error.js";
 import { abandonPendingGroupRoom, createGroupRoom, pendingGroupRoom, roomRetryAvailable, type GroupRoomAttempt } from "./group-room-creation.js";
 import { CreationDialog } from "./CreationDialog.js";
 import { botPickerSearch, conversationBotOptions, ConversationBotPicker } from "./ConversationBotPicker.js";
-import { t, useLocale } from "./i18n.js";
+import { formatList, t, useLocale } from "./i18n.js";
 import { useSavedWorkspaces, WorkspaceAddForm } from "./WorkspacePicker.js";
 import "./conversation-creation.css";
 import "./workspace-picker.css";
 
+const workspaceProblemText = (reason: WorkspaceProblem) => reason === "not_found" ? t("主机上找不到此文件夹") : reason === "not_directory" ? t("这不是文件夹")
+  : reason === "no_access" ? t("主机没有读取权限") : t("需要绝对路径");
+const unsupportedFoldersText = (names: string[]) => t("{0} 的引擎不能使用多个项目文件夹。请取消选择，或只保留一个文件夹。", formatList(names));
 export function conversationCreationError(error: HubHttpError) {
+  const detail = groupWorkspaceErrorDetailSchema.safeParse(error.detail).data;
+  if (error.message === "workspace_unavailable" && detail?.path && detail.reason) return t("无法使用文件夹「{0}」：{1}。请移除或重新选择。", detail.path, workspaceProblemText(detail.reason));
+  if (error.message === "group_workspaces_engine_unsupported" && detail?.bots) return unsupportedFoldersText(detail.bots.map(bot => bot.name));
+  if (error.message === "group_workspaces_worker_outdated" && detail?.bots) return t("{0} 的运行程序版本过旧，不能使用多个项目文件夹。请更新后重试。", formatList(detail.bots.map(bot => bot.name)));
   return error.status === 403 ? t("当前账号没有创建此对话的权限。") : error.message === "conversation_archived" ? t("这个群组已归档，请先恢复群组。") : error.message === "dispatcher_single_conversation" ? t("此主机版本尚不支持为幕僚长新建对话，请更新主机后重试。") : error.message === "dispatcher_group_forbidden" ? t("此主机版本尚不支持将幕僚长加入群组，请更新主机后重试。") : error.message === "workspace_unavailable" ? t("所选工作区在主机上不存在，请选择其他目录。") : t("无法创建，请检查选择的 Bot 和名称。");
 }
 
@@ -101,12 +109,18 @@ export function NewConversation({ hostName, connection, bots, request, created, 
   }, [connection, topicGroup?.id, mayCreateIsolated, showRoomAttempt]);
   const [chosen, setChosen] = useState(request.kind === "topic" ? request.group.botIds : request.botId ? [request.botId] : []);
   const [botQuery, setBotQuery] = useState("");
-  const [workspaceOverride, setWorkspaceOverride] = useState<string>("");
+  /** Selected folders, main one first. Only a new group can hold more than one. */
+  const [folders, setFolders] = useState<string[]>([]);
   const [addingWorkspace, setAddingWorkspace] = useState(false);
   const [operation, setOperation] = useState<"creating" | "abandoning">(), [error, setError] = useState("");
   const busy = operation !== undefined;
   const submitted = useRef<Extract<ClientFrame, { type: "conversation.create" | "topic.create" }>>(undefined);
   const showWorkspacePicker = request.kind !== "topic" && state.user?.role === "owner" && !!state.savedWorkspacesAvailable;
+  const multiFolder = request.kind === "group" && !!state.groupWorkspacesAvailable;
+  const folderLabels = workspaceLabels(folders);
+  const foldersFull = multiFolder && folders.length >= GROUP_WORKSPACES_LIMIT;
+  const chooseFolder = (path: string) => setFolders(old => !multiFolder ? [path] : old.includes(path) ? old.filter(item => item !== path) : old.length < GROUP_WORKSPACES_LIMIT ? [...old, path] : old);
+  const unsupportedBots = folders.length > 1 ? bots.filter(bot => chosen.includes(bot.id) && !supportsGroupWorkspaces(bot.engine)) : [];
   const savedWorkspaces = useSavedWorkspaces(connection, showWorkspacePicker && state.status === "online");
   const primaryBot = chosen.length === 1 ? bots.find(b => b.id === chosen[0]) : undefined;
   const botSearch = useBotPicker ? botPickerSearch(botQuery) : undefined;
@@ -117,7 +131,7 @@ export function NewConversation({ hostName, connection, bots, request, created, 
   const heading = request.kind === "topic" ? t("新建话题") : request.kind === "group" ? t("新建群组") : t("新建对话");
   const pendingRoom = typeof roomReceipt === "object" ? roomReceipt : undefined;
   const checkingRoom = mayCreateIsolated && roomReceipt === "checking";
-  const canSubmit = !busy && !!chosen.length && state.status === "online" && !checkingRoom && (!isolated || (offerIsolated && roomReceipt !== "unreadable"))
+  const canSubmit = !busy && !!chosen.length && !unsupportedBots.length && state.status === "online" && !checkingRoom && (!isolated || (offerIsolated && roomReceipt !== "unreadable"))
     && (!useBotPicker || selectedVisible || !!submitted.current);
   const submit = async () => {
     if (!canSubmit) return;
@@ -153,7 +167,7 @@ export function NewConversation({ hostName, connection, bots, request, created, 
         v: 1, type: "conversation.create", conversationType: request.kind, botIds: chosen,
         title: name || (request.kind === "group" ? t("新群组") : t("与 {0} 的新对话", labels.get(chosen[0] ?? "") ?? primaryBot?.name ?? "Bot").slice(0, 256)),
         ...(!name && request.kind === "direct" ? { titleFromFirstPrompt: true } : {}),
-        ...(workspaceOverride ? { workspacePath: workspaceOverride } : {}), clientActionId: `create_${crypto.randomUUID()}`,
+        ...(folders[0] ? { workspacePath: folders[0] } : {}), ...(folders.length > 1 ? { extraWorkspacePaths: folders.slice(1) } : {}), clientActionId: `create_${crypto.randomUUID()}`,
       };
     try { created(await connection.createConversation(submitted.current)); }
     catch (error) {
@@ -184,8 +198,8 @@ export function NewConversation({ hostName, connection, bots, request, created, 
           <FolderPlus size={14} aria-hidden="true"/>
           <span>{addingWorkspace ? t("收起") : t("添加文件夹")}</span>
         </button>;
-  const workspaceLabel = workspaceOverride
-    ? savedWorkspaces.items.find(item => item.path === workspaceOverride)?.name || workspaceDisplayName(workspaceOverride)
+  const workspaceLabel = folders.length > 1 ? t("{0} 个文件夹", folders.length) : folders[0]
+    ? savedWorkspaces.items.find(item => item.path === folders[0])?.name || workspaceDisplayName(folders[0])
     : t("跟随 Bot 默认");
   const titleField = <label>{request.kind === "topic" ? t("话题名称（可选）") : request.kind === "group" ? t("群组名称（可选）") : t("对话名称（可选）")}<input autoFocus={!useBotPicker} maxLength={256} placeholder={t("为这段对话起个名字")} disabled={busy || !!submitted.current || !!pendingRoom || checkingRoom} value={title} onChange={(e) => setTitle(e.target.value)}/></label>;
   return <CreationDialog className="conversation-creation" title={heading} close={close} busy={busy} movable={!inlineHost} inlineHost={inlineHost} hostRail={useBotPicker ? hostRail : undefined} hostLocked={busy || !!submitted.current || addingWorkspace}><form className={useBotPicker ? "conversation-desktop-picker" : undefined} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
@@ -213,22 +227,30 @@ export function NewConversation({ hostName, connection, bots, request, created, 
         {addWorkspace}
       </div>}
       <div className="workspace-quick-chips">
-        <button type="button" className={`workspace-chip${!workspaceOverride ? " is-selected" : ""}`} aria-pressed={!workspaceOverride} disabled={busy || !!submitted.current} title={defaultWorkspacePath || t("跟随 Bot 默认工作区")} onClick={() => setWorkspaceOverride("")}>
+        <button type="button" className={`workspace-chip${!folders.length ? " is-selected" : ""}`} aria-pressed={!folders.length} disabled={busy || !!submitted.current} title={defaultWorkspacePath || t("跟随 Bot 默认工作区")} onClick={() => setFolders([])}>
           <Folder size={13} aria-hidden="true"/>
           <span>{primaryBot && !phone ? t("跟随 Bot 默认（{0}）", defaultWorkspaceLabel) : t("跟随 Bot 默认")}</span>
-          {phone && !workspaceOverride && <Check size={17} aria-hidden="true"/>}
+          {phone && !folders.length && <Check size={17} aria-hidden="true"/>}
         </button>
         {savedWorkspaces.items.filter(item => item.exists !== false).map(item => (
-          <button key={item.id} type="button" className={`workspace-chip${workspaceOverride === item.path ? " is-selected" : ""}`} aria-pressed={workspaceOverride === item.path} disabled={busy || !!submitted.current} title={item.path} onClick={() => setWorkspaceOverride(item.path)}>
+          <button key={item.id} type="button" className={`workspace-chip${folders.includes(item.path) ? " is-selected" : ""}`} aria-pressed={folders.includes(item.path)} disabled={busy || !!submitted.current || (foldersFull && !folders.includes(item.path))} title={item.path} onClick={() => chooseFolder(item.path)}>
             <Folder size={13} aria-hidden="true"/>
             <span>{item.name || workspaceDisplayName(item.path)}</span>
-            {phone && workspaceOverride === item.path && <Check size={17} aria-hidden="true"/>}
+            {phone && folders.includes(item.path) && <Check size={17} aria-hidden="true"/>}
           </button>
         ))}
         {phone && addWorkspace}
       </div>
-      {(workspaceOverride || defaultWorkspacePath) && <p className="workspace-chip-hint" title={workspaceOverride || defaultWorkspacePath}>{workspaceOverride || defaultWorkspacePath}</p>}
-      {addingWorkspace && <WorkspaceAddForm connection={connection} disabled={busy || !!submitted.current || state.status !== "online"} onAdded={async workspace => { setAddingWorkspace(false); await savedWorkspaces.reload(); setWorkspaceOverride(workspace.path); }} onCancel={() => setAddingWorkspace(false)}/>}
+      {multiFolder && folders.length > 0 ? <>
+        <ul className="group-folder-list" aria-label={t("已选文件夹")}>{folders.map((path, index) => <li key={path}>
+          <Folder size={15} aria-hidden="true"/>
+          <span><strong>{folderLabels[index]}{index === 0 && folders.length > 1 && <em>{t("主文件夹")}</em>}</strong><small title={path}>{path}</small></span>
+          <button type="button" aria-label={t("移除 {0}", folderLabels[index]!)} title={t("移除 {0}", folderLabels[index]!)} disabled={busy || !!submitted.current} onClick={() => setFolders(old => old.filter(item => item !== path))}><X size={15} aria-hidden="true"/></button>
+        </li>)}</ul>
+        <p className="group-folder-hint">{folders.length > 1 ? t("群里的 Bot 可同时使用以上文件夹，主文件夹是默认工作目录。移除只取消选择，不会删除文件。") : t("可继续选择其他文件夹，让群里的 Bot 同时使用。")}</p>
+        {!!unsupportedBots.length && <p role="alert" className="error-text">{unsupportedFoldersText(unsupportedBots.map(bot => labels.get(bot.id) ?? bot.name))}</p>}
+      </> : (folders[0] || defaultWorkspacePath) && <p className="workspace-chip-hint" title={folders[0] || defaultWorkspacePath}>{folders[0] || defaultWorkspacePath}</p>}
+      {addingWorkspace && <WorkspaceAddForm connection={connection} disabled={busy || !!submitted.current || state.status !== "online"} onAdded={async workspace => { setAddingWorkspace(false); await savedWorkspaces.reload(); setFolders(old => !multiFolder ? [workspace.path] : old.includes(workspace.path) || old.length >= GROUP_WORKSPACES_LIMIT ? old : [...old, workspace.path]); }} onCancel={() => setAddingWorkspace(false)}/>}
       </CreationWorkspace>
       {savedWorkspaces.error && <p role="alert" className="error-text">{savedWorkspaces.error}</p>}
     </div>}

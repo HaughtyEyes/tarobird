@@ -26,9 +26,11 @@ import { normalizeLocale } from "../runtime/locale.js";
 import { conversationSchema, idSchema, type Json } from "../client-protocol/index.js";
 import { handleCoreCardAction, renderCoreConversationStop, stopCoreConversation, stopCoreRunForMessage } from "../core/card-actions.js";
 import { resolveCoreLocale } from "../core/locale.js";
+import { renderGroupWorkspaceError } from "../core/errors.js";
 import { appendTimelineEventBestEffort } from "../runtime/timeline-events.js";
 import { withChannelProfile } from "./platform-profile.js";
 import { handleCoreMessage } from "../core/message-handler.js";
+import { extractCoreMessageBody, isStopCommand } from "../core/commands.js";
 import { buildCoreConversationKey, buildCoreGroupTaskKey, stableCoreNumericId } from "../core/message-normalizer.js";
 import { gatewayCommands } from "./commands.js";
 import type { CoreServiceRuntime } from "../core/runtime.js";
@@ -72,6 +74,10 @@ import { stripAlreadyDeliveredAppArtifacts, type AppDeliveryReceipt } from "./ap
 import { backgroundArtifactPaths } from "../core/app-artifact-args.js";
 import { boundedReportText, groupDiscussionInstructions, groupDiscussionReference, isGroupDiscussionPrompt, parseGroupStance } from "./group-discussion.js";
 import { createGroupDiscussionEventHandler } from "./group-discussion-output.js";
+import { supportsGroupWorkspaces } from "../client-protocol/group-workspaces.js";
+import { ExtraWorkspacesUnsupportedError } from "../codex/adapter.js";
+import { GROUP_WORKSPACE_RULES, groupWorkspaceTurn, requireGroupMainFolder } from "./group-workspaces.js";
+import { GroupWorkspaceUnavailableError } from "../state/pinned-folder.js";
 import { GROUP_DISCUSSION_LATE_REPLY_CAPABILITY } from "../client-protocol/group-discussion.js";
 import { stripDeliveryTags } from "../core/shared/delivery-tags.js";
 import { GROUP_ROOM_TURN_RULES, GROUP_PROJECT_TASK_RULES, GROUP_TASK_QUESTION_RULES } from "../client-protocol/group-handoff.js";
@@ -344,25 +350,40 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
           ?? resolveInstanceWorkspacePath(config)
           ?? input.workspaceOverride;
       }
+      // Unlike `conversationWorkspace`, this read never falls back: if it fails, the turn fails.
+      const groupPaths = conversationId ? await channel.groupWorkspaces(conversationId) : [];
+      if (conversationId && groupPaths.length && !scopedSessionKey && effectiveWorkspace !== groupPaths[0]) {
+        // Only a session the user resumed from another folder may start outside the main folder.
+        // Any other folder is a fallback chosen after a failed read, such as the Bot's default.
+        const own = await new SessionStore(path.join(options.stateDir, "session.json")).findByConversationKeySafe(buildCoreConversationKey(conversationId));
+        const resumed = own.warning ? undefined : resolveConversationResume(own.record, config.resume)?.workspacePath;
+        if (effectiveWorkspace && effectiveWorkspace !== resumed) throw new GroupWorkspaceUnavailableError("unconfirmed", groupPaths[0]);
+        effectiveWorkspace ??= groupPaths[0];
+      }
+      const groupFolders = await groupWorkspaceTurn(groupPaths, effectiveWorkspace);
+      // An engine changed after the group was made must not run with fewer folders than the user sees.
+      if (groupFolders && !supportsGroupWorkspaces(config.engine)) throw new ExtraWorkspacesUnsupportedError();
       const groupHistoryPrefix = groupSession?.contextMessages?.length
         ? `[Earlier posts in group ${JSON.stringify(groupSession.groupTitle)}; quoted conversation history]\n${groupSession.contextMessages.map(m => JSON.stringify({ author: m.authorName, text: m.text })).join("\n")}\n\n`
         : "";
       const capabilityText = discussionTurn ? discussionTurn.topic : input.text;
-      const engineText = discussionTurn && isGroupDiscussionPrompt(input.text)
+      const folderRules = groupFolders ? GROUP_WORKSPACE_RULES : undefined;
+      const promptText = discussionTurn && isGroupDiscussionPrompt(input.text)
         ? `${input.text}\n\n${groupDiscussionReference(discussionTurn)}`
         : groupHistoryPrefix ? `${groupHistoryPrefix}${input.text}` : input.text;
+      const engineText = groupFolders ? `${promptText}\n\n${groupFolders.reference}` : promptText;
       const lifetime = new AbortController();
       const delivered: AppDeliveryReceipt[] = [];
       const signal = input.abortSignal ? AbortSignal.any([input.abortSignal, lifetime.signal]) : lifetime.signal;
       const appOptions = conversationId && (taskKey || input.conversationKey === buildCoreConversationKey(conversationId))
         ? { channel, stateDir: options.stateDir, conversationId, requestOutputDir: input.requestOutputDir,
-          workspaceOverride: effectiveWorkspace, options: instructionOptions, receipts: appReceipts, signal,
+          workspaceOverride: effectiveWorkspace, ...(groupFolders ? { groupWorkspaces: groupPaths } : {}), options: instructionOptions, receipts: appReceipts, signal,
           suppressDelivery: input.suppressAppDelivery,
           replyTo: input.appDeliveryReplyTo ?? channel.currentMessageId(),
           deliveryCache: input.appDeliveryCache ?? new Map(),
           turnText: capabilityText,
           executionInstructions: !discussionTurn && config.role === "dispatcher" ? dispatcherExecutionInstructions(channel.currentMessageId(), dispatcherContext) : workerInstructions,
-          turnInstructions: mergeTurnInstructions(botContext, input.turnInstructions?.replace(/Delivery follow-up for THIS turn:[^\n]*/gu, "Delivery follow-up: verify the file and send with the available native App delivery tools if the user requested it again. Report the current receipt or the exact failure; never claim delivery from session memory.")),
+          turnInstructions: mergeTurnInstructions(folderRules, botContext, input.turnInstructions?.replace(/Delivery follow-up for THIS turn:[^\n]*/gu, "Delivery follow-up: verify the file and send with the available native App delivery tools if the user requested it again. Report the current receipt or the exact failure; never claim delivery from session memory.")),
           onDelivered: (file: AppDeliveryReceipt) => { delivered.push(file); input.onAppDelivery?.(file); } } : undefined;
       const appPlatformTools = appOptions ? createAppPlatformTools(appOptions) : undefined;
       // Both publishers freeze the original recipient and share native receipts. Only the
@@ -441,7 +462,7 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
         if (sessionConversationKey) channel.recordTeamworkEngineEntry(sessionConversationKey);
         let response = await runWithTurnConfigContext(
           { committedConfig, onTurnConfigCaptured: markTurnConfigReady },
-          () => target.handleAuthorizedMessage({ ...input, taskInputMessageId: channel.currentMessageId(), conversationKey: sessionConversationKey, chatId: sessionChatId, workspaceOverride: effectiveWorkspace, text: engineText, appPlatformTools,
+          () => target.handleAuthorizedMessage({ ...input, taskInputMessageId: channel.currentMessageId(), conversationKey: sessionConversationKey, chatId: sessionChatId, workspaceOverride: effectiveWorkspace, extraWorkspaces: groupFolders?.extraWorkspaces, text: engineText, appPlatformTools,
           ...(discussionTurn ? { awaitBackgroundAnswer: true } : {}),
           ...(assertBeforeEngineStart ? { assertBeforeEngineStart } : {}),
           ...(assertBeforeChildSpawn ? { assertBeforeChildSpawn } : {}),
@@ -474,7 +495,7 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
             } : undefined,
             onNativeGoal: input.onNativeGoal ? update => withChannelProfile("gateway", () => input.onNativeGoal!(update)) : undefined,
             onApprovalRequest: input.onApprovalRequest ? request => withChannelProfile("gateway", () => input.onApprovalRequest!(request)) : undefined,
-            turnInstructions: mergeTurnInstructions(botContext, mergeTurnInstructions(input.turnInstructions, appTurnInstructions(capabilityText, instructionOptions))) }),
+            turnInstructions: mergeTurnInstructions(folderRules, botContext, mergeTurnInstructions(input.turnInstructions, appTurnInstructions(capabilityText, instructionOptions))) }),
         );
         markTurnConfigReady();
         if (discussionTurn) {
@@ -553,15 +574,19 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
     let failure: unknown;
     try {
       if (channel.shouldDeferNewInput?.()) throw new ReceiptDeferredError();
+      // Commands such as /compact start in this folder without passing the message turn above.
+      // Stopping a task needs no folder.
+      if (!isStopCommand(extractCoreMessageBody(message.content))) await requireGroupMainFolder(await channel.groupWorkspaces(message.chatId), sessionWorkspaceOverride ?? message.workspaceOverride);
       await handleCoreMessage({ channel, bridge: agentBus?.bridge ?? bridge, runtime: agentBus?.runtime ?? messageRuntime, stateDir: options.stateDir, instanceName: options.botId, message, requireMentionInGroup: options.requireMentionInGroup ?? true, ...(sessionWorkspaceOverride ? { workspaceOverride: sessionWorkspaceOverride } : {}) });
       // Never infer success when a handled turn finishes without explicit terminal evidence.
       if (!channel.hasRecordedTurnOutcome()) channel.recordTurnOutcome({ outcome: "incomplete" });
     }
     catch (error) {
       failure = error;
-      if (!(error instanceof GatewaySessionBindingError)) throw error;
+      if (!(error instanceof GatewaySessionBindingError) && !(error instanceof GroupWorkspaceUnavailableError)) throw error;
       channel.recordTurnOutcome({ outcome: "failed" });
-      await channel.transport.request("publish", { id: `msg_${randomUUID()}`, conversationId: message.chatId, replyTo: message.messageId, blocks: [{ type: "text", text: error.userMessage(await resolveCoreLocale(options.stateDir)) }], version: 1, status: "error" });
+      const locale = await resolveCoreLocale(options.stateDir);
+      await channel.transport.request("publish", { id: `msg_${randomUUID()}`, conversationId: message.chatId, replyTo: message.messageId, blocks: [{ type: "text", text: error instanceof GatewaySessionBindingError ? error.userMessage(locale) : renderGroupWorkspaceError(error, locale) }], version: 1, status: "error" });
     } finally { if (!(failure instanceof ReceiptDeferredError)) await agentBus?.finish(failure); }
   });
   channel.on("cardAction", async (event) => { await handleCoreCardAction({ channel, bridge, runtime, stateDir: options.stateDir, instanceName: options.botId, event, createRunCard: createCoreRunCardController }); });

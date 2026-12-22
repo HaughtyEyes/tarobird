@@ -378,6 +378,7 @@ export class ProcessClaudeAdapter implements CodexAdapter {
     if (effectiveWorkspace) {
       args.push("--add-dir", effectiveWorkspace);
     }
+    for (const folder of input.extraWorkspaces ?? []) args.push("--add-dir", folder);
 
     let permissionHookServer: ClaudePermissionHookServer | undefined;
     let permissionConfigFile: Awaited<ReturnType<typeof createClaudeInstructionsFile>> = null;

@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { preflightCoreDeliveryPath, resolveCoreDeliveryRoots } from "../src/core/delivery-preflight.js";
+import { groupDeliveryFolders, preflightCoreDeliveryPath, resolveCoreDeliveryRoots } from "../src/core/delivery-preflight.js";
 import { withChannelProfile } from "../src/core/channel-profile.js";
 
 let root: string, stateDir: string, outside: string;
@@ -24,6 +24,36 @@ it.each(["codex", "claude", "antigravity", "kimi", "deepseek", "pi"])("keeps %s 
   await config({ engine, approvalMode: "normal" });
   await writeFile(path.join(stateDir, "bot.env"), "TAROBOT_ALLOW_ANY_FILE_PATH=1\n");
   expect(await check()).toMatchObject({ ok: false, reason: "outside-workspace" });
+});
+it("lets a scoped Bot send files from its group's selected folders, but not from their parent or a sibling", async () => {
+  await config({ engine: "claude", approvalMode: "normal" });
+  const folders = path.join(await realpath(root), "projects"), web = path.join(folders, "web"), api = path.join(folders, "api"), sibling = path.join(folders, "private");
+  for (const folder of [web, api, sibling]) { await mkdir(folder, { recursive: true }); await writeFile(path.join(folder, "README.md"), folder); }
+  await writeFile(path.join(folders, "notes.md"), "parent");
+  const allowed = async (file: string, groupWorkspaces?: string[]) => withChannelProfile("gateway", async () =>
+    (await preflightCoreDeliveryPath(file, await resolveCoreDeliveryRoots({ stateDir, workspaceOverride: web, groupWorkspaces }))).ok);
+  expect(await allowed(path.join(api, "README.md"), [web, api])).toBe(true);
+  expect(await allowed(path.join(api, "README.md"))).toBe(false);
+  expect(await allowed(path.join(sibling, "README.md"), [web, api])).toBe(false);
+  expect(await allowed(path.join(folders, "notes.md"), [web, api])).toBe(false);
+  // Replacing a selected folder with a link must not open the folder it leads to, main folder included.
+  for (const folder of [web, api]) {
+    await rm(folder, { recursive: true }); await symlink(sibling, folder, "junction");
+    expect(await allowed(path.join(sibling, "README.md"), [web, api])).toBe(false);
+    expect(await allowed(path.join(folder, "README.md"), [web, api])).toBe(false);
+  }
+});
+it("holds the turn's folder to the same check when the chat cannot be read", async () => {
+  const folders = path.join(await realpath(root), "projects"), web = path.join(folders, "web"), sibling = path.join(folders, "private");
+  for (const folder of [web, sibling]) { await mkdir(folder, { recursive: true }); await writeFile(path.join(folder, "README.md"), folder); }
+  const unreadable = { groupWorkspaces: async () => { throw new Error("offline"); } };
+  const allowed = async (file: string, channel: Parameters<typeof groupDeliveryFolders>[0]) => withChannelProfile("gateway", async () =>
+    (await preflightCoreDeliveryPath(file, await resolveCoreDeliveryRoots({ stateDir, workspaceOverride: web, ...await groupDeliveryFolders(channel, "conv", web) }))).ok);
+  expect(await allowed(path.join(web, "README.md"), unreadable)).toBe(true);
+  await rm(web, { recursive: true }); await symlink(sibling, web, "junction");
+  expect(await allowed(path.join(sibling, "README.md"), unreadable)).toBe(false);
+  // A chat that was read and is no multi-folder group keeps following its folder as before.
+  expect(await allowed(path.join(sibling, "README.md"), { groupWorkspaces: async () => [] })).toBe(true);
 });
 it("follows effective engine permissions, including legacy Claude and Kimi acknowledgment", async () => {
   await config({ engine: "claude", approvalMode: "full-auto" }); expect(await check()).toMatchObject({ ok: true });

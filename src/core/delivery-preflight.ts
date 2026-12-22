@@ -5,6 +5,7 @@ import { MAX_FILE_BYTES } from "../client-protocol/index.js";
 
 import { isCredentialStylePath } from "../runtime/credential-files.js";
 import { appAnyFilePathAllowed } from "./file-send-policy.js";
+import { pinnedFolderProblem } from "../state/pinned-folder.js";
 
 export type CoreSendPathKind = "file" | "image" | "audio" | "video";
 export type CoreSendToolName = "send.file" | "send.image" | "send.audio" | "send.video" | "send.batch";
@@ -30,9 +31,23 @@ export interface CoreDeliveryPreflightInput {
   stateDir?: string;
   requestOutputDir?: string;
   workspaceOverride?: string;
+  /** Every folder of a multi-folder group, main folder included. Each counts only while it is
+   * still where it was selected; following a replaced link would allow another folder's files. */
+  groupWorkspaces?: readonly string[];
   allowAnyAbsolutePath?: boolean;
   /** Compatibility hook for focused unit tests that supply one explicit root. */
   explicitAllowedRoots?: readonly string[];
+}
+
+/** `groupWorkspaces` for a chat. If the chat cannot be read, it may be a multi-folder group, so this
+ * turn's own folder must pass the same check instead of counting wherever a link now leads. */
+export async function groupDeliveryFolders(
+  channel: { groupWorkspaces?(conversationId: string): Promise<string[]> },
+  chatId: string,
+  workspaceOverride: string | undefined,
+): Promise<{ groupWorkspaces?: readonly string[] }> {
+  const groupWorkspaces = await channel.groupWorkspaces?.(chatId).catch(() => workspaceOverride ? [workspaceOverride] : []);
+  return groupWorkspaces?.length ? { groupWorkspaces } : {};
 }
 
 export interface ResolvedCoreDeliveryRoots {
@@ -198,7 +213,8 @@ export async function resolveCoreDeliveryRoots(
   const candidates = [
     workspaceRoot,
     input.requestOutputDir ? await resolveRoot(input.requestOutputDir) : undefined,
-    input.workspaceOverride ? await resolveRoot(input.workspaceOverride) : undefined,
+    input.workspaceOverride && !input.groupWorkspaces?.includes(input.workspaceOverride) ? await resolveRoot(input.workspaceOverride) : undefined,
+    ...await Promise.all((input.groupWorkspaces ?? []).map(async (root) => await pinnedFolderProblem(root) ? undefined : root)),
     ...(input.explicitAllowedRoots
       ? await Promise.all(input.explicitAllowedRoots.map(async (root) => await resolveRoot(root)))
       : []),

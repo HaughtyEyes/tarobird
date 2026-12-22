@@ -1332,6 +1332,7 @@ export class CodexAppServerAdapter implements CodexAdapter {
           suppliedTools?.executionInstructions,
           effortChange,
           modelChange,
+          input.extraWorkspaces,
         );
 
         return {
@@ -4282,6 +4283,8 @@ export class CodexAppServerAdapter implements CodexAdapter {
     executionContext?: string,
     effortChange?: "override" | "restore",
     modelChange?: "override" | "restore",
+    /** Sent with every turn, so a thread never keeps folders from an earlier one. */
+    extraWorkspaces?: readonly string[],
   ): Promise<{ text: string; usage?: AdapterUsage }> {
     if (this.pendingTurns.has(threadId)) {
       throw new Error(`Codex thread ${threadId} already has an in-flight turn`);
@@ -4433,7 +4436,8 @@ export class CodexAppServerAdapter implements CodexAdapter {
               : { sandboxPolicy: { type: "readOnly", networkAccess: false } }) }
           : {
             approvalPolicy: resolveTurnApprovalPolicy(approvalMode),
-            ...(this.configPath ? { sandboxPolicy: { type: approvalMode === "bypass" ? "dangerFullAccess" : "workspaceWrite" } } : {}),
+            ...(this.configPath ? { sandboxPolicy: approvalMode === "bypass" ? { type: "dangerFullAccess" }
+              : { type: "workspaceWrite", ...(extraWorkspaces?.length ? { writableRoots: extraWorkspaces } : {}) } } : {}),
           }),
         ...(appContext || executionContext ? { additionalContext: {
           ...(appContext ? { "tarocub.app": { kind: "application", value: appContext } } : {}),

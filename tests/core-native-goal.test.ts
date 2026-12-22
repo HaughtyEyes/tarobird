@@ -10,7 +10,7 @@ import { removeTempRoot } from "./helpers/temp-files.js";
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(removeTempRoot)); });
 const savedGoal = { threadId: "native-goal-session", objective: "Original objective", status: "paused", tokenBudget: 1000, tokensUsed: 42, timeUsedSeconds: 3, createdAt: 1, updatedAt: 2 };
-async function fixture(engine = "codex", status = "paused") {
+async function fixture(engine = "codex", status = "paused", folders: string[] = []) {
   const stateDir = await mkdtemp(path.join(os.tmpdir(), "native-goal-core-")); roots.push(stateDir);
   await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ engine, locale: "en" }));
   let goal: any = { ...savedGoal, status };
@@ -22,13 +22,19 @@ async function fixture(engine = "codex", status = "paused") {
     updateThreadGoal: vi.fn(async (input: any) => ({ goal: goal = { ...goal, ...Object.fromEntries(Object.entries(input).filter(([key]) => ["status", "objective", "tokenBudget"].includes(key))) } })),
     clearThreadGoal: vi.fn(async () => { goal = null; return { cleared: true }; }),
   };
-  const channel = { send: vi.fn(async () => ({ messageId: "reply" })), recallMessage: vi.fn(async () => {}), addReaction: vi.fn(async () => "reaction"), removeReaction: vi.fn(async () => {}) };
+  const channel = { send: vi.fn(async () => ({ messageId: "reply" })), recallMessage: vi.fn(async () => {}), addReaction: vi.fn(async () => "reaction"), removeReaction: vi.fn(async () => {}), groupWorkspaces: vi.fn(async () => folders) };
   const runtime = createCoreServiceRuntime(); let seq = 0;
   const send = async (content: string) => handleCoreMessage({ stateDir, bridge: bridge as never, channel: channel as never, runtime, message: { messageId: `message-${++seq}`, chatId: "goal-chat", chatType: "p2p", senderId: "test-user", content, rawContentType: "text", resources: [], mentions: [], mentionAll: false, mentionedBot: false, createTime: Date.now() } });
   return { bridge, channel, runtime, send, getGoal: () => goal, replies: () => JSON.stringify(channel.send.mock.calls) };
 }
 
 describe("native goal command parity", () => {
+  it.each(["/goal Compare both projects", "/goal resume"])("does not start %s with only the main folder of a multi-folder group", async command => {
+    const f = await fixture("codex", "paused", ["/tmp/web", "/tmp/api"]); await f.send(command);
+    expect(f.bridge.setThreadGoal).not.toHaveBeenCalled(); expect(f.bridge.updateThreadGoal).not.toHaveBeenCalled();
+    expect(f.replies()).toContain("several project folders");
+    await f.send("/goal clear"); expect(f.bridge.clearThreadGoal).toHaveBeenCalledOnce();
+  });
   it.each([["pause", "paused"], ["resume", "active"]])("Codex %s updates state without replacing the objective or counters", async (command, status) => {
     const f = await fixture(); await f.send(`/goal ${command}`);
     expect(f.bridge.setThreadGoal).not.toHaveBeenCalled();

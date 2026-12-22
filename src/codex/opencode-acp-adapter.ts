@@ -47,10 +47,12 @@ import { resolveSearchMcpServerInvocation } from "../../deepseek-harness-plugin/
 import { RECORDED_DIFF_MAX_CHARS, unifiedPatchFromTexts } from "../core/recorded-diff.js";
 import { AcpHistoryReplay } from "./acp-history-replay.js";
 import { createAcpReadable } from "./acp-jsonl-stream.js";
+import { acpExtraWorkspaces } from "./acp-extra-workspaces.js";
 import {
   EngineIncompleteResponseError,
   EngineSteeringRejectedError,
   EngineTurnCancelledError,
+  ExtraWorkspacesUnsupportedError,
   withFailedTurnUsage,
   type AdapterUsage,
   type CodexAdapter,
@@ -305,6 +307,8 @@ type Worker = {
 type ElicitationOption = { label: string; value: string; description?: string };
 
 class AcpTimeoutError extends Error {}
+const openCodeLaunchKey = (workspace: string, approvalMode: ApprovalMode, extraWorkspaces?: readonly string[]) =>
+  `${workspace}\0${approvalMode}${extraWorkspaces?.length ? `\0${JSON.stringify(extraWorkspaces)}` : ""}`;
 
 class OpenCodeHistoryError extends Error {
   constructor(readonly reason: NativeHistoryRejection) {
@@ -1227,7 +1231,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     approvalMode: ApprovalMode,
     input: CodexUserMessageInput,
   ): Promise<Worker> {
-    const launchKey = `${workspace}\0${approvalMode}`;
+    const launchKey = openCodeLaunchKey(workspace, approvalMode, input.extraWorkspaces);
     while (true) {
       const inflight = this.pendingWorkers.get(sessionKey);
       if (inflight) {
@@ -1339,7 +1343,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
       sessionId: null,
       workspacePath: workspace,
       approvalMode,
-      launchKey: `${workspace}\0${approvalMode}`,
+      launchKey: openCodeLaunchKey(workspace, approvalMode, input.extraWorkspaces),
       configOptions: [],
       announceSession: false,
       turn: null,
@@ -1403,12 +1407,13 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         "OpenCode ACP initialize timed out",
       );
       worker.initialized = initialized;
+      const folders = acpExtraWorkspaces(initialized, input.extraWorkspaces);
 
       const isLogical = isLogicalSessionId(sessionKey) || sessionKey.startsWith("tarobot-");
       if (isLogical) {
         const created = await withTimeout(
           Promise.race([
-            connection.agent.request(acpMethods.agent.session.new, { cwd: workspace, mcpServers }),
+            connection.agent.request(acpMethods.agent.session.new, { cwd: workspace, mcpServers, ...folders }),
             startFailure,
           ]),
           this.initializeTimeoutMs,
@@ -1429,6 +1434,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
                     sessionId: sessionKey,
                     cwd: workspace,
                     mcpServers,
+                    ...folders,
                   }),
                   startFailure,
                 ]),
@@ -1443,6 +1449,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
                       sessionId: sessionKey,
                       cwd: workspace,
                       mcpServers,
+                      ...folders,
                     }),
                     startFailure,
                   ]),
@@ -1459,6 +1466,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
                 sessionId: sessionKey,
                 cwd: workspace,
                 mcpServers,
+                ...folders,
               }),
               startFailure,
             ]),
@@ -1474,7 +1482,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
           if (isMissingSessionError(loadError)) {
             const created = await withTimeout(
               Promise.race([
-                connection.agent.request(acpMethods.agent.session.new, { cwd: workspace, mcpServers }),
+                connection.agent.request(acpMethods.agent.session.new, { cwd: workspace, mcpServers, ...folders }),
                 startFailure,
               ]),
               this.initializeTimeoutMs,
@@ -1510,7 +1518,7 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
     } catch (error) {
       worker.rejectStart = undefined;
       const base = asAcpError(error);
-      const normalized = base instanceof EngineTurnCancelledError ? base : this.withStderr(worker, base);
+      const normalized = base instanceof EngineTurnCancelledError || base instanceof ExtraWorkspacesUnsupportedError ? base : this.withStderr(worker, base);
       await this.closeWorker(worker, normalized);
       input.onPreInputStartupFailure?.(normalized);
       throw normalized;

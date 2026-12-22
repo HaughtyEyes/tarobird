@@ -9373,5 +9373,18 @@
   "已移除插件「{0}」。它保存的记录和设置仍在这台电脑上。": "Removed “{0}”. Its saved records and settings are still on this computer.",
   "已停用插件「{0}」": "Turned off “{0}”",
   "已启用插件「{0}」": "Turned on “{0}”",
-  "网页插件运行在独立隔离沙箱内": "Web plugins run in an isolated sandbox"
+  "网页插件运行在独立隔离沙箱内": "Web plugins run in an isolated sandbox",
+  "主机上找不到此文件夹": "folder not found on the host",
+  "这不是文件夹": "this is not a folder",
+  "主机没有读取权限": "the host has no permission to read it",
+  "需要绝对路径": "an absolute path is required",
+  "{0} 的引擎不能使用多个项目文件夹。请取消选择，或只保留一个文件夹。": "The engine of {0} cannot use several project folders. Deselect it, or keep only one folder.",
+  "无法使用文件夹「{0}」：{1}。请移除或重新选择。": "Cannot use folder “{0}”: {1}. Remove it or choose another.",
+  "{0} 的运行程序版本过旧，不能使用多个项目文件夹。请更新后重试。": "The worker of {0} is too old to use several project folders. Update it and try again.",
+  "{0} 个文件夹": "{0} folders",
+  "已选文件夹": "Selected folders",
+  "主文件夹": "Main folder",
+  "附加文件夹": "Additional folder",
+  "群里的 Bot 可同时使用以上文件夹，主文件夹是默认工作目录。移除只取消选择，不会删除文件。": "Bots in the group can use all folders above. The main folder is their working directory. Removing one only deselects it and deletes no files.",
+  "可继续选择其他文件夹，让群里的 Bot 同时使用。": "You can select more folders for the Bots in the group to use together."
 }

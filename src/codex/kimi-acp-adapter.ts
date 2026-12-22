@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { EngineSessionRestarts, observeEngineProcessExit } from "./engine-session-restart.js";
-import { EngineTurnCancelledError, withFailedTurnUsage } from "./adapter.js";
+import { acpExtraWorkspaces } from "./acp-extra-workspaces.js";
+import { EngineTurnCancelledError, ExtraWorkspacesUnsupportedError, withFailedTurnUsage } from "./adapter.js";
 import { KimiContinuationPlanReader, parseKimiWireRecord } from "./kimi-plan-wire.js";
 import { wholeFilePatch } from "../core/recorded-diff.js";
 import { KimiHistoryError, KimiHistoryReplay, kimiHistoryRejection } from "./kimi-history.js";
@@ -421,6 +422,8 @@ type KimiWorker = {
   currentSessionId: string | null;
   workspacePath: string;
   settingsKey: string;
+  /** Exact ACP `additionalDirectories`, fixed for this native session. */
+  extraWorkspaces: string;
   runtimeMode: NonNullable<KimiRuntimeOptions["mode"]>;
   deferredSettingsKey?: string;
   /** Set when a settings change was deferred; rendered in the request locale
@@ -2583,7 +2586,7 @@ export class KimiAcpAdapter implements CodexAdapter {
         startupLock, async () => {
           input.abortSignal?.throwIfAborted();
           const preparedInstructions = await this.prepareInstructions(workspacePath, instructions);
-          const worker = await this.getOrCreateWorker(sessionId, workspacePath, runtimeOptions, preparedInstructions.settingsKey, input.abortSignal);
+          const worker = await this.getOrCreateWorker(sessionId, workspacePath, runtimeOptions, preparedInstructions.settingsKey, input.abortSignal, input.extraWorkspaces);
           reservation.worker = worker;
           return { preparedInstructions, worker };
         }, { signal: input.abortSignal });
@@ -2750,16 +2753,18 @@ export class KimiAcpAdapter implements CodexAdapter {
     runtimeOptions: KimiRuntimeOptions,
     instructionSettingsKey = "",
     signal?: AbortSignal,
+    extraWorkspaces: readonly string[] = [],
   ): Promise<KimiWorker> {
     await this.waitForHistoryRead(sessionId, signal);
     if (this.historySessions.has(sessionId)) throw new KimiHistoryError("busy");
     if (this.sessionRestartPending(sessionId)) throw new Error("Kimi session restart is pending");
     const claim = (worker: KimiWorker): KimiWorker => { worker.turnReservations += 1; return worker; };
     const settingsKey = JSON.stringify({ runtimeOptions, instructionSettingsKey });
+    const extraWorkspacesKey = JSON.stringify(extraWorkspaces);
     const existing = this.workers.get(sessionId);
     if (existing) {
       if (existing.historySettingsUncertain) throw new KimiHistoryError("not_ready");
-      if (existing.workspacePath === workspacePath && existing.settingsKey === settingsKey) {
+      if (existing.workspacePath === workspacePath && existing.extraWorkspaces === extraWorkspacesKey && existing.settingsKey === settingsKey) {
         existing.deferredSettingsKey = undefined;
         existing.deferredSettingsNotice = undefined;
         return claim(existing);
@@ -2786,6 +2791,7 @@ export class KimiAcpAdapter implements CodexAdapter {
             runtimeOptions,
             instructionSettingsKey,
             signal,
+            extraWorkspaces,
           );
         }
       }
@@ -2799,7 +2805,7 @@ export class KimiAcpAdapter implements CodexAdapter {
         throw new KimiPromptBusyError();
       }
       if (count > 0) {
-        if (existing.workspacePath !== workspacePath) {
+        if (existing.workspacePath !== workspacePath || existing.extraWorkspaces !== extraWorkspacesKey) {
           throw new Error(
             `Kimi session has ${count} background task${count === 1 ? "" : "s"} still running or being reviewed, so its workspace cannot be changed yet. `
             + `Retry once ${count === 1 ? "it finishes" : "they finish"}, or send /reset to start a fresh session.`,
@@ -2833,11 +2839,13 @@ export class KimiAcpAdapter implements CodexAdapter {
 
     const pending = this.pendingWorkers.get(sessionId);
     if (pending) {
-      return claim(await pending);
+      const started = await pending;
+      if (started.extraWorkspaces !== extraWorkspacesKey) throw new Error("Kimi project folders changed while the session was starting; send the message again");
+      return claim(started);
     }
 
     signal?.throwIfAborted();
-    const creation = this.createWorker(sessionId, workspacePath, runtimeOptions, settingsKey, signal);
+    const creation = this.createWorker(sessionId, workspacePath, runtimeOptions, settingsKey, signal, extraWorkspaces);
     this.pendingWorkers.set(sessionId, creation);
     try {
       return claim(await creation);
@@ -2853,7 +2861,8 @@ export class KimiAcpAdapter implements CodexAdapter {
     workspacePath: string,
     runtimeOptions: KimiRuntimeOptions,
     settingsKey: string,
-    signal?: AbortSignal,
+    signal: AbortSignal | undefined,
+    extraWorkspaces: readonly string[],
   ): Promise<KimiWorker> {
     const childEnv = await this.resolveWorkerChildEnv();
     signal?.throwIfAborted();
@@ -2908,6 +2917,7 @@ export class KimiAcpAdapter implements CodexAdapter {
       currentSessionId: null,
       workspacePath,
       settingsKey,
+      extraWorkspaces: JSON.stringify(extraWorkspaces),
       runtimeMode: runtimeOptions.mode ?? "default",
       hookRelayActive: Boolean(childEnv[KIMI_HOOK_RELAY_URL_ENV]),
       stderrDecoder: new TextDecoder(),
@@ -2989,12 +2999,13 @@ export class KimiAcpAdapter implements CodexAdapter {
       );
       this.validateInitializeResponse(initialized);
       worker.initialized = initialized;
+      const folders = acpExtraWorkspaces(initialized, extraWorkspaces);
 
       let sessionResult: KimiSessionResult;
       if (isLogicalSessionId(sessionId)) {
         sessionResult = await withTimeout(
           Promise.race([
-            connection.agent.request(acpMethods.agent.session.new, { cwd: workspacePath, mcpServers: [...this.mcpServers] }),
+            connection.agent.request(acpMethods.agent.session.new, { cwd: workspacePath, mcpServers: [...this.mcpServers], ...folders }),
             worker.failurePromise,
           ]),
           this.initializeTimeoutMs,
@@ -3011,6 +3022,7 @@ export class KimiAcpAdapter implements CodexAdapter {
               sessionId,
               cwd: workspacePath,
               mcpServers: [...this.mcpServers],
+              ...folders,
             }),
             worker.failurePromise,
           ]),
@@ -6728,7 +6740,7 @@ export class KimiAcpAdapter implements CodexAdapter {
   }
 
   private withDiagnostics(worker: KimiWorker, error: Error): Error {
-    if (error instanceof EngineTurnCancelledError) return error;
+    if (error instanceof EngineTurnCancelledError || error instanceof ExtraWorkspacesUnsupportedError) return error;
     const normalized = normalizeKimiAcpError(error);
     const stderr = worker.stderrTail.trim();
     if (!stderr || normalized.message.includes(stderr)) {

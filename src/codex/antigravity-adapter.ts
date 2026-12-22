@@ -1,3 +1,4 @@
+import { sessionFolderGrants, type SessionFolderGrants } from "./session-folder-grants.js";
 import { resolveAntigravityTurnModel } from "./antigravity-turn-model.js";
 import { isLogicalSessionId } from "../runtime/logical-session.js";
 import { spawnEngine } from "../runtime/engine-process.js";
@@ -421,6 +422,7 @@ export class ProcessAntigravityAdapter implements CodexAdapter {
   private readonly workers = new Map<string, AntigravityWorker>();
   private readonly pendingWorkers = new Map<string, Promise<AntigravityWorker>>();
   private readonly nativeGoalSessions = new Set<string>();
+  private readonly folderGrants: SessionFolderGrants;
   private readonly oneShotStops = new Set<(error: Error) => void>();
   private readonly quotaCache: AdapterQuotaCache;
   private readonly idleSweepTimer: ReturnType<typeof setInterval> | undefined;
@@ -444,6 +446,7 @@ export class ProcessAntigravityAdapter implements CodexAdapter {
     idleSweepIntervalMs: number = DEFAULT_IDLE_SWEEP_INTERVAL_MS,
     private readonly localQuotaProbe?: boolean | Partial<AntigravityLocalProbeDeps>,
   ) {
+    this.folderGrants = sessionFolderGrants(configPath);
     const buildChildEnv = () => {
       const env = { ...process.env };
       delete env.TELEGRAM_BOT_TOKEN;
@@ -534,6 +537,20 @@ export class ProcessAntigravityAdapter implements CodexAdapter {
   }
 
   async sendUserMessage(sessionId: string, input: CodexUserMessageInput): Promise<CodexAdapterResponse> {
+    const extraWorkspaces = input.extraWorkspaces;
+    if (!extraWorkspaces?.length) return await this.runUserMessage(sessionId, input);
+    // The conversation keeps these folders, and the ACP runtime can open it later: record them.
+    if (!isLogicalTelegramSessionId(sessionId)) await this.folderGrants.add(sessionId, extraWorkspaces);
+    const response = await this.runUserMessage(sessionId, { ...input, onEngineEvent: event => {
+      // Already here, in case the turn is cut off before it can report the conversation.
+      if (event.type === "session" && event.sessionId) void this.folderGrants.add(event.sessionId, extraWorkspaces).catch(() => undefined);
+      return input.onEngineEvent?.(event);
+    } });
+    if (response.sessionId) await this.folderGrants.add(response.sessionId, extraWorkspaces);
+    return response;
+  }
+
+  private async runUserMessage(sessionId: string, input: CodexUserMessageInput): Promise<CodexAdapterResponse> {
     if (this.destroyed) throw new Error("Adapter destroyed");
     const instructions = combineInstructions(
       this.instructionsPath ? await this.loadInstructions() : null,
@@ -610,6 +627,7 @@ export class ProcessAntigravityAdapter implements CodexAdapter {
       model: runtimeConfig.model ?? null,
       effort: runtimeConfig.effort ?? null,
       nativeTimeout: this.resolveNativePrintTimeout(Boolean(input.disableRuntimeTimeout)),
+      ...(input.extraWorkspaces?.length ? { extraWorkspaces: input.extraWorkspaces } : {}),
     });
     const response = await this.runPersistentMessage(
       sessionId,
@@ -651,6 +669,7 @@ export class ProcessAntigravityAdapter implements CodexAdapter {
       ...(runtimeConfig.effort ? ["--effort", runtimeConfig.effort] : []),
       ...(!logicalSession ? ["--conversation", sessionId] : []),
       ...(workspace ? ["--add-dir", workspace] : []),
+      ...(input.extraWorkspaces ?? []).flatMap(folder => ["--add-dir", folder]),
     ];
 
     try {
@@ -700,6 +719,7 @@ export class ProcessAntigravityAdapter implements CodexAdapter {
         permissionFlags,
         runtimeConfig,
         input.disableRuntimeTimeout === true,
+        input.extraWorkspaces ?? [],
       );
       try {
         const response = await this.runPersistentTurn(worker, prompt, input);
@@ -731,6 +751,7 @@ export class ProcessAntigravityAdapter implements CodexAdapter {
     permissionFlags: string[],
     runtimeConfig: AntigravityRuntimeConfig,
     timeoutDisabled: boolean,
+    extraWorkspaces: readonly string[],
   ): Promise<AntigravityWorker> {
     if (this.destroyed) throw new Error("Adapter destroyed");
     if (this.nativeGoalSessions.has(requestedSessionId)) {
@@ -759,6 +780,7 @@ export class ProcessAntigravityAdapter implements CodexAdapter {
       permissionFlags,
       runtimeConfig,
       timeoutDisabled,
+      extraWorkspaces,
     );
     this.pendingWorkers.set(sessionId, creation);
     try {
@@ -777,6 +799,7 @@ export class ProcessAntigravityAdapter implements CodexAdapter {
     permissionFlags: string[],
     runtimeConfig: AntigravityRuntimeConfig,
     timeoutDisabled: boolean,
+    extraWorkspaces: readonly string[],
   ): Promise<AntigravityWorker> {
     if (this.destroyed) throw new Error("Adapter destroyed");
     const logDir = this.omitLogFile ? undefined : await mkdtemp(path.join(os.tmpdir(), "cctb-agy-worker-"));
@@ -790,6 +813,7 @@ export class ProcessAntigravityAdapter implements CodexAdapter {
       ...(runtimeConfig.effort ? ["--effort", runtimeConfig.effort] : []),
       ...(!isLogicalTelegramSessionId(sessionId) ? ["--conversation", sessionId] : []),
       ...(workspace ? ["--add-dir", workspace] : []),
+      ...extraWorkspaces.flatMap(folder => ["--add-dir", folder]),
     ];
     const invocation = buildCommandInvocation(this.antigravityExecutable, args);
     const quotaCredentialAtSpawn = this.quotaCache.capture("spawn").credentialRevision;

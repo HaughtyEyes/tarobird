@@ -140,7 +140,9 @@ import { fileLabelPatchSchema, fileUnitIdSchema } from "../client-protocol/file-
 import { HubFileCenter, type FileCenterRoots } from "./file-center.js";
 import { HubWorkspaceDiff } from "./workspace-diff.js";
 import { workspaceChangesQuerySchema, workspaceFileDiffQuerySchema } from "../client-protocol/workspace-diff.js";
-import { SavedWorkspaces, resolveExistingWorkspaceDirectory } from "./saved-workspaces.js";
+import { SavedWorkspaces, resolveExistingWorkspaceDirectory, resolveGroupWorkspaceDirectories } from "./saved-workspaces.js";
+import { GROUP_WORKSPACES_CAPABILITY, type GroupWorkspaceErrorDetail } from "../client-protocol/group-workspaces.js";
+import { pinnedFolderProblem } from "../state/pinned-folder.js";
 import { botWorkspacePatchSchema, botWorkspaceResultSchema, type BotWorkspacePatch } from "../client-protocol/saved-workspaces.js";
 import { workspaceSettings } from "../runtime/workspace-settings.js";
 import { HubWorkspaceFiles } from "./workspace-files.js";
@@ -182,7 +184,7 @@ import type { Bot } from "./store.js";
 const listedBots = (bots: Bot[], capabilities: string[]) => capabilities.includes(DISPATCH_CAPABILITY) ? bots : bots.filter(bot => bot.role !== "worker");
 const omitConversationWorkspace = (conversation: Conversation): Conversation => {
   if (!conversation.workspacePath) return conversation;
-  const { workspacePath: _workspacePath, ...rest } = conversation;
+  const { workspacePath: _workspacePath, extraWorkspacePaths: _extraWorkspacePaths, ...rest } = conversation;
   return rest;
 };
 import { CARD_EXTRA_STREAM_CAPABILITY, messageDelta } from "../client-protocol/stream.js";
@@ -226,7 +228,7 @@ function gatewayWorkbenchMetadata<T extends { workbench?: WorkbenchContext }>(me
   const { workbench, ...rest } = metadata, { openTarget: _opener, ...context } = workbench;
   return (workbenchOpenerOnly(workbench) ? rest : { ...rest, workbench: context }) as T;
 }
-type BotConnection = { teamworkStop: boolean; teamworkInputStatus: boolean; codexPicker: boolean; deepseekSettings: boolean; deepseekShortPrepare: boolean; modelRefresh: boolean; externalRouteAlertUnconfigured: boolean; canvasAgent: boolean; pluginAgent: boolean; audioRecording: boolean; botSteer: boolean; steeringWorkbench: boolean; engineQuota: boolean; engineQuotaAccountMatch: boolean; contextUsage: boolean; history: boolean; designOpen: boolean; nativeInput: boolean; nativeReviewInput: boolean; engineTasks: boolean; engineTaskDetails: boolean; piSession: boolean; speedSettings: boolean; ws: WebSocket; botId: string; queueCapable: boolean; queueSteer: boolean; queuePull: boolean; queueAdvertised: boolean; botMessages: boolean; agentBus: boolean; groupDiscussion: boolean; remoteGroupDiscussion: boolean; groupHandoffs: boolean; groupProjectTasks: boolean; groupRoomMemberIdentity: boolean; voicePolicy: boolean; widgetPolicy: boolean; replayQueue: boolean; deferredDeliveries?: Set<string>; ready: boolean };
+type BotConnection = { groupWorkspaces: boolean; teamworkStop: boolean; teamworkInputStatus: boolean; codexPicker: boolean; deepseekSettings: boolean; deepseekShortPrepare: boolean; modelRefresh: boolean; externalRouteAlertUnconfigured: boolean; canvasAgent: boolean; pluginAgent: boolean; audioRecording: boolean; botSteer: boolean; steeringWorkbench: boolean; engineQuota: boolean; engineQuotaAccountMatch: boolean; contextUsage: boolean; history: boolean; designOpen: boolean; nativeInput: boolean; nativeReviewInput: boolean; engineTasks: boolean; engineTaskDetails: boolean; piSession: boolean; speedSettings: boolean; ws: WebSocket; botId: string; queueCapable: boolean; queueSteer: boolean; queuePull: boolean; queueAdvertised: boolean; botMessages: boolean; agentBus: boolean; groupDiscussion: boolean; remoteGroupDiscussion: boolean; groupHandoffs: boolean; groupProjectTasks: boolean; groupRoomMemberIdentity: boolean; voicePolicy: boolean; widgetPolicy: boolean; replayQueue: boolean; deferredDeliveries?: Set<string>; ready: boolean };
 type QueueTakeResult = { payload: { message: Message } & Record<string, unknown>; peerProjectTask?: true; reviewResume?: true };
 type Rpc = { resolve: (value: Json) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; ws: WebSocket };
 export interface HubTlsListener { exposure?: ListenerExposure; host: string; port: number; tls: TlsOptions; managed?: boolean }
@@ -789,9 +791,14 @@ export class HubServer {
       return z.object({ stateDir: z.string().refine(path.isAbsolute) }).parse(await this.callBot(botId, "files.root", {}, Math.max(1, deadline - Date.now()))).stateDir;
     };
     // A conversation may use its own folder (saved workspaces). The diff viewer and the Files panel must agree on it.
-    const conversationWorkspace = (conversationId: string) => store.conversationWorkspacePath(conversationId);
-    this.workspaceDiff = new HubWorkspaceDiff(resolveBotStateDir, { conversationWorkspace });
-    this.workspaceFiles = new HubWorkspaceFiles(resolveBotStateDir, this.workspaceDiff, conversationWorkspace);
+    // A group with several folders stored real paths: one that now leads elsewhere is not opened.
+    const conversationWorkspace = (unavailable: string) => async (conversationId: string) => {
+      const folder = await store.conversationWorkspacePath(conversationId);
+      if (folder && await store.hasExtraWorkspaces(conversationId) && await pinnedFolderProblem(folder)) throw new HubError(unavailable, 409);
+      return folder;
+    };
+    this.workspaceDiff = new HubWorkspaceDiff(resolveBotStateDir, { conversationWorkspace: conversationWorkspace("workspace_diff_workspace_unavailable") });
+    this.workspaceFiles = new HubWorkspaceFiles(resolveBotStateDir, this.workspaceDiff, conversationWorkspace("workspace_files_unavailable"));
     this.fileCenter = new HubFileCenter(options.stateDir, async () => {
       const result: FileCenterRoots = { instances: [], warnings: [] };
       for (const bot of await store.bots("owner")) {
@@ -1705,10 +1712,36 @@ export class HubServer {
     const row = await this.store.db.serial(() => this.store.db.get<{ workspace_path: string | null }>("SELECT workspace_path FROM bots WHERE id=?", [botId]));
     return row?.workspace_path?.trim() || undefined;
   }
+  /** A connected worker that predates multi-folder groups would quietly use only the main folder. */
+  private async requireGroupWorkspaceWorkers(botIds: readonly string[]): Promise<void> {
+    const outdated = [...new Set(botIds)].filter(id => { const connection = this.bots.get(id); return connection?.ready && !connection.groupWorkspaces; });
+    if (!outdated.length) return;
+    const bots = await this.store.db.serial(() => this.store.db.all<{ id: string; name: string; engine: string }>("SELECT id,name,engine FROM bots WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name,id", [JSON.stringify(outdated)]));
+    throw new HubError("group_workspaces_worker_outdated", 409, { bots } satisfies GroupWorkspaceErrorDetail);
+  }
+  /** Such a worker can also attach after the group was made. Say so instead of running with fewer folders. */
+  private async refuseOutdatedWorkspaceWorker(connection: BotConnection, message: Message, conversation: Conversation): Promise<boolean> {
+    if (!conversation.extraWorkspacePaths || connection.groupWorkspaces) return false;
+    const botId = connection.botId;
+    const event = await this.store.db.transaction(async () => {
+      const bot = await this.store.db.get<{ name: string }>("SELECT name FROM bots WHERE id=?", [botId]);
+      return this.store.historyNoticeInTransaction(conversation.id, `folders_${message.id}_${botId}`.slice(0, 100), `「${bot?.name ?? botId}」的运行程序版本过旧，不能使用本群的多个项目文件夹，这条消息没有交给它。请更新后重发。 Its worker is too old for this group's folders; update it and send again.`);
+    });
+    if (event) this.store.emitCommitted([event]);
+    await this.crossHostGroups.cancelBlockedRoomDelivery(botId, message.id);
+    if (message.groupDiscussion) await this.settleDiscussion(() => this.groupDiscussions.settleBot(botId));
+    return true;
+  }
   private async createConversation(userId: string, frame: Extract<ClientFrame, { type: "conversation.create" | "topic.create" }>, validate: () => Promise<unknown>) {
-    let workspacePath: string | undefined;
+    let workspacePath: string | undefined, extraWorkspacePaths: string[] | undefined, groupFolders: Awaited<ReturnType<typeof resolveGroupWorkspaceDirectories>> = [];
     if (frame.type === "conversation.create") {
-      if (frame.workspacePath) {
+      if (frame.extraWorkspacePaths) {
+        await this.store.db.serial(() => this.store.requireOwner(userId));
+        if (!frame.workspacePath) throw new HubError("invalid_request");
+        const [main, ...extra] = groupFolders = await resolveGroupWorkspaceDirectories([frame.workspacePath, ...frame.extraWorkspacePaths]);
+        workspacePath = extra.length ? main!.path : main!.selected;
+        if (extra.length) { extraWorkspacePaths = extra.map(folder => folder.path); await this.requireGroupWorkspaceWorkers(frame.botIds); }
+      } else if (frame.workspacePath) {
         await this.store.db.serial(() => this.store.requireOwner(userId));
         workspacePath = await resolveExistingWorkspaceDirectory(frame.workspacePath);
         await this.savedWorkspaces.touch(userId, workspacePath);
@@ -1721,7 +1754,8 @@ export class HubServer {
     }
     const conversation = frame.type === "topic.create"
       ? await this.store.createConversation(userId, [], frame.title, frame.clientActionId, { parentId: frame.groupId }, validate)
-      : await this.store.createConversation(userId, frame.botIds, frame.title, frame.clientActionId, { type: frame.conversationType, workspacePath, titleFromFirstPrompt: frame.titleFromFirstPrompt }, validate);
+      : await this.store.createConversation(userId, frame.botIds, frame.title, frame.clientActionId, { type: frame.conversationType, workspacePath, extraWorkspacePaths, titleFromFirstPrompt: frame.titleFromFirstPrompt }, validate);
+    for (const folder of groupFolders) await this.savedWorkspaces.touch(userId, folder.selected);
     await this.broadcastConversation(
       conversation,
       c => c.session!.userId === userId || !!(conversation.parentId && c.conversationIds.has(conversation.parentId)),
@@ -2150,6 +2184,7 @@ export class HubServer {
             throw error;
           }
           if (!active()) break;
+          if (await this.refuseOutdatedWorkspaceWorker(connection, message, conversation)) continue;
           const localBinding = await this.crossHostGroups.localDispatchBinding(id, message, conversation, connection.groupHandoffs, connection.groupProjectTasks, connection.botMessages, connection.groupRoomMemberIdentity);
           if (localBinding.blocked) {
             await this.crossHostGroups.cancelBlockedRoomDelivery(id, message.id);
@@ -2522,7 +2557,7 @@ export class HubServer {
           botId = frame.botId; if (frame.capabilities?.includes(FRAGMENT_CAPABILITY)) this.fragmentSockets.add(ws); clearTimeout(timeout); this.bots.get(botId)?.ws.close(4000, "replaced");
           const queueAdvertised = frame.capabilities?.includes(PROMPT_QUEUE_CAPABILITY) ?? false;
           const queueCapable = queueAdvertised && supportsPromptQueueEngine(frame.engine);
-          const connection: BotConnection = { teamworkInputStatus: frame.capabilities?.includes(TEAMWORK_INPUT_STATUS_CAPABILITY) ?? false, teamworkStop: frame.capabilities?.includes(TEAMWORK_STOP_CAPABILITY) ?? false, codexPicker: frame.capabilities?.includes(CODEX_PICKER_CATALOG_CAPABILITY) ?? false, deepseekShortPrepare: !!frame.capabilities?.includes(DEEPSEEK_SHORT_PREPARE_CAPABILITY), deepseekSettings: frame.engine === "deepseek" && !!frame.capabilities?.includes(DEEPSEEK_SETTINGS_CAPABILITY), modelRefresh: frame.capabilities?.includes(MODEL_REFRESH_CAPABILITY) ?? false, externalRouteAlertUnconfigured: frame.capabilities?.includes(EXTERNAL_ROUTE_ALERT_UNCONFIGURED) ?? false, canvasAgent: frame.capabilities?.includes(CANVAS_AGENT_HOST_CAPABILITY) ?? false, pluginAgent: frame.capabilities?.includes(PLUGIN_AGENT_HOST_CAPABILITY) ?? false, audioRecording: frame.capabilities?.includes(AUDIO_RECORDING_CAPABILITY) ?? false, botSteer: frame.capabilities?.includes(BOT_MESSAGE_STEER_CAPABILITY) ?? false, steeringWorkbench: frame.capabilities?.includes(STEERING_WORKBENCH_CAPABILITY) ?? false, engineQuota: frame.capabilities?.includes(ENGINE_QUOTA_CAPABILITY) ?? false, engineQuotaAccountMatch: frame.capabilities?.includes(ENGINE_QUOTA_ACCOUNT_MATCH_CAPABILITY) ?? false, contextUsage: frame.capabilities?.includes(CONTEXT_USAGE_CAPABILITY) ?? false, history: frame.capabilities?.includes(CONVERSATION_HISTORY_CAPABILITY) ?? false, designOpen: frame.capabilities?.includes(WORKBENCH_DESIGN_OPEN_CAPABILITY) ?? false, nativeInput: frame.capabilities?.includes(NATIVE_INPUT_CAPABILITY) ?? false, nativeReviewInput: (frame.capabilities?.includes(NATIVE_INPUT_CAPABILITY) && frame.capabilities.includes(NATIVE_REVIEW_INPUT_CAPABILITY)) ?? false, engineTasks: frame.capabilities?.includes(ENGINE_TASKS_CAPABILITY) ?? false, engineTaskDetails: frame.capabilities?.includes(ENGINE_TASK_DETAILS_CAPABILITY) ?? false, piSession: frame.engine === "pi" && (frame.capabilities?.includes(PI_SESSION_CAPABILITY) ?? false), speedSettings: frame.capabilities?.includes(SPEED_SETTINGS_CAPABILITY) ?? false, ws, botId, widgetPolicy: frame.capabilities?.includes(WIDGET_POLICY_CAPABILITY) ?? false, voicePolicy: frame.capabilities?.includes(VOICE_POLICY_CAPABILITY) ?? false, ...(frame.capabilities?.includes(DEFERRED_DELIVERY_CAPABILITY) ? { deferredDeliveries: new Set<string>() } : {}), queueAdvertised, queueCapable, queueSteer: frame.engine === "deepseek" && !!frame.capabilities?.includes(QUEUE_STEER_CAPABILITY), queuePull: frame.capabilities?.includes(PROMPT_QUEUE_PULL_CAPABILITY) ?? false, botMessages: frame.capabilities?.includes("bot-messages.v1") ?? false, agentBus: frame.capabilities?.includes(AGENT_BUS_WORKER_CAPABILITY) ?? false, groupProjectTasks: frame.capabilities?.includes(GROUP_PROJECT_TASKS_CAPABILITY) ?? false, groupHandoffs: frame.capabilities?.includes(GROUP_HANDOFFS_CAPABILITY) ?? false, groupRoomMemberIdentity: frame.capabilities?.includes(GROUP_ROOM_MEMBER_IDENTITY_CAPABILITY) ?? false, groupDiscussion: frame.capabilities?.includes(GROUP_DISCUSSION_WORKER_CAPABILITY) ?? false, remoteGroupDiscussion: frame.capabilities?.includes(GROUP_DISCUSSION_REMOTE_WORKER_CAPABILITY) ?? false, replayQueue: true, ready: false };
+          const connection: BotConnection = { groupWorkspaces: frame.capabilities?.includes(GROUP_WORKSPACES_CAPABILITY) ?? false, teamworkInputStatus: frame.capabilities?.includes(TEAMWORK_INPUT_STATUS_CAPABILITY) ?? false, teamworkStop: frame.capabilities?.includes(TEAMWORK_STOP_CAPABILITY) ?? false, codexPicker: frame.capabilities?.includes(CODEX_PICKER_CATALOG_CAPABILITY) ?? false, deepseekShortPrepare: !!frame.capabilities?.includes(DEEPSEEK_SHORT_PREPARE_CAPABILITY), deepseekSettings: frame.engine === "deepseek" && !!frame.capabilities?.includes(DEEPSEEK_SETTINGS_CAPABILITY), modelRefresh: frame.capabilities?.includes(MODEL_REFRESH_CAPABILITY) ?? false, externalRouteAlertUnconfigured: frame.capabilities?.includes(EXTERNAL_ROUTE_ALERT_UNCONFIGURED) ?? false, canvasAgent: frame.capabilities?.includes(CANVAS_AGENT_HOST_CAPABILITY) ?? false, pluginAgent: frame.capabilities?.includes(PLUGIN_AGENT_HOST_CAPABILITY) ?? false, audioRecording: frame.capabilities?.includes(AUDIO_RECORDING_CAPABILITY) ?? false, botSteer: frame.capabilities?.includes(BOT_MESSAGE_STEER_CAPABILITY) ?? false, steeringWorkbench: frame.capabilities?.includes(STEERING_WORKBENCH_CAPABILITY) ?? false, engineQuota: frame.capabilities?.includes(ENGINE_QUOTA_CAPABILITY) ?? false, engineQuotaAccountMatch: frame.capabilities?.includes(ENGINE_QUOTA_ACCOUNT_MATCH_CAPABILITY) ?? false, contextUsage: frame.capabilities?.includes(CONTEXT_USAGE_CAPABILITY) ?? false, history: frame.capabilities?.includes(CONVERSATION_HISTORY_CAPABILITY) ?? false, designOpen: frame.capabilities?.includes(WORKBENCH_DESIGN_OPEN_CAPABILITY) ?? false, nativeInput: frame.capabilities?.includes(NATIVE_INPUT_CAPABILITY) ?? false, nativeReviewInput: (frame.capabilities?.includes(NATIVE_INPUT_CAPABILITY) && frame.capabilities.includes(NATIVE_REVIEW_INPUT_CAPABILITY)) ?? false, engineTasks: frame.capabilities?.includes(ENGINE_TASKS_CAPABILITY) ?? false, engineTaskDetails: frame.capabilities?.includes(ENGINE_TASK_DETAILS_CAPABILITY) ?? false, piSession: frame.engine === "pi" && (frame.capabilities?.includes(PI_SESSION_CAPABILITY) ?? false), speedSettings: frame.capabilities?.includes(SPEED_SETTINGS_CAPABILITY) ?? false, ws, botId, widgetPolicy: frame.capabilities?.includes(WIDGET_POLICY_CAPABILITY) ?? false, voicePolicy: frame.capabilities?.includes(VOICE_POLICY_CAPABILITY) ?? false, ...(frame.capabilities?.includes(DEFERRED_DELIVERY_CAPABILITY) ? { deferredDeliveries: new Set<string>() } : {}), queueAdvertised, queueCapable, queueSteer: frame.engine === "deepseek" && !!frame.capabilities?.includes(QUEUE_STEER_CAPABILITY), queuePull: frame.capabilities?.includes(PROMPT_QUEUE_PULL_CAPABILITY) ?? false, botMessages: frame.capabilities?.includes("bot-messages.v1") ?? false, agentBus: frame.capabilities?.includes(AGENT_BUS_WORKER_CAPABILITY) ?? false, groupProjectTasks: frame.capabilities?.includes(GROUP_PROJECT_TASKS_CAPABILITY) ?? false, groupHandoffs: frame.capabilities?.includes(GROUP_HANDOFFS_CAPABILITY) ?? false, groupRoomMemberIdentity: frame.capabilities?.includes(GROUP_ROOM_MEMBER_IDENTITY_CAPABILITY) ?? false, groupDiscussion: frame.capabilities?.includes(GROUP_DISCUSSION_WORKER_CAPABILITY) ?? false, remoteGroupDiscussion: frame.capabilities?.includes(GROUP_DISCUSSION_REMOTE_WORKER_CAPABILITY) ?? false, replayQueue: true, ready: false };
           // Reserve socket ownership before awaiting SQLite. Concurrent hellos
           // must replace this exact socket, not both replace its predecessor.
           const previous = this.bots.get(botId);
@@ -2870,6 +2905,7 @@ export class HubServer {
         if (!message) return null;
         this.clearQueueWake(connection, conversationId);
         const conversation = await this.store.conversationForBot(botId, conversationId);
+        if (await this.refuseOutdatedWorkspaceWorker(connection, message, conversation)) continue;
         const localBinding = await this.crossHostGroups.localDispatchBinding(botId, message, conversation, connection.groupHandoffs, connection.groupProjectTasks, connection.botMessages, connection.groupRoomMemberIdentity);
         if (localBinding.blocked) {
           await this.crossHostGroups.cancelBlockedRoomDelivery(botId, message.id);
@@ -3005,7 +3041,7 @@ export class HubServer {
     try { await work(); } catch { this.options.onWarning?.("group_discussion_settle_failed"); }
   }
   private json(res: ServerResponse, status: number, value: unknown): void { res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" }); res.end(JSON.stringify(value)); }
-  private respondError(res: ServerResponse, error: unknown): void { if (error instanceof TargetResolutionError) error = new HubError(error.message, 409); if (res.headersSent) { res.destroy(); return; } this.json(res, error instanceof HubError ? error.status : error instanceof z.ZodError ? 400 : 500, { error: error instanceof HubError ? error.code : error instanceof z.ZodError ? "invalid_request" : "internal_error" }); }
+  private respondError(res: ServerResponse, error: unknown): void { if (error instanceof TargetResolutionError) error = new HubError(error.message, 409); if (res.headersSent) { res.destroy(); return; } this.json(res, error instanceof HubError ? error.status : error instanceof z.ZodError ? 400 : 500, { error: error instanceof HubError ? error.code : error instanceof z.ZodError ? "invalid_request" : "internal_error", ...(error instanceof HubError && error.detail ? { detail: error.detail } : {}) }); }
   private async body(req: IncomingMessage, limit: number): Promise<Buffer> {
     const chunks: Buffer[] = []; let size = 0;
     for await (const chunk of req) { const data = Buffer.from(chunk); size += data.length; if (size > limit) throw new HubError("body_too_large", 413); chunks.push(data); }

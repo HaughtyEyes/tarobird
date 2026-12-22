@@ -5867,3 +5867,23 @@ The HTML sandbox and catalog are separate and unchanged. No CLI operation.
   `desktop-services.mjs`. This UI lifecycle adds no Host or CLI operation.
 - Regressions cover the pool in `tests/plugin-panel-pool.test.ts` and the
   live UI in `client/e2e/plugin-side-panel-session.spec.ts`.
+
+### Groups with several project folders
+
+- `client-protocol/group-workspaces.ts` holds the capability, limit, error detail
+  and supported engines. `hub/saved-workspaces.ts` validates a new selection and
+  `hub/store.ts` keeps it in `conversations.extra_workspaces_json`.
+- `gateway/group-workspaces.ts` builds each turn: usable extra folders go to the
+  engine adapter as `extraWorkspaces`, and labels and paths go into the user
+  prompt as JSON data. Turn instructions contain no path.
+- `state/pinned-folder.ts` checks every stored folder before each use, including
+  the Files panel and file delivery. A path that now leads elsewhere is refused.
+- An adapter must drop folders that an earlier turn of the same native session
+  had. Antigravity ACP keeps them inside the conversation, so
+  `codex/session-folder-grants.ts` records them and a turn with fewer folders
+  continues in a native fork.
+- App: the New group dialog. CLI: `tarobot groups create`, see
+  [Host CLI](host-cli.md#创建群组和多个项目文件夹源码新增).
+- Regressions: `tests/group-workspaces.test.ts`,
+  `tests/host-cli-group-create.test.ts`, `tests/gateway-file-policy.test.ts`, the
+  adapter suites and `client/e2e/group-workspaces.spec.ts`.

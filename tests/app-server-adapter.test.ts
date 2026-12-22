@@ -1530,6 +1530,32 @@ describe("CodexAppServerAdapter", () => {
     });
   });
 
+  it.each(["normal", "bypass"])("states each turn's exact writable project folders in %s, so a thread never keeps another group's", async mode => {
+    const { child, spawnFn } = createSpawnHarness();
+    const root = await mkdtemp(path.join(os.tmpdir(), "codex-folders-")), configPath = path.join(root, "config.json");
+    await writeFile(configPath, JSON.stringify({ approvalMode: mode }));
+    const adapter = new CodexAppServerAdapter("codex", process.cwd(), undefined, spawnFn, undefined, undefined, configPath);
+    const sent = (method: string) => child.stdin.lines.map(line => JSON.parse(line)).filter(message => message.method === method);
+    const turn = async (count: number, extraWorkspaces?: string[]) => {
+      const reply = adapter.sendUserMessage("thread-existing", { text: "x", files: [], ...(extraWorkspaces ? { extraWorkspaces } : {}), onApprovalRequest: async () => ({ behavior: "deny" }) });
+      if (count === 1) {
+        await waitFor(() => sent("initialize").length === 1); child.stdout.emitData(`{"id":${sent("initialize")[0].id},"result":{"platformOs":"macos"}}\n`);
+        await waitFor(() => sent("thread/resume").length === 1); child.stdout.emitData(`{"id":${sent("thread/resume")[0].id},"result":{"thread":{"id":"thread-existing"}}}\n`);
+      }
+      await waitFor(() => sent("turn/start").length === count);
+      child.stdout.emitData(`{"id":${sent("turn/start")[count - 1].id},"result":{"turn":{"id":"turn-${count}"}}}\n`);
+      child.stdout.emitData(`{"method":"item/completed","params":{"threadId":"thread-existing","turnId":"turn-${count}","item":{"type":"agentMessage","text":"ok"}}}\n`);
+      child.stdout.emitData(`{"method":"turn/completed","params":{"threadId":"thread-existing","turn":{"id":"turn-${count}","status":"completed"}}}\n`);
+      await reply;
+      return sent("turn/start")[count - 1].params.sandboxPolicy;
+    };
+    try {
+      const full = { type: "dangerFullAccess" };
+      expect(await turn(1, ["/tmp/api", "/tmp/docs"])).toEqual(mode === "bypass" ? full : { type: "workspaceWrite", writableRoots: ["/tmp/api", "/tmp/docs"] });
+      expect(await turn(2)).toEqual(mode === "bypass" ? full : { type: "workspaceWrite" });
+    } finally { adapter.destroy(); await removeTempRoot(root); }
+  });
+
   it.each(["normal", "full-auto", "bypass"])("overrides saved thread sandbox and approval policy when resuming in %s", async (mode) => {
     const { child, spawnFn } = createSpawnHarness();
     const root = await mkdtemp(path.join(os.tmpdir(), "codex-resume-permissions-"));

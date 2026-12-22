@@ -1539,6 +1539,7 @@ export class HubCrossHostGroups {
           throw new HubError("bot_forbidden", 403);
         }
 
+        if (group.extraWorkspacePaths) await this.store.requireGroupWorkspaceBotsInTransaction([bot.id]);
         const memberKey = makeGroupMemberKey("local", "local", bot.id);
         const currentMembers = await this.readMembersInTransaction(group, localHostName);
         const replacingExisting = currentMembers.some((m) => m.memberKey === memberKey);

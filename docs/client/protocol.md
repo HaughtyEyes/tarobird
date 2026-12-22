@@ -319,6 +319,18 @@ requires membership in a nonarchived root group and inherits its Bots/members.
 A returned topic has `parentId` and its own ID, messages, cursors and session key.
 Parent session bindings are never copied. Topics cannot contain nested topics.
 
+A Host with `groups.workspaces.v1` also accepts `extraWorkspacePaths` (1 to 7
+absolute paths) beside `workspacePath` in a group's `conversation.create`.
+`workspacePath` stays the working directory. The Host resolves links, removes
+duplicates and stores the real paths; topics inherit them, and only an owner may
+set or read them. Older Hosts drop the unknown field, so a client must check the
+capability before it sends more than one folder. An instance worker advertises
+the same value in `instance.hello`. The Host does not start a multi-folder
+group's turn on a worker without it. Errors carry a `detail` object:
+`workspace_unavailable` has `path` and `reason` (`not_absolute`, `not_found`,
+`not_directory` or `no_access`), while `group_workspaces_engine_unsupported` and
+`group_workspaces_worker_outdated` list the `bots` concerned.
+
 Both creation frame types are also accepted at `POST /api/conversations`, using
 the authenticated HTTP token. The UI waits for this durable response, retains
 the action ID after an uncertain failure and enters the returned conversation.

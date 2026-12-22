@@ -806,6 +806,10 @@ export class ProcessCodexAdapter implements CodexAdapter {
       effectiveApprovalFlags = ["--sandbox", "workspace-write", "-c", 'approval_policy="never"'];
     }
     const engineFlags: string[] = [];
+    // `exec resume` has no --add-dir; this setting works for both forms. JSON strings are valid TOML.
+    if (input.extraWorkspaces?.length && effectiveApprovalFlags.includes("workspace-write")) {
+      engineFlags.push("-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(input.extraWorkspaces)}`);
+    }
     if (engineOptions.effort) {
       engineFlags.push("-c", `model_reasoning_effort="${engineOptions.effort}"`);
     }

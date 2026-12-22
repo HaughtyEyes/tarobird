@@ -82,7 +82,9 @@ import type {
   NativeHistoryState,
 } from "./adapter.js";
 import { openAgySide, agyCleanupCommand } from "./antigravity-side.js";
-import { NO_SIDE_CAPABILITY, type SideCapability, type EngineSideSession, EngineIncompleteResponseError, EngineSteeringRejectedError, withFailedTurnUsage } from "./adapter.js";
+import { NO_SIDE_CAPABILITY, type SideCapability, type EngineSideSession, EngineIncompleteResponseError, EngineSteeringRejectedError, ExtraWorkspacesUnsupportedError, withFailedTurnUsage } from "./adapter.js";
+import { acpExtraWorkspaces } from "./acp-extra-workspaces.js";
+import { sessionFolderGrants, type SessionFolderGrants } from "./session-folder-grants.js";
 import { killProcessTree } from "./process-tree.js";
 import { EngineSessionRestarts, observeEngineProcessExit } from "./engine-session-restart.js";
 import { extractAntigravityTaskPlan, parseAcpPlanSummary, type AntigravityTodoItem } from "./antigravity-task-plan.js";
@@ -1037,7 +1039,10 @@ export class AntigravityAcpAdapter implements CodexAdapter {
   private readonly endedSwarmSessions = new Map<string, "stopped" | "timeout">();
   private readonly quotaCache: AdapterQuotaCache;
 
+  private readonly folderGrants: SessionFolderGrants;
+
   constructor(private readonly executable: string, private readonly options: AntigravityAcpAdapterOptions) {
+    this.folderGrants = sessionFolderGrants(options.configPath);
     const env = applyAntigravityChildEnv(options.childEnv ?? process.env);
     this.childEnv = env;
     this.brainDir = resolveAntigravityBrainDir(env, options.brainDir);
@@ -1707,8 +1712,9 @@ export class AntigravityAcpAdapter implements CodexAdapter {
       }
     }
     const launchMode = wholeTurnApproval ? "full-auto" : config.approvalMode;
-    const launchKey = JSON.stringify({ workspace, flags: permissionFlags(launchMode) });
-    const worker = await this.startedWorker(sessionId, workspace, launchKey, launchMode, input.abortSignal);
+    const extraWorkspaces = input.extraWorkspaces ?? [];
+    const launchKey = JSON.stringify({ workspace, flags: permissionFlags(launchMode), ...(extraWorkspaces.length ? { extraWorkspaces } : {}) });
+    const worker = await this.startedWorker(sessionId, workspace, launchKey, launchMode, input.abortSignal, extraWorkspaces);
     if (this.historySessions.has(sessionId)) throw new AcpHistoryError("busy");
     if (worker.turn || worker.reserved) throw new Error("Antigravity session already has an in-flight turn");
     worker.reserved = true;
@@ -1757,9 +1763,9 @@ export class AntigravityAcpAdapter implements CodexAdapter {
   }
 
   /** The worker for a message. A stop while agy acp is still starting ends that process and the message. */
-  private async startedWorker(requestedId: string, workspace: string, launchKey: string, approvalMode: ApprovalMode, signal?: AbortSignal): Promise<Worker> {
+  private async startedWorker(requestedId: string, workspace: string, launchKey: string, approvalMode: ApprovalMode, signal?: AbortSignal, extraWorkspaces: readonly string[] = []): Promise<Worker> {
     if (signal?.aborted) throw new Error(STOPPED_BY_USER);
-    const creation = this.getOrCreateWorker(requestedId, workspace, launchKey, approvalMode, signal);
+    const creation = this.getOrCreateWorker(requestedId, workspace, launchKey, approvalMode, signal, extraWorkspaces);
     if (!signal) return await creation;
     let onAbort: (() => void) | undefined;
     const stopped = new Promise<never>((_resolve, reject) => {
@@ -1778,7 +1784,7 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     }
   }
 
-  private async getOrCreateWorker(requestedId: string, workspace: string, launchKey: string, approvalMode: ApprovalMode, signal?: AbortSignal): Promise<Worker> {
+  private async getOrCreateWorker(requestedId: string, workspace: string, launchKey: string, approvalMode: ApprovalMode, signal?: AbortSignal, extraWorkspaces: readonly string[] = []): Promise<Worker> {
     if (signal?.aborted) throw new Error(STOPPED_BY_USER);
     if (this.destroyed) throw new Error("Adapter destroyed");
     if (this.historySessions.has(requestedId)) throw new AcpHistoryError("busy");
@@ -1801,13 +1807,13 @@ export class AntigravityAcpAdapter implements CodexAdapter {
         // Only the owner of the cancelled startup was stopped. No input was admitted.
         if (!(error instanceof Error) || error.message.split("\n", 1)[0] !== STOPPED_BY_USER
           || signal?.aborted || this.pendingWorkers.get(sessionId) === pending) throw error;
-        return this.getOrCreateWorker(sessionId, workspace, launchKey, approvalMode, signal);
+        return this.getOrCreateWorker(sessionId, workspace, launchKey, approvalMode, signal, extraWorkspaces);
       }
       if (started.launchKey === launchKey) return started;
       throw new Error("Antigravity approval or workspace settings changed while agy acp was starting; send the message again");
     }
     if (signal?.aborted) throw new Error(STOPPED_BY_USER);
-    const creation = this.createWorker(sessionId, workspace, launchKey, approvalMode);
+    const creation = this.createWorker(sessionId, workspace, launchKey, approvalMode, extraWorkspaces);
     this.pendingWorkers.set(sessionId, creation);
     try {
       return await creation;
@@ -1816,9 +1822,9 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     }
   }
 
-  private async createWorker(requestedId: string, workspace: string, launchKey: string, approvalMode: ApprovalMode): Promise<Worker> {
+  private async createWorker(requestedId: string, workspace: string, launchKey: string, approvalMode: ApprovalMode, extraWorkspaces: readonly string[]): Promise<Worker> {
     if (this.destroyed) throw new Error("Adapter destroyed");
-    const args = ["acp", ...permissionFlags(approvalMode), "--add-dir", workspace];
+    const args = ["acp", ...permissionFlags(approvalMode), ...[workspace, ...extraWorkspaces].flatMap(folder => ["--add-dir", folder])];
     const invocation = buildCommandInvocation(this.executable, args);
     const quotaCredentialAtSpawn = this.quotaCache.capture("spawn").credentialRevision;
     const child = this.spawnFn(invocation.command, invocation.args, {
@@ -1869,17 +1875,36 @@ export class AntigravityAcpAdapter implements CodexAdapter {
       if (initialized.protocolVersion !== PROTOCOL_VERSION) throw new Error(`Antigravity ACP negotiated unsupported protocol version ${String(initialized.protocolVersion)}`);
       worker.initialized = initialized;
       const params = { cwd: workspace, mcpServers: [] };
+      // Only session/fork leaves a conversation's earlier extra folders behind. Without it a later
+      // turn could not drop these, so they are not given in the first place.
+      const extraDirectories = acpExtraWorkspaces(initialized, extraWorkspaces);
+      const canFork = !!initialized.agentCapabilities?.sessionCapabilities?.fork;
+      if (extraWorkspaces.length && !canFork) throw new ExtraWorkspacesUnsupportedError("cli_version");
+      const granted = isLogicalSessionId(requestedId) ? [] : await starting(this.folderGrants.read(requestedId));
       let result: Record<string, unknown>;
       if (isLogicalSessionId(requestedId)) {
         result = await starting(withTimeout(connection.agent.request(acpMethods.agent.session.new, params), this.initializeTimeoutMs,
           `Antigravity ACP session/new timed out after ${this.initializeTimeoutMs}ms`)) as unknown as Record<string, unknown>;
         const created = typeof result.sessionId === "string" ? result.sessionId : "";
         if (!created) throw new Error("Antigravity ACP session/new returned no session id");
+        await starting(this.folderGrants.add(created, extraWorkspaces));
         worker.sessionId = created;
+        worker.announceSession = true;
+      } else if (!granted?.every(folder => folder === workspace || extraWorkspaces.includes(folder))) {
+        // The conversation still holds a folder this turn must not have. Continue in a copy that has
+        // the same context and only this turn's folders.
+        if (!canFork) throw new ExtraWorkspacesUnsupportedError("cli_version");
+        result = await starting(withTimeout(connection.agent.request(acpMethods.agent.session.fork, { sessionId: requestedId, ...params, ...extraDirectories }), this.initializeTimeoutMs,
+          `Antigravity ACP session/fork timed out after ${this.initializeTimeoutMs}ms`)) as unknown as Record<string, unknown>;
+        const copy = typeof result.sessionId === "string" ? result.sessionId : "";
+        if (!copy || copy === requestedId || isLogicalSessionId(copy)) throw new Error("Antigravity ACP session/fork returned no new session id");
+        await starting(this.folderGrants.add(copy, extraWorkspaces));
+        worker.sessionId = copy;
         worker.announceSession = true;
       } else {
         // session/load would replay the whole history as fresh updates.
         if (!initialized.agentCapabilities?.sessionCapabilities?.resume) throw new Error("This Antigravity CLI does not support ACP session/resume");
+        await starting(this.folderGrants.add(requestedId, extraWorkspaces));
         worker.sessionId = requestedId;
         result = await starting(withTimeout(connection.agent.request(acpMethods.agent.session.resume, { sessionId: requestedId, ...params }), this.initializeTimeoutMs,
           `Antigravity ACP session/resume timed out after ${this.initializeTimeoutMs}ms`)) as unknown as Record<string, unknown>;
@@ -1905,7 +1930,7 @@ export class AntigravityAcpAdapter implements CodexAdapter {
       worker.rejectStart = undefined;
       const failure = error instanceof Error ? error : new Error(rpcErrorMessage(error));
       await this.closeWorker(worker, failure);
-      throw failure.message.includes(worker.stderrTail.trim()) || !worker.stderrTail.trim()
+      throw failure instanceof ExtraWorkspacesUnsupportedError || failure.message.includes(worker.stderrTail.trim()) || !worker.stderrTail.trim()
         ? failure : new Error(`${failure.message}\n\nAntigravity stderr:\n${worker.stderrTail.trim()}`);
     }
   }

@@ -1,4 +1,4 @@
-import { readdir, stat } from "node:fs/promises";
+import { access, constants, readdir, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -11,6 +11,8 @@ import {
   type WorkspaceBrowseResult,
 } from "../client-protocol/saved-workspaces.js";
 import { idSchema } from "../client-protocol/index.js";
+import type { GroupWorkspaceErrorDetail, WorkspaceProblem } from "../client-protocol/group-workspaces.js";
+import { canonicalFolder } from "../state/pinned-folder.js";
 import { HubError, newId, type HubStore, type TransactionGuard } from "./store.js";
 
 type SavedWorkspaceRow = {
@@ -35,6 +37,40 @@ export async function resolveExistingWorkspaceDirectory(rawPath: string): Promis
   if (!trimmed || !path.isAbsolute(trimmed)) throw new HubError("workspace_unavailable", 400);
   const resolved = path.resolve(trimmed);
   if (!await isDirectory(resolved)) throw new HubError("workspace_unavailable", 400);
+  return resolved;
+}
+
+async function workspaceProblem(target: string): Promise<{ identity: string } | { reason: WorkspaceProblem }> {
+  try {
+    const found = await stat(target, { bigint: true });
+    if (!found.isDirectory()) return { reason: "not_directory" };
+    await access(target, constants.R_OK | constants.X_OK);
+    // Windows can report inode 0 on some file systems; the path is the fallback.
+    return { identity: found.ino ? `${found.dev}:${found.ino}` : target };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { reason: code === "ENOENT" || code === "ENOTDIR" ? "not_found" : "no_access" };
+  }
+}
+
+/** Every folder selected for one group, main folder first. Each is checked on its own and the
+ * first failure names it; two spellings of one folder count once. Nothing wider is ever derived.
+ * `selected` is what the user picked; `path` is its real location, which a group with several
+ * folders stores so that a link replaced later cannot lead to a folder nobody selected. */
+export async function resolveGroupWorkspaceDirectories(rawPaths: readonly string[]): Promise<Array<{ selected: string; path: string }>> {
+  const resolved: Array<{ selected: string; path: string }> = [], seen = new Set<string>();
+  for (const raw of rawPaths) {
+    const trimmed = raw.trim();
+    const fail = (reason: WorkspaceProblem) => new HubError("workspace_unavailable", 400, { path: trimmed, reason } satisfies GroupWorkspaceErrorDetail);
+    if (!path.isAbsolute(trimmed)) throw fail("not_absolute");
+    const selected = path.resolve(trimmed);
+    const target = await canonicalFolder(selected).catch(() => selected);
+    const checked = await workspaceProblem(target);
+    if ("reason" in checked) throw fail(checked.reason);
+    if (seen.has(checked.identity)) continue;
+    seen.add(checked.identity);
+    resolved.push({ selected, path: target });
+  }
   return resolved;
 }
 

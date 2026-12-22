@@ -23,7 +23,7 @@ interface SavedFile { path: string; name: string; kind: GatewayArtifact["kind"];
 
 export async function deliverAppBatch(input: {
   channel: Pick<GatewayChannel, "sendArtifactBatch">; stateDir: string; conversationId: string; replyTo?: string;
-  requestOutputDir?: string; workspaceOverride?: string; signal: AbortSignal; receipts: Pick<GatewayReceipts, "run">;
+  requestOutputDir?: string; workspaceOverride?: string; groupWorkspaces?: readonly string[]; signal: AbortSignal; receipts: Pick<GatewayReceipts, "run">;
   publications: AppDeliveryCache; onDelivered?: (file: AppDeliveryReceipt) => void;
   ephemeral?: boolean;
   artifactMime: (name: string) => string;

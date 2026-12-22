@@ -2,6 +2,7 @@ import { WORKBENCH_DESIGN_OPEN_CAPABILITY, WORKBENCH_SLIDES_CAPABILITY, isSlides
 import { WORKBENCH_CAPABILITY, WORKBENCH_MARKDOWN_CAPABILITY, workbenchReceiptSchema, workbenchPublishedSource, workbenchContextSchema, workbenchContextOmittedSchema, type WorkbenchSource, type WorkbenchRequest, type WorkbenchContext, type WorkbenchContextOmitted } from "../client-protocol/workbench.js";
 import { STEERING_WORKBENCH_CAPABILITY } from "../client-protocol/steering.js";
 import { widgetsEnabled } from "../runtime/widget-policy.js";
+import { GroupWorkspaceUnavailableError, pinnedFolderProblem } from "../state/pinned-folder.js";
 import { CANVAS_AGENT_HOST_CAPABILITY } from "../client-protocol/infinite-canvas.js";
 import { PLUGIN_AGENT_HOST_CAPABILITY, pluginAgentTurnSummarySchema, type PluginAgentTurnSummary } from "../client-protocol/plugin-agent.js";
 import { backgroundTaskSchema } from "../client-protocol/background-task.js";
@@ -75,12 +76,30 @@ export class GatewayChannel implements CoreRuntimeChannelLike {
     const targetId = boundSession?.sessionId ?? conversationId;
     const cached = this.conversations.get(targetId);
     const known = cached?.ticket?.workspace ?? cached?.workspacePath;
-    if (known) return known;
+    if (cached && known) return this.pinnedMainFolder(cached, known);
+    let fetched: Conversation;
     try {
-      const fetched = conversationSchema.parse(await this.transport.request("conversation", { conversationId: targetId }));
+      fetched = conversationSchema.parse(await this.transport.request("conversation", { conversationId: targetId }));
       this.conversations.set(fetched.id, fetched);
-      return fetched.ticket?.workspace ?? fetched.workspacePath;
     } catch { return undefined; }
+    return this.pinnedMainFolder(fetched, fetched.ticket?.workspace ?? fetched.workspacePath);
+  }
+  /** Side chats, scheduled runs and recovery also start here, so a replaced link stops them too. */
+  private async pinnedMainFolder(conversation: Conversation, folder: string | undefined): Promise<string | undefined> {
+    const problem = conversation.extraWorkspacePaths && folder ? await pinnedFolderProblem(folder) : undefined;
+    if (problem) throw new GroupWorkspaceUnavailableError(problem, folder);
+    return folder;
+  }
+  /** Every folder of the group or topic itself, main folder first; empty for all other chats.
+   * A member working in its own session still gets the folders of the group it is answering in. */
+  async groupWorkspaces(conversationId: string): Promise<string[]> {
+    let conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      conversation = conversationSchema.parse(await this.transport.request("conversation", { conversationId }));
+      this.conversations.set(conversation.id, conversation);
+    }
+    return conversation.type === "group" && conversation.workspacePath && conversation.extraWorkspacePaths
+      ? [conversation.workspacePath, ...conversation.extraWorkspacePaths] : [];
   }
   isConversationProcessing(conversationId: string): boolean { return [...this.processingConversations.values()].includes(conversationId); }
   isInputProcessing(conversationId: string, messageId: string): boolean { return this.processingConversations.get(messageId) === conversationId; }

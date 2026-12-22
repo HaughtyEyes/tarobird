@@ -1,10 +1,12 @@
+import path from "node:path";
 import { SessionHistoryPendingError } from "../state/session-history-error.js";
-import { EngineHistoryBusyError } from "../codex/adapter.js";
+import { EngineHistoryBusyError, ExtraWorkspacesUnsupportedError } from "../codex/adapter.js";
 import { PiRpcCommandError, PiStartupError } from "../codex/pi-rpc-client.js";
 import { OmpRpcCommandError, OmpStartupError } from "../codex/omp-rpc-client.js";
 import { OmpFrameError, OmpProtocolVersionError } from "../codex/omp-rpc-protocol.js";
 import { CodexThreadMissingError } from "../codex/app-server-adapter.js";
 import { ClaudeTurnWorkspaceUnavailableError } from "../runtime/conversation-resume.js";
+import { GroupWorkspaceUnavailableError } from "../state/pinned-folder.js";
 import { archiveReadErrorMessage } from "../runtime/zip-archive.js";
 import { classifyFailure, extractQuotaResetHint, renderEngineSettingsError, renderEngineBusyError, renderMalformedToolInputError, renderGenerationFailure, renderDeepSeekOfficeTimeout, renderPiProviderFailure } from "../runtime/error-classification.js";
 import { AntigravityCommandStreamInterruptedError, EngineCancellationUnconfirmedError, EngineIncompleteResponseError, EngineStopTooLateError, KimiPromptFailureError, KimiTurnFailedError } from "../codex/adapter.js";
@@ -109,12 +111,25 @@ function findErrorInChain<T extends Error>(error: unknown, ctor: new (...args: n
   return undefined;
 }
 
+/** Names only the folder, not its path: everyone in the group can read this reply. */
+export function renderGroupWorkspaceError(error: GroupWorkspaceUnavailableError, locale: Locale): string {
+  if (error.reason === "unconfirmed" || !error.folder) return hostT(locale, "暂时无法确认本群的主文件夹，这条消息没有执行，也没有改用 Bot 的默认文件夹。请重试。");
+  const name = path.basename(error.folder) || error.folder;
+  const why = error.reason === "moved" ? hostT(locale, "该路径现在指向另一个文件夹，不是建群时选择的那个")
+    : error.reason === "not_found" ? hostT(locale, "主机上找不到此文件夹") : error.reason === "not_directory" ? hostT(locale, "这不是文件夹") : hostT(locale, "主机没有读取权限");
+  return hostT(locale, "本群的主文件夹「{0}」不可用：{1}。这条消息没有执行，也没有改用其他文件夹。请恢复原文件夹后重试，或新建群组。", name, why);
+}
+
 function renderCoreErrorText(
   error: unknown,
   phase: "prepare" | "engine" | "tool",
   locale: Locale,
 ): string {
   if (error instanceof TeamworkBackgroundAnswerError) return hostT(locale, "未确认后台任务的最终结果。请在此对话查看任务进展或随后到达的结果，再决定是否重试此步骤。");
+  if (error instanceof GroupWorkspaceUnavailableError) return renderGroupWorkspaceError(error, locale);
+  if (error instanceof ExtraWorkspacesUnsupportedError) return error.reason === "engine"
+    ? hostT(locale, "当前引擎不能使用本群的多个项目文件夹，这条消息没有执行。请换回支持的引擎（Claude、Codex、Antigravity、Kimi、OpenCode、OMP 或 Pi），或新建单文件夹群组。")
+    : hostT(locale, "本机的引擎命令行版本不支持本群的多个项目文件夹，这条消息没有执行。请更新该引擎后重试。");
   if (error instanceof ClaudeTurnWorkspaceUnavailableError) return hostT(locale, "为恢复 Claude 会话选用的工作区不可用。请恢复原文件夹或修复主机对已配置文件夹的访问权限，然后重试。如需使用其他文件夹，请选择有效的工作区新建对话，再用 /resume 绑定同一个 Claude 会话。");
   if (error instanceof SessionHistoryPendingError) return hostT(locale, "上一次历史操作的结果尚未确认，请先在会话历史操作中核对结果，再继续。对话和文件已保留。");
   if (error instanceof EngineHistoryBusyError) return hostT(locale, "会话历史操作仍在处理中，请等待结果确认后再发送消息。");

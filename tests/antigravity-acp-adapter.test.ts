@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { failedTurnUsage } from "../src/codex/adapter.js";
+import { ExtraWorkspacesUnsupportedError, failedTurnUsage } from "../src/codex/adapter.js";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -561,6 +561,78 @@ describe("AntigravityAcpAdapter core", () => {
     await waitFor(() => normal.spawnCalls.length === 1);
     expect(normal.spawnCalls[0]!.args).toEqual(["acp", "--add-dir", "/tmp/agy-workspace"]);
     await expect(normalAdapter.sendUserMessage("tarobot-2", { text: "x", files: [] })).rejects.toThrow(/approval handler/);
+  });
+
+  it("starts one worker per exact folder list and drops the extra folders for the next group", async () => {
+    const harness = createHarness(server => { server.supportsFork = true; });
+    const adapter = track(await adapterFor(harness, { approvalMode: "bypass" }));
+    const turn = async (index: number, count: number, id: string, extraWorkspaces?: string[]) => {
+      const reply = adapter.sendUserMessage(id, { text: "x", files: [], ...(extraWorkspaces ? { extraWorkspaces } : {}) });
+      await waitFor(() => harness.children[index]?.server.prompts.length === count);
+      harness.children[index]!.server.text("ok"); harness.children[index]!.server.respondPrompt();
+      await settleWithin(reply);
+    };
+    await turn(0, 1, "tarobot-1", ["/tmp/api", "/tmp/docs"]);
+    await turn(0, 2, SESSION_A, ["/tmp/api", "/tmp/docs"]);
+    await turn(1, 1, SESSION_A);
+    expect(harness.spawnCalls.map(call => call.args)).toEqual([
+      ["acp", "--dangerously-skip-permissions", "--add-dir", "/tmp/agy-workspace", "--add-dir", "/tmp/api", "--add-dir", "/tmp/docs"],
+      ["acp", "--dangerously-skip-permissions", "--add-dir", "/tmp/agy-workspace"],
+    ]);
+  });
+
+  describe("folders kept inside a native conversation", () => {
+    const FORK = "33333333-3333-4333-8333-333333333333";
+    const start = async (supportsFork = true) => {
+      const harness = createHarness((server, index) => { server.supportsFork = supportsFork; server.forkSessionId = FORK; if (index) server.sessionId = FORK; });
+      const configPath = await configFile({ approvalMode: "bypass" });
+      // Every adapter is a restarted Host with the same Bot state folder.
+      return { harness, dir: path.dirname(configPath), open: async () => track(await adapterFor(harness, undefined, { configPath })) };
+    };
+    const turn = async (harness: ReturnType<typeof createHarness>, adapter: AntigravityAcpAdapter, id: string, extraWorkspaces?: string[]) => {
+      const events: EngineStreamEvent[] = [], before = harness.children.length;
+      const reply = adapter.sendUserMessage(id, { text: "x", files: [], ...(extraWorkspaces ? { extraWorkspaces } : {}), onEngineEvent: event => { events.push(event); } });
+      reply.catch(() => undefined);
+      await waitFor(() => (harness.children.at(-1)?.server.prompts.length ?? 0) > 0 && harness.children.length > before);
+      const server = harness.children.at(-1)!.server; server.text("ok"); server.respondPrompt();
+      return { response: await settleWithin(reply), server, sessions: events.filter(event => event.type === "session").map(event => event.sessionId) };
+    };
+
+    it("continues in a fork once a turn has fewer folders, also after a restart", async () => {
+      const { harness, open } = await start();
+      await turn(harness, await open(), "tarobot-1", ["/tmp/api", "/tmp/docs"]);
+      const same = await turn(harness, await open(), SESSION_A, ["/tmp/api", "/tmp/docs"]);
+      expect(same.server.requests("session/fork")).toHaveLength(0);
+      expect(same.server.requests("session/resume")).toHaveLength(1);
+      const fewer = await turn(harness, await open(), SESSION_A, ["/tmp/docs"]);
+      expect(fewer.server.requests("session/fork").map(request => request.params)).toEqual([{ sessionId: SESSION_A, cwd: "/tmp/agy-workspace", mcpServers: [], additionalDirectories: ["/tmp/docs"] }]);
+      expect(fewer.server.requests("session/resume")).toHaveLength(0);
+      expect(fewer.server.prompts[0]!.params?.sessionId).toBe(FORK);
+      expect(fewer).toMatchObject({ response: { sessionId: FORK }, sessions: [FORK] });
+      // The fork only ever had docs, so it resumes with docs and is left again without.
+      expect((await turn(harness, await open(), FORK, ["/tmp/docs"])).server.requests("session/fork")).toHaveLength(0);
+      const none = await turn(harness, await open(), SESSION_A);
+      expect(none.server.requests("session/fork").map(request => request.params)).toEqual([{ sessionId: SESSION_A, cwd: "/tmp/agy-workspace", mcpServers: [] }]);
+    });
+
+    it("leaves conversations alone that never had an extra folder", async () => {
+      const { harness, dir, open } = await start(false);
+      await turn(harness, await open(), "tarobot-1");
+      const resumed = await turn(harness, await open(), SESSION_A);
+      expect(resumed.server.requests("session/resume")).toHaveLength(1);
+      expect(await readdir(dir)).not.toContain("antigravity-session-folders");
+    });
+
+    it("forks when the record cannot be read, and gives no folders to a CLI without session/fork", async () => {
+      const { harness, dir, open } = await start();
+      await turn(harness, await open(), "tarobot-1", ["/tmp/api"]);
+      const records = path.join(dir, "antigravity-session-folders"), [record] = await readdir(records);
+      await writeFile(path.join(records, record!), "{");
+      expect((await turn(harness, await open(), SESSION_A, ["/tmp/api"])).server.requests("session/fork")).toHaveLength(1);
+      const { harness: old, open: openOld } = await start(false);
+      await expect(settleWithin((await openOld()).sendUserMessage("tarobot-1", { text: "x", files: [], extraWorkspaces: ["/tmp/api"] }))).rejects.toBeInstanceOf(ExtraWorkspacesUnsupportedError);
+      expect(old.children[0]!.server.requests("session/new")).toHaveLength(0);
+    });
   });
 
   it("resumes a saved conversation with session/resume and never replays it with session/load", async () => {
