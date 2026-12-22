@@ -331,17 +331,20 @@ test('an accepted old receipt never silently clears a supplement intended for th
     const input = await open(page, f), send = page.getByRole('button', { name: '发送消息', exact: true });
     await page.locator('[data-mode=next]').check(); await input.fill('第二个任务'); await send.click(); await expect(input).toHaveValue('');
     await page.getByRole('radio', { name: /^(补充当前|补充)$/ }).check(); await input.fill('任务中的补充');
-    await page.route('**/steer', async route => { await route.fetch(); await route.abort(); }); await send.click();
+    f.options.loseAdmission = true; await send.click();
     await expect(page.locator('.error-banner')).toBeVisible(); await expect(send).toBeEnabled();
-    await expect.poll(() => f.inputs).toEqual(['任务中的补充']); await page.unroute('**/steer');
+    await expect.poll(() => f.inputs).toEqual(['任务中的补充']); f.options.loseAdmission = false;
     await page.locator('[data-mode=next]').check();
     f.finish(); await expect.poll(() => f.turns.length).toBe(2);
     await expect(page.getByRole('radio', { name: /^(补充当前|补充)$/ })).toBeChecked({ timeout: 10_000 });
+    const old = (await f.hub.store.snapshot('owner', f.chats[0]!.id)).messages.find(message => message.blocks.some(block => block.type === 'text' && block.text === '任务中的补充'))!;
+    await f.hub.store.finishSteering(old.id, { outcome: 'accepted' });
+    await page.waitForTimeout(500); await expect(input).toHaveValue('任务中的补充');
     await send.click();
     await expect(page.locator('.error-banner')).toContainText('已补充到之前的任务');
     await expect(input).toHaveValue('任务中的补充'); expect(f.inputs).toHaveLength(1);
     await input.fill('当前任务的新补充'); await send.click(); await expect(input).toHaveValue('');
-    expect(f.inputs).toEqual(['任务中的补充', '当前任务的新补充']);
+    await expect.poll(() => f.inputs).toEqual(['任务中的补充', '当前任务的新补充']);
   } finally { await page.close(); await f.close(); }
 });
 

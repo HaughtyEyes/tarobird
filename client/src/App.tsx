@@ -37,7 +37,7 @@ import { selectionAfterArchive } from "./conversation-bulk.js";
 import { NativeInputContext } from "./NativeInput.js";
 import { controlNativeInput } from "./native-input-request.js";
 import { nativeInputReason, nativeControlReason } from "./steering-reason.js";
-import { clearNativeInputDraft, hasNativeInputDraft, retireEditedNativeInputDraft, hasSteeringDraft, clearSteeringDraft, retireEditedSteeringDraft, recoverSteeringDraft } from "./steering-request.js";
+import { savedDirectInput, clearNativeInputDraft, hasNativeInputDraft, retireEditedNativeInputDraft, hasSteeringDraft, clearSteeringDraft, retireEditedSteeringDraft, recoverSteeringDraft } from "./steering-request.js";
 import { useSceneMotion } from "./use-scene-motion.js";
 import { focusComposerBackground, useComposerPaste } from "./composer-paste.js";
 import { ComposerVoiceButton, ComposerVoiceRecording } from "./ComposerVoice.js";
@@ -106,7 +106,7 @@ import { useComposerSize } from "./useComposerSize.js";
 import { ComposerSuggestions } from "./ComposerSuggestions.js";
 import { useBackAction } from "./back-navigation.js";
 import { steerReason } from "./Steering.js";
-import { sendSteering, SteeringNotDeliveredError } from "./steering-request.js";
+import { sendSteering, SteeringNotDeliveredError, SteeringUncertainError } from "./steering-request.js";
 import { beginSendTiming, hasPendingBubbleTiming, hasPendingComposerTiming, markSendTimingBubbleVisible, markSendTimingComposerCleared, type SendTimingTrace } from "./send-timing.js";
 import { applyAppearance } from "./appearance.js";
 import { isDispatcher, isTicketNotice, listedConversations, setTicketConversationsVisible, useTicketConversationsVisible } from "./dispatcher.js";
@@ -527,8 +527,24 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       return { scope, values };
     });
   }, [connection]);
+  const copyMessages = useRef(messages); copyMessages.current = messages;
   const draftRevision = useRef(0), draftVersions = useRef(new Map<string, number>()), pendingDraftWrites = useRef(0), unsavedDrafts = useRef(new Map<string, string>());
   const lastDraftEdits = useRef(new Map<string, { version: number; text: string }>());
+  // The latest direct input, kept until its Bot receipt is known. The saved
+  // draft stays until then as well, so a reload cannot lose or repeat the text.
+  type DirectSend = { conversationId: string; botId: string; text: string; version: number; requestId?: string; cleared?: boolean; uncertain?: string;
+    retireEdited?: boolean; timing?: SendTimingTrace; clearRich?: () => void };
+  const directSend = useRef<DirectSend | undefined>(undefined);
+  // Its text is out of the composer; `next` is the draft
+  // version the user has already asked to send after it.
+  type FollowUp = { version: number; immediately: boolean; text: string; files: File[]; reply?: Message;
+    workbench: typeof workbenchDraft; queue: boolean; targetId?: string; botId?: string };
+  const openDirectSend = useRef<{ conversationId: string; next?: FollowUp } | undefined>(undefined);
+  const draftVersion = (conversationId: string) => draftVersions.current.get(conversationId) ?? 0;
+  const clearedDirectSend = (conversationId: string) => {
+    const sent = directSend.current;
+    return sent?.cleared && sent.conversationId === conversationId && sent.version === draftVersion(conversationId) ? sent : undefined;
+  };
   type GroupDraftEntry = { intent?: GroupComposerIntent; savedId?: string; invalidIntent?: string; text?: string; loading: Promise<void>; error?: unknown };
   const groupDrafts = useRef(new Map<string, GroupDraftEntry>());
   const groupDraft = (id: string): GroupDraftEntry => {
@@ -1430,11 +1446,67 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     const entry = groupDraft(selected);
     void entry.loading.then(() => {
       if (!active || draftRevision.current !== revision) return;
-      setDraft(unsavedDrafts.current.get(selected) ?? entry.text ?? "");
+      setDraft(clearedDirectSend(selected) ? "" : unsavedDrafts.current.get(selected) ?? entry.text ?? "");
       setDraftScope(selected);
     });
     return () => { active = false; };
   }, [selected, adhdOwnsDrafts]);
+  const settleDirectSend = async (sent: DirectSend, receipt: Message) => {
+    const { conversationId, botId, text, timing } = sent, cleared = sent.cleared, latestEdit = lastDraftEdits.current.get(conversationId);
+    const edited = draftVersion(conversationId) !== sent.version;
+    try {
+      // Settle the originating draft even after navigation. A confirmed send
+      // must not leave a text-only retry identity that swallows a future
+      // identical message. Preserve edits made while admission was in flight.
+      if (!edited) {
+        sent.cleared = true;
+        if (currentSelection.current === conversationId) { if (text) timing?.expectComposerClear(); setDraft(""); }
+        else timing?.skipComposerClear();
+        sent.clearRich?.(); await clearSentDraft(conversationId, text);
+      } else timing?.skipComposerClear();
+    } finally { sent.cleared = false; if (directSend.current === sent) directSend.current = undefined; }
+    if (!receipt.clientMsgId) return;
+    if (receipt.blocks.some(block => block.type === "steering" && block.mode === "message")) await clearNativeInputDraft(connection, conversationId, botId, receipt.clientMsgId);
+    // Use the edited draft's own version/text, even after navigation; never
+    // the new chat. Keep that draft, but retire this receipt so a later
+    // intentional repeat is a new send. An uncertain attempt never gets here.
+    else if (!edited || cleared || sent.retireEdited && latestEdit && latestEdit.version === draftVersion(conversationId) && latestEdit.version > sent.version && latestEdit.text !== text)
+      await clearSteeringDraft(connection, conversationId, botId, receipt.clientMsgId);
+  };
+  // The Host stores a direct input before it asks the Bot, whose receipt may
+  // take seconds. Once the message is in the chat its text leaves the composer,
+  // so whatever is typed next is a draft of its own.
+  const followDirectSend = () => {
+    const sent = directSend.current;
+    if (!sent?.requestId || sent.cleared || sent.conversationId !== currentSelection.current || sent.version !== draftVersion(sent.conversationId)) return;
+    const message = copyMessages.current.find(item => item.clientMsgId === sent.requestId);
+    const receipt = message?.blocks.find(block => block.type === "steering");
+    if (!message || receipt?.outcome === "rejected") return;
+    if (sent.uncertain === undefined) {
+      sent.cleared = true; sent.timing?.expectComposerClear(); setDraft("");
+      openDirectSend.current = { conversationId: sent.conversationId };
+    } else if (receipt?.outcome === "accepted") {
+      // The reply was lost, but the Bot did receive this message. Once another
+      // task runs, the text may be meant for that one: sending it then explains
+      // where it went instead of clearing it here.
+      if (!receipt.mode && steeringCapability.targetId && steeringCapability.targetId !== receipt.targetId) return;
+      const notice = sent.uncertain; setError(shown => shown === notice ? "" : shown);
+      report(settleDirectSend(sent, message));
+    }
+  };
+  useLayoutEffect(followDirectSend, [messages, selected]);
+  // The App was closed before the receipt came. Its saved text is still here,
+  // but a message the Bot confirmed since then needs no second look.
+  const directDraftBot = current?.type === "direct" && current.botIds.length === 1 ? current.botIds[0] : undefined;
+  useEffect(() => {
+    if (!selected || draftScope !== selected || !directDraftBot || !draft.trim() || connection.isReadOnly || directSend.current?.conversationId === selected) return;
+    let active = true; const sent: DirectSend = { conversationId: selected, botId: directDraftBot, text: draft, version: draftVersion(selected), uncertain: "" };
+    void savedDirectInput(connection, selected, directDraftBot, draft).then(requestId => {
+      if (!active || !requestId || sendBusy.current || directSend.current?.conversationId === selected) return;
+      directSend.current = { ...sent, requestId }; followDirectSend();
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [draftScope, selected, directDraftBot]);
   useEffect(() => {
     setCommands(previous => previous.length ? [] : previous);
     if (!keyboardActive || !draft.startsWith("/") || draft.includes(" ") || !activeBot || state.status !== "online") return;
@@ -1508,8 +1580,17 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     const entry = groupDraft(selected);
     entry.intent = editGroupComposerIntent(entry.intent, target, !text && !hasRichContent); entry.text = text;
   };
-  const changeDraft = (text: string) => {
+  const changeDraft = (text: string, inserted?: string | null) => {
     if (current?.type === "group" && sendBusy.current) return;
+    // A POST already owns its text even before the Host broadcasts it. Separate
+    // a new keystroke from that text, without slicing a paste or replacement.
+    const sent = directSend.current;
+    if (sent?.requestId && !sent.cleared && sent.uncertain === undefined && sent.conversationId === selected
+        && sent.version === draftVersion(selected) && sent.text === draft && text !== draft) {
+      if (inserted && text === draft + inserted) text = inserted;
+      sent.cleared = true;
+      openDirectSend.current = { conversationId: selected };
+    }
     if (temporaryMention === selected && !temporaryMentionSelected(text)) setTemporaryMention(undefined);
     setFocusTarget(undefined); draftRevision.current++; draftVersions.current.set(selected, (draftVersions.current.get(selected) ?? 0) + 1); setDraftScope(selected); setDraft(text);
     lastDraftEdits.current.set(selected, { version: draftVersions.current.get(selected)!, text });
@@ -1812,7 +1893,6 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     }
   };
   const copyRequest = useRef<object | undefined>(undefined);
-  const copyMessages = useRef(messages); copyMessages.current = messages;
   // Each request owns its feedback. Leaving a scope invalidates it even if the
   // reader returns before the clipboard promise settles; unmount does too.
   useLayoutEffect(() => {
@@ -1855,7 +1935,22 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     const explicit = checkedMentions();
     const targets = explicit.length ? explicit : current.type === "group" ? recipients : current.botIds;
     if (targets.length !== 1 || targets[0]!.includes(":")) throw new Error(t("请先选中一个要引导的 Bot。"));
-    const conversationId = current.id, text = draft, revision = draftRevision.current, textVersion = draftVersions.current.get(current.id) ?? 0;
+    const conversationId = current.id, text = draft, revision = draftRevision.current, textVersion = draftVersion(current.id);
+    const sent: DirectSend = { conversationId, botId: targets[0]!, text, version: textVersion, retireEdited: retainedSteerDirect, timing, clearRich: () => clearSentRichDraft(true) };
+    // Put unsent text back. A draft written meanwhile keeps its place after it.
+    const restoreSent = (join: boolean) => {
+      if (!sent.cleared) return;
+      sent.cleared = false;
+      const here = currentSelection.current === conversationId;
+      if (draftVersion(conversationId) === textVersion) { if (here) setDraft(text); return; }
+      if (!join) return;
+      const next = [text, lastDraftEdits.current.get(conversationId)?.text].filter(Boolean).join("\n\n");
+      if (here) draftRevision.current++;
+      draftVersions.current.set(conversationId, draftVersion(conversationId) + 1);
+      lastDraftEdits.current.set(conversationId, { version: draftVersion(conversationId), text: next });
+      groupDraft(conversationId).text = next; queueDraftText(conversationId, next);
+      if (here) setDraft(next);
+    };
     sendBusy.current = true; setSteeringBusy(true);
     try {
       if (!text.trim()) throw new Error(t("请先输入要补充给当前任务的文字。"));
@@ -1863,47 +1958,45 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
       // snapshot avoids blocking chat sends or steers on background registration.
       const openContext = origin ? origin.context : designOpener.contextSnapshot();
       if (!origin) timing?.mark("workbenchDoneAt");
-      const inOrigin = () => currentSelection.current === conversationId && (!codexDirect || connection.state.user?.id === state.user?.id && draftRevision.current === revision);
+      const inOrigin = () => currentSelection.current === conversationId
+        && (current.type !== "direct" || draftVersion(conversationId) === textVersion)
+        && (!codexDirect || connection.state.user?.id === state.user?.id && draftRevision.current === revision);
       if (!inOrigin()) { timing?.fail("conversation_changed"); return; }
       const boundTarget = expectedTargetId ?? (codexDirect ? steeringCapability.targetId : undefined);
-      const receipt = await sendSteering(connection, conversationId, targets[0]!, text, inOrigin, ordinarySend, immediately, openContext, boundTarget, timing);
-      if (!receipt) { timing?.fail("conversation_changed"); return; }
+      const receipt = await sendSteering(connection, conversationId, targets[0]!, text, inOrigin, ordinarySend, immediately, openContext, boundTarget, timing, undefined, requestId => {
+        // Checking an older uncertain message again leaves the draft alone
+        // until its own answer arrives. A group composer is locked meanwhile.
+        directSend.current = current.type !== "direct" || copyMessages.current.some(message => message.clientMsgId === requestId) ? undefined : Object.assign(sent, { requestId });
+      });
+      if (!receipt) {
+        if (currentSelection.current === conversationId && draftVersion(conversationId) !== textVersion)
+          throw new Error(t("发送时内容已修改，未发送。请确认后再次发送。"));
+        if (currentSelection.current !== conversationId)
+          throw new Error(t("已切换对话，原对话中的消息未发送。请返回确认草稿。"));
+        timing?.fail("conversation_changed"); return;
+      }
       const result = receipt.blocks.find((block) => block.type === "steering");
       if (result?.outcome === "rejected") throw new SteeringNotDeliveredError(result.reason, ordinarySend);
-      if (result?.outcome !== "accepted") throw new Error(ordinarySend ? nativeInputReason(result?.reason) : steerReason(result?.reason));
+      if (result?.outcome !== "accepted") throw new SteeringUncertainError(ordinarySend ? nativeInputReason(result?.reason) : steerReason(result?.reason));
       timing?.mark("steeringStateDoneAt");
-      const latestEdit = lastDraftEdits.current.get(conversationId);
-      if (result.mode === "message") {
-        // Settle the originating draft even after navigation. A confirmed send
-        // must not leave a text-only retry identity that swallows a future
-        // identical message. Preserve edits made while admission was in flight.
-        if ((draftVersions.current.get(conversationId) ?? 0) === textVersion) {
-          await clearSentDraft(conversationId, text);
-          if ((draftVersions.current.get(conversationId) ?? 0) === textVersion) {
-            clearSentRichDraft(true);
-            if (currentSelection.current === conversationId) { if (text) timing?.expectComposerClear(); setDraft(""); }
-            else timing?.skipComposerClear();
-          } else timing?.skipComposerClear();
-        } else timing?.skipComposerClear();
-        if (receipt.clientMsgId) await clearNativeInputDraft(connection, conversationId, targets[0]!, receipt.clientMsgId);
-      } else if (inOrigin() && draftRevision.current === revision) {
-        if (text) timing?.expectComposerClear();
-        setDraft(""); clearSentRichDraft(true); await clearSentDraft(conversationId, text);
-        if (receipt.clientMsgId) await clearSteeringDraft(connection, conversationId, targets[0]!, receipt.clientMsgId);
-      } else if (retainedSteerDirect && receipt.clientMsgId && latestEdit && latestEdit.version === draftVersions.current.get(conversationId) && latestEdit.version > textVersion && latestEdit.text !== text) {
-        timing?.skipComposerClear();
-        // Admission is confirmed and the originating draft has been edited.
-        // Use its own version/text, even after navigation; never the new chat.
-        // Keep that draft, but retire only this receipt so a later intentional
-        // repeat is a new send. An uncertain attempt never reaches this branch.
-        await clearSteeringDraft(connection, conversationId, targets[0]!, receipt.clientMsgId);
-      } else timing?.skipComposerClear();
+      await settleDirectSend(sent, receipt);
       if (immediately && result.mode === "message") {
         const control = await controlNativeInput(connection, conversationId, receipt.id, "send-now");
         if (control.outcome === "unknown") throw new Error(t("消息已投递，但立即发送结果待确认。请在消息下方核对，勿重复发送。"));
         if (control.outcome === "rejected") throw new Error(control.result === "not_queued" ? t("消息已开始处理或已不在原生队列，本次未改变任务。") : nativeControlReason(control.reason));
       }
     } catch (error) {
+      if (error instanceof SteeringUncertainError && directSend.current === sent) {
+        const confirmed = copyMessages.current.find(message => message.clientMsgId === sent.requestId && message.blocks.some(block => block.type === "steering" && block.outcome === "accepted"));
+        if (confirmed) {
+          await settleDirectSend(sent, confirmed);
+          if (immediately) throw new Error(t("消息已投递，但立即发送结果待确认。请在消息下方核对，勿重复发送。"));
+          return;
+        }
+        sent.uncertain = error.message;
+      } else if (directSend.current === sent) directSend.current = undefined;
+      openDirectSend.current = undefined;
+      restoreSent(error instanceof SteeringNotDeliveredError);
       // A normal send should still work if the observed turn just ended. Never
       // requeue uncertain delivery, a changed binding or a newly edited draft.
       const unchanged = currentSelection.current === conversationId && draftRevision.current === revision && composerContent.current.files === files && composerContent.current.reply === reply;
@@ -1922,7 +2015,25 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     } finally { sendBusy.current = false; setSteeringBusy(false); }
     } catch (error) { if (!parentTiming) timing?.fail(error); throw error; }
   };
+  // The previous message left the composer but still waits for its receipt:
+  // this one is sent right after it, in order.
+  const sendAfterReceipt = (immediately: boolean) => {
+    const open = openDirectSend.current;
+    if (!sendBusy.current) return false;
+    if (steeringBusy && open?.conversationId !== selected && !group && (draft.trim() || files.length)) {
+      if (directSend.current && directSend.current.conversationId !== selected)
+        setError(t("上一条消息仍在发送，本条未发送。请稍后重试。"));
+      return true;
+    }
+    if (open?.conversationId !== selected) return false;
+    if (draft.trim() || files.length) open.next = {
+      version: draftVersion(selected), immediately, text: draft, files, reply, workbench: workbenchDraft,
+      queue: !!queueChosen, targetId: steeringCapability.targetId, botId: directBotId,
+    };
+    return true;
+  };
   const sendImmediately = async () => {
+    if (sendAfterReceipt(true)) return;
     const useOrdinarySend = draft.trimStart().startsWith("/") || workbenchVisible || !!workbenchDraft;
     if (useOrdinarySend
       ? (!selected || !richDraftReady || recording || (!draft.trim() && !files.length) || sendBusy.current)
@@ -2423,14 +2534,14 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // Share only the presentation. Codex also uses this row when the queue is shown by itself.
   const capsuleRow = codexDirect || (!phone && showSendChoice);
   const composerQueues = queueChosen || (claudeChoice || piChoice || agyChoice || opencodeChoice || codexChoice) && richNextTurn;
-  const sendFromComposer = () => send(queueChosen);
+  const sendFromComposer = async () => { if (!sendAfterReceipt(false)) await send(queueChosen); };
   const deferredNativeRestores = useRef(new Map<string, Message>());
   const nativeRestoreState = useRef({ draft, ready: richDraftReady && draftScope === selected, archived: archivedHere, change: changeDraft });
   nativeRestoreState.current = { draft, ready: richDraftReady && draftScope === selected, archived: archivedHere, change: changeDraft };
   const nativeContext = useMemo(() => ({
     capability: current?.type === "direct" && !connection.isReadOnly && !archivedHere ? nativeInput : undefined,
     editable: richDraftReady && draftScope === selected && !connection.isReadOnly && !archivedHere,
-    draftText: (conversationId: string) => currentSelection.current === conversationId && nativeRestoreState.current.ready ? nativeRestoreState.current.draft : undefined,
+    draftText: (conversationId: string) => currentSelection.current === conversationId && nativeRestoreState.current.ready ? clearedDirectSend(conversationId)?.text ?? nativeRestoreState.current.draft : undefined,
     restore: (message: Message) => {
       if (sendBusy.current) { deferredNativeRestores.current.set(message.id, message); return; }
       const latest = nativeRestoreState.current;
@@ -2448,6 +2559,22 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     latest.change([...restored.map(message => blocksText(message.blocks)), latest.draft].filter(Boolean).join("\n\n"));
     composer.current?.focus({ preventScroll: true });
   }, [steeringBusy, sending, uploadProgress, selected, draftScope, richDraftReady, connection.isReadOnly, archivedHere]);
+  useEffect(() => {
+    if (steeringBusy) return;
+    const open = openDirectSend.current; openDirectSend.current = undefined;
+    const next = open?.next;
+    if (!open || !next) return;
+    // This is one pending click on the visible draft. Never reinterpret it as
+    // permission to send a later edit, new attachment or a different task.
+    if (open.conversationId !== selected || draftScope !== selected || next.botId !== directBotId) {
+      setError(t("已切换对话，原对话中的消息未发送。请返回确认草稿。"));
+    } else if (next.version !== draftVersion(selected) || next.text !== draft || next.files !== files
+        || next.reply !== reply || next.workbench !== workbenchDraft) {
+      setError(t("发送时内容已修改，未发送。请确认后再次发送。"));
+    } else if (next.queue !== !!queueChosen || !next.queue && next.targetId !== steeringCapability.targetId) {
+      setError(t("发送目标或方式已变化，消息未发送。请确认后再次发送。"));
+    } else report(next.immediately ? sendImmediately() : sendFromComposer());
+  }, [steeringBusy]);
   const directBotName = directBotId ? labels.get(directBotId) ?? directBotId : undefined;
   const nativeWorkOnline = live && nativeWorkingAuthors.some(id => state.bots.some(bot => bot.id === id && bot.online));
   const streamingBots = live ? workingAuthors.map(id => labels.get(id) ?? botDirectory.find(bot => bot.id === id)?.name ?? "") : [];
@@ -3303,7 +3430,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const stopButton = !phone && canStopRoom && <button className="icon-button composer-stop is-live" title={composerStopLabel} aria-label={composerStopLabel} disabled={discussionStopping} onClick={() => report(requestComposerStop())}><CircleStop size={joinedActions ? 15 : 19}/></button>;
   const sendButton = <button aria-busy={groupSending || undefined} key="send" className={`send-button${discussionPaused ? " has-discussion-action" : ""}`} aria-label={pane ? t("发送到 {0} · {1}", pane.host.name, current?.title ?? selected) : t("发送消息")}
     title={groupSending ? t("正在发送…") : composerQueues || nativeWorkOnline && state.promptQueueAvailable ? t("等待当前任务结束后再处理") : discussionComposer ? discussionSendHint : codexSupplement ? t("补充到当前任务，不改变待执行顺序") : continueCurrent ? nativeInput ? nativeInput.sendNow ? t("普通发送，不打断当前任务；Ctrl+Enter 立即发送") : t("普通发送，不打断当前任务") : t("补充当前任务，不停止子代理") : canStopActive ? t("发送消息，任务执行中会排队") : t("发送消息")}
-    disabled={!richDraftReady || sending || steeringBusy || recording || !hasMessage || uploadProgress !== undefined
+    disabled={!richDraftReady || sending || steeringBusy && openDirectSend.current?.conversationId !== selected || recording || !hasMessage || uploadProgress !== undefined
       || (temporaryMentionActive ? !canAssignTemporary : connection.isReadOnly || history.sendBlocked || !replyReady || discussionTransitioning || !discussionSendActionAllowed)}
     onClick={() => report(sendFromComposer())}>
     {discussionPaused && <span>{discussionSendHint}</span>}
@@ -3565,7 +3692,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
           <button type="button" className="workbench-draft-action" disabled={actionDisabled} onClick={() => { if (!actionDisabled) clearWorkbench(); }}><X size={13} aria-hidden="true"/><span>{isDesign ? t("取消设计关联") : t("取消白板回填")}</span></button>
         </div>
       </div>;
-    })()}{current && visible && chatVisible && !pane && state.user?.role === "owner" && <TemporaryTaskCards key={`${connection.identity.hubPublicKey}:${state.user.id}:${current.id}`} origin={temporaryHost} hosts={resourceHosts} conversationId={current.id} open={openTemporaryConversation} phone={phone}/>} {current && state.dispatchAvailable && state.user?.role === "owner" && conversationDispatchers.map(dispatcher => <DispatchTickets key={`tickets:${connection.identity.hubPublicKey}:${current.id}:${dispatcher.id}`} connection={connection} botId={dispatcher.id} conversationId={current.id} botLabel={conversationDispatchers.length > 1 ? (labels.get(dispatcher.id) ?? dispatcher.name) : undefined} conversationTitles={conversationTitles} openRequest={ticketQueueRequest?.conversationId === current.id && ticketQueueRequest.botId === dispatcher.id ? ticketQueueRequest.id : undefined} consumeOpenRequest={consumeTicketQueueRequest} active={visible && chatVisible} online={state.status === "online" && !connection.isReadOnly} open={selectChat}/>)}{activeRunPlan && <RunPlanDock runId={activeRunPlan.runId} items={activeRunPlan.preview.items} total={activeRunPlan.preview.total} completed={activeRunPlan.preview.completed} truncated={activeRunPlan.preview.truncated} live={activeRunPlan.live}/>}<div className={`composer-accessories${compactComposerTools ? " is-compact" : ""}${phone ? " is-phone" : ""}${capsuleRow ? " is-capsule-row" : ""}`}><BackgroundTaskDock groups={backgroundGroups.groups} connection={connection} viewport={scroll} active={visible && chatVisible && !deletion.active} locate={locateMessage}>{(dock, hasActiveGroups) => current?.botIds.length === 1 ? <EngineTasks dock={dock} hasActiveGroups={hasActiveGroups} compactLabel={compactComposerTools && !!showSendChoice} key={`tasks:${connection.identity.hubPublicKey}:${selected}:${current.botIds[0]}`} connection={connection} conversationId={selected} botId={current.botIds[0]!} available={!!state.engineTasksAvailable} active={visible && chatVisible && !archivedHere} online={state.status === "online" && !!state.bots.find(bot => bot.id === current.botIds[0])?.online && !connection.isReadOnly} activity={replying} openRequest={taskListRequest?.conversationId === selected ? taskListRequest.id : 0} openTab={taskListRequest?.conversationId === selected ? taskListRequest.tab : undefined} onOpenRequestConsumed={consumeTaskListRequest} onSwarmMembersChange={setSwarmMembers} onMentionWorker={current?.type === "direct" && activeBot?.engine === "antigravity" ? (name) => { changeDraft(`@${name} ${draft.replace(/^@[A-Za-z0-9._-]+\s*/, "")}`); composer.current?.focus({ preventScroll: true }); requestAnimationFrame(() => { const input = composer.current; if (!input) return; input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }); } : undefined}/> : dock}</BackgroundTaskDock>{(phone || pane) && piSessionControls}{current?.type === "direct" && current.botIds.length === 1 && <PromptQueue steerTargetId={activeBot?.engine === "deepseek" && steeringAvailable ? steeringCapability.targetId : undefined} key={`${connection.identity.hubPublicKey}:${current.id}:${current.botIds[0]}`} connection={connection} conversationId={current.id} botId={current.botIds[0]!} phone={phone} active={visible && chatVisible} available={!!state.promptQueueAvailable} online={state.status === "online" && !connection.isReadOnly} cacheRevision={connection.conversationRevision(current.id)} messageCount={messages.length} locate={locateMessage}/>} {showSendChoice && <ClaudeSendChoice explicitSteering={codexDirect} compact={compactComposerTools} key={sendChoiceScope} next={queueChosen || richNextTurn} lockedToNext={(codexDirect ? codexLockedToNext : richNextTurn) || !(claudeChoice || piChoice || agyChoice || opencodeChoice || codexChoice || codexSupplement)} disabled={connection.isReadOnly || !richDraftReady || sending || steeringBusy || uploadProgress !== undefined} change={codexDirect ? codexSendChoice.choose : sendChoice.choose}/>}</div>{showLatest && <button className="jump-latest" onClick={() => { setFocusTarget(undefined); finishTouch(); followLatest.current = true; setShowLatest(false); if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }}>{t("回到最新消息")}</button>}{phone && current?.type === "group" && discussionComposer && <DiscussionParticipants phone key={`${connection.identity.hubPublicKey}:${selected}`} members={discussionMemberOptions} selected={discussionMentionIds} change={ids => { discussionParticipants.change(ids); changeDraft(draft); }} locked={!!replyMode?.activeRun && !discussionNewTopic} disabled={!discussionParticipants.ready || sending || uploadProgress !== undefined}/>}{phone && current?.type === "group" && !discussionComposer && <button ref={recipientTrigger} className={`phone-recipient-trigger${recipientNames.length || defaultAllReplies ? "" : " is-empty"}${mentionNeedsCorrection ? " has-invalid-mention" : ""}`} aria-label={t("让谁回复：{0}", recipientSummary)} aria-haspopup="dialog" onClick={() => toggleMenu("recipients")}><AtSign size={14}/><span>{recipientSummary}</span><ChevronDown size={14}/></button>}{canAssignTemporary && temporaryMentionQuery.test(draft) && <ComposerSuggestions label={t("临时任务")}><button type="button" disabled={groupSending} onClick={() => { changeDraft(`${TEMPORARY_MENTION} `); setTemporaryMention(selected); composer.current?.focus(); }}><strong>{TEMPORARY_MENTION}</strong><span>{t("按模型和思考强度自动匹配 Bot")}</span></button></ComposerSuggestions>}{current?.type === "group" && mentionQuery && mentionSuggestions.length > 0 && <ComposerSuggestions label={t("选择 Bot")}>{mentionSuggestions.map(member => <button type="button" key={member.id} aria-label={member.label} disabled={groupSending} onClick={() => { if (groupRoster?.length) { changeDraft(insertScopedGroupMention(draft, member)); setMentionTarget(pickedMentionLabel(member), member.id); } else if (discussionComposer) changeDraft(draft.replace(/[@＠][^\s@＠]*$/, `@${member.name} `)); else { setRecipients(old => [...new Set([...old, member.id])]); changeDraft(draft.replace(/[@＠][^\s@＠]*$/, "")); } composer.current?.focus(); }}><strong>{member.name}</strong><span>{member.source ?? (member.bot?.model || member.bot?.engine)}</span></button>)}</ComposerSuggestions>}{swarmMentionSuggestions.length > 0 && <ComposerSuggestions label={t("选择 Swarm 成员")}>{swarmMentionSuggestions.map((member) => <button type="button" key={member.name} onClick={() => { changeDraft(draft.replace(/[@＠][^\s@＠]*$/, `@${member.name} `)); composer.current?.focus(); }}><strong>@{member.name}</strong><span>{member.model || member.role || swarmMemberStateLabel(member.state)}</span></button>)}</ComposerSuggestions>}{visibleCommands.length > 0 && <ComposerSuggestions label={t("查看命令")} piCommands={activeBot?.engine === "pi"}>{visibleCommands.map((c) => <button key={c.command} title={activeBot?.engine === "pi" ? `/${c.command}` : undefined} disabled={groupSending} onClick={() => { if (c.command === "tasks" || c.command === "agents") { changeDraft(""); setTaskListRequest({ conversationId: selected, id: Date.now() }); return; } if (c.command === "side") { changeDraft(""); setDetails(false); closeSearch(); setRightMode("side"); void side.open(); return; } changeDraft(`/${c.command} `); composer.current?.focus(); }}><strong>/{c.command}</strong><span>{commandDescription(c.description, locale)}</span></button>)}</ComposerSuggestions>}{reply && <div className="reply-preview"><div className="reply-preview-heading"><strong>{t("回复 {0}", messageAuthor(reply, botDirectory))}</strong><button type="button" className="icon-button" aria-label={t("取消引用")} disabled={groupSending} onClick={() => setReply(undefined)}><X size={14}/></button></div>{!messagesReady ? <p role="status">{t("正在加载…")}</p> : replySource ? <RichMessagePreview key={replySource.id} message={replySource} connection={connection}/> : <p role="alert">{t("原消息已删除或当前不可访问")}</p>}</div>}{discussionPaused && <div className="discussion-composer-choice" role="group" aria-label={t("暂停后如何发送")}><span>{t("原讨论已暂停")}</span><div role="radiogroup" aria-label={t("这条消息如何处理")}><button type="button" role="radio" disabled={groupSending || !composerDiscussionRun?.actions?.some(action => action === "resume" || action === "retry")} aria-checked={discussionMessageAction !== "new"} onClick={() => chooseDiscussionAction(replyMode?.activeRun?.actions?.includes("retry") ? "retry" : "resume")}>{replyMode?.activeRun?.actions?.includes("retry") ? t("补充并重试") : t("补充并继续")}</button><button type="button" role="radio" disabled={groupSending || !discussionControlAllowed} aria-checked={discussionMessageAction === "new"} onClick={() => chooseDiscussionAction("new")}>{t("作为新课题")}</button></div></div>}{discussionPaused && !discussionControlAllowed && <p className="discussion-composer-wait" role="status">{t("请讨论发起人或群主继续讨论后，再发送补充。")}</p>}{discussionTransitioning && <p className="discussion-composer-wait" role="status">{!composerDiscussionRun ? t("群内另一个话题正在停止或暂停，请稍候；草稿会保留。") : composerDiscussionRun.status === "ending" ? t("正在停止本次讨论，草稿会保留。") : t("等待当前发言结束后暂停，草稿会保留。")}</p>}<div className="composer-input-row">{phone && voiceMode ? <HoldToTalk voice={voice} disabled={connection.isReadOnly || history.sendBlocked || groupSending || !richDraftReady || steeringBusy} progress={uploadProgress} recovering={uploadRecovering} cancelUpload={() => uploadController.current?.abort()} hasDraft={!!draft || !!files.length || !!reply} close={() => { voice.cancel(); setVoiceMode(false); requestAnimationFrame(() => composer.current?.focus()); }} start={startHeldVoice} stop={canStopActive ? <button type="button" className="icon-button composer-stop is-live" title={composerStopLabel} aria-label={composerStopLabel} disabled={discussionStopping} onClick={() => report(requestComposerStop())}><CircleStop size={19}/></button> : undefined}/> : <div className={`composer${canStopActive ? " is-live" : ""}${expandedComposer ? " is-expanded" : ""}`} onPaste={pasteFiles} onDragOver={event => { if (event.dataTransfer.types.includes(WORKSPACE_FILE_DRAG_MIME)) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }} onDrop={event => { const filePath = event.dataTransfer.getData(WORKSPACE_FILE_DRAG_MIME); if (filePath) { event.preventDefault(); event.stopPropagation(); mentionWorkspaceFile(filePath); } }} onPointerDown={event => focusComposerBackground(event, composer)}>{files.length > 0 && <AttachmentDraft key={`${selected}:${visible}`} maxFileBytes={state.maxFileBytes} files={files} returnFocus={phone ? undefined : composer} busy={connection.isReadOnly || groupSending || uploadProgress !== undefined} add={phone || !desktopDevice ? attachments.show : undefined} remove={removeFile}/>}{recording && !phone && <ComposerVoiceRecording voice={voice} shortcutHint={t("按 {0} 完成 · Esc 取消", formatShortcut(shortcuts.voice_message, macKeyboard))}/>}<DraftLinkPreview text={draft} choice={previewChoice} choose={setPreviewChoice} style={previewStyle} conversationId={selected} connection={connection} busy={groupSending || uploadProgress !== undefined}/><textarea ref={composer} readOnly={connection.isReadOnly || groupSending} aria-busy={groupSending || undefined} disabled={uploadProgress !== undefined} aria-label={pane ? t("发给 {0} · {1} 的消息", pane.host.name, current?.title ?? selected) : t("消息")} placeholder={discussionPaused && discussionMessageAction === "new" ? t("输入新问题…") : discussionComposer ? discussionSingleRecipient ? t("发给 {0}…", discussionSingleRecipient) : (groupDrafts.current.get(selected)?.intent?.target?.activeRun || replyMode?.activeRun) ? t("补充本次讨论…") : t("输入问题，开始讨论…") : files.length ? t("添加说明…") : queueChosen ? phone ? t("排到下一轮…") : t("排到下一轮，当前任务结束后处理") : phone ? t("发消息…") : t("发消息，/ 查看命令{0}", current?.type === "group" ? t("，@bot 指定实例") : "")} value={draft} rows={1} onChange={(e) => { if (blocksModalHistory((e.nativeEvent as InputEvent).inputType, e.currentTarget)) { e.currentTarget.value = draft; return; } changeDraft(e.target.value); }} onKeyDown={(e) => {
+    })()}{current && visible && chatVisible && !pane && state.user?.role === "owner" && <TemporaryTaskCards key={`${connection.identity.hubPublicKey}:${state.user.id}:${current.id}`} origin={temporaryHost} hosts={resourceHosts} conversationId={current.id} open={openTemporaryConversation} phone={phone}/>} {current && state.dispatchAvailable && state.user?.role === "owner" && conversationDispatchers.map(dispatcher => <DispatchTickets key={`tickets:${connection.identity.hubPublicKey}:${current.id}:${dispatcher.id}`} connection={connection} botId={dispatcher.id} conversationId={current.id} botLabel={conversationDispatchers.length > 1 ? (labels.get(dispatcher.id) ?? dispatcher.name) : undefined} conversationTitles={conversationTitles} openRequest={ticketQueueRequest?.conversationId === current.id && ticketQueueRequest.botId === dispatcher.id ? ticketQueueRequest.id : undefined} consumeOpenRequest={consumeTicketQueueRequest} active={visible && chatVisible} online={state.status === "online" && !connection.isReadOnly} open={selectChat}/>)}{activeRunPlan && <RunPlanDock runId={activeRunPlan.runId} items={activeRunPlan.preview.items} total={activeRunPlan.preview.total} completed={activeRunPlan.preview.completed} truncated={activeRunPlan.preview.truncated} live={activeRunPlan.live}/>}<div className={`composer-accessories${compactComposerTools ? " is-compact" : ""}${phone ? " is-phone" : ""}${capsuleRow ? " is-capsule-row" : ""}`}><BackgroundTaskDock groups={backgroundGroups.groups} connection={connection} viewport={scroll} active={visible && chatVisible && !deletion.active} locate={locateMessage}>{(dock, hasActiveGroups) => current?.botIds.length === 1 ? <EngineTasks dock={dock} hasActiveGroups={hasActiveGroups} compactLabel={compactComposerTools && !!showSendChoice} key={`tasks:${connection.identity.hubPublicKey}:${selected}:${current.botIds[0]}`} connection={connection} conversationId={selected} botId={current.botIds[0]!} available={!!state.engineTasksAvailable} active={visible && chatVisible && !archivedHere} online={state.status === "online" && !!state.bots.find(bot => bot.id === current.botIds[0])?.online && !connection.isReadOnly} activity={replying} openRequest={taskListRequest?.conversationId === selected ? taskListRequest.id : 0} openTab={taskListRequest?.conversationId === selected ? taskListRequest.tab : undefined} onOpenRequestConsumed={consumeTaskListRequest} onSwarmMembersChange={setSwarmMembers} onMentionWorker={current?.type === "direct" && activeBot?.engine === "antigravity" ? (name) => { changeDraft(`@${name} ${draft.replace(/^@[A-Za-z0-9._-]+\s*/, "")}`); composer.current?.focus({ preventScroll: true }); requestAnimationFrame(() => { const input = composer.current; if (!input) return; input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }); } : undefined}/> : dock}</BackgroundTaskDock>{(phone || pane) && piSessionControls}{current?.type === "direct" && current.botIds.length === 1 && <PromptQueue steerTargetId={activeBot?.engine === "deepseek" && steeringAvailable ? steeringCapability.targetId : undefined} key={`${connection.identity.hubPublicKey}:${current.id}:${current.botIds[0]}`} connection={connection} conversationId={current.id} botId={current.botIds[0]!} phone={phone} active={visible && chatVisible} available={!!state.promptQueueAvailable} online={state.status === "online" && !connection.isReadOnly} cacheRevision={connection.conversationRevision(current.id)} messageCount={messages.length} locate={locateMessage}/>} {showSendChoice && <ClaudeSendChoice explicitSteering={codexDirect} compact={compactComposerTools} key={sendChoiceScope} next={queueChosen || richNextTurn} lockedToNext={(codexDirect ? codexLockedToNext : richNextTurn) || !(claudeChoice || piChoice || agyChoice || opencodeChoice || codexChoice || codexSupplement)} disabled={connection.isReadOnly || !richDraftReady || sending || steeringBusy || uploadProgress !== undefined} change={codexDirect ? codexSendChoice.choose : sendChoice.choose}/>}</div>{showLatest && <button className="jump-latest" onClick={() => { setFocusTarget(undefined); finishTouch(); followLatest.current = true; setShowLatest(false); if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }}>{t("回到最新消息")}</button>}{phone && current?.type === "group" && discussionComposer && <DiscussionParticipants phone key={`${connection.identity.hubPublicKey}:${selected}`} members={discussionMemberOptions} selected={discussionMentionIds} change={ids => { discussionParticipants.change(ids); changeDraft(draft); }} locked={!!replyMode?.activeRun && !discussionNewTopic} disabled={!discussionParticipants.ready || sending || uploadProgress !== undefined}/>}{phone && current?.type === "group" && !discussionComposer && <button ref={recipientTrigger} className={`phone-recipient-trigger${recipientNames.length || defaultAllReplies ? "" : " is-empty"}${mentionNeedsCorrection ? " has-invalid-mention" : ""}`} aria-label={t("让谁回复：{0}", recipientSummary)} aria-haspopup="dialog" onClick={() => toggleMenu("recipients")}><AtSign size={14}/><span>{recipientSummary}</span><ChevronDown size={14}/></button>}{canAssignTemporary && temporaryMentionQuery.test(draft) && <ComposerSuggestions label={t("临时任务")}><button type="button" disabled={groupSending} onClick={() => { changeDraft(`${TEMPORARY_MENTION} `); setTemporaryMention(selected); composer.current?.focus(); }}><strong>{TEMPORARY_MENTION}</strong><span>{t("按模型和思考强度自动匹配 Bot")}</span></button></ComposerSuggestions>}{current?.type === "group" && mentionQuery && mentionSuggestions.length > 0 && <ComposerSuggestions label={t("选择 Bot")}>{mentionSuggestions.map(member => <button type="button" key={member.id} aria-label={member.label} disabled={groupSending} onClick={() => { if (groupRoster?.length) { changeDraft(insertScopedGroupMention(draft, member)); setMentionTarget(pickedMentionLabel(member), member.id); } else if (discussionComposer) changeDraft(draft.replace(/[@＠][^\s@＠]*$/, `@${member.name} `)); else { setRecipients(old => [...new Set([...old, member.id])]); changeDraft(draft.replace(/[@＠][^\s@＠]*$/, "")); } composer.current?.focus(); }}><strong>{member.name}</strong><span>{member.source ?? (member.bot?.model || member.bot?.engine)}</span></button>)}</ComposerSuggestions>}{swarmMentionSuggestions.length > 0 && <ComposerSuggestions label={t("选择 Swarm 成员")}>{swarmMentionSuggestions.map((member) => <button type="button" key={member.name} onClick={() => { changeDraft(draft.replace(/[@＠][^\s@＠]*$/, `@${member.name} `)); composer.current?.focus(); }}><strong>@{member.name}</strong><span>{member.model || member.role || swarmMemberStateLabel(member.state)}</span></button>)}</ComposerSuggestions>}{visibleCommands.length > 0 && <ComposerSuggestions label={t("查看命令")} piCommands={activeBot?.engine === "pi"}>{visibleCommands.map((c) => <button key={c.command} title={activeBot?.engine === "pi" ? `/${c.command}` : undefined} disabled={groupSending} onClick={() => { if (c.command === "tasks" || c.command === "agents") { changeDraft(""); setTaskListRequest({ conversationId: selected, id: Date.now() }); return; } if (c.command === "side") { changeDraft(""); setDetails(false); closeSearch(); setRightMode("side"); void side.open(); return; } changeDraft(`/${c.command} `); composer.current?.focus(); }}><strong>/{c.command}</strong><span>{commandDescription(c.description, locale)}</span></button>)}</ComposerSuggestions>}{reply && <div className="reply-preview"><div className="reply-preview-heading"><strong>{t("回复 {0}", messageAuthor(reply, botDirectory))}</strong><button type="button" className="icon-button" aria-label={t("取消引用")} disabled={groupSending} onClick={() => setReply(undefined)}><X size={14}/></button></div>{!messagesReady ? <p role="status">{t("正在加载…")}</p> : replySource ? <RichMessagePreview key={replySource.id} message={replySource} connection={connection}/> : <p role="alert">{t("原消息已删除或当前不可访问")}</p>}</div>}{discussionPaused && <div className="discussion-composer-choice" role="group" aria-label={t("暂停后如何发送")}><span>{t("原讨论已暂停")}</span><div role="radiogroup" aria-label={t("这条消息如何处理")}><button type="button" role="radio" disabled={groupSending || !composerDiscussionRun?.actions?.some(action => action === "resume" || action === "retry")} aria-checked={discussionMessageAction !== "new"} onClick={() => chooseDiscussionAction(replyMode?.activeRun?.actions?.includes("retry") ? "retry" : "resume")}>{replyMode?.activeRun?.actions?.includes("retry") ? t("补充并重试") : t("补充并继续")}</button><button type="button" role="radio" disabled={groupSending || !discussionControlAllowed} aria-checked={discussionMessageAction === "new"} onClick={() => chooseDiscussionAction("new")}>{t("作为新课题")}</button></div></div>}{discussionPaused && !discussionControlAllowed && <p className="discussion-composer-wait" role="status">{t("请讨论发起人或群主继续讨论后，再发送补充。")}</p>}{discussionTransitioning && <p className="discussion-composer-wait" role="status">{!composerDiscussionRun ? t("群内另一个话题正在停止或暂停，请稍候；草稿会保留。") : composerDiscussionRun.status === "ending" ? t("正在停止本次讨论，草稿会保留。") : t("等待当前发言结束后暂停，草稿会保留。")}</p>}<div className="composer-input-row">{phone && voiceMode ? <HoldToTalk voice={voice} disabled={connection.isReadOnly || history.sendBlocked || groupSending || !richDraftReady || steeringBusy} progress={uploadProgress} recovering={uploadRecovering} cancelUpload={() => uploadController.current?.abort()} hasDraft={!!draft || !!files.length || !!reply} close={() => { voice.cancel(); setVoiceMode(false); requestAnimationFrame(() => composer.current?.focus()); }} start={startHeldVoice} stop={canStopActive ? <button type="button" className="icon-button composer-stop is-live" title={composerStopLabel} aria-label={composerStopLabel} disabled={discussionStopping} onClick={() => report(requestComposerStop())}><CircleStop size={19}/></button> : undefined}/> : <div className={`composer${canStopActive ? " is-live" : ""}${expandedComposer ? " is-expanded" : ""}`} onPaste={pasteFiles} onDragOver={event => { if (event.dataTransfer.types.includes(WORKSPACE_FILE_DRAG_MIME)) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }} onDrop={event => { const filePath = event.dataTransfer.getData(WORKSPACE_FILE_DRAG_MIME); if (filePath) { event.preventDefault(); event.stopPropagation(); mentionWorkspaceFile(filePath); } }} onPointerDown={event => focusComposerBackground(event, composer)}>{files.length > 0 && <AttachmentDraft key={`${selected}:${visible}`} maxFileBytes={state.maxFileBytes} files={files} returnFocus={phone ? undefined : composer} busy={connection.isReadOnly || groupSending || uploadProgress !== undefined} add={phone || !desktopDevice ? attachments.show : undefined} remove={removeFile}/>}{recording && !phone && <ComposerVoiceRecording voice={voice} shortcutHint={t("按 {0} 完成 · Esc 取消", formatShortcut(shortcuts.voice_message, macKeyboard))}/>}<DraftLinkPreview text={draft} choice={previewChoice} choose={setPreviewChoice} style={previewStyle} conversationId={selected} connection={connection} busy={groupSending || uploadProgress !== undefined}/><textarea ref={composer} readOnly={connection.isReadOnly || groupSending} aria-busy={groupSending || undefined} disabled={uploadProgress !== undefined} aria-label={pane ? t("发给 {0} · {1} 的消息", pane.host.name, current?.title ?? selected) : t("消息")} placeholder={discussionPaused && discussionMessageAction === "new" ? t("输入新问题…") : discussionComposer ? discussionSingleRecipient ? t("发给 {0}…", discussionSingleRecipient) : (groupDrafts.current.get(selected)?.intent?.target?.activeRun || replyMode?.activeRun) ? t("补充本次讨论…") : t("输入问题，开始讨论…") : files.length ? t("添加说明…") : queueChosen ? phone ? t("排到下一轮…") : t("排到下一轮，当前任务结束后处理") : phone ? t("发消息…") : t("发消息，/ 查看命令{0}", current?.type === "group" ? t("，@bot 指定实例") : "")} value={draft} rows={1} onChange={(e) => { if (blocksModalHistory((e.nativeEvent as InputEvent).inputType, e.currentTarget)) { e.currentTarget.value = draft; return; } changeDraft(e.target.value, (e.nativeEvent as InputEvent).data); }} onKeyDown={(e) => {
         if (connection.isReadOnly) return;
         if (current?.type === "direct" && activeBot?.engine === "claude" && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
           e.preventDefault();
