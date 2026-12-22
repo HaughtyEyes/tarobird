@@ -21,6 +21,8 @@ const OFFLINE_AFTER_FAILURES = 3;
 const MAX_BACKOFF_MS = 30_000;
 const MESSAGE_LIFETIME_MS = 24 * 60 * 60_000;
 const REQUEST_LIFETIME_MS = 24 * 60 * 60_000;
+/** Waits between attempts to take expired requests off the disk. */
+const EXPIRY_RETRY_MS = [250, 500];
 const BOT_START_MS = 45_000;
 const QUEUE_LIMIT = 20;
 const HISTORY_EXCHANGES = 12;
@@ -64,7 +66,10 @@ export class HubWeixin {
   private link?: WeixinLink;
   private session?: Session;
   private attempt?: Attempt;
+  /** What the disk holds, so expired ones too until they are gone there.
+   * Everything that shows or uses requests goes through `openRequests`. */
   private requests: WeixinRequest[] = [];
+  private clearing?: Promise<void>;
   private problem?: WeixinProblem;
   private lastMessageAt?: number;
   private lastReplyAt?: number;
@@ -85,6 +90,7 @@ export class HubWeixin {
       if (!saved || this.closed) return;
       this.link = saved.link; this.requests = saved.requests;
       if (!saved.link.paused) this.open(saved.link, saved.inbox);
+      await this.clearExpiredRequests();
     } catch {
       // Unreadable state links nothing. It is kept until the owner disconnects.
       this.problem = "storage";
@@ -96,13 +102,13 @@ export class HubWeixin {
     this.stopping.abort();
     this.attempt?.controller.abort();
     this.session?.controller.abort();
-    await Promise.allSettled([this.commands, this.attempt?.done, this.session?.done]);
+    await Promise.allSettled([this.commands, this.attempt?.done, this.session?.done, this.clearing]);
     await this.writes.catch(() => undefined);
   }
 
   async view(manageable: boolean): Promise<WeixinView> {
     const bots = await this.options.bots();
-    this.dropExpiredRequests();
+    void this.clearExpiredRequests();
     const { attempt, link, session } = this;
     const botReady = !link || bots.find((bot) => bot.id === link.botId)?.state === "ready";
     const problem = this.problem ?? (link && !link.paused && !botReady ? "bot_unavailable" as const : undefined);
@@ -113,7 +119,7 @@ export class HubWeixin {
       ...(link ? { mode: link.mode, botId: link.botId, linkedAt: link.linkedAt, ...(link.folder ? { folder: manageable ? { path: link.folder.path } : {} } : {}) } : attempt ? { botId: attempt.botId } : {}),
       ...(problem ? { problem } : {}),
       ...(this.lastMessageAt ? { lastMessageAt: this.lastMessageAt } : {}), ...(this.lastReplyAt ? { lastReplyAt: this.lastReplyAt } : {}),
-      requests: manageable ? this.requests : [], waiting: session?.inbox.items.length ?? 0, bots,
+      requests: manageable ? this.openRequests() : [], waiting: session?.inbox.items.length ?? 0, bots,
     });
   }
 
@@ -162,10 +168,14 @@ export class HubWeixin {
         }
         case "close-request": {
           const link = this.requireLink();
-          this.dropExpiredRequests();
-          if (!this.requests.some((item) => item.id === command.requestId)) throw new HubError("weixin_request_ended", 409);
+          void this.clearExpiredRequests();
+          if (!this.openRequests().some((item) => item.id === command.requestId)) throw new HubError("weixin_request_ended", 409);
           await authorize();
-          await this.updateRequests(link.id, (items) => items.filter((item) => item.id !== command.requestId));
+          await this.updateRequests(link.id, (items) => {
+            // It may have run out since.
+            if (!items.some((item) => item.id === command.requestId)) throw new HubError("weixin_request_ended", 409);
+            return items.filter((item) => item.id !== command.requestId);
+          });
           return;
         }
         case "pause": case "resume": {
@@ -633,8 +643,7 @@ export class HubWeixin {
    * so nothing it read in a file can put words into a request. */
   private async request(session: Session, text: string): Promise<string> {
     const { link } = session, locale = link.locale, now = Date.now();
-    this.dropExpiredRequests();
-    if (this.requests.length >= WEIXIN_REQUEST_LIMIT) return hostT(locale, "这件事要在电脑上确认，但待确认的请求已满，请先在电脑上的 TaroBird 里处理。");
+    if (this.openRequests().length >= WEIXIN_REQUEST_LIMIT) return hostT(locale, "这件事要在电脑上确认，但待确认的请求已满，请先在电脑上的 TaroBird 里处理。");
     await this.updateRequests(link.id, (items) => [...items, { id: randomUUID(), text, botId: link.botId, createdAt: now, expiresAt: now + REQUEST_LIFETIME_MS }], session.controller.signal);
     return hostT(locale, "这件事超出了微信的授权范围，没有执行。我在电脑上的 TaroBird 里留了一条待确认的请求：设置 → 微信。24 小时内有效。");
   }
@@ -643,17 +652,28 @@ export class HubWeixin {
     return this.write(async () => {
       signal?.throwIfAborted();
       if (this.link?.id !== linkId) return;
-      const next = change(this.requests.filter((item) => item.expiresAt > Date.now()));
+      const next = change(this.openRequests());
       await this.store.saveRequests(linkId, next);
-      this.requests = next;
+      // Unlinking may have begun meanwhile; the next link starts without them.
+      if (this.link?.id === linkId) this.requests = next;
     });
   }
-  private dropExpiredRequests(): void {
-    const left = this.requests.filter((item) => item.expiresAt > Date.now());
-    if (left.length === this.requests.length) return;
-    this.requests = left;
-    // Their text does not stay on disk either.
-    if (this.link) void this.updateRequests(this.link.id, (items) => items).catch(() => undefined);
+  private openRequests(): WeixinRequest[] { return this.requests.filter((item) => item.expiresAt > Date.now()); }
+  /** The text of expired requests does not stay on disk either. A write that
+   * keeps failing is left for the next time; it never fails anything else. */
+  private clearExpiredRequests(): Promise<void> {
+    const linkId = this.link?.id;
+    if (!linkId || this.openRequests().length === this.requests.length) return Promise.resolve();
+    return this.clearing ??= this.clearExpired(linkId).finally(() => { this.clearing = undefined; });
+  }
+  private async clearExpired(linkId: string): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      // Another write, a new link or a stop may have settled it meanwhile.
+      if (this.closed || this.link?.id !== linkId || this.openRequests().length === this.requests.length) return;
+      try { return await this.updateRequests(linkId, (items) => items); }
+      catch { if (attempt >= EXPIRY_RETRY_MS.length) return; }
+      await this.pause(EXPIRY_RETRY_MS[attempt]!, this.stopping.signal).catch(() => undefined);
+    }
   }
 }
 

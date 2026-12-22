@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -7,7 +8,7 @@ import { ISOLATED_PAYLOAD_BYTES, isolatedPayloadBytes, type IsolatedAnswerReply,
 import type { WeixinCommand } from "../src/client-protocol/weixin.js";
 import { fitHistory, HubWeixin, splitReply, type WeixinBot } from "../src/hub/weixin/service.js";
 import { WEIXIN_RESULTS_DIR } from "../src/hub/weixin/materials.js";
-import { WEIXIN_STATE_DIR } from "../src/hub/weixin/state.js";
+import { WEIXIN_STATE_DIR, WeixinStateStore } from "../src/hub/weixin/state.js";
 import { FAKE, fakeIlink } from "./helpers/fake-ilink.js";
 
 /** Stands in for a cloud or network drive that does not answer. */
@@ -41,12 +42,14 @@ async function harness(options: { answer?: Answer; bots?: WeixinBot[] } = {}) {
     bots: options.bots ?? [{ id: "claude-1", state: "ready" }, { id: "claude-2", state: "ready" }, { id: "codex-1", state: "engine" }] as WeixinBot[],
     answer: options.answer ?? ((request) => ({ type: "reply", text: `答：${request.message}` })) as Answer,
     service: undefined as unknown as HubWeixin,
+    /** Longest wait before anything is tried again. */
+    longestPause: 5,
     async boot() {
       h.service = new HubWeixin({
         stateDir, version: "9.9.9", client: ilink.client(), bots: async () => h.bots, onWarning: (code) => warnings.push(code),
         // Temporary folders are system folders on some platforms; the real check has its own tests.
         grantFolder: async (value) => { const info = await stat(value, { bigint: true }); const { realpath } = await import("node:fs/promises"); return { path: await realpath(value), dev: String(info.dev), ino: String(info.ino) }; },
-        pause: (ms, signal) => delay(Math.min(ms, 5), undefined, { signal }),
+        pause: (ms, signal) => delay(Math.min(ms, h.longestPause), undefined, { signal }),
         cancelAnswer: (_botId, requestId) => { cancelled.push(requestId); },
         answer: async (botId, request) => { asked.push({ ...request, botId }); const value = await h.answer(request, botId); return "ok" in value ? value : { ok: true, result: value }; },
       });
@@ -616,6 +619,7 @@ describe("the authorized folder", () => {
   });
 });
 
+type Harness = Awaited<ReturnType<typeof harness>>;
 describe("requests beyond the authorization", () => {
   const withRequest = async () => {
     const h = await harness({ answer: () => ({ type: "outside" }) });
@@ -624,6 +628,36 @@ describe("requests beyond the authorization", () => {
     expect((await h.replies(1))[0]).toContain("没有执行");
     return h;
   };
+
+  /** Stopped with one request that ran out and one that did not. */
+  const stoppedWithExpired = async () => {
+    const h = await withRequest();
+    await h.service.close();
+    const saved = JSON.parse(await h.state("requests.json")), [item] = saved.items;
+    const expired = { ...item, expiresAt: Date.now() - 1 }, current = { ...item, id: randomUUID(), text: "还有效的事" };
+    await writeFile(path.join(h.stateDir, WEIXIN_STATE_DIR, "requests.json"), JSON.stringify({ ...saved, items: [expired, current] }));
+    return { h, expired, current };
+  };
+  const save = WeixinStateStore.prototype.saveRequests;
+  /** Lets saving requests fail, or wait, the way a file in use does. */
+  const onSave = () => {
+    let held: Promise<void> | undefined;
+    const writes = {
+      fail: 0, saved: 0, seen: [] as string[][], release: () => undefined as void,
+      hold() { held = new Promise((resolve) => { writes.release = () => { held = undefined; resolve(); }; }); },
+    };
+    vi.spyOn(WeixinStateStore.prototype, "saveRequests").mockImplementation(async function (this: WeixinStateStore, linkId, items) {
+      writes.seen.push(items.map((item) => item.text));
+      const failing = writes.fail > 0;
+      if (failing) writes.fail--;
+      await held;
+      if (failing) throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+      await save.call(this, linkId, items);
+      writes.saved++;
+    });
+    return writes;
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it("are kept in the person's own words for the App and run nothing", async () => {
     const h = await withRequest(), [request] = (await h.view()).requests;
@@ -647,6 +681,14 @@ describe("requests beyond the authorization", () => {
     await expect(h.run({ action: "close-request", requestId: id, outcome: "rejected" })).rejects.toMatchObject({ message: "weixin_request_ended" });
   });
 
+  it("cannot be opened once the day is over, even while the owner signs", async () => {
+    const h = await withRequest(), [request] = (await h.view()).requests;
+    const later = vi.spyOn(Date, "now"), run = h.run({ action: "close-request", requestId: request!.id, outcome: "opened" }, async () => { later.mockReturnValue(request!.expiresAt); });
+    await expect(run).rejects.toMatchObject({ message: "weixin_request_ended" });
+    expect((await h.view()).requests).toEqual([]);
+    later.mockRestore();
+  });
+
   it("survive a new request arriving while another one is closed", async () => {
     const h = await withRequest();
     for (let round = 0; round < 5; round++) {
@@ -663,16 +705,133 @@ describe("requests beyond the authorization", () => {
   });
 
   it("end with the link and after a day", async () => {
-    const h = await withRequest();
-    await h.service.close();
-    const saved = JSON.parse(await h.state("requests.json"));
-    await writeFile(path.join(h.stateDir, WEIXIN_STATE_DIR, "requests.json"), JSON.stringify({ ...saved, items: [{ ...saved.items[0], expiresAt: Date.now() - 1 }] }));
+    const { h, current } = await stoppedWithExpired();
+    // The real waits: another program may hold the file for a moment.
+    h.longestPause = Infinity;
     await h.boot();
-    expect((await h.view()).requests).toEqual([]);
-    await until(async () => !(await h.state("requests.json")).includes("旧文件"));
+    expect(await h.state("requests.json")).not.toContain("旧文件");
+    expect((await h.view()).requests).toEqual([current]);
     await h.say("再删一次"); await h.replies(2);
     await h.run({ action: "disconnect" });
     expect(await readdir(h.stateDir)).toEqual([]);
+  });
+
+  it("leave the disk before the start is over, also when a write fails for a moment", async () => {
+    const { h, current } = await stoppedWithExpired(), writes = onSave();
+    writes.fail = 2;
+    await h.boot();
+    expect(JSON.parse(await h.state("requests.json")).items).toEqual([current]);
+    expect(writes.seen).toEqual([["还有效的事"], ["还有效的事"], ["还有效的事"]]);
+    expect((await h.view()).requests).toEqual([current]);
+    await h.quiet();
+    expect(writes.seen).toHaveLength(3);
+  });
+
+  it("stay ended while the disk keeps failing, and leave it at the next chance", async () => {
+    const { h, expired, current } = await stoppedWithExpired(), writes = onSave();
+    writes.fail = Infinity;
+    await h.boot();
+    expect(writes.seen).toHaveLength(3);
+    await h.quiet();
+    expect(writes.seen).toHaveLength(3);
+    expect((await h.view()).requests).toEqual([current]);
+    const authorize = vi.fn(async () => undefined);
+    await expect(h.run({ action: "close-request", requestId: expired.id, outcome: "opened" }, authorize)).rejects.toMatchObject({ message: "weixin_request_ended" });
+    expect(authorize).not.toHaveBeenCalled();
+    // What the owner or the person asks for is tried once, not again and again.
+    await expect(h.run({ action: "close-request", requestId: current.id, outcome: "rejected" })).rejects.toThrow("EBUSY");
+    await h.say("存不下的事");
+    await until(async () => (await h.view()).problem === "storage");
+    await h.quiet();
+    expect(h.ilink.state.sent).toHaveLength(1);
+    expect(writes.seen.filter((texts) => !texts.length)).toHaveLength(1);
+    expect(writes.seen.filter((texts) => texts.includes("存不下的事"))).toHaveLength(1);
+    expect(writes.seen.flat()).not.toContain(expired.text);
+    expect(JSON.parse(await h.state("requests.json")).items).toEqual([expired, current]);
+    writes.fail = 0;
+    expect((await h.view()).requests).toEqual([current]);
+    await until(async () => writes.saved > 0);
+    expect(JSON.parse(await h.state("requests.json")).items).toEqual([current]);
+  });
+
+  /** Starts, and lets `during` run while the cleanup is being written. */
+  const whileClearing = async (fail: number, during: (h: Harness, writes: ReturnType<typeof onSave>) => Promise<void>, prepare: (h: Harness) => void = () => undefined) => {
+    const { h, current } = await stoppedWithExpired(), writes = onSave();
+    prepare(h);
+    writes.fail = fail; writes.hold();
+    const booted = h.boot();
+    try {
+      await until(() => writes.seen.length === 1, "cleanup");
+      await during(h, writes);
+    } finally { writes.release(); }
+    await booted;
+    return { h, writes, current };
+  };
+  /** Until a change has ended the session, and so waits for the write. */
+  const sessionEnds = () => {
+    const ended = vi.spyOn(HubWeixin.prototype as unknown as { endSession(): Promise<unknown> }, "endSession");
+    return () => until(() => ended.mock.calls.length === 1, "session end");
+  };
+  const outcomes = [["goes through", 0], ["fails", 1]] as const;
+
+  it("are not lost when they arrive during a cleanup", async () => {
+    const { h, current } = await whileClearing(1, async (h) => {
+      await h.say("新来的事");
+      await until(async () => (await h.view()).waiting === 1, "received");
+    });
+    await h.replies(2);
+    const { requests } = await h.view();
+    expect(requests.map((item) => item.text)).toEqual([current.text, "新来的事"]);
+    expect(JSON.parse(await h.state("requests.json")).items).toEqual(requests);
+  });
+
+  it.each(outcomes)("leave no file when unlinked while a cleanup %s", async (_how, fail) => {
+    const ends = sessionEnds();
+    let changed!: Promise<void>;
+    const { h, writes } = await whileClearing(fail, async (h) => { changed = h.run({ action: "disconnect" }); await ends(); });
+    await changed; await h.view(); await h.service.close();
+    expect(await readdir(h.stateDir)).toEqual([]);
+    expect(writes.seen).toHaveLength(1);
+  });
+
+  it.each(outcomes)("do not reach another Bot chosen while a cleanup %s", async (_how, fail) => {
+    const ends = sessionEnds();
+    let changed!: Promise<void>;
+    const { h } = await whileClearing(fail, async (h) => { changed = h.run({ action: "select-bot", botId: "claude-2" }); await ends(); });
+    await changed;
+    expect(await h.view()).toMatchObject({ phase: "active", botId: "claude-2", requests: [] });
+    await h.service.close();
+    expect(JSON.parse(await h.state("requests.json")).items).toEqual([]);
+  });
+
+  it.each(outcomes)("are not written after a stop while a cleanup %s", async (_how, fail) => {
+    let stopped!: Promise<void>;
+    const { h, writes } = await whileClearing(fail, async (h) => { stopped = h.service.close(); });
+    await stopped;
+    const left = await h.state("requests.json");
+    expect(left.includes("旧文件")).toBe(fail > 0);
+    // Asking again after the stop writes nothing; closing waits for any write.
+    await h.view(); await h.service.close();
+    expect(writes.seen).toHaveLength(1);
+    expect(await h.state("requests.json")).toBe(left);
+  });
+
+  it.each(outcomes)("do not reach the next link made while a cleanup %s", async (_how, fail) => {
+    const ends = sessionEnds();
+    const { h } = await whileClearing(fail, async (h) => {
+      await until(async () => (await h.view()).phase === "expired", "expired");
+      h.ilink.state.qr.push(h.ilink.confirmed());
+      await h.run({ action: "connect", botId: "claude-2", locale: "zh" });
+      h.ilink.state.intercept = undefined;
+      await until(async () => !!(await h.view()).connecting?.code, "code");
+      await h.say((await h.view()).connecting!.code!); await ends();
+    }, (h) => { h.ilink.state.intercept = (endpoint) => endpoint === "getupdates" ? h.ilink.json({ ret: -14, errcode: -14 }) : undefined; });
+    await until(async () => (await h.view()).phase === "active", "active");
+    expect((await h.view()).requests).toEqual([]);
+    await h.say("新的请求"); await h.replies(3);
+    const { requests } = await h.view();
+    expect(requests.map((item) => item.text)).toEqual(["新的请求"]);
+    expect(JSON.parse(await h.state("requests.json")).items).toEqual(requests);
   });
 
   it("stop at a limit instead of pushing out older ones", async () => {

@@ -1384,7 +1384,9 @@ accidents; it is not a guarantee against a paraphrase.
 **Anything else** becomes a pending request holding the person's own words. Only
 the owner, in TaroBird, can open it as an editable draft of a new conversation;
 nothing runs until it is sent there. Rejecting, expiry (24 hours), changing the
-Bot or unlinking ends it. A reply in WeChat cannot approve it.
+Bot or unlinking ends it. A reply in WeChat cannot approve it. An expired request
+is refused at once; its text leaves the disk when the Host starts or when the
+list is next shown or changed, and a failed write is tried again then.
 
 **Stopping.** Unlinking, pausing or changing the Bot or folder aborts the running
 answer, and its late result is discarded. Before a reply leaves, the link it was
