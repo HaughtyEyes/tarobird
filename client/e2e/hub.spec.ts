@@ -66,13 +66,16 @@ test("pair, render a real streamed reply, use offline outbox, search and revoke"
     await expect(page.locator(".katex").first()).toBeVisible();
     await expect(page.locator(".markdown code .hljs-keyword").first()).toHaveText("const");
     networkOnline = true; await expect(page.locator(".host-workspace:not([hidden]) .connection-pill.online")).toBeAttached({ timeout: 20_000 }); await expect(page.getByText("等待发送", { exact: true })).toHaveCount(0, { timeout: 20_000 });
-    const conversation = (await hub.store.conversations("owner"))[0]!; const messages = (await hub.store.snapshot("owner", conversation.id)).messages.filter((m) => m.authorType === "user");
-    expect(messages).toHaveLength(4); expect(messages.slice(1).map((m) => m.blocks[0]?.type === "text" ? m.blocks[0].text : "")).toEqual(["离线消息一", "离线消息二", "离线消息三"]);
+    const conversation = (await hub.store.conversations("owner"))[0]!;
+    // 「等待发送」 also disappears while a message is still on its way to the Host.
+    const sent = async () => (await hub.store.snapshot("owner", conversation.id)).messages.filter((m) => m.authorType === "user");
+    await expect.poll(async () => (await sent()).length, { timeout: 20_000 }).toBe(4);
+    const messages = await sent(); expect(messages.slice(1).map((m) => m.blocks[0]?.type === "text" ? m.blocks[0].text : "")).toEqual(["离线消息一", "离线消息二", "离线消息三"]);
     await page.getByRole("textbox", { name: "查找会话或搜索消息" }).fill("离线消息二"); await page.getByRole("textbox", { name: "查找会话或搜索消息" }).press("Enter"); await expect(page.getByRole("heading", { name: "搜索结果 · 1" })).toBeVisible();
     await page.getByRole("button", { name: "关闭搜索" }).click();
     await openSettings(page, "general"); await page.getByLabel("主题", { exact: true }).selectOption("dark"); await page.getByRole("button", { name: "关闭设置" }).click();
     await page.screenshot({ path: info.outputPath("desktop-dark.png"), fullPage: true });
-    await openSettings(page, "general"); await page.getByLabel("语言", { exact: true }).selectOption("en"); await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible(); await page.getByRole("button", { name: "Close settings" }).click(); await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible(); await expect(page.getByText("测试回答完成", { exact: true }).first()).toBeVisible();
+    await openSettings(page, "general"); await page.getByLabel("语言", { exact: true }).selectOption("en"); await expect(page.getByRole("heading", { name: "General", exact: true })).toBeVisible(); await page.getByRole("button", { name: "Close settings" }).click(); await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible(); await expect(page.getByText("测试回答完成", { exact: true }).first()).toBeVisible();
     await page.reload(); await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible(); await page.getByRole("button", { name: "Settings", exact: true }).click(); await expect(page.getByLabel("Language", { exact: true })).toHaveValue("en"); await page.getByLabel("Language", { exact: true }).selectOption("zh"); await page.getByRole("button", { name: "关闭设置" }).click();
     await page.setViewportSize({ width: 390, height: 844 }); await expect(page.locator(".sidebar")).not.toBeInViewport(); await expect(page.getByRole("textbox", { name: "消息", exact: true })).toBeInViewport(); await page.screenshot({ path: info.outputPath("mobile-dark.png"), fullPage: true });
     const devices = (await hub.store.devices("owner")).filter(device => device.id !== "pairing_fixture_owner"); await hub.auth.revoke(devices[0]!.id, "local-owner"); await expect(page.getByText("此设备已被吊销，请重新配对")).toBeVisible();

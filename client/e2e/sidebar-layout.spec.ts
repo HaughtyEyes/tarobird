@@ -1060,7 +1060,7 @@ test('inbox titles keep their width ahead of Bot names and host labels at every 
     await expect(sidebar(page).locator('.folder-heading .host-source-badge')).toHaveCount(2);
     await expect(sidebar(page).locator('.conversation-row .host-source-badge')).toHaveCount(0);
     const railWidth = await sidebar(page).evaluate(node => parseFloat(getComputedStyle(node).getPropertyValue('--desktop-rail-width')) || 0);
-    const width = (value: number, offset = railWidth) => page.evaluate(value => document.documentElement.style.setProperty('--desktop-sidebar-width', `${value}px`), value + offset);
+    const width = (value: number) => page.evaluate(value => document.documentElement.style.setProperty('--desktop-sidebar-width', `${value}px`), value + railWidth);
     const titled = (rows: InboxGeometry[], title: string) => rows.find(row => row.title === title)!;
     for (const palette of ['default', 'cli', 'white-teal']) {
       await page.evaluate(palette => { if (palette === 'default') delete document.documentElement.dataset.palette; else document.documentElement.dataset.palette = palette; }, palette);
@@ -1100,9 +1100,10 @@ test('inbox titles keep their width ahead of Bot names and host labels at every 
     await page.getByRole('button', { name: '打开 ADHD 模式', exact: true }).click();
     const picker = page.locator('.adhd-shell > .sidebar');
     await expect(picker.locator(`[data-conversation-id="${long.id}"] .adhd-picker-attention`)).toHaveText('待回答');
+    // ADHD keeps the same sidebar, rail included.
     for (const size of [480, 272, 200]) {
-      await width(size, 0);
-      await expect(picker).toHaveCSS('width', `${size}px`);
+      await width(size);
+      await expect(picker).toHaveCSS('width', `${size + railWidth}px`);
       const rows = await inboxGeometry(page, picker);
       expect(rows).toHaveLength(6);
       for (const row of rows) expectTitleFirst(row, `adhd@${size}`);

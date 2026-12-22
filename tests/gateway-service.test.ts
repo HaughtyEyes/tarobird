@@ -680,7 +680,7 @@ describe("Gateway shared-runtime contracts", () => {
     const messages = (await hub.store.snapshot("owner", c.id)).messages;
     expect(messages.filter((message) => message.blocks.some((block) => block.type === "file"))).toHaveLength(1);
     expect(messages.flatMap((message) => message.blocks).filter((block) => block.type === "file")).toHaveLength(mode === "partial-repair" ? 1 : 2);
-    expect(messages.map((message) => blocksText(message.blocks)).join("\n").includes("Delivery failed:")).toBe(mode === "partial-repair");
+    expect(messages.map((message) => blocksText(message.blocks)).join("\n").includes("Attachments sent: 1. Some attachments were not sent.")).toBe(mode === "partial-repair");
     expect(calls).toBe(mode.endsWith("repair") ? 2 : 1);
   });
   it("does not revive a delivered marker when a short final reply falls back to the stream", async () => {
@@ -722,7 +722,7 @@ describe("Gateway shared-runtime contracts", () => {
     const messages = (await hub.store.snapshot("owner", c.id)).messages;
     expect(engine).toHaveBeenCalledTimes(2);
     expect(messages.filter((message) => message.blocks.some((block) => block.type === "file"))).toHaveLength(repair ? 2 : 1);
-    expect(messages.map((message) => blocksText(message.blocks)).join("\n").includes("Delivery failed:")).toBe(!repair);
+    expect(messages.map((message) => blocksText(message.blocks)).join("\n").includes("Attachments sent: 1. outside.txt was not sent.")).toBe(!repair);
   });
   it("rejects a native publish whose source input already failed", async () => {
     let inputId = "";

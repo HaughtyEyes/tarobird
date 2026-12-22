@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { preparePairing } from "./fixtures/pairing-invite.js";
-import { selectConversation, showDisconnectedBots } from "./fixtures/mobile.js";
+import { selectConversation, showDisconnectedBots, waitForClientOnline } from "./fixtures/mobile.js";
 
 for (const phone of [false, true]) {
   test.describe(phone ? "phone viewport" : "desktop", () => {
@@ -131,7 +131,9 @@ test("a picked member's draft reopens for that member and is held, not redirecte
       await page.keyboard.insertText(text);
       await expect(page.getByLabel("草稿状态", { exact: true })).toHaveText("草稿已保存");
     };
-    const reopen = async () => { await page.reload(); await selectConversation(page, group.title); };
+    // Until the page is online it still shows the cached member list. Sending
+    // then is also refused, but by the Host and with its own message.
+    const reopen = async () => { await page.reload(); await waitForClientOnline(page); await selectConversation(page, group.title); };
     const sent = async (text: string) => (await hub.store.snapshot("owner", group.id)).messages.find(message => message.blocks.some(block => block.type === "text" && block.text.endsWith(text)));
 
     // Picked, reopened, sent: the picked member gets it.

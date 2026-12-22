@@ -176,7 +176,9 @@ test('phone attention keeps hosts separate, includes live topics and opens the e
     expect(filterBounds.every(rect => rect.left >= 0 && rect.right <= 320 && rect.width >= 44 && rect.height >= 44)).toBe(true);
     await page.screenshot({ path: info.outputPath('attention-two-hosts-phone-en.png') });
     await page.evaluate(async () => { const source = '/src/i18n.ts'; const i18n = await import(source); i18n.setLocale('zh'); });
-    const rowA = home(page).locator('.mh-row').filter({ hasText: '主机 A' }), rowB = home(page).locator('.mh-row').filter({ hasText: '主机 B' });
+    // The Host is named by the section heading, not by each row.
+    const hostRow = (name: string) => home(page).locator('.mh-folder-host').filter({ hasText: name }).locator('.mh-row');
+    const rowA = hostRow('主机 A'), rowB = hostRow('主机 B');
     await rowA.click(); await expect(page.locator('.host-workspace:not([hidden]) [data-message-id="same_question"].focused-message')).toBeInViewport();
     await expect(page.locator('.host-workspace:not([hidden])').getByRole('radio', { name: '继续', exact: true })).toBeVisible();
     await expect(page.locator('.host-workspace:not([hidden]) .rich-card').getByText('A 的旧问题', { exact: true }).first()).toBeVisible();

@@ -158,7 +158,7 @@ describe("ProcessCodexAdapter", () => {
     expect(calls[0]?.options.env?.TELEGRAM_BOT_TOKEN).toBeUndefined();
   });
 
-  it("normalizes quoted Windows codex.cmd paths before invoking cmd.exe", async () => {
+  it("normalizes quoted Windows codex.cmd paths before launching Codex", async () => {
     const calls: Array<{
       command: string;
       args: string[];
@@ -185,14 +185,22 @@ describe("ProcessCodexAdapter", () => {
     child.close(0);
     await promise;
 
-    expect(calls[0]?.command.toLowerCase()).toContain("cmd");
-    expect(calls[0]?.args.slice(0, 5)).toEqual([
-      "/d",
-      "/s",
-      "/c",
-      "C:\\Users\\example\\AppData\\Roaming\\npm\\codex.cmd",
-      "exec",
-    ]);
+    const shim = "C:\\Users\\example\\AppData\\Roaming\\npm\\codex.cmd";
+    // On Windows spawnEngine handles shims after this injected spawn boundary.
+    if (process.platform === "win32") {
+      expect(calls[0]?.command).toBe(shim);
+      expect(calls[0]?.args[0]).toBe("exec");
+      expect(calls[0]?.options.shell).toBe(false);
+    } else {
+      expect(calls[0]?.command.toLowerCase()).toContain("cmd");
+      expect(calls[0]?.args.slice(0, 5)).toEqual([
+        "/d",
+        "/s",
+        "/c",
+        shim,
+        "exec",
+      ]);
+    }
     expect(calls[0]?.args.at(-1)).toBe("-");
     expect(child.stdin.writes.join("")).toBe("Hello");
     expect(calls[0]?.options.windowsHide).toBe(true);
@@ -214,13 +222,20 @@ describe("ProcessCodexAdapter", () => {
     child.close(0);
     await promise;
 
-    expect(calls[0]?.command.toLowerCase()).toContain("pwsh");
-    expect(calls[0]?.args.slice(0, 4)).toEqual([
-      "-NoProfile",
-      "-File",
-      "C:\\Users\\example\\AppData\\Roaming\\npm\\codex.ps1",
-      "exec",
-    ]);
+    const shim = "C:\\Users\\example\\AppData\\Roaming\\npm\\codex.ps1";
+    if (process.platform === "win32") {
+      expect(calls[0]?.command).toBe(shim);
+      expect(calls[0]?.args[0]).toBe("exec");
+      expect(calls[0]?.options.shell).toBe(false);
+    } else {
+      expect(calls[0]?.command.toLowerCase()).toContain("pwsh");
+      expect(calls[0]?.args.slice(0, 4)).toEqual([
+        "-NoProfile",
+        "-File",
+        shim,
+        "exec",
+      ]);
+    }
     expect(calls[0]?.args.at(-1)).toBe("-");
     expect(child.stdin.writes.join("")).toContain("[Codex Telegram-Out Contract]");
     expect(child.stdin.writes.join("")).toContain("生成一个文件并传给我");

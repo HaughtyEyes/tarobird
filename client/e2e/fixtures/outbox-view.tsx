@@ -10,7 +10,7 @@ const hosts = Object.fromEntries(["a", "b"].map(id => {
   return [id, { cache, connection: new HubConnection({ deviceId: id, name: id, publicKey: id, routes: [] }, cache), seq: 0 }];
 }));
 const holds: Record<string, { held: boolean; release: () => void }> = {};
-const failHistory = new Set<string>();
+const failHistory = new Set<string>(), heldHistory = new Set<string>();
 let setScope: (scope: { host: string; conversationId: string; visible: boolean }) => void;
 const refresh = (host: string) => Reflect.get(hosts[host].connection, "update").call(hosts[host].connection, {}, true);
 const fixture = {
@@ -43,7 +43,8 @@ const fixture = {
   holdHistory(host = "a") {
     const cache = hosts[host].cache, original = cache.messages;
     let release!: () => void; const barrier = new Promise<void>(resolve => { release = resolve; });
-    const hold = holds[`history-${host}`] = { held: false, release: () => { cache.messages = original; release(); } };
+    const hold = holds[`history-${host}`] = { held: false, release: () => { cache.messages = original; heldHistory.delete(host); release(); } };
+    heldHistory.add(host);
     cache.messages = async function(id) {
       const values = await originalMessages.call(cache, id); hold.held = true; await barrier;
       if (failHistory.has(host)) throw new Error("fixture_history_failure");
@@ -64,7 +65,9 @@ const fixture = {
 };
 const originalMessages = ClientCache.prototype.messages;
 for (const [id, source] of Object.entries(hosts)) {
-  const read = source.cache.messages.bind(source.cache);
+  const read = source.cache.messages.bind(source.cache), peek = source.cache.peekMessages.bind(source.cache);
+  // Without an in-memory copy the view has to read the stored history, which these tests hold or fail.
+  source.cache.peekMessages = conversationId => heldHistory.has(id) || failHistory.has(id) ? undefined : peek(conversationId);
   source.cache.messages = async conversationId => { if (failHistory.has(id)) throw new Error("fixture_history_failure"); return read(conversationId); };
 }
 function View({ scope }: { scope: { host: string; conversationId: string; visible: boolean } }) {

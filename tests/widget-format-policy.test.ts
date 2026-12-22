@@ -210,7 +210,11 @@ it.each(['zh', 'en'])('distinguishes widget execution and JSON syntax failures (
   const result = await deliverCoreResponse({ channel: { profile: 'gateway', send } as unknown as CoreChannelLike,
     runtime: createCoreServiceRuntime(), chatId: 'chat', text: '```tool-call\n{"name":"send.widget",\n```', stateDir: root });
   expect(result.ok).toBe(false);
-  expect(send.mock.calls.map(call => call[1]?.text).join('\n')).toContain('JSON');
+  const notice = send.mock.calls.map(call => call[1]?.text).join('\n');
+  expect(notice).toContain(locale === 'en'
+    ? "The interactive widget was not sent. The Bot's send instruction could not be read."
+    : '交互组件没发出来。Bot 的发送指令无法读取。');
+  expect(notice).not.toMatch(/JSON|send\.widget/);
   expect(published).toEqual([]);
 });
 

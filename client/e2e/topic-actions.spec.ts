@@ -145,7 +145,7 @@ test("a delayed topic deletion does not override a newer notification navigation
     await expect.poll(() => held).toBe(true);
     await page.evaluate(conversationId => window.dispatchEvent(new CustomEvent("tarocub-navigate", { detail: { conversationId } })), next.id);
     // The busy modal still exists, so inspect its underlying heading directly.
-    await expect(page.locator("h1[aria-label]")).toHaveAttribute("aria-label", next.title);
+    await expect(page.locator(".conversation-header h1[aria-label]")).toHaveAttribute("aria-label", next.title);
     release(); await expect(removal(page)).toHaveCount(0);
     await expect(title(page, next.title)).toBeVisible();
     await composer(page).fill("新话题草稿");

@@ -94,7 +94,12 @@ for (const width of [1360, 900]) {
         const next = modes.getByRole('radio', { name: '排队', exact: true });
         const help = wrap.getByRole('button', { name: '说明发送方式', exact: true });
         const pending = wrap.getByRole('button', { name: '管理待执行消息，共 1 条', exact: true });
-        const theme = (value: 'light' | 'dark') => page.evaluate(value => { document.documentElement.dataset.theme = value; }, value);
+        const theme = (value: 'light' | 'dark') => page.evaluate(async value => {
+          document.documentElement.dataset.theme = value;
+          // Colors fade between themes. Compare the settled ones.
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          await Promise.allSettled(document.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished));
+        }, value);
 
         await input.fill('开始检查');
         await send.click();

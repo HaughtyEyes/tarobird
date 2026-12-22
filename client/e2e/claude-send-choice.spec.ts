@@ -328,11 +328,11 @@ for (const platform of ['android', 'ios']) for (const width of [390, 320]) test(
     await page.getByRole('button',{name:'发送消息',exact:true}).click(); await expect(input).toHaveValue('');
     const pending=page.getByRole('button',{name:'管理待执行消息，共 1 条',exact:true});await expect(pending).toBeVisible();
     const queueBox=(await pending.boundingBox())!,choiceBox=(await choice.boundingBox())!;
-    // Keep two distinct rows and the next-message preview, with no added gutter.
-    expect(queueBox.height).toBeGreaterThanOrEqual(32);
+    // Keep two distinct rows and the next-message preview, with a full touch target and no added gutter.
+    expect(queueBox.height).toBeGreaterThanOrEqual(44);
     expect(queueBox.y+queueBox.height).toBeLessThanOrEqual(choiceBox.y);
     expect(choiceBox.y-queueBox.y-queueBox.height).toBeLessThanOrEqual(1);
-    expect((await page.locator('.composer-wrap').boundingBox())!.height-geometry.footer).toBeLessThanOrEqual(32);
+    expect((await page.locator('.composer-wrap').boundingBox())!.height-geometry.footer).toBeLessThanOrEqual(44);
     await expect(pending.locator('.prompt-queue-next')).toBeVisible();
     await page.screenshot({path:info.outputPath(`toolbar-${width}-light-queued.png`)});
     await pending.click();await expect(page.getByRole('dialog',{name:/待执行/})).toContainText('下一轮再处理这条消息');
