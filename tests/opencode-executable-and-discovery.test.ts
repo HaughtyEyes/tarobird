@@ -83,7 +83,7 @@ describe("OpenCode model ID, effort mapping & catalog discovery", () => {
   });
 
   it("maps effort levels cleanly between TaroBird and OpenCode ACP", () => {
-    expect(OPENCODE_EFFORT_LEVELS).toEqual(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+    expect(OPENCODE_EFFORT_LEVELS).toEqual(["off", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"]);
     expect(toOpenCodeEffort("")).toBe("default");
     expect(toOpenCodeEffort(undefined)).toBe("default");
     expect(toOpenCodeEffort("off")).toBe("none");
@@ -93,6 +93,8 @@ describe("OpenCode model ID, effort mapping & catalog discovery", () => {
     expect(fromOpenCodeEffort("")).toBe("");
     expect(fromOpenCodeEffort("none")).toBe("off");
     expect(fromOpenCodeEffort("xhigh")).toBe("xhigh");
+    expect(toOpenCodeEffort("persistent")).toBe("persistent");
+    expect(fromOpenCodeEffort("persistent")).toBe("persistent");
     expect(fromOpenCodeEffort("ultra")).toBeUndefined();
 
     expect(parseOpenCodeEffortOptions([
@@ -174,6 +176,47 @@ rl.on("line", (line) => {
       { id: "local/no-thinking", label: "No Thinking", provider: "local", modelId: "no-thinking", efforts: [""] },
     ]);
   });
+
+  it("discovers late variants and prioritizes a selected model after the prefetch window", async () => {
+    const dir = await makeTempDir("oc-late-");
+    const mock = path.join(dir, "catalog.mjs");
+    await writeFile(mock, `#!${process.execPath}
+import { createInterface } from "node:readline";
+const models = Array.from({ length: 81 }, (_, i) => ({ value: "test/model-" + i }));
+const options = model => [
+  { id: "model", currentValue: model, options: models },
+  { id: "effort", options: model === "test/model-76"
+    ? [{ value: "persistent" }, { value: "max" }, { value: "persistent" }]
+    : [{ value: "low" }] },
+];
+let first = true;
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  const reply = result => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  if (method === "initialize") reply({ protocolVersion: 1 });
+  if (method === "session/new") reply({ sessionId: "probe", configOptions: options(models[0].value) });
+  if (method === "session/delete") reply({});
+  if (method === "session/set_config_option") {
+    if (process.env.SLOW === "1" && first && params.value === models[1].value) await new Promise(resolve => setTimeout(resolve, 1600));
+    first = false;
+    reply({ configOptions: options(params.value === models[77].value ? models[76].value : params.value) });
+  }
+}`);
+    await chmod(mock, 0o755);
+    const env = { ...process.env, TAROBOT_MODEL_DISCOVERY: "1", OPENCODE_EXECUTABLE: mock };
+    const list = await discoverOpenCodeModels(env, dir, true);
+    expect(list.models).toHaveLength(81);
+    expect(list.models[76]).toMatchObject({ id: "test/model-76", efforts: ["", "max", "persistent"] });
+    expect(list.models[77]?.efforts).toEqual([""]); // previous model echoed
+    expect(list.models[78]?.efforts).toEqual(["", "low"]);
+    const slow = { ...env, SLOW: "1" };
+    const partial = await discoverOpenCodeModels(slow, dir, true);
+    expect(partial.models[76]?.efforts).toEqual([""]);
+    const focused = await discoverOpenCodeModels(slow, dir, false, ["test/model-76"]);
+    expect(focused.models[76]?.efforts).toEqual(["", "max", "persistent"]);
+    expect(focused.models[1]?.efforts).toEqual(["", "low"]);
+    expect(partial.models[76]?.efforts).toEqual([""]);
+  }, 15_000);
 
   it("deletes the probe session when ACP discovery times out after session/new", async () => {
     const dir = await makeTempDir("oc-disc-timeout-");

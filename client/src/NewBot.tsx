@@ -1,3 +1,4 @@
+import { useOpenCodeEfforts } from "./useOpenCodeEfforts.js";
 import { PiModelSelect, PiModelCatalogNotice } from "./PiModelSelect.js";
 import { DeepSeekModelCatalogNotice, deepSeekCatalogBlocked, deepSeekCreationCatalogUnavailableText, deepSeekCreationErrorText, deepSeekDesktopSourceUnavailableText } from "./DeepSeekModelCatalog.js";
 import { ENGINE_SETTINGS_REPAIR_HINT } from "../../src/client-protocol/engine-settings.js";
@@ -121,7 +122,11 @@ export function NewBot({ hostName, localHost = false, soleHost = false, desktopP
   // The catalog describes the runtime a new ordinary Bot gets; an Antigravity dispatcher always runs print.
   const permissions = options?.permissions && engine === "antigravity" && dispatcher && dispatcherAvailable
     ? { ...options.permissions, choices: permissionOptions("antigravity") } : options?.permissions;
+  const selectedEntry = engine === "opencode" && !catalogLoading && state.status === "online"
+    ? builtIn?.models.find(item => item.id === model) : undefined;
+  const extra = useOpenCodeEfforts(connection, selectedEntry, undefined, workspace.trim());
   const models = modelOptions(engine, options?.models ?? []), selectedModel = selectedModelOption(models, model);
+  if (selectedModel && extra) selectedModel.efforts = extra;
   const displayedEffort = selectedModelEffort(selectedModel, { model, effort }), levels = selectedModel?.efforts ?? [""];
   // Following a DSH default that does not exist is known to be refused; keep the choice, ask for a model.
   const defaultUnavailable = deepSeekDefaultUnavailable(engine, options?.catalogStatus, options?.models), followsUnavailableDefault = defaultUnavailable && selectedModel?.id === "";

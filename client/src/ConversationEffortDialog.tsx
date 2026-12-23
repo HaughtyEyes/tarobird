@@ -1,6 +1,7 @@
+import { useOpenCodeEfforts } from "./useOpenCodeEfforts.js";
 import { DEEPSEEK_CATALOG_CLIENT_TIMEOUT_MS, DEEPSEEK_CATALOG_INTERACTIVE_QUERY } from "../../src/client-protocol/deepseek-catalog-timing.js";
 import { antigravityConversationPreset, antigravityPreset, antigravityPresets } from "../../src/client-protocol/antigravity-presets.js";
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useMemo, useEffect, useRef, useState, type RefObject } from "react";
 import { Check, LoaderCircle } from "lucide-react";
 import type { Conversation } from "../../src/client-protocol/index.js";
 import type { ConversationSettingScope, EffortValue } from "../../src/client-protocol/effort.js";
@@ -281,7 +282,13 @@ export function useConversationEffortState({ connection, conversation, bot, onli
     }
   }, [bot.id, bot.engine, connection, conversation.id, saving, catalog, online]);
 
-  return { settings: catalog ? catalog.settings : settings, botModelOverrides, loading: catalog ? catalog.busy : loading, saving, error: error ?? catalog?.error, load: catalog ? () => { setError(undefined); return catalog.reload(); } : load, save, saveModel };
+  const target = active && online && settings?.engine === "opencode"
+    ? settings.choices.find(choice => choice.id === conversation.modelOverrides?.[bot.id]) : undefined;
+  const extra = useOpenCodeEfforts(connection, target, bot.id);
+  const resolved = useMemo(() => settings && target && extra ? {
+    ...settings, choices: settings.choices.map(choice => choice === target ? { ...choice, efforts: extra } : choice),
+  } : settings, [settings, target, extra]);
+  return { settings: catalog ? catalog.settings : resolved, botModelOverrides, loading: catalog ? catalog.busy : loading, saving, error: error ?? catalog?.error, load: catalog ? () => { setError(undefined); return catalog.reload(); } : load, save, saveModel };
 }
 
 type ConversationDialogProps = {

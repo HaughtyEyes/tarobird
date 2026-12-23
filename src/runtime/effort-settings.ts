@@ -44,6 +44,7 @@ export async function effortSettings(
     const workspace = initial?.workspacePath ?? initial?.resume?.workspacePath ?? path.join(stateDir, "workspace");
     const fresh = !!update && (engine !== "deepseek" || update.effort !== (initial?.effort ?? ""));
     const catalog = prepared?.catalog ?? await readModelCatalog(engine, process.env, workspace, fresh, {
+      openCodeModels: [initial?.model ?? ""],
       reread: engine === "codex" && isCustomCodexMax(initial?.model, update?.effort),
       deepseekConfigSource: initial?.deepseekConfigSource, interactiveDeepSeek: engine === "deepseek" && prepared !== null,
     });

@@ -1,3 +1,4 @@
+import { useOpenCodeEfforts } from "./useOpenCodeEfforts.js";
 import { PiModelSelect, PiModelCatalogNotice } from "./PiModelSelect.js";
 import { DeepSeekModelCatalogNotice, deepSeekCatalogBlocked, deepSeekSettingsErrorText } from "./DeepSeekModelCatalog.js";
 import { decodePiModel } from "../../src/codex/pi-models.js";
@@ -74,7 +75,10 @@ function ModelDialog({ connection, bot, online, focusEffort, close, returnFocus 
       && (custom || draft !== previous.data.model || effort !== previous.data.effort)) return;
     setDraft(data.model); setEffort(data.effort); setCustom(false); setAdjusted(false);
   }, [data]);
+  const extra = useOpenCodeEfforts(connection, online && data?.engine === "opencode" && !custom
+    ? data.choices.find(item => item.id === draft) : undefined, bot.id);
   const models = modelOptions(data?.engine ?? "", data?.choices ?? []), selectedModel = selectedModelOption(models, draft);
+  if (selectedModel && extra) selectedModel.efforts = extra;
   const displayedEffort = selectedModelEffort(selectedModel, { model: draft, effort });
   const levels = selectedModel?.efforts ?? data?.customEfforts ?? [""];
   const defaultOnly = levels.length === 1 && levels[0] === "" && displayedEffort === "";

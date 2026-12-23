@@ -36,7 +36,7 @@ import { saveDispatcherSettingsInTransaction } from "./dispatch.js";
 import type { RemoteTicketWorkspace } from "./dispatch-remote.js";
 import { isCustomCodexMax, declaresCodexMax, verifyCustomCodexMax } from "../codex/custom-catalog-max.js";
 import { CODEX_MODEL_CHOICES } from "../codex/model-capabilities.js";
-import { deepseekCatalogHome, fallbackModelCatalog, type ModelCatalogRead } from "../runtime/model-catalog.js";
+import { deepseekCatalogHome, fallbackModelCatalog, readModelCatalogAnswer, type ModelCatalogRead } from "../runtime/model-catalog.js";
 import { ModelCatalogCache, type CachedModelCatalog, type ModelCatalogRequest } from "./model-catalog-cache.js";
 import { antigravitySupportsAcp } from "../codex/antigravity-acp-support.js";
 import { findDeepSeekModel } from "../codex/deepseek-models.js";
@@ -270,6 +270,12 @@ export class BotManager {
         },
       } : {}),
     });
+    // Never replace the shared creation catalog with the result of a selection.
+    if (id === "opencode" && request.openCodeModel && !result.stale
+      && result.choices.find(choice => choice.id === request.openCodeModel)?.efforts.length === 1) {
+      const selected = await readModelCatalogAnswer(id, env, workspace, false, { openCodeModels: [request.openCodeModel] });
+      return { ...this.engineEntry(id, available, selected), readAt: result.readAt };
+    }
     // The choices describe what a Bot created now will get; see prepare().
     const runtime = id === "antigravity" && await this.antigravityAcp(env) ? "acp" as const : undefined;
     return { ...this.engineEntry(id, available, result, runtime), readAt: result.readAt, ...(result.stale ? { stale: true as const } : {}) };
@@ -413,9 +419,10 @@ export class BotManager {
           if (!selected.efforts.includes(spec.effort)) throw new HubError("bot_effort_incompatible");
         } else if (spec.engine !== "custom-acp" && ((spec.engine === "pi" || spec.engine === "omp" || spec.engine === "opencode") && spec.model || spec.effort && (spec.engine === "kimi" || spec.engine === "pi" || spec.engine === "omp" || spec.engine === "opencode" || spec.engine === "antigravity"))) {
           const workspace = spec.engine === "pi" || spec.engine === "omp" || spec.engine === "opencode" ? spec.workspace || undefined : undefined;
-          let engine = await this.engineCatalog(spec.engine, workspace, {}, true);
+          const probe = spec.engine === "opencode" && spec.effort ? { openCodeModel: spec.model } : {};
+          let engine = await this.engineCatalog(spec.engine, workspace, probe, true);
           // A stale list is fine to show, not to validate against: wait for its replacement.
-          if (engine.stale) engine = await this.engineCatalog(spec.engine, workspace, { after: engine.readAt }, true);
+          if (engine.stale) engine = await this.engineCatalog(spec.engine, workspace, { ...probe, after: engine.readAt }, true);
           if (!engine.available) throw new HubError("bot_engine_unavailable", 409);
           if (spec.engine === "kimi" && engine.models.find(model => model.id === spec.model)?.efforts.includes(spec.effort) === false) throw new HubError("bot_effort_incompatible");
           if (spec.engine === "pi" || spec.engine === "omp" || spec.engine === "opencode") {

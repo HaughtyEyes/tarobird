@@ -127,7 +127,7 @@ import { SPEED_SETTINGS_CAPABILITY, speedPatchSchema, speedResultSchema } from "
 import { deviceActionProofSchema } from "../client-protocol/device-actions.js";
 import { conversationEffortPatchSchema, effortPatchSchema, effortResultSchema, type EffortValue } from "../client-protocol/effort.js";
 import { DEEPSEEK_CATALOG_CLIENT_TIMEOUT_MS } from "../client-protocol/deepseek-catalog-timing.js";
-import { DEEPSEEK_SHORT_PREPARE_CAPABILITY, DEEPSEEK_SETTINGS_CAPABILITY, MODEL_REFRESH_CAPABILITY, CODEX_PICKER_CATALOG_CAPABILITY, codexPickerResultSchema, conversationModelPatchSchema, deepSeekDefaultUnavailable, modelPatchSchema, modelResultSchema, type ModelSettings } from "../client-protocol/model.js";
+import { OPENCODE_MODEL_PROBE_CAPABILITY, DEEPSEEK_SHORT_PREPARE_CAPABILITY, DEEPSEEK_SETTINGS_CAPABILITY, MODEL_REFRESH_CAPABILITY, CODEX_PICKER_CATALOG_CAPABILITY, codexPickerResultSchema, conversationModelPatchSchema, deepSeekDefaultUnavailable, modelPatchSchema, modelResultSchema, type ModelSettings } from "../client-protocol/model.js";
 import { HubAvatars } from "./avatars.js";
 import { avatarTargetSchema } from "../client-protocol/avatars.js";
 import { readCollaboration, saveCollaboration } from "./collaboration.js";
@@ -237,7 +237,7 @@ function gatewayWorkbenchMetadata<T extends { workbench?: WorkbenchContext }>(me
   const { workbench, ...rest } = metadata, { openTarget: _opener, ...context } = workbench;
   return (workbenchOpenerOnly(workbench) ? rest : { ...rest, workbench: context }) as T;
 }
-type BotConnection = { groupWorkspaces: boolean; teamworkStop: boolean; teamworkInputStatus: boolean; codexPicker: boolean; deepseekSettings: boolean; deepseekShortPrepare: boolean; modelRefresh: boolean; externalRouteAlertUnconfigured: boolean; canvasAgent: boolean; pluginAgent: boolean; audioRecording: boolean; isolatedAnswer: boolean; botSteer: boolean; steeringWorkbench: boolean; engineQuota: boolean; engineQuotaAccountMatch: boolean; contextUsage: boolean; history: boolean; designOpen: boolean; nativeInput: boolean; nativeReviewInput: boolean; engineTasks: boolean; engineTaskDetails: boolean; piSession: boolean; speedSettings: boolean; ws: WebSocket; botId: string; queueCapable: boolean; queueSteer: boolean; queuePull: boolean; queueAdvertised: boolean; botMessages: boolean; agentBus: boolean; groupDiscussion: boolean; remoteGroupDiscussion: boolean; groupHandoffs: boolean; groupProjectTasks: boolean; groupRoomMemberIdentity: boolean; voicePolicy: boolean; widgetPolicy: boolean; replayQueue: boolean; deferredDeliveries?: Set<string>; ready: boolean };
+type BotConnection = { openCodeModelProbe: boolean; groupWorkspaces: boolean; teamworkStop: boolean; teamworkInputStatus: boolean; codexPicker: boolean; deepseekSettings: boolean; deepseekShortPrepare: boolean; modelRefresh: boolean; externalRouteAlertUnconfigured: boolean; canvasAgent: boolean; pluginAgent: boolean; audioRecording: boolean; isolatedAnswer: boolean; botSteer: boolean; steeringWorkbench: boolean; engineQuota: boolean; engineQuotaAccountMatch: boolean; contextUsage: boolean; history: boolean; designOpen: boolean; nativeInput: boolean; nativeReviewInput: boolean; engineTasks: boolean; engineTaskDetails: boolean; piSession: boolean; speedSettings: boolean; ws: WebSocket; botId: string; queueCapable: boolean; queueSteer: boolean; queuePull: boolean; queueAdvertised: boolean; botMessages: boolean; agentBus: boolean; groupDiscussion: boolean; remoteGroupDiscussion: boolean; groupHandoffs: boolean; groupProjectTasks: boolean; groupRoomMemberIdentity: boolean; voicePolicy: boolean; widgetPolicy: boolean; replayQueue: boolean; deferredDeliveries?: Set<string>; ready: boolean };
 type QueueTakeResult = { payload: { message: Message } & Record<string, unknown>; peerProjectTask?: true; reviewResume?: true };
 type Rpc = { resolve: (value: Json) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; ws: WebSocket };
 export interface HubTlsListener { exposure?: ListenerExposure; host: string; port: number; tls: TlsOptions; managed?: boolean }
@@ -2332,11 +2332,16 @@ export class HubServer {
     };
   }
 
+  private openCodeProbe(botId: string, model: string | null | undefined) {
+    return model && this.bots.get(botId)?.openCodeModelProbe
+      ? { openCodeModel: modelPatchSchema.shape.model.parse(model) } : {};
+  }
+
   private conversationSettingsRpc(botId: string, owner: string, query: URLSearchParams, token?: string | null, prepared?: () => { deepseekRead: string }) {
     const viewId = query.get("view");
     const revision = query.get("catalogRevision");
     type Method = "model.get" | "model.set" | "effort.get" | "effort.set";
-    type Patch = { revision?: string; model?: string; effort?: EffortValue };
+    type Patch = { revision?: string; model?: string; effort?: EffortValue; openCodeModel?: string };
     if (viewId === null && revision === null) {
       return (method: Method, patch: Patch) => this.callBot(botId, method, { ...patch, ...prepared?.() }, BOT_MODEL_SETTINGS_RPC_TIMEOUT_MS);
     }
@@ -2614,7 +2619,7 @@ export class HubServer {
           botId = frame.botId; if (frame.capabilities?.includes(FRAGMENT_CAPABILITY)) this.fragmentSockets.add(ws); clearTimeout(timeout); this.bots.get(botId)?.ws.close(4000, "replaced");
           const queueAdvertised = frame.capabilities?.includes(PROMPT_QUEUE_CAPABILITY) ?? false;
           const queueCapable = queueAdvertised && supportsPromptQueueEngine(frame.engine);
-          const connection: BotConnection = { groupWorkspaces: frame.capabilities?.includes(GROUP_WORKSPACES_CAPABILITY) ?? false, teamworkInputStatus: frame.capabilities?.includes(TEAMWORK_INPUT_STATUS_CAPABILITY) ?? false, teamworkStop: frame.capabilities?.includes(TEAMWORK_STOP_CAPABILITY) ?? false, codexPicker: frame.capabilities?.includes(CODEX_PICKER_CATALOG_CAPABILITY) ?? false, deepseekShortPrepare: !!frame.capabilities?.includes(DEEPSEEK_SHORT_PREPARE_CAPABILITY), deepseekSettings: frame.engine === "deepseek" && !!frame.capabilities?.includes(DEEPSEEK_SETTINGS_CAPABILITY), modelRefresh: frame.capabilities?.includes(MODEL_REFRESH_CAPABILITY) ?? false, externalRouteAlertUnconfigured: frame.capabilities?.includes(EXTERNAL_ROUTE_ALERT_UNCONFIGURED) ?? false, canvasAgent: frame.capabilities?.includes(CANVAS_AGENT_HOST_CAPABILITY) ?? false, pluginAgent: frame.capabilities?.includes(PLUGIN_AGENT_HOST_CAPABILITY) ?? false, audioRecording: frame.capabilities?.includes(AUDIO_RECORDING_CAPABILITY) ?? false, isolatedAnswer: frame.capabilities?.includes(ISOLATED_ANSWER_CAPABILITY) ?? false, botSteer: frame.capabilities?.includes(BOT_MESSAGE_STEER_CAPABILITY) ?? false, steeringWorkbench: frame.capabilities?.includes(STEERING_WORKBENCH_CAPABILITY) ?? false, engineQuota: frame.capabilities?.includes(ENGINE_QUOTA_CAPABILITY) ?? false, engineQuotaAccountMatch: frame.capabilities?.includes(ENGINE_QUOTA_ACCOUNT_MATCH_CAPABILITY) ?? false, contextUsage: frame.capabilities?.includes(CONTEXT_USAGE_CAPABILITY) ?? false, history: frame.capabilities?.includes(CONVERSATION_HISTORY_CAPABILITY) ?? false, designOpen: frame.capabilities?.includes(WORKBENCH_DESIGN_OPEN_CAPABILITY) ?? false, nativeInput: frame.capabilities?.includes(NATIVE_INPUT_CAPABILITY) ?? false, nativeReviewInput: (frame.capabilities?.includes(NATIVE_INPUT_CAPABILITY) && frame.capabilities.includes(NATIVE_REVIEW_INPUT_CAPABILITY)) ?? false, engineTasks: frame.capabilities?.includes(ENGINE_TASKS_CAPABILITY) ?? false, engineTaskDetails: frame.capabilities?.includes(ENGINE_TASK_DETAILS_CAPABILITY) ?? false, piSession: frame.engine === "pi" && (frame.capabilities?.includes(PI_SESSION_CAPABILITY) ?? false), speedSettings: frame.capabilities?.includes(SPEED_SETTINGS_CAPABILITY) ?? false, ws, botId, widgetPolicy: frame.capabilities?.includes(WIDGET_POLICY_CAPABILITY) ?? false, voicePolicy: frame.capabilities?.includes(VOICE_POLICY_CAPABILITY) ?? false, ...(frame.capabilities?.includes(DEFERRED_DELIVERY_CAPABILITY) ? { deferredDeliveries: new Set<string>() } : {}), queueAdvertised, queueCapable, queueSteer: frame.engine === "deepseek" && !!frame.capabilities?.includes(QUEUE_STEER_CAPABILITY), queuePull: frame.capabilities?.includes(PROMPT_QUEUE_PULL_CAPABILITY) ?? false, botMessages: frame.capabilities?.includes("bot-messages.v1") ?? false, agentBus: frame.capabilities?.includes(AGENT_BUS_WORKER_CAPABILITY) ?? false, groupProjectTasks: frame.capabilities?.includes(GROUP_PROJECT_TASKS_CAPABILITY) ?? false, groupHandoffs: frame.capabilities?.includes(GROUP_HANDOFFS_CAPABILITY) ?? false, groupRoomMemberIdentity: frame.capabilities?.includes(GROUP_ROOM_MEMBER_IDENTITY_CAPABILITY) ?? false, groupDiscussion: frame.capabilities?.includes(GROUP_DISCUSSION_WORKER_CAPABILITY) ?? false, remoteGroupDiscussion: frame.capabilities?.includes(GROUP_DISCUSSION_REMOTE_WORKER_CAPABILITY) ?? false, replayQueue: true, ready: false };
+          const connection: BotConnection = { openCodeModelProbe: frame.engine === "opencode" && !!frame.capabilities?.includes(OPENCODE_MODEL_PROBE_CAPABILITY), groupWorkspaces: frame.capabilities?.includes(GROUP_WORKSPACES_CAPABILITY) ?? false, teamworkInputStatus: frame.capabilities?.includes(TEAMWORK_INPUT_STATUS_CAPABILITY) ?? false, teamworkStop: frame.capabilities?.includes(TEAMWORK_STOP_CAPABILITY) ?? false, codexPicker: frame.capabilities?.includes(CODEX_PICKER_CATALOG_CAPABILITY) ?? false, deepseekShortPrepare: !!frame.capabilities?.includes(DEEPSEEK_SHORT_PREPARE_CAPABILITY), deepseekSettings: frame.engine === "deepseek" && !!frame.capabilities?.includes(DEEPSEEK_SETTINGS_CAPABILITY), modelRefresh: frame.capabilities?.includes(MODEL_REFRESH_CAPABILITY) ?? false, externalRouteAlertUnconfigured: frame.capabilities?.includes(EXTERNAL_ROUTE_ALERT_UNCONFIGURED) ?? false, canvasAgent: frame.capabilities?.includes(CANVAS_AGENT_HOST_CAPABILITY) ?? false, pluginAgent: frame.capabilities?.includes(PLUGIN_AGENT_HOST_CAPABILITY) ?? false, audioRecording: frame.capabilities?.includes(AUDIO_RECORDING_CAPABILITY) ?? false, isolatedAnswer: frame.capabilities?.includes(ISOLATED_ANSWER_CAPABILITY) ?? false, botSteer: frame.capabilities?.includes(BOT_MESSAGE_STEER_CAPABILITY) ?? false, steeringWorkbench: frame.capabilities?.includes(STEERING_WORKBENCH_CAPABILITY) ?? false, engineQuota: frame.capabilities?.includes(ENGINE_QUOTA_CAPABILITY) ?? false, engineQuotaAccountMatch: frame.capabilities?.includes(ENGINE_QUOTA_ACCOUNT_MATCH_CAPABILITY) ?? false, contextUsage: frame.capabilities?.includes(CONTEXT_USAGE_CAPABILITY) ?? false, history: frame.capabilities?.includes(CONVERSATION_HISTORY_CAPABILITY) ?? false, designOpen: frame.capabilities?.includes(WORKBENCH_DESIGN_OPEN_CAPABILITY) ?? false, nativeInput: frame.capabilities?.includes(NATIVE_INPUT_CAPABILITY) ?? false, nativeReviewInput: (frame.capabilities?.includes(NATIVE_INPUT_CAPABILITY) && frame.capabilities.includes(NATIVE_REVIEW_INPUT_CAPABILITY)) ?? false, engineTasks: frame.capabilities?.includes(ENGINE_TASKS_CAPABILITY) ?? false, engineTaskDetails: frame.capabilities?.includes(ENGINE_TASK_DETAILS_CAPABILITY) ?? false, piSession: frame.engine === "pi" && (frame.capabilities?.includes(PI_SESSION_CAPABILITY) ?? false), speedSettings: frame.capabilities?.includes(SPEED_SETTINGS_CAPABILITY) ?? false, ws, botId, widgetPolicy: frame.capabilities?.includes(WIDGET_POLICY_CAPABILITY) ?? false, voicePolicy: frame.capabilities?.includes(VOICE_POLICY_CAPABILITY) ?? false, ...(frame.capabilities?.includes(DEFERRED_DELIVERY_CAPABILITY) ? { deferredDeliveries: new Set<string>() } : {}), queueAdvertised, queueCapable, queueSteer: frame.engine === "deepseek" && !!frame.capabilities?.includes(QUEUE_STEER_CAPABILITY), queuePull: frame.capabilities?.includes(PROMPT_QUEUE_PULL_CAPABILITY) ?? false, botMessages: frame.capabilities?.includes("bot-messages.v1") ?? false, agentBus: frame.capabilities?.includes(AGENT_BUS_WORKER_CAPABILITY) ?? false, groupProjectTasks: frame.capabilities?.includes(GROUP_PROJECT_TASKS_CAPABILITY) ?? false, groupHandoffs: frame.capabilities?.includes(GROUP_HANDOFFS_CAPABILITY) ?? false, groupRoomMemberIdentity: frame.capabilities?.includes(GROUP_ROOM_MEMBER_IDENTITY_CAPABILITY) ?? false, groupDiscussion: frame.capabilities?.includes(GROUP_DISCUSSION_WORKER_CAPABILITY) ?? false, remoteGroupDiscussion: frame.capabilities?.includes(GROUP_DISCUSSION_REMOTE_WORKER_CAPABILITY) ?? false, replayQueue: true, ready: false };
           // Reserve socket ownership before awaiting SQLite. Concurrent hellos
           // must replace this exact socket, not both replace its predecessor.
           const previous = this.bots.get(botId);
@@ -4500,6 +4505,15 @@ export class HubServer {
         }
         throw new HubError("not_found", 404);
       }
+      if (route === "/api/bots/catalog/opencode" && req.method === "GET") {
+        await requireOwner();
+        if (!this.botManager) throw new HubError("bot_creation_unavailable", 503);
+        const workspace = z.string().max(4096).optional().parse(url.searchParams.get("workspace") ?? undefined);
+        const model = modelPatchSchema.shape.model.parse(url.searchParams.get("model"));
+        const entry = await this.botManager.engineCatalog("opencode", workspace, { openCodeModel: model });
+        await reply(200, entry.models.find(choice => choice.id === model) ?? null);
+        return;
+      }
       if (route === "/api/bots/catalog" && req.method === "GET" || route === "/api/bots" && req.method === "POST") {
         await requireOwner();
         if (!this.botManager) throw new HubError("bot_creation_unavailable", 503);
@@ -5021,7 +5035,10 @@ export class HubServer {
         await this.runBotSettingsOperation(botId, async () => {
           await this.auth.validateSession(session); await requireOwner();
           // Check the current Gateway after entering the queue, since a worker can reconnect while waiting.
-          const input = patch ?? (refresh && this.bots.get(botId)?.modelRefresh ? { refresh: true } : {});
+          const input = patch ?? {
+            ...(refresh && this.bots.get(botId)?.modelRefresh ? { refresh: true } : {}),
+            ...this.openCodeProbe(botId, url.searchParams.get("openCodeModel")),
+          };
           const result = modelResultSchema.parse(await this.callBot(botId, patch ? "model.set" : "model.get", { ...input, ...prepared?.() }, BOT_MODEL_SETTINGS_RPC_TIMEOUT_MS));
           if (!result.ok) throw new HubError(result.error, 409);
           const { engine, model: value, effort } = result.settings;
@@ -5120,7 +5137,7 @@ export class HubServer {
           };
 
           if (scope === "global") {
-            const getRes = modelResultSchema.parse(await settingsRpc("model.get", {}));
+            const getRes = modelResultSchema.parse(await settingsRpc("model.get", this.openCodeProbe(botId, input.model)));
             if (!getRes.ok) throw new HubError(getRes.error, 409);
             const settings = getRes.settings;
             if (settings.catalogStatus === "unavailable" && (settings.engine === "deepseek" || (settings.engine === "antigravity" && input.model))) {
@@ -5199,7 +5216,7 @@ export class HubServer {
 
           let isEffortSupported: ((eff: Exclude<EffortValue, "">) => boolean) | undefined;
           if (input.model) {
-            const getRes = modelResultSchema.parse(await settingsRpc("model.get", {}));
+            const getRes = modelResultSchema.parse(await settingsRpc("model.get", this.openCodeProbe(botId, input.model)));
             if (!getRes.ok) throw new HubError(getRes.error, 409);
             const settings = getRes.settings;
             if (settings.catalogStatus === "unavailable" && (settings.engine === "deepseek" || settings.engine === "antigravity")) {
@@ -5382,7 +5399,7 @@ export class HubServer {
             // Validate against this conversation's EFFECTIVE model (model override or Bot default),
             // not only the Bot default model (#343).
             if (effectiveOverrideModel) {
-              const modelRes = modelResultSchema.parse(await settingsRpc("model.get", {}));
+              const modelRes = modelResultSchema.parse(await settingsRpc("model.get", this.openCodeProbe(botId, effectiveOverrideModel)));
               if (!modelRes.ok) throw new HubError(modelRes.error, 409);
               if (modelRes.settings.engine === "deepseek" && modelRes.settings.catalogStatus === "unavailable") {
                 throw new HubError("effort_catalog_unavailable", 409);
@@ -5406,7 +5423,7 @@ export class HubServer {
             // Resetting to "Use Bot default" makes this conversation inherit the Bot's current
             // default effort: validate that inherited effort against this conversation's model
             // override so resetting cannot leave an unrunnable combination (#343).
-            const modelRes = modelResultSchema.parse(await settingsRpc("model.get", {}));
+            const modelRes = modelResultSchema.parse(await settingsRpc("model.get", this.openCodeProbe(botId, effectiveOverrideModel)));
             if (!modelRes.ok) throw new HubError(modelRes.error, 409);
             const inheritedEffort = modelRes.settings.effort;
             if (inheritedEffort) {

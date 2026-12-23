@@ -49,6 +49,7 @@ export type ModelCatalogRead = {
   failureReason?: DeepSeekCatalogFailure;
 };
 export type ModelCatalogOptions = {
+  openCodeModels?: readonly string[];
   /** Skip settled results in short-lived discovery caches while joining an
    * in-progress read. The Hub catalog owns freshness for these requests. */
   reread?: boolean;
@@ -85,7 +86,7 @@ export async function readModelCatalogAnswer(engine: InstanceEngine, env = proce
     return { choices: [{ id: "", ...(selected ? { label: selected.label } : {}), efforts: selected?.efforts ?? [""] }, ...result.models], status: result.status, answered: result.status !== "unavailable" };
   }
   if (engine === "opencode") {
-    const result = await (reread ? discoverOpenCodeModels(env, cwd, true) : discoverOpenCodeModels(env, cwd)), selected = result.models.find(model => model.id === result.defaultModel);
+    const result = await discoverOpenCodeModels(env, cwd, reread, options.openCodeModels), selected = result.models.find(model => model.id === result.defaultModel);
     return { choices: [{ id: "", ...(selected ? { label: selected.label ?? selected.id } : {}), efforts: selected?.efforts ?? [""] }, ...result.models], status: result.status, answered: result.status !== "unavailable" };
   }
   return legacyModelCatalog(engine, env, reread, cwd);
