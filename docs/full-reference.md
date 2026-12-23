@@ -1497,7 +1497,7 @@ Telegram Update → Normalize → Access Check → Chat Queue (serialized)
   <tr>
     <td>
       <h3>Docker Ready</h3>
-      <p>Multi-stage Dockerfile included. Build once, deploy anywhere.</p>
+      <p>Run a headless Host and web client on a Linux NAS or VPS with Docker Compose.</p>
     </td>
     <td>
       <h3>Structured Bus Protocol</h3>
@@ -1772,16 +1772,14 @@ npm start                    # Start production build
 
 ## Docker
 
-```bash
-# Build
-docker build -t tarobot .
+From the source checkout on Linux x86-64 or ARM64, run the following commands.
 
-# Run (configure first, then start)
-docker run --rm -v tarobot-state:/home/node/.tarobot tarobot init --name "Home host" --yes
-docker run --rm -v tarobot-state:/home/node/.tarobot tarobot run
+```sh
+docker compose up -d --build --wait
+docker compose exec tarobird tarobird status
 ```
 
-Mount `~/.cctb` to persist state across container restarts.
+Compose persists `/home/node`. See the [Docker guide](docker.md) for engine login, phone and browser pairing, backups and upgrades.
 
 ---
 
