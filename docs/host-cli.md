@@ -1,5 +1,7 @@
 # TaroBot host CLI
 
+Linux NAS / VPS · [Docker Compose 部署、配对与更新](docker.zh-CN.md) · [English](docker.md)
+
 TaroBot can run as a headless host. You can close its desktop window and use a paired phone to create Bots, send tasks, respond to approvals and receive files. The host computer still needs to be awake and reachable. TaroBot's CLI manages the host; the installed AI CLIs execute the work.
 
 ## 引擎程序路径

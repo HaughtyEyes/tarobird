@@ -500,6 +500,8 @@ flowchart TB
 <details>
 <summary><b>无界面主机（TaroBird CLI）</b></summary>
 
+**Linux NAS 或 VPS** · [用 Docker Compose 运行主机和网页版](docs/docker.zh-CN.md)
+
 在电脑或服务器上安装 TaroBird CLI（包括 Linux，支持 `systemd --user` 用户服务并与 Linux 桌面端共用 `$XDG_DATA_HOME/com.tarobot.client/host`），无需打开桌面 App 即可作为主机运行，也无需先安装原生客户端：主机直接提供完整网页版，可在终端生成一次性浏览器配对链接并批准首个浏览器，手机之后也可照常连接。
 
 - **在主机本机的浏览器打开**：运行 `tarobot pair --browser`，在**主机本机**浏览器打开输出的 `http://127.0.0.1:<端口>/#pair=...` 链接，点击 **配对此设备** 后运行 `tarobot devices approve <8位配对码>`（注意：在笔记本上打开 `127.0.0.1` 访问的是笔记本自身，不是远程服务器）。

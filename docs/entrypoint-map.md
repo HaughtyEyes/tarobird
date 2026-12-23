@@ -789,6 +789,11 @@ Regressions: `core-side-sessions`, `bridge-side-sessions`, `hub-side-sessions`,
 
 ## Headless host CLI
 
+Linux containers use the root `Dockerfile` and `compose.yaml`. The wrapper in
+`deploy/docker/` initializes an empty home, runs the managed CLI lifecycle and
+checks the local instance identity. See [Docker](docker.md) and
+`tests/docker-host-smoke.mjs`.
+
 **Ongoing parity rule:** every App/host feature change must assess its CLI impact.
 Host capabilities use the same core/API and remain available without a desktop
 window; required command entry points, help, tests and releases evolve together.

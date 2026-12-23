@@ -500,6 +500,8 @@ Earlier updates are in [Releases](https://github.com/cloveric/tarobird/releases)
 <details>
 <summary><b>Headless host (TaroBird CLI)</b></summary>
 
+**Linux NAS or VPS** · [Run the Host and web client with Docker Compose](docs/docker.md)
+
 Install the TaroBird CLI on a computer or server (including Linux, with a `systemd --user` service sharing `$XDG_DATA_HOME/com.tarobot.client/host` with the Linux desktop App) to run a host without the desktop App. You do not need to install a native App first: the host serves the full web client directly, and you can pair a browser straight from the server terminal (as well as pair phones later).
 
 - **Open in a browser on the host itself:** run `tarobot pair --browser`, open the printed `http://127.0.0.1:<port>/#pair=...` link in a browser on that same machine, click **Pair this device**, and run `tarobot devices approve <8-digit-code>` (note: `127.0.0.1` opened on a laptop points to the laptop, not a remote server).

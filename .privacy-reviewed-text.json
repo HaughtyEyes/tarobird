@@ -2752,6 +2752,42 @@
           "fingerprint": "d2a4c7100116c273732bd68f5fc6f61ba55591215158ab88b06927b0c899d454"
         }
       ]
+    },
+    {
+      "path": "README.md",
+      "sha256": "5d180942ad1787e39eb127c72c22bf92a2bd02dceadf4475ab597e1f6ddcf1d6",
+      "reviewer": "codex",
+      "note": "Verified the existing public project contact is unchanged. Only a Docker guide link was added.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.ja.md",
+      "sha256": "1b16d417cb46ebef0e04c82df43a0ec0972162774b0b52410f2e094cbe96d677",
+      "reviewer": "codex",
+      "note": "Verified the existing public project contact is unchanged. Only a Docker guide link was added.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
+    },
+    {
+      "path": "README.zh-CN.md",
+      "sha256": "5c782280d502d0cc3ac455898c55758f3a1e2c6363a1385b612bc2dbff63ced8",
+      "reviewer": "codex",
+      "note": "Verified the existing public project contact is unchanged. Only a Docker guide link was added.",
+      "findings": [
+        {
+          "kind": "personal-email",
+          "fingerprint": "ca0dbeb4ea5ac20be37c2b620413fedbcbe8a3d032b9561d9de1fac82f0147c2"
+        }
+      ]
     }
   ]
 }

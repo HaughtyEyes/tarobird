@@ -498,6 +498,8 @@ flowchart TB
 <details>
 <summary><b>ヘッドレスホスト（TaroBird CLI）</b></summary>
 
+**Linux NAS / VPS** · [Docker Compose でホストと Web クライアントを起動する（英語）](docs/docker.md)
+
 コンピュータやサーバー（Linux を含み、`systemd --user` ユーザーサービスおよび Linux デスクトップ App と共通の `$XDG_DATA_HOME/com.tarobot.client/host` に対応）に TaroBird CLI をインストールすると、デスクトップ App なしでホストを実行できます。ネイティブ App を入れなくてもホスト内蔵の Web クライアントをそのままブラウザから利用でき、端末から最初のブラウザをペアリング・承認できます（スマートフォンも後から接続可能）。
 
 - **ホスト本体のブラウザで開く**：`tarobot pair --browser` を実行し、出力された `http://127.0.0.1:<port>/#pair=...` リンクを**ホスト本体**のブラウザで開いて **このデバイスをペアリング** を押し、`tarobot devices approve <8桁コード>` で承認します（ノート PC で `127.0.0.1` を開くとリモートサーバーではなくその PC 自身に接続されます）。
