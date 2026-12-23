@@ -1,3 +1,4 @@
+import { useAttachmentSave, type SavePhase } from "./attachment-save.js";
 import { subscribeMediaQuery } from "./global-event-hub.js";
 import { useAndroidPackageOpen } from "./android-package-actions.js";
 import { steerFallbackReason, steerFallbackText } from "./bot-steer-delivery.js";
@@ -43,7 +44,7 @@ import { RuntimeHostActiveContext } from "./RuntimeHost.js";
 import { useBackAction } from "./back-navigation.js";
 import { useDialogDrag } from "./dialog-drag.js";
 import { FileTypeIcon } from "./FileTypeIcon.js";
-import { Check, ChevronDown, Download, FolderOpen, LoaderCircle } from "lucide-react";
+import { Check, ChevronDown, Download, FileCheck2, FolderOpen, LoaderCircle } from "lucide-react";
 import type { Block, CardElement, Json, Message } from "../../src/client-protocol/index.js";
 import type { HubConnection } from "./connection.js";
 import "katex/dist/katex.min.css";
@@ -99,8 +100,7 @@ function Audio({ connection, id }: { connection: HubConnection; id: string }) {
 }
 /** One file action step at a time. Only the download step can be cancelled; a
  * user's cancel is a neutral result; only a completed native write/export reads "saved". */
-type FilePhase = { kind: "idle" } | { kind: "download"; progress: number; recovering: boolean } | { kind: "preview" } | { kind: ExportStage }
-  | { kind: "done"; delivery: ExportDelivery; location?: string } | { kind: "cancelled"; step: "download" | "save" | "share"; retained?: boolean } | { kind: "error"; message: string; retry: "open" | "save" | "share" | "external" };
+type FilePhase = SavePhase | { kind: "preview" };
 function fileStatusText(phase: Exclude<FilePhase, { kind: "idle" }>): string {
   switch (phase.kind) {
     case "download": return phase.recovering ? t("连接中断，等待恢复…") : phase.progress >= 1 ? t("正在完成下载…") : t("下载中 {0}%", Math.floor(phase.progress * 100));
@@ -111,12 +111,14 @@ function fileStatusText(phase: Exclude<FilePhase, { kind: "idle" }>): string {
     case "sharing": return t("请在系统分享中选择去处");
     case "opening": return t("请在系统中选择阅读应用");
     case "handoff": return t("正在交给浏览器下载…");
-    case "done": return phase.delivery === "opened" ? t("已打开应用选择器") : phase.delivery === "saved" ? remembersSavedAttachments() ? t("已保存到手机") : phase.location ? t("已保存到 {0}", phase.location) : t("已保存") : phase.delivery === "shared" ? t("已交给系统分享") : t("已交给浏览器下载");
+    case "done":
+      if (phase.delivery === "saved" && phase.restored) return t("已下载");
+      return phase.delivery === "opened" ? t("已打开应用选择器") : phase.delivery === "saved" ? remembersSavedAttachments() ? t("已保存到手机") : phase.location ? t("已保存到 {0}", phase.location) : t("已保存") : phase.delivery === "shared" ? t("已交给系统分享") : t("已交给浏览器下载");
     case "cancelled": return phase.step === "download" ? phase.retained ? t("下载已取消，进度已暂存") : t("下载已取消") : phase.step === "share" ? t("已关闭系统分享") : t("已取消保存");
     case "error": return phase.message;
   }
 }
-type SavedFile = { path: string; location?: string; scope?: string; apk?: boolean; action?: "open" | "reveal"; error?: string };
+type SavedFile = { path: string; location?: string; scope?: SavePhase; apk?: boolean; action?: "open" | "reveal"; error?: string };
 function FileStatusMessage({ phase }: { phase: FilePhase }) {
   if (phase.kind === "idle") return null;
   const tone = phase.kind === "error" ? "error" : phase.kind === "done" && phase.delivery === "saved" ? "done" : undefined;
@@ -159,12 +161,17 @@ export function AttachmentFile({ connection, block, list = false }: { connection
   const sizeId = useId();
   const allowPackageOpen = useAndroidPackageOpen(block.name, block.mime);
   const thumbnail = !list && fileKind(block.name, block.mime).kind === "video";
-  const [phase, setPhase] = useState<FilePhase>({ kind: "idle" }); const [preview, setPreview] = useState<AttachmentPreview>();
+  const { saves, snapshot } = useAttachmentSave(connection, block.attachmentId);
+  const [localPhase, setPhase] = useState<FilePhase>({ kind: "idle" });
+  // A newer save from another card for the same file supersedes old preview errors.
+  const localOwner = useRef(snapshot), savedHere = useRef(false);
+  const phase = snapshot.controller || localOwner.current !== snapshot || localPhase.kind === "idle" ? snapshot.phase : localPhase;
+  const [preview, setPreview] = useState<AttachmentPreview>();
   const savedKey = savedAttachmentKey(connection.identity, block.attachmentId);
   const [savedRecord, setSaved] = useState<SavedFile>();
-  const saved = savedRecord?.scope === savedKey ? savedRecord : undefined;
-  // `running` spans the whole action, not only its download, so a second tap never
-  // starts a parallel save. `source` holds the previewed bytes for 另存为 in the preview.
+  const saved = snapshot.saved && (savedRecord?.scope === snapshot.phase ? savedRecord
+    : { ...snapshot.saved, scope: snapshot.phase, apk: isAndroidApk(block.name) } as SavedFile);
+  // Only preview, share and external-open operations are owned by this card.
   const running = useRef(false), alive = useRef(true), download = useRef<AbortController | null>(null), source = useRef<AttachmentSource | undefined>(undefined);
   const downloadAttempt = useRef(0), actionRevision = useRef(0);
   useEffect(() => { alive.current = true; return () => { alive.current = false; download.current?.abort(); void source.current?.dispose(); source.current = undefined; }; }, []);
@@ -175,14 +182,15 @@ export function AttachmentFile({ connection, block, list = false }: { connection
     const restore = async () => {
       if (document.visibilityState === "hidden" || running.current) return;
       const revision = actionRevision.current, attempt = ++check;
+      const expected = saves.read(block.attachmentId);
+      if (expected.controller) return;
       const receipt = await restoreSavedAttachment(savedKey);
       if (disposed || !alive.current || attempt !== check || revision !== actionRevision.current || running.current || receipt === undefined) return;
-      setSaved(receipt ? { ...receipt, scope: savedKey, apk: isAndroidApk(block.name) } : undefined);
-      if (!receipt) setPhase(current => current.kind === "done" && current.delivery === "saved" ? { kind: "idle" } : current);
+      saves.restore(block.attachmentId, expected, receipt);
     };
     void restore(); document.addEventListener("visibilitychange", restore);
     return () => { disposed = true; document.removeEventListener("visibilitychange", restore); };
-  }, [savedKey, active, block.name, block.mime]);
+  }, [saves, savedKey, active, block.attachmentId]);
   const panel = useRef<HTMLDialogElement>(null);
   const previewBody = useRef<HTMLElement>(null), previewHeader = useRef<HTMLElement>(null);
   useDialogDrag(previewBody, previewHeader, preview?.kind === "video" && active);
@@ -230,11 +238,16 @@ export function AttachmentFile({ connection, block, list = false }: { connection
     return undefined;
   };
   const run = async (action: "open" | "save" | "share" | "external") => {
-    if (running.current || !activeRef.current) return; running.current = true; actionRevision.current++;
+    if (running.current || !activeRef.current || saves.read(block.attachmentId).controller) return;
+    actionRevision.current++;
+    if (action === "save") {
+      savedHere.current = true; setPhase({ kind: "idle" }); setSaved(undefined);
+      await saves.start(connection, block.attachmentId, block.name, savedKey, source.current);
+      return;
+    }
+    localOwner.current = saves.read(block.attachmentId);
+    running.current = true;
     const epoch = previewEpoch.current; opening.current = action === "open";
-    // Desktop saves may truncate the previous target. Android creates a new
-    // public copy, so cancelling another save must preserve the previous one.
-    if (action === "save" && !remembersSavedAttachments()) setSaved(undefined);
     const seen: { stage?: ExportStage; delivery?: ExportDelivery; location?: string } = {};
     let acquired: AttachmentSource | undefined;
     try {
@@ -247,7 +260,11 @@ export function AttachmentFile({ connection, block, list = false }: { connection
         void source.current?.dispose(); source.current = acquired.retain(); setPreview(next); setPhase({ kind: "idle" }); return;
       }
       // The first stage is reported synchronously, so the finished download's cancel never stays on screen.
-      const accepted = await (action === "external" ? openAttachmentExternally : action === "share" ? shareAttachment : exportAttachment)(blob, block.name, { browserLock: acquired.browserLock, savedKey, stage: (stage) => { seen.stage = stage; show({ kind: stage }); }, delivered: (delivery, savedPath, savedLocation) => { seen.delivery = delivery; seen.location = savedLocation; if (alive.current && delivery === "saved" && savedPath) setSaved({ path: savedPath, location: savedLocation, scope: savedKey, apk: isAndroidApk(block.name) }); } });
+      const accepted = await (action === "external" ? openAttachmentExternally : shareAttachment)(blob, block.name, {
+        browserLock: acquired.browserLock,
+        stage: (stage) => { seen.stage = stage; show({ kind: stage }); },
+        delivered: (delivery, _path, location) => { seen.delivery = delivery; seen.location = location; },
+      });
       show(!accepted ? { kind: "cancelled", step: seen.stage === "sharing" ? "share" : seen.stage === "handoff" ? "download" : "save" } : seen.delivery ? { kind: "done", delivery: seen.delivery, location: seen.location } : { kind: "idle" });
     } catch (error) {
       const message = error instanceof Error ? error.message : t("附件不可用");
@@ -256,7 +273,7 @@ export function AttachmentFile({ connection, block, list = false }: { connection
     } finally { await acquired?.dispose(); running.current = false; opening.current = false; }
   };
   const accessSaved = async (action: "open" | "reveal") => {
-    if (running.current || !saved || !activeRef.current || action === "open" && !allowPackageOpen) return; running.current = true; actionRevision.current++;
+    if (running.current || saves.read(block.attachmentId).controller || !saved || !activeRef.current || action === "open" && !allowPackageOpen) return; running.current = true; actionRevision.current++;
     const { action: _previousAction, error: _previousError, ...receipt } = saved; setSaved({ ...receipt, action });
     try { await (action === "open" ? openSavedAttachment : revealSavedAttachment)(receipt.path); if (alive.current) setSaved(receipt); }
     catch (error) { if (alive.current) setSaved({ ...receipt, error: (error as Error).message }); }
@@ -264,10 +281,13 @@ export function AttachmentFile({ connection, block, list = false }: { connection
   };
   const busy = !!saved?.action || !(phase.kind === "idle" || phase.kind === "done" || phase.kind === "cancelled" || phase.kind === "error") || undefined;
   useMessageReader(active && (!!preview || !!busy));
-  const feedbackPhase: FilePhase = phase.kind === "idle" && saved ? { kind: "done", delivery: "saved", location: saved.location } : phase;
-  const status = (className?: string, primaryActions?: ReactNode) => <FileStatus allowPackageOpen={allowPackageOpen} primaryActions={primaryActions} hideMessage={!!primaryActions} phase={preview && primaryActions ? { kind: "idle" } : feedbackPhase} saved={preview && primaryActions ? undefined : saved} openSaved={() => { void accessSaved("open"); }} revealSaved={() => { void accessSaved("reveal"); }} className={className} cancel={() => download.current?.abort()} retry={(action) => { void run(action); }}/>;
+  const feedbackPhase: FilePhase = phase.kind === "done" && phase.delivery === "saved" && !savedHere.current
+    ? { ...phase, restored: true } : phase;
+  const status = (className?: string, primaryActions?: ReactNode) => <FileStatus allowPackageOpen={allowPackageOpen} primaryActions={primaryActions} hideMessage={!!primaryActions} phase={preview && primaryActions ? { kind: "idle" } : feedbackPhase} saved={preview && primaryActions ? undefined : saved} openSaved={() => { void accessSaved("open"); }} revealSaved={() => { void accessSaved("reveal"); }} className={className} cancel={() => (snapshot.controller ?? download.current)?.abort()} retry={(action) => { void run(action); }}/>;
   const documentCard = !phone && !list && !thumbnail;
-  const saveButton = <button className="file-card-save" aria-disabled={busy} aria-label={canOpenAttachmentExternally() ? t("保存到手机 {0}", block.name) : t("另存为 {0}", block.name)} title={attachmentSaveLabel()} onClick={() => { void run("save"); }}><Download size={18}/></button>;
+  const downloaded = feedbackPhase.kind === "done" && feedbackPhase.delivery === "saved";
+  const saveButton = <button className="file-card-save" aria-disabled={busy} aria-label={canOpenAttachmentExternally() ? t("保存到手机 {0}", block.name) : t("另存为 {0}", block.name)} title={downloaded ? t("已下载，另存一份") : attachmentSaveLabel()} onClick={() => { void run("save"); }}>
+    {downloaded ? <FileCheck2 size={18} color="var(--green)"/> : <Download size={18}/>}</button>;
   return <><section className={`file-card${thumbnail ? " has-video-thumbnail" : ""}${documentCard ? " is-document" : ""}`} aria-label={block.name}
     draggable={fileEntry ? true : undefined}
     onDragStart={fileEntry ? event => fileEntry.startDrag(file, event.dataTransfer) : undefined}
