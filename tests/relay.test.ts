@@ -1136,8 +1136,8 @@ test("relay exposes only a bounded loopback process health endpoint", async () =
     const url = `http://127.0.0.1:${relay.status.healthPort}`;
     const response = await fetch(url + "/health"); expect(response.headers.get("cache-control")).toBe("no-store");
     const body = await response.json();
-    expect(body).toMatchObject({ service: "tarocub-relay", connected: false, publicPort: relay.status.publicPort });
-    expect(Object.keys(body).sort()).toEqual(["connected", "connections", "healthPort", "pending", "publicPort", "service", "tunnelPort"]);   // one computer: no `hosts`
+    expect(body).toMatchObject({ service: "tarocub-relay", nodeVersion: process.versions.node, connected: false, publicPort: relay.status.publicPort });
+    expect(Object.keys(body).sort()).toEqual(["connected", "connections", "healthPort", "nodeVersion", "pending", "publicPort", "service", "tunnelPort"]);   // one computer: no `hosts`
     expect((await fetch(url + "/config")).status).toBe(404); expect((await fetch(url + "/health", { method: "POST" })).status).toBe(404);
   } finally { await relay.close(); }
 });
@@ -1323,6 +1323,33 @@ test("runtime resolution pins official LTS checksums and remote status uses the 
   expect(await inspectRemoteRelay("vps.test", async () => JSON.stringify(++step === 1 ? { serverName: "hub.test", clientFingerprint256: new X509Certificate(clientPair.cert).fingerprint256, healthPort: 9877, tls: { ca: "ca.pem", cert: "server.pem", key: "server.key" } } : step === 2 ? several : {}))).toEqual(several);
 });
 
+
+test("relay status warns about the affected runtime, distinguishing live and legacy installed versions", async () => {
+  const config = { serverName: "hub.test", clientFingerprint256: new X509Certificate(clientPair.cert).fingerprint256, healthPort: 9877, tls: { ca: "ca.pem", cert: "server.pem", key: "server.key" } };
+  const health = { service: "tarocub-relay", connected: true, pending: 0, connections: 1, publicPort: 443, tunnelPort: 7443 };
+  const companions = { ntfy: { running: true, healthy: true } };
+  const inspect = async (nodeVersion?: string, prefix = "") => {
+    const calls: string[] = [];
+    const result = await inspectRemoteRelay("vps.test", async (_host, command) => {
+      calls.push(command);
+      if (calls.length === 1) return JSON.stringify(config);
+      if (calls.length === 2) return JSON.stringify({ ...health, nodeVersion });
+      return prefix + JSON.stringify(companions);
+    });
+    expect(calls).toHaveLength(3);
+    expect(calls[2].includes("--version")).toBe(!nodeVersion || nodeVersion === "invalid");
+    return result;
+  };
+  const runtimeWarning = expect.stringMatching(/24\.21\.0.*memory.*24\.24\.0/);
+  expect(await inspect("24.21.0")).toEqual({ ...health, companions, nodeVersion: "24.21.0", runtimeWarning });
+  for (const nodeVersion of ["24.20.0", "24.22.0", "24.24.0"]) {
+    expect(await inspect(nodeVersion)).toEqual({ ...health, companions, nodeVersion });
+  }
+  expect(await inspect(undefined, "v24.21.0\r\n")).toEqual({ ...health, companions, installedNodeVersion: "24.21.0", runtimeWarning });
+  expect(await inspect(undefined, "v24.24.0\n")).toEqual({ ...health, companions, installedNodeVersion: "24.24.0" });
+  expect(await inspect()).toEqual({ ...health, companions });
+  expect(await inspect("invalid", "v24.21.0-custom\n")).toEqual({ ...health, companions });
+});
 
 test("companion deployment installs once, preserves credentials and restores failed changes", async () => {
   const archive = { version: "2.28.0", x64: "a".repeat(64), arm64: "b".repeat(64) };

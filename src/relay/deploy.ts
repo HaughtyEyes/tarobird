@@ -8,6 +8,7 @@ import { ntfyDeploymentSchema, peerRelayDeploymentSchema, prepareCompanions } fr
 import { relaySettings, settingsRoot } from "./deploy-settings.js";
 import { companionStatusSchema } from "./health.js";
 import { relayUpdateConfigSchema } from "./update.js";
+import { relayRuntimeWarning } from "./runtime-advisory.js";
 import { relayWatchdog } from "./watchdog.js";
 
 const runtimeSchema = z.object({ version: z.string().regex(/^24\.\d+\.\d+$/), x64: z.string().regex(/^[a-f0-9]{64}$/), arm64: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
@@ -415,7 +416,9 @@ export async function deployRelayWithReceipt(host: string, plan: Awaited<ReturnT
   const health = relayHealthSchema.parse(JSON.parse(output.slice(endOfReceipt + 1)));
   return { output, health, ...(Number.isSafeInteger(signedRelease) && signedRelease > 0 ? { signedRelease } : {}) };
 }
+const nodeVersionSchema = z.string().regex(/^\d{1,3}\.\d{1,3}\.\d{1,3}$/).optional().catch(undefined);
 const relayHealthSchema = z.object({ service: z.literal("tarocub-relay"), connected: z.boolean(), pending: z.number().int().min(0), connections: z.number().int().min(0), publicPort: z.number().int().min(1).max(65535), tunnelPort: z.number().int().min(1).max(65535),
+  nodeVersion: nodeVersionSchema,
   hosts: z.array(z.object({ publicPort: z.number().int().min(1).max(65535), connected: z.boolean() })).max(RELAY_MAX_HOSTS).optional(),
   screenUdp: z.object({ listening: z.boolean(), hosts: z.array(z.object({ publicPort: z.number().int().positive(), bytesForwarded: z.number().nonnegative(), droppedPackets: z.number().nonnegative(), pairs: z.number().int().nonnegative() })).max(RELAY_MAX_HOSTS) }).optional(),
 });
@@ -425,7 +428,22 @@ export async function inspectRemoteRelay(host: string, runner: SshRunner = runRe
   const config = relayServerSchema.parse(JSON.parse(await runner(host, command)));
   if (!config.healthPort) throw new Error("Remote health endpoint is not configured");
   const health = relayHealthSchema.parse(JSON.parse(await runner(host, `curl --fail --silent --show-error --max-time 5 http://127.0.0.1:${config.healthPort}/health`)));
-  const inspect = `${root}/current/node ${root}/current/relay.mjs inspect`;
-  const companions = companionStatusSchema.parse(JSON.parse(await runner(host, `if test "$(id -u)" = 0; then ${inspect}; else sudo -n ${inspect}; fi`)));
-  return Object.keys(companions).length ? { ...health, companions } : health;
+  // Older relays omit the running version. Check the installed binary in the
+  // existing SSH call, without treating it as evidence of the live process.
+  const node = `${root}/current/node`;
+  const inspect = (prefix: string) => {
+    const probe = health.nodeVersion ? "" : `${prefix}${node} --version 2>/dev/null || true; `;
+    return `${probe}${prefix}${node} ${root}/current/relay.mjs inspect`;
+  };
+  const output = await runner(host, `if test "$(id -u)" = 0; then ${inspect("")}; else ${inspect("sudo -n ")}; fi`);
+  const versionLine = health.nodeVersion ? null : /^v([^\r\n]*)\r?\n/.exec(output);
+  const installedNodeVersion = nodeVersionSchema.parse(versionLine?.[1]);
+  const companions = companionStatusSchema.parse(JSON.parse(output.slice(versionLine?.[0].length ?? 0)));
+  const runtimeWarning = relayRuntimeWarning(health.nodeVersion ?? installedNodeVersion);
+  return {
+    ...health,
+    ...(installedNodeVersion && { installedNodeVersion }),
+    ...(runtimeWarning && { runtimeWarning }),
+    ...(Object.keys(companions).length && { companions }),
+  };
 }

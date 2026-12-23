@@ -2,6 +2,7 @@ import { createPublicKey } from "node:crypto";
 import { mkdir, open, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { warnRelayRuntime } from "./runtime-advisory.js";
 import { z } from "zod";
 import { withFileMutex } from "../state/file-mutex.js";
 import { JsonStore } from "../state/json-store.js";
@@ -84,6 +85,7 @@ export async function runManagedRelayCli(argv: string[]): Promise<void> {
         onBytes: (id, up, down) => usage.count(id, up, down), onWarning,
       });
       console.log(`TaroBird managed relay listening: public=${relay.status.publicPort}, tunnel=${relay.status.tunnelPort}`);
+      warnRelayRuntime();
       try {
         await runManagedControl({
           origin: new URL(config.controlOrigin), token, keys: new Map(keys), nodeId: config.nodeId, stateDirectory,

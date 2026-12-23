@@ -116,6 +116,15 @@ an exact runtime, add a `runtime` object with `version`, `x64` and `arm64`; the 
 architecture values are archive SHA-256 hashes from the official release
 `SHASUMS256.txt`. The installer verifies the chosen archive before extracting Node.
 
+Avoid Node.js 24.21.0 for the relay. Repeated mutual TLS handshakes can leak
+memory on this runtime. Use 24.24.0 or a later 24.x release and restart the
+relay. Updating only the relay bundle leaves Node.js unchanged. If you pin
+`runtime` in the deployment file, update its version and both checksums before
+redeployment to avoid reinstalling the affected runtime.
+`hub relay status --host <alias>` reports the live `nodeVersion` when available.
+For older bundles, `installedNodeVersion` identifies the binary on disk only.
+Check the running service before concluding that the upgrade took effect.
+
 The installer creates the unprivileged `tarocub-relay` account, a hardened systemd
 unit and health timer. Root owns its versioned program files under `/opt/tarocub-relay`.
 Tunnel credentials are versioned separately under `/etc/tarocub-relay/relay`.

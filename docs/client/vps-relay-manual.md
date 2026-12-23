@@ -16,6 +16,12 @@ Node.js 24 and Certbot 5.4+ available at known absolute paths. Use the
 current installation method. The desktop app's bundled runtime can manage its
 own Hub; building the relay requires the source checkout.
 
+Check the Node.js executable used by the VPS relay service. Version 24.21.0
+can leak memory during repeated mutual TLS handshakes. If affected, upgrade
+that executable to 24.24.0 or a later 24.x release, restart just the relay,
+and verify that the tunnel reconnects. Updating the desktop app alone leaves
+the VPS runtime unchanged.
+
 Set these to **your** paths. The documentation IPv4 below is not routable:
 
 ```sh

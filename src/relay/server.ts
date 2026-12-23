@@ -111,7 +111,7 @@ export class RelayServer {
         relay.healthServer = createHttpServer((req, res) => {
           if (req.method !== "GET" || req.url !== "/health") { res.writeHead(404); res.end(); return; }
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-          res.end(JSON.stringify({ service: "tarocub-relay", ...relay.status }));
+          res.end(JSON.stringify({ service: "tarocub-relay", nodeVersion: process.versions.node, ...relay.status }));
         });
         relay.healthServer.requestTimeout = 5000; relay.healthServer.headersTimeout = 5000;
         await relay.listen(relay.healthServer, options.healthPort, "127.0.0.1");

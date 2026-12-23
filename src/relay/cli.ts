@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import { warnRelayRuntime } from "./runtime-advisory.js";
 import { relayServerSchema, loadRelayTls } from "./config.js";
 import { RelayServer } from "./server.js";
 
@@ -31,6 +32,7 @@ export async function runRelayCli(argv: string[]): Promise<void> {
   const config = relayServerSchema.parse(JSON.parse(await readFile(args.values.config, "utf8")));
   const relay = await RelayServer.start({ ...config, tls: await loadRelayTls(config.tls), onWarning: (code) => console.error(`Relay: ${code}`) });
   console.log(`TaroBird relay ready: public=${relay.status.publicPort}, tunnel=${relay.status.tunnelPort}`);
+  warnRelayRuntime();
   let shutdown: (() => void) | undefined;
   try { await new Promise<void>((resolve) => { shutdown = resolve; process.once("SIGINT", resolve); process.once("SIGTERM", resolve); }); }
   finally { if (shutdown) { process.off("SIGINT", shutdown); process.off("SIGTERM", shutdown); } await relay.close(); }
