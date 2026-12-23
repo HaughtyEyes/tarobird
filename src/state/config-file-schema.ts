@@ -2,7 +2,7 @@ import { z } from "zod";
 import { deepseekConfigSourceSchema } from "./deepseek-config-source.js";
 import { LocaleSchema } from "../runtime/locale.js";
 
-// `persistent` is a Codex mode for long-running tasks, not a rank above ultra.
+// `persistent` is a model-specific mode for long-running tasks, not a rank above ultra.
 export const EFFORT_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"] as const;
 export type EffortLevel = typeof EFFORT_LEVELS[number];
 

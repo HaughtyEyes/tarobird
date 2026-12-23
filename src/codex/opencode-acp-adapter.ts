@@ -482,6 +482,14 @@ function findConfigOption(options: readonly ConfigSelect[], id: string, category
   return options.find((opt) => opt.id === id) ?? (category ? options.find((opt) => opt.category === category) : undefined);
 }
 
+// Some older servers acknowledge model switches with no replacement
+// configOptions. Keep legacy controls, but never inherit a persistent capability.
+function afterUnconfirmedModelChange(options: ConfigSelect[]): ConfigSelect[] {
+  return options.map(opt => opt.id === "effort" || opt.category === "thought_level"
+    ? { ...opt, options: opt.options.filter(choice => choice.value !== "persistent") }
+    : opt);
+}
+
 function readAcpErrorMessage(error: unknown): string {
   if (error instanceof RequestError) {
     const data = asRecord(error.data);
@@ -1568,13 +1576,23 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
         }
         if (config.model) throw error;
       }
+      worker.configOptions = afterUnconfirmedModelChange(worker.configOptions);
       if (res) this.applyConfigOptionsUpdate(worker, asRecord(res)?.configOptions, { id: modelOpt.id, value: targetModel });
     }
 
     const effortOpt = findConfigOption(worker.configOptions, "effort", "thought_level");
     if (signal?.aborted) return;
-    if (config.effort !== undefined) {
-      const targetEffort = toOpenCodeEffort(config.effort);
+    // Persistent is opt-in per model. A Bot default may be inherited by a
+    // different conversation model; reset instead of carrying a previous turn.
+    let effort = config.effort;
+    const appliedModel = findConfigOption(worker.configOptions, "model", "model")?.currentValue;
+    if (effort === "persistent" && ((targetModel && appliedModel !== targetModel)
+      || !effortOpt?.options.some(opt => opt.value === "persistent"))) {
+      if (strictEffort) throw unsupportedEngineEffortError("opencode", effort, config.model);
+      effort = undefined;
+    }
+    if (effort !== undefined) {
+      const targetEffort = toOpenCodeEffort(effort);
       if (!effortOpt) {
         if (strictEffort && config.effort) {
           throw unsupportedEngineEffortError("opencode", config.effort, config.model);
@@ -3818,13 +3836,15 @@ export class OpenCodeAcpAdapter implements CodexAdapter {
           );
           const nextOptions = normalizeConfigOptions(asRecord(res)?.configOptions);
           if (nextOptions.length > 0) options = nextOptions;
-          else options = options.map((opt) => opt.id === modelOpt.id ? { ...opt, currentValue: runtimeConfig.model } : opt);
+          else options = afterUnconfirmedModelChange(options).map((opt) => opt.id === modelOpt.id ? { ...opt, currentValue: runtimeConfig.model } : opt);
         }
       }
       if (runtimeConfig.effort) {
         const effortOpt = findConfigOption(options, "effort", "thought_level");
         const targetEffort = toOpenCodeEffort(runtimeConfig.effort);
-        if (effortOpt && effortOpt.currentValue !== targetEffort && (!effortOpt.options.length || effortOpt.options.some((opt) => opt.value === targetEffort))) {
+        const matches = !runtimeConfig.model || findConfigOption(options, "model", "model")?.currentValue === runtimeConfig.model;
+        if (effortOpt && effortOpt.currentValue !== targetEffort && (targetEffort !== "persistent" || matches)
+          && ((!effortOpt.options.length && targetEffort !== "persistent") || effortOpt.options.some((opt) => opt.value === targetEffort))) {
           const res = await withTimeout(
             Promise.race([connection.agent.request(acpMethods.agent.session.setConfigOption, {
               sessionId: forkId,

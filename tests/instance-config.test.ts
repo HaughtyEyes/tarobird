@@ -69,7 +69,12 @@ describe("getEngineEffortValidationError", () => {
     }
   });
 
-  it.each(["claude", "kimi", "antigravity", "deepseek", "pi", "omp", "opencode"] as const)("rejects persistent on %s", engine => {
+  it("leaves OpenCode persistent capability to its live model catalog", () => {
+    expect(getEngineEffortValidationError("opencode", "persistent", "provider/model")).toBeUndefined();
+    expect(getEngineEffortValidationError("opencode", "ultra")).toBeTruthy();
+  });
+
+  it.each(["claude", "kimi", "antigravity", "deepseek", "pi", "omp"] as const)("rejects persistent on %s", engine => {
     expect(getEngineEffortValidationError(engine, "persistent", engine === "claude" ? "claude-opus-5-5" : undefined)).toBeTruthy();
   });
 

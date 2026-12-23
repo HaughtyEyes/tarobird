@@ -60,7 +60,7 @@ import { createAppPlatformTools } from "./app-tools.js";
 import { GatewayReceipts } from "./receipts.js";
 import { gatewayActiveWorkCount } from "./activity.js";
 import { effortSettings } from "../runtime/effort-settings.js";
-import { CODEX_PICKER_CATALOG_CAPABILITY, modelPatchSchema } from "../client-protocol/model.js";
+import { CODEX_PICKER_CATALOG_CAPABILITY, modelValueSchema, modelPatchSchema } from "../client-protocol/model.js";
 import { CodexPickerCatalog } from "../runtime/codex-picker-catalog.js";
 import { DeepSeekSettingsCatalog } from "../runtime/deepseek-settings-catalog.js";
 import { modelSettings } from "../runtime/model-settings.js";
@@ -681,9 +681,11 @@ export async function attachGateway(options: GatewayServiceOptions): Promise<Gat
       return z.json().parse(await modelSettings(options.stateDir, "codex", activeWorkCount, write ? input.patch : undefined, catalog, false, write ? meta : undefined));
     }
     if (method === "model.get" || method === "model.set") {
-      const refresh = method === "model.get" ? z.object({ refresh: z.boolean().optional() }).strict().parse(raw).refresh : false;
+      const read = method === "model.get" ? z.object({
+        refresh: z.boolean().optional(), openCodeModel: modelValueSchema.optional(),
+      }).strict().parse(raw) : undefined;
       if (method === "model.set") await channel.waitForPendingTurnStartups(meta);
-      return z.json().parse(await modelSettings(options.stateDir, options.engine as InstanceEngine, activeWorkCount, method === "model.set" ? raw : undefined, method === "model.set" ? meta : undefined, refresh, undefined, prepared));
+      return z.json().parse(await modelSettings(options.stateDir, options.engine as InstanceEngine, activeWorkCount, method === "model.set" ? raw : undefined, method === "model.set" ? meta : undefined, read?.refresh, undefined, prepared, read?.openCodeModel));
     }
     if (method === "speed.get" || method === "speed.set") {
       const readInput = method === "speed.get" ? z.object({ conversationId: idSchema.optional() }).strict().parse(raw) : undefined;

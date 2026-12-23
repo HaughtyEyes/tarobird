@@ -95,6 +95,7 @@ function buildConfigOptions(s) {
       { value: "high", name: "high" },
       { value: "default", name: "default" },
     ],
+    "test/long": [{ value: "default" }, { value: "max" }, { value: "persistent" }],
     "local/plain": [],
   };
   const opts = [
@@ -288,7 +289,7 @@ rl.on("line", async (line) => {
         s.mode = params.value;
       }
       saveSession(s);
-      const replyOptions = process.env.MOCK_EMPTY_CONFIG_OPTIONS === "1" ? [] : buildConfigOptions(s);
+      const replyOptions = process.env.MOCK_EMPTY_CONFIG_OPTIONS === "1" || params.value === "test/empty" ? [] : buildConfigOptions(s);
       send({ jsonrpc: "2.0", id, result: { configOptions: replyOptions } });
       if (process.env.MOCK_EMPTY_CONFIG_OPTIONS === "1") {
         send({
@@ -1714,6 +1715,34 @@ describe("OpenCodeAcpAdapter", () => {
       children[0]?.closeStreams();
       await adapter.destroy();
     }
+  });
+
+  it("sets and resets persistent only on an advertising OpenCode model", async () => {
+    const dir = await makeTempDir("oc-variants-");
+    const adapter = new OpenCodeAcpAdapter(await createMockOpenCodeCli(dir), { workspacePath: dir, mcpServers: [] });
+    try {
+      const s = await adapter.createSession();
+      const result = await adapter.sendUserMessage(s.sessionId, {
+        text: "one", engineOverride: { model: "test/long", effort: "persistent" },
+      });
+      expect(result.text).toContain("effort=persistent");
+      const id = result.sessionId!;
+      const next = await adapter.sendUserMessage(id, {
+        text: "two", engineOverride: { model: "test/long", effort: "max" },
+      });
+      expect(next.text).toContain("effort=max");
+      await expect(adapter.sendUserMessage(id, {
+        text: "stale", engineOverride: { model: "test/empty", effort: "persistent" },
+      })).rejects.toThrow(/has no "persistent"/);
+      await expect(adapter.sendUserMessage(id, {
+        text: "three", engineOverride: { model: "openai/gpt-5.4", effort: "persistent" },
+      })).rejects.toThrow(/has no "persistent"/);
+      const inherited = await adapter.sendUserMessage(id, {
+        text: "four", committedConfig: { model: "test/long", effort: "persistent" },
+        engineOverride: { model: "openai/gpt-5.4" },
+      });
+      expect(inherited.text).toContain("effort=default");
+    } finally { await adapter.destroy(); }
   });
 
   it("streams thinking, tools, unified diffs, plan, usage/cost, attachments, MCP and advertised commands", async () => {

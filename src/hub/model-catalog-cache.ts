@@ -34,6 +34,7 @@ export type CachedModelCatalog = ModelCatalogRead & {
   creationStamp?: { key: string; read: symbol | undefined };
 };
 export type ModelCatalogRequest = {
+  openCodeModel?: string;
   /** A new read is required: never serve a settled answer. */
   refresh?: boolean;
   /** Return an answer read after this time: creation waits for a stale answer's replacement. */

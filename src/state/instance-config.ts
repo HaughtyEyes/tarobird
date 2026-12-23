@@ -31,6 +31,7 @@ import { STATE_FILE_MODE } from "../state/state-permissions.js";
 import { normalizeLocale, type Locale } from "../runtime/locale.js";
 import { EngineConfigError } from "../state/engine-config-error.js";
 import { declaresCodexMax } from "../codex/custom-catalog-max.js";
+import { OPENCODE_EFFORT_LEVELS } from "../codex/opencode-models.js";
 import { isExtendedCodexEffort, knownCodexModelSupportsEffort } from "../codex/model-capabilities.js";
 import { normalizeCodexServiceTier, normalizeOmpServiceTier } from "../client-protocol/speed.js";
 
@@ -52,7 +53,7 @@ export const ANTIGRAVITY_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max
 // DSH reasoning levels are model-owned. This is the shared protocol vocabulary,
 // not a model capability list; catalog/settings and the native adapter validate
 // the exact route. Empty means default, while off is an explicit native choice.
-// `persistent` is Codex-only.
+// DSH does not advertise the persistent mode.
 export const DEEPSEEK_EFFORT_LEVELS: readonly EffortLevel[] = EFFORT_LEVELS.filter(level => level !== "persistent");
 
 export function isEffortLevel(value: unknown): value is EffortLevel {
@@ -67,7 +68,8 @@ export function getEngineEffortValidationError(
   if (effort === undefined) return undefined;
   if (engine === "deepseek") return DEEPSEEK_EFFORT_LEVELS.includes(effort) ? undefined : "Unknown DeepSeek Harness effort";
   if (engine === "pi" || engine === "omp") return effort === "ultra" || effort === "persistent" ? `${engine === "omp" ? "omp" : "Pi"} thinking supports off, minimal, low, medium, high, xhigh, or max` : undefined;
-  if (engine === "opencode") return effort === "ultra" || effort === "persistent" ? "OpenCode effort supports off, minimal, low, medium, high, xhigh, or max" : undefined;
+  // The per-model check is dynamic: the picker and the ACP worker use the selected model's options.
+  if (engine === "opencode") return OPENCODE_EFFORT_LEVELS.some(level => level === effort) ? undefined : "Unknown OpenCode effort";
   if (effort === "off" || effort === "minimal") return "This engine does not support Pi thinking levels";
   if (engine === "codex" && isExtendedCodexEffort(effort) && knownCodexModelSupportsEffort(model, effort) !== true) {
     return "The selected Codex model does not support this effort";
@@ -107,7 +109,7 @@ export interface EngineOverride {
 
 /** Phrased like a provider mismatch so Core reports it as engine-settings. */
 export function unsupportedEngineEffortError(engine: InstanceEngine, effort: string, model: string | undefined): Error {
-  const available = EFFORT_LEVELS.filter(level => !getEngineEffortValidationError(engine, level, model));
+  const available = EFFORT_LEVELS.filter(level => level !== effort && !getEngineEffortValidationError(engine, level, model));
   const name = (model || `${engine}-default`).replace(/\[1m\]$/i, "");
   return new Error(available.length
     ? `Invalid model selection: ${name} has no "${effort}" effort (available: ${available.join(", ")})`

@@ -2,6 +2,7 @@ import os from "node:os";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { setOpenCodeCatalogReaderForTest } from "../src/runtime/opencode-model-discovery.js";
 import { LocalHostClient } from "../src/host-cli/client.js";
 import { HostManagement } from "../src/host-cli/management.js";
 import { BotManager } from "../src/hub/bot-manager.js";
@@ -17,7 +18,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const { directory, hub, closeControl } of hosts.splice(0)) { await closeControl(); await hub.close(); await rm(directory, { recursive: true, force: true }); }
 });
-async function host(agyDelayMs: number) {
+async function host(agyDelayMs: number, openCode?: string) {
   const directory = await mkdtemp(path.join(os.tmpdir(), "taro-catalog-")), trace = path.join(directory, "agy-trace");
   const missing = path.join(directory, "missing-engine");
   const hub = await HubServer.start({ stateDir: directory, managedBots: {
@@ -28,7 +29,7 @@ async function host(agyDelayMs: number) {
       TAROBOT_MODEL_DISCOVERY: "0",
       CODEX_EXECUTABLE: process.execPath, DSH_EXECUTABLE: process.execPath,
       CLAUDE_EXECUTABLE: missing, KIMI_EXECUTABLE: missing, PI_EXECUTABLE: missing,
-      OMP_EXECUTABLE: missing, OPENCODE_EXECUTABLE: missing,
+      OMP_EXECUTABLE: missing, OPENCODE_EXECUTABLE: openCode ?? missing,
       ANTIGRAVITY_EXECUTABLE: path.resolve("tests/fixtures/agy-models-slow.mjs"),
       AGY_FIXTURE_DELAY_MS: String(agyDelayMs), AGY_FIXTURE_TRACE: trace,
     },
@@ -38,6 +39,26 @@ async function host(agyDelayMs: number) {
   const local = await LocalHostClient.connect(directory, { enroll: true });
   return { ...result, local, management: new HostManagement(local), runs: async () => (await readFile(trace, "utf8").catch(() => "")).split("\n").filter(Boolean).length };
 }
+
+it("validates OpenCode creation against the selected model and only returns the requested row", async () => {
+  const root = await host(0, process.execPath);
+  try {
+    setOpenCodeCatalogReaderForTest(async () => ({
+      status: "ready", defaultModel: "test/basic", models: [
+        { id: "test/basic", efforts: ["", "low"] },
+        { id: "test/long", efforts: ["", "max", "persistent"] },
+      ],
+    }));
+    expect(await root.local.request("/api/bots/catalog/opencode?model=test%2Flong"))
+      .toEqual({ id: "test/long", efforts: ["", "max", "persistent"] });
+    expect(await root.local.request("/api/bots/catalog/opencode?model=test%2Fmissing")).toBeNull();
+    const spec = { name: "OpenCode", engine: "opencode", workspace: "", effort: "persistent" } as const;
+    await expect(root.management.createBot({ ...spec, requestId: "oc_no", model: "test/basic" }))
+      .rejects.toMatchObject({ code: "bot_effort_incompatible" });
+    await expect(root.management.createBot({ ...spec, requestId: "oc_yes", model: "test/long" }))
+      .resolves.toBeDefined();
+  } finally { setOpenCodeCatalogReaderForTest(undefined); root.local.close(); }
+});
 
 it("creates a Bot without reading any model list unless a check needs one", async () => {
   const root = await host(0);

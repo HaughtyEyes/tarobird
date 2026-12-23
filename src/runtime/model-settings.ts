@@ -37,6 +37,7 @@ export async function modelSettings(
   refresh = false,
   writeCancellation?: SettingsCancellation,
   prepared?: PreparedDeepSeekCatalog | null,
+  selectedOpenCodeModel?: string,
 ) {
   const verifiedCatalog = typeof cancelOrRefresh === "object" && "current" in cancelOrRefresh ? cancelOrRefresh : undefined;
   const cancel = writeCancellation ?? (typeof cancelOrRefresh === "object" && !("current" in cancelOrRefresh) ? cancelOrRefresh : undefined);
@@ -70,6 +71,7 @@ export async function modelSettings(
         status: "ready" as const,
       }
       : prepared?.catalog ?? await readModelCatalog(engine, process.env, workspace, fresh, {
+        openCodeModels: [selectedOpenCodeModel ?? update?.model ?? "", currentModel],
         deepseekConfigSource: initial?.deepseekConfigSource,
         interactiveDeepSeek: engine === "deepseek" && prepared !== null,
         reread: (engine === "antigravity" && refresh) || (customCatalog && !!update && isCustomCodexMax(update.model, update.effort ?? initial?.effort)),

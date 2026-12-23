@@ -23,10 +23,15 @@ export type OpenCodeModelCatalog = {
   status: "ready" | "no-models" | "unavailable";
   models: OpenCodeModelChoice[];
   defaultModel?: string;
+  /** Internal only: distinguish a skipped model from one that really has no variants. */
+  unprobed?: ReadonlySet<string>;
 };
 
 const OPENCODE_EFFORT_SET: ReadonlySet<string> = new Set(OPENCODE_EFFORT_LEVELS);
-const MAX_PROBED_MODELS = 64;
+// Keep the original prefetch coverage on slower CLIs. Fast catalogs can
+// continue past it without spending the entire request budget on a long tail.
+const PREFETCH_MODELS = 64;
+const PREFETCH_MS = 1_500;
 const ACP_DISCOVERY_TIMEOUT_MS = 10_000;
 const MODELS_CLI_TIMEOUT_MS = 8_000;
 
@@ -97,9 +102,11 @@ export function discoverOpenCodeModels(
   env: NodeJS.ProcessEnv = process.env,
   cwd?: string,
   reread = false,
+  selectedModels: readonly string[] = [],
 ): Promise<OpenCodeModelCatalog> {
   if (!modelDiscoveryEnabled(env) && !customReader) return Promise.resolve(unavailable());
   const executable = resolveOpenCodeExecutable(env);
+  const selected = [...new Set(selectedModels.filter(isValidOpenCodeModelId))];
   const key = createHash("sha256").update(JSON.stringify([
     executable,
     env.OPENCODE_CONFIG ?? "",
@@ -112,16 +119,35 @@ export function discoverOpenCodeModels(
     env.LOCALAPPDATA ?? "",
     cwd ?? "",
   ])).digest("hex");
-  return cache.get(key, reread, () => (customReader ?? readOpenCodeCatalog)(env, cwd).catch(unavailable));
+  let started = false;
+  return cache.get(key, reread, () => {
+    started = true;
+    return (customReader ? customReader(env, cwd) : readOpenCodeCatalog(env, cwd, selected)).catch(unavailable);
+  })
+    .then(async catalog => {
+      // Another picker can already own the in-flight/cache entry. Request just the
+      // uncovered selection, without replacing the shared catalog with a partial read.
+      // An initiating read has already tried these IDs first. Never restart a timed-out probe.
+      if (started || customReader) return catalog;
+      const missing = selected.filter(id => catalog.unprobed?.has(id));
+      if (!missing.length) return catalog;
+      const extra = await cache.get(JSON.stringify([key, missing]), reread, () =>
+        readOpenCodeCatalogViaAcp(env, cwd, missing, true).catch(unavailable));
+      const byId = new Map(extra.models.map(item => [item.id, item]));
+      const unprobed = new Set(catalog.unprobed);
+      for (const id of missing) if (byId.has(id) && !extra.unprobed?.has(id)) unprobed.delete(id);
+      return { ...catalog, unprobed, models: catalog.models.map(item =>
+        missing.includes(item.id) ? byId.get(item.id) ?? item : item) };
+    });
 }
 
-async function readOpenCodeCatalog(env: NodeJS.ProcessEnv, cwd?: string): Promise<OpenCodeModelCatalog> {
-  const acpResult = await readOpenCodeCatalogViaAcp(env, cwd).catch(() => undefined);
+async function readOpenCodeCatalog(env: NodeJS.ProcessEnv, cwd: string | undefined, selected: readonly string[]): Promise<OpenCodeModelCatalog> {
+  const acpResult = await readOpenCodeCatalogViaAcp(env, cwd, selected).catch(() => undefined);
   if (acpResult && acpResult.status !== "unavailable") return acpResult;
   return readOpenCodeCatalogViaModelsCli(env, cwd).catch(unavailable);
 }
 
-async function readOpenCodeCatalogViaAcp(env: NodeJS.ProcessEnv, cwd?: string): Promise<OpenCodeModelCatalog> {
+async function readOpenCodeCatalogViaAcp(env: NodeJS.ProcessEnv, cwd: string | undefined, selected: readonly string[], targeted = false): Promise<OpenCodeModelCatalog> {
   const executable = resolveOpenCodeExecutable(env);
   const temporary = cwd ? undefined : await mkdtemp(path.join(os.tmpdir(), "tarobird-opencode-catalog-"));
   const workDir = cwd ?? temporary!;
@@ -165,7 +191,7 @@ async function readOpenCodeCatalogViaAcp(env: NodeJS.ProcessEnv, cwd?: string): 
         }
         closing = catalog;
         try {
-          child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 9999, method: "session/delete", params: { sessionId } })}\n`);
+          child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "session/delete", params: { sessionId } })}\n`);
         } catch {
           stop(catalog);
           return;
@@ -175,7 +201,7 @@ async function readOpenCodeCatalogViaAcp(env: NodeJS.ProcessEnv, cwd?: string): 
       };
 
       const deadline = Date.now() + ACP_DISCOVERY_TIMEOUT_MS;
-      const timer = setTimeout(() => finish(unavailable()), ACP_DISCOVERY_TIMEOUT_MS);
+      const timer = setTimeout(() => finish(rawModels.length ? buildCatalog() : unavailable()), ACP_DISCOVERY_TIMEOUT_MS);
       timer.unref?.();
 
       const send = (payload: Record<string, unknown>) => {
@@ -186,7 +212,9 @@ async function readOpenCodeCatalogViaAcp(env: NodeJS.ProcessEnv, cwd?: string): 
       let buffer = "";
       let sessionId: string | undefined;
       let defaultModel: string | undefined;
-      let rawModels: Array<{ id: string; label?: string }> = [];
+      const rawModels: Array<{ id: string; label?: string }> = [];
+      let probeOrder: string[] = [];
+      let prefetchUntil = 0;
       const effortsByModel = new Map<string, (EffortLevel | "")[]>();
       let probeIndex = 0;
 
@@ -204,6 +232,7 @@ async function readOpenCodeCatalogViaAcp(env: NodeJS.ProcessEnv, cwd?: string): 
         return {
           status: models.length > 0 ? "ready" : "no-models",
           models,
+          unprobed: new Set(probeOrder.slice(probeIndex)),
           ...(defaultModel && models.some((m) => m.id === defaultModel) ? { defaultModel } : {}),
         };
       };
@@ -211,25 +240,18 @@ async function readOpenCodeCatalogViaAcp(env: NodeJS.ProcessEnv, cwd?: string): 
       const finalizeAndDelete = () => finish(buildCatalog());
 
       const probeNextModel = () => {
-        while (probeIndex < rawModels.length) {
-          const candidate = rawModels[probeIndex]!;
-          if (effortsByModel.has(candidate.id)) {
-            probeIndex++;
-            continue;
-          }
-          if (probeIndex >= MAX_PROBED_MODELS || Date.now() + 1_200 >= deadline) {
-            finalizeAndDelete();
-            return;
-          }
-          send({
-            jsonrpc: "2.0",
-            id: 100 + probeIndex,
-            method: "session/set_config_option",
-            params: { sessionId, configId: "model", value: candidate.id },
-          });
+        const candidate = probeOrder[probeIndex];
+        if (!candidate || Date.now() + 1_200 >= deadline
+          || (probeIndex >= PREFETCH_MODELS && Date.now() >= prefetchUntil)) {
+          finalizeAndDelete();
           return;
         }
-        finalizeAndDelete();
+        send({
+          jsonrpc: "2.0",
+          id: 100 + probeIndex,
+          method: "session/set_config_option",
+          params: { sessionId, configId: "model", value: candidate },
+        });
       };
 
       child.stdin?.on("error", () => finish(rawModels.length > 0 ? buildCatalog() : unavailable()));
@@ -247,7 +269,7 @@ async function readOpenCodeCatalogViaAcp(env: NodeJS.ProcessEnv, cwd?: string): 
           if (!line) continue;
           let msg: { id?: number; result?: Record<string, unknown>; error?: unknown };
           try { msg = JSON.parse(line); } catch { continue; }
-          if (closing && msg.id !== 9999) continue;
+          if (closing && msg.id !== 3) continue;
           if (msg.id === 1) {
             if (msg.error) { finish(unavailable()); return; }
             send({ jsonrpc: "2.0", id: 2, method: "session/new", params: { cwd: workDir, mcpServers: [] } });
@@ -270,23 +292,24 @@ async function readOpenCodeCatalogViaAcp(env: NodeJS.ProcessEnv, cwd?: string): 
             if (defaultModel && seen.has(defaultModel)) {
               effortsByModel.set(defaultModel, parseOpenCodeEffortOptions(configOptions));
             }
+            // Prioritize the requested and saved IDs without changing the visible order.
+            // Only ever send a value listed by this exact ACP session.
+            probeOrder = [...new Set([...selected.filter(id => seen.has(id)), ...(targeted ? [] : seen)])].filter(id => id !== defaultModel);
+            prefetchUntil = Date.now() + PREFETCH_MS;
             if (!sessionId || rawModels.length === 0) {
               finalizeAndDelete();
             } else {
               probeNextModel();
             }
-          } else if (typeof msg.id === "number" && msg.id >= 100 && msg.id < 9999) {
-            const idx = msg.id - 100;
-            const entry = rawModels[idx];
-            if (entry) {
-              const configOptions = msg.result && Array.isArray(msg.result.configOptions)
-                ? msg.result.configOptions as AcpConfigOption[]
-                : undefined;
-              effortsByModel.set(entry.id, parseOpenCodeEffortOptions(configOptions));
-            }
-            probeIndex = idx + 1;
+          } else if (msg.id === 100 + probeIndex && probeIndex < probeOrder.length) {
+            const id = probeOrder[probeIndex++]!;
+            const options = !msg.error && Array.isArray(msg.result?.configOptions)
+              ? msg.result.configOptions as AcpConfigOption[] : undefined;
+            const applied = options?.find(opt => opt.id === "model" || opt.category === "model")?.currentValue;
+            // A rejected change can echo the previous model. Never copy its capabilities.
+            if (applied === undefined || applied === id) effortsByModel.set(id, parseOpenCodeEffortOptions(options));
             probeNextModel();
-          } else if (msg.id === 9999) {
+          } else if (closing && msg.id === 3) {
             finish(buildCatalog());
           }
         }

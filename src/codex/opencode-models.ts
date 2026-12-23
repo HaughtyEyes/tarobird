@@ -2,7 +2,7 @@
  * Pure, browser-safe helpers for OpenCode `provider/model` identifiers and effort values.
  */
 
-export const OPENCODE_EFFORT_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export const OPENCODE_EFFORT_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"] as const;
 export type OpenCodeEffortLevel = (typeof OPENCODE_EFFORT_LEVELS)[number];
 
 export function isValidOpenCodeModelId(value: string): boolean {
