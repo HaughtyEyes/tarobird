@@ -49,6 +49,29 @@ test("phone hold opens real actions, suppresses release click, pins durably and 
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await cdp.detach();
     } else await hold(page, target);
+    // Focusing a translated sheet can scroll the document before the first
+    // frame. Also cover the delayed native keyboard dismissal after search.
+    await expect(sheet(page)).toHaveCSS("position", "fixed");
+    await expect(sheet(page)).toHaveCSS("animation-name", "none");
+    const movement = await sheet(page).evaluate(dialog => {
+      const html = document.documentElement;
+      const saved = ["data-keyboard-resize", "data-keyboard-open", "style"].map(name => [name, html.getAttribute(name)] as const);
+      try {
+        html.dataset.keyboardResize = "overlay";
+        const top = (height: number) => {
+          html.dataset.keyboardOpen = String(height > 0);
+          html.style.setProperty("--app-height", (innerHeight - height) + "px");
+          return dialog.querySelector(".mobile-chat-action-list button")!.getBoundingClientRect().top;
+        };
+        return Math.max(...[0, 34].map(inset => {
+          html.style.setProperty("--app-safe-bottom", inset + "px");
+          return Math.abs(top(280) - top(0));
+        }));
+      } finally {
+        for (const [name, value] of saved) value === null ? html.removeAttribute(name) : html.setAttribute(name, value);
+      }
+    });
+    expect(movement).toBeLessThan(1);
     await expect(sheet(page).getByRole("button")).toHaveText(["", "多选", "放到侧栏", "全局置顶", "分组置顶", "移至分组", "设置对话头像", "重命名", "删除对话"]);
     expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
     await expect(mobileHome(page)).toBeVisible();

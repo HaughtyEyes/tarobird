@@ -266,6 +266,11 @@
     --shell-height: var(--app-height, 100dvh);
     --shell-top: 0px;
   }
+  /* A long press on a search result dismisses the keyboard. Position this
+     input-free menu for the final viewport even before native blur arrives. */
+  html[data-keyboard-resize="overlay"] dialog.creation-dialog.mobile-conversation-actions:modal {
+    --shell-height: 100dvh;
+  }
   html[data-keyboard-resize="overlay"] :is(.app-shell:not(:where(.conversation-pane)), .adhd-shell) {
     position: fixed;
     inset: 0 0 auto;
@@ -306,7 +311,7 @@
   .composer-wrap > .composer-input-row > .composer { flex:1 1 0; }
   .composer-input-row > .composer-add { align-self:flex-end; }
 
-  html[data-keyboard-open="true"] dialog.creation-dialog:not(.mobile-settings-dialog):not(.conversation-details-phone):modal,
+  html[data-keyboard-open="true"] dialog.creation-dialog:not(.mobile-settings-dialog):not(.conversation-details-phone, .mobile-conversation-actions):modal,
   html[data-keyboard-open="true"] .modal-scrim > .settings-panel {
     padding-bottom: 18px;
   }

@@ -75,8 +75,8 @@
 .draft-save-limits > summary { width:fit-content; max-width:100%; padding-block:4px; cursor:pointer; }
 .draft-save-limits > p { margin:0; padding-bottom:4px; }
 /* Sliding a modal from below the viewport can scroll the document when
-   showModal focuses a control. Keep the picker still and fade only its backdrop. */
-dialog.creation-dialog.attachment-sheet[open] { position:fixed; animation:none; }
+   showModal focuses a control. Keep these menus still and fade only the backdrop. */
+dialog.creation-dialog:is(.attachment-sheet, .mobile-conversation-actions)[open] { position:fixed; animation:none; }
 .attachment-picker-input { position:absolute; width:1px; height:1px; padding:0; opacity:0; pointer-events:none; }
 @media(max-width:760px) {
   .composer-input-row { display:flex; align-items:flex-end; gap:6px; min-width:0; }
