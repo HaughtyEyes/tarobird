@@ -62,6 +62,17 @@ for (const width of [1360, 390, 320]) test(`forward picker shows destination ava
       return { fits: node.scrollWidth <= node.clientWidth, confirmVisible: confirm.bottom <= Math.min(box.bottom, window.innerHeight) && confirm.top >= Math.max(box.top, 0), avatarWidth: avatar.width };
     });
     expect(layout).toEqual({ fits: true, confirmVisible: true, avatarWidth: 40 });
+    const historySort = dialog.getByRole("button", { name: "按历史", exact: true });
+    await historySort.click();
+    await expect(historySort).toHaveAttribute("aria-pressed", "true");
+    await expect(search).toHaveValue("写作助手");
+    await expect(dialog.getByRole("checkbox", { name: "让 Bot 回复这条转发", exact: true })).toBeChecked();
+    const selected = targets.locator('button[aria-pressed="true"]');
+    await expect(selected).toHaveCount(1);
+    await expect(selected).toContainText(target.title);
+    await expect(selected.locator('[data-avatar="bot:beta"] img')).toBeVisible();
+    expect((await hub.store.snapshot("owner", target.id)).messages).toHaveLength(0);
+
     // The invisible source still follows lifecycle updates; forwarding does not
     // accidentally send the stale message passed when the sheet first opened.
     await hub.store.publishBotMessage("alpha", { id: message.id, conversationId: source.id, blocks: [{ type: "text", text: "修订后的完整内容" }] });

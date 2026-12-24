@@ -3669,7 +3669,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     if (scroll.current) virtualizer.scrollToOffset(scroll.current.scrollTop);
     if (copiesReadableMessages()) prepareMessagePlainText(message.blocks);
   }} copyMessage={(message) => { if (copiesReadableMessages()) copyReadableMessage(message); else report(writeMessageSelection(blocksText(message.blocks))); }} root={scroll} scope={selected} enabled={visible && !phone && !!selected && searchResults === undefined && !deletion.active} deletionAvailable={!!state.messageDeletionAvailable} select={startMessageSelection} remove={(message, trigger) => deletion.ask([message.id], trigger)} messages={messages} quoteBlocked={groupSending || !!current?.archived || !!group?.archived} quote={(message) => { setReply(message); composer.current?.focus(); }} forward={(message, trigger) => { forwardTrigger.current = trigger; setForwarding(message); }} copy={(text, html) => report(writeMessageSelection(text, html))}/>
-  {forwarding && <ForwardMessage message={forwarding} conversations={listedChats} connection={connection} hosts={forwardHosts} sourceHostId={shell?.host.id ?? pane?.host.id} sourceHostName={hostName} returnFocus={forwardReturn} close={() => setForwarding(undefined)} sent={(id, hostId) => {
+  {forwarding && <ForwardMessage message={forwarding} conversations={listedChats} activity={activity} connection={connection} hosts={forwardHosts} sourceHostId={shell?.host.id ?? pane?.host.id} sourceHostName={hostName} returnFocus={forwardReturn} close={() => setForwarding(undefined)} sent={(id, hostId) => {
     setForwarding(undefined);
     const currentHostId = shell?.host.id ?? pane?.host.id;
     if (hostId && currentHostId && hostId !== currentHostId && openCrossHostTarget) {

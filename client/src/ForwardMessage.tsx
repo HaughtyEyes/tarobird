@@ -16,6 +16,7 @@ import { useGroupReplyMode } from "./group-reply-mode-cache.js";
 import { timeoutSignal } from "./abort-signals.js";
 import { forwardedAuthorName, rememberForwardedMessage } from "./pending-messages.js";
 import { HubHttpError } from "./http-error.js";
+import { compareRecentConversations, recentConversationOrder } from "./conversation-inbox.js";
 import {
   cleanupCrossHostUploads,
   postCrossHostForward,
@@ -30,13 +31,10 @@ function conversationLabel(c: Conversation, list: readonly Conversation[]): stri
   return c.parentId ? `${list.find((parent) => parent.id === c.parentId)?.title ?? ""} / ${c.title}` : c.title;
 }
 
-function eligibleConversations(list: readonly Conversation[]): Conversation[] {
-  return list.filter((c) => !c.archived && (!c.parentId || !list.find((parent) => parent.id === c.parentId)?.archived));
-}
-
 export function ForwardMessage({
   message,
   conversations,
+  activity,
   connection,
   hosts,
   sourceHostId,
@@ -47,6 +45,7 @@ export function ForwardMessage({
 }: {
   message: Message;
   conversations: Conversation[];
+  activity?: ForwardHostTarget["activity"];
   connection: HubConnection;
   hosts?: ForwardHostTarget[];
   sourceHostId?: string;
@@ -69,10 +68,11 @@ export function ForwardMessage({
       name: sourceHostName ?? "",
       connection,
       conversations,
+      activity,
       bots: connection.state.bots,
       currentHost: true,
     }];
-  }, [hosts, sourceHostId, sourceHostName, connection, conversations]);
+  }, [hosts, sourceHostId, sourceHostName, connection, conversations, activity]);
 
   useEffect(() => {
     const seen = new Set<HubConnection>();
@@ -88,6 +88,8 @@ export function ForwardMessage({
 
   const multiHost = hostTargets.length > 1;
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<"host" | "history">("host");
+  const historySort = sort === "history";
   const [selectedTarget, setSelectedTarget] = useState<{ hostId: string; conversationId: string }>();
   const [reply, setReply] = useState(false);
   const [bots, setBots] = useState<string[]>([]);
@@ -127,15 +129,26 @@ export function ForwardMessage({
     const hostState = host.connection.state;
     const hostBots = hostState.status === "online" ? hostState.bots : host.bots;
     const labels = botLabels(hostBots);
-    const eligible = eligibleConversations(host.conversations);
-    const botNames = (c: Conversation) => c.botIds.map((id) => labels.get(id) ?? hostBots.find((bot) => bot.id === id)?.name ?? id).join(" · ");
-    const filtered = eligible.filter((c) => `${conversationLabel(c, host.conversations)} ${botNames(c)} ${multiHost ? host.name : ""}`.toLocaleLowerCase().includes(normalizedQuery));
+    const conversationsById = new Map(host.conversations.map((c) => [c.id, c]));
+    const botsById = new Map(hostBots.map((bot) => [bot.id, bot]));
+    const parentTitle = (c: Conversation) => c.parentId ? conversationsById.get(c.parentId)?.title : undefined;
+    const label = (c: Conversation) => c.parentId ? `${parentTitle(c) ?? ""} / ${c.title}` : c.title;
+    const eligible = host.conversations.filter((c) => !c.archived && (!c.parentId || !conversationsById.get(c.parentId)?.archived));
+    const botNames = (c: Conversation) => c.botIds.map((id) => labels.get(id) ?? botsById.get(id)?.name ?? id).join(" · ");
+    const showHostName = multiHost || historySort;
+    const filtered = normalizedQuery
+      ? eligible.filter((c) => `${label(c)} ${botNames(c)} ${showHostName ? host.name : ""}`.toLocaleLowerCase().includes(normalizedQuery))
+      : eligible;
     const unavailableReason = crossHostTargetUnavailableReason(host, hostState);
     const showEmptyUnavailable = !!unavailableReason && eligible.length === 0 && (!normalizedQuery || host.name.toLocaleLowerCase().includes(normalizedQuery));
-    return { host, hostState, hostBots, labels, eligible, filtered, botNames, unavailableReason, showEmptyUnavailable };
+    return { host, hostState, hostBots, botsById, labels, eligible, filtered, label, parentTitle, botNames, unavailableReason, showEmptyUnavailable };
   });
 
   const visibleSections = hostSections.filter((section) => section.filtered.length > 0 || section.showEmptyUnavailable);
+  const historyTargets = historySort ? visibleSections.flatMap((section) => section.filtered.map((conversation) => ({
+    section, conversation, ...recentConversationOrder(section.host.id, conversation, section.host.activity?.[conversation.id]),
+  }))).sort(compareRecentConversations) : [];
+
   const targetSection = selectedTarget ? hostSections.find((section) => section.host.id === selectedTarget.hostId) : undefined;
   const targetHost = targetSection?.host;
   const targetConnection = targetHost?.connection ?? connection;
@@ -320,6 +333,50 @@ export function ForwardMessage({
     ? transferCache.current?.targetConnection.state.status === "online"
     : forwardReady && !!current && !!targetHost && !targetUnavailableReason && (!reply || recipients.length > 0) && !replyProblem);
 
+  function targetButton(section: (typeof hostSections)[number], c: Conversation, key: string) {
+    const { host, botsById, label, parentTitle, botNames, unavailableReason } = section;
+    const convLabel = label(c);
+    const isSelected = selectedTarget?.hostId === host.id && selectedTarget.conversationId === c.id;
+    const firstBot = c.botIds[0] ?? "";
+    return (
+      <button
+        type="button"
+        className={`forward-target${unavailableReason ? " is-unavailable" : ""}`}
+        key={key}
+        aria-pressed={isSelected}
+        aria-label={(multiHost || historySort) && host.name ? `${convLabel} · ${host.name}` : convLabel}
+        aria-description={unavailableReason || undefined}
+        title={unavailableReason || undefined}
+        disabled={busy || unconfirmed || !!unavailableReason}
+        onClick={() => {
+          if (!isSelected) {
+            abandonPendingUploads();
+            requestId.current = `forward_${crypto.randomUUID()}`;
+            setSelectedTarget({ hostId: host.id, conversationId: c.id });
+            const selectableBots = c.botIds.filter((id) => botsById.has(id));
+            setBots(selectableBots.slice(0, 1));
+            setReply(c.type === "direct" && selectableBots.length > 0);
+            setError("");
+          }
+        }}
+      >
+        <ConversationAvatar conversation={c} size={40}/>
+        <span className="forward-target-copy">
+          <strong>{c.title}</strong>
+          <small>
+            {historySort && host.name && <span title={host.name}>{host.name} · </span>}
+            {c.parentId ? parentTitle(c)
+              : c.type === "group" ? t("群组 · 默认讨论")
+              : <BotName id={firstBot} name={botNames(c)} bot={botsById.get(firstBot)} compact/>}
+            {host.currentHost && c.id === message.conversationId ? t(" · 当前对话") : ""}
+          </small>
+          {historySort && unavailableReason && <small className="forward-host-reason">{unavailableReason}</small>}
+        </span>
+        {isSelected && <Check size={17}/>}
+      </button>
+    );
+  }
+
   return <CreationDialog className="forward-dialog" showHost={false} title={t("转发消息")} close={close} busy={busy} closeLabel={t("关闭转发")} returnFocus={returnFocus}>
     <form className="forward-form" onSubmit={(event) => { void submit(event); }}>
       {history.failed ? <p className="forward-source-status" role="alert">{t("消息读取失败，请重试")} <button type="button" onClick={history.retry}>{t("重试")}</button></p>
@@ -327,64 +384,39 @@ export function ForwardMessage({
         : !source || !sourceAvailable ? <p className="forward-source-status" role="alert">{t("原消息已删除或当前不可访问")}</p>
         : !forwardReady && <p className="forward-source-status" role="status">{t("生成完成后可转发")}</p>}
       <label className="forward-search"><Search size={16}/><input aria-label={t("搜索转发目标")} placeholder={multiHost ? t("搜索主机、Bot、对话、群组或话题") : t("搜索 Bot、对话、群组或话题")} value={query} disabled={busy} onChange={(event) => setQuery(event.target.value)}/></label>
-      <div className="forward-targets" role="group" aria-label={t("转发目标")}>
-        {visibleSections.map(({ host, hostState, hostBots, filtered, botNames, unavailableReason, showEmptyUnavailable }) => (
-          <AvatarProvider key={host.id} connection={host.connection} conversations={host.conversations} directory={hostBots}>
-            <BotReferences bots={hostBots}>
-              <div className={`forward-host-section${unavailableReason ? " is-unavailable" : ""}`} data-forward-host={host.id}>
-                {multiHost && (
-                  <div className="forward-host-heading">
-                    <span className="forward-host-title">
-                      <Monitor size={13} aria-hidden="true"/>
-                      <strong>{host.name}</strong>
-                      <i className={`status-dot ${hostState.status === "online" ? "online" : ""}`} aria-hidden="true"/>
-                    </span>
-                    {unavailableReason && !showEmptyUnavailable && <span className="forward-host-reason">{unavailableReason}</span>}
-                  </div>
-                )}
-                {showEmptyUnavailable && <p className="forward-host-empty">{unavailableReason}</p>}
-                {filtered.map((c) => {
-                  const convLabel = conversationLabel(c, host.conversations);
-                  const isSelected = selectedTarget?.hostId === host.id && selectedTarget.conversationId === c.id;
-                  return (
-                    <button
-                      type="button"
-                      className="forward-target"
-                      key={`${host.id}:${c.id}`}
-                      aria-pressed={isSelected}
-                      aria-label={multiHost ? `${convLabel} · ${host.name}` : convLabel}
-                      title={unavailableReason || undefined}
-                      disabled={busy || unconfirmed || !!unavailableReason}
-                      onClick={() => {
-                        if (!isSelected) {
-                          abandonPendingUploads();
-                          requestId.current = `forward_${crypto.randomUUID()}`;
-                          setSelectedTarget({ hostId: host.id, conversationId: c.id });
-                          const selectableBots = c.botIds.filter((id) => hostBots.some((bot) => bot.id === id));
-                          setBots(selectableBots.slice(0, 1));
-                          setReply(c.type === "direct" && selectableBots.length > 0);
-                          setError("");
-                        }
-                      }}
-                    >
-                      <ConversationAvatar conversation={c} size={40}/>
-                      <span className="forward-target-copy">
-                        <strong>{c.title}</strong>
-                        <small>
-                          {c.parentId ? host.conversations.find((parent) => parent.id === c.parentId)?.title
-                            : c.type === "group" ? t("群组 · 默认讨论")
-                            : <BotName id={c.botIds[0] ?? ""} name={botNames(c)} compact/>}
-                          {host.currentHost && c.id === message.conversationId ? t(" · 当前对话") : ""}
-                        </small>
-                      </span>
-                      {isSelected && <Check size={17}/>}
-                    </button>
-                  );
-                })}
-              </div>
-            </BotReferences>
+      <div className="forward-sort" role="group" aria-label={t("排序方式")}>
+        <button type="button" aria-pressed={!historySort} disabled={busy} onClick={() => setSort("host")}>{t("按主机")}</button>
+        <button type="button" aria-pressed={historySort} disabled={busy} onClick={() => setSort("history")}>{t("按历史")}</button>
+      </div>
+      <div className={`forward-targets${historySort ? " forward-targets-history" : ""}`} role="group" aria-label={t("转发目标")}>
+        {historySort && historyTargets.map(({ section, conversation, key }) => (
+          <AvatarProvider key={key} connection={section.host.connection} conversations={section.host.conversations} directory={section.hostBots}>
+            <BotReferences bots={section.hostBots}>{targetButton(section, conversation, key)}</BotReferences>
           </AvatarProvider>
         ))}
+        {visibleSections.filter((section) => !historySort || section.showEmptyUnavailable).map((section) => {
+          const { host, hostState, hostBots, filtered, unavailableReason, showEmptyUnavailable } = section;
+          return (
+            <AvatarProvider key={host.id} connection={host.connection} conversations={host.conversations} directory={hostBots}>
+              <BotReferences bots={hostBots}>
+                <div className="forward-host-section" data-forward-host={host.id}>
+                  {(multiHost || historySort) && (
+                    <div className="forward-host-heading">
+                      <span className="forward-host-title">
+                        <Monitor size={13} aria-hidden="true"/>
+                        <strong>{host.name}</strong>
+                        <i className={`status-dot ${hostState.status === "online" ? "online" : ""}`} aria-hidden="true"/>
+                      </span>
+                      {unavailableReason && !showEmptyUnavailable && <span className="forward-host-reason">{unavailableReason}</span>}
+                    </div>
+                  )}
+                  {showEmptyUnavailable && <p className="forward-host-empty">{unavailableReason}</p>}
+                  {filtered.map((conversation) => targetButton(section, conversation, conversation.id))}
+                </div>
+              </BotReferences>
+            </AvatarProvider>
+          );
+        })}
         {!visibleSections.length && <p className="muted">{t("没有找到可转发的对话或话题")}</p>}
       </div>
       {current && targetHost && (

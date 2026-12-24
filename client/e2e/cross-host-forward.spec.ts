@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { CROSS_HOST_FORWARD_CAPABILITY } from "../../src/client-protocol/index.js";
 import { HOST_PROFILE_KEY } from "../../src/hub/host-profile.js";
 import { HubServer } from "../../src/hub/server.js";
@@ -106,6 +107,9 @@ for (const width of [1360, 390]) {
         ],
       });
 
+      await delay(25);
+      const latestB = await hubB.store.createConversation("owner", ["beta"], sameTargetA.title, "beta_newest");
+
       await pairHost(page, hubA, "Host Alpha", false, phone);
       await pairHost(page, hubB, "Host Beta", true, phone);
       await openChat(page, sourceA.title, phone);
@@ -119,7 +123,18 @@ for (const width of [1360, 390]) {
       await expect(dialog.locator(".forward-host-heading", { hasText: "Host Beta" })).toBeVisible();
       expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
 
-      // Search filters across Host names and topic titles.
+      const hostSort = dialog.getByRole("button", { name: "按主机", exact: true });
+      const historySort = dialog.getByRole("button", { name: "按历史", exact: true });
+      const targets = dialog.locator(".forward-target");
+      await expect(hostSort).toHaveAttribute("aria-pressed", "true");
+      if (phone) await historySort.click();
+      else await historySort.press("Enter");
+      await expect(historySort).toHaveAttribute("aria-pressed", "true");
+      await expect(targets.first()).toHaveAccessibleName(`${latestB.title} · Host Beta`);
+      await expect(targets.first().locator("small")).toContainText("Host Beta");
+      await expect(dialog.getByRole("button", { name: `${sameTargetA.title} · Host Alpha`, exact: true }).locator("small")).toContainText("Host Alpha");
+
+      // Search filters across Host names and topic titles in history order.
       const search = dialog.getByRole("textbox", { name: "搜索转发目标", exact: true });
       await search.fill("Host Beta");
       await expect(dialog.getByRole("button", { name: `${sameTargetA.title} · Host Alpha`, exact: true })).toHaveCount(0);
@@ -132,6 +147,22 @@ for (const width of [1360, 390]) {
       await expect(dialog.getByRole("checkbox", { name: "Beta Reviewer", exact: true })).toBeChecked();
       await expect(dialog.getByRole("checkbox", { name: "Gamma Writer", exact: true })).not.toBeChecked();
       await expect(dialog.getByRole("checkbox", { name: "Alpha Bot", exact: true })).toHaveCount(0);
+
+      await hostSort.click();
+      await expect(search).toHaveValue("Host Beta");
+      await expect(topicButton).toHaveAttribute("aria-pressed", "true");
+      await historySort.click();
+      await expect(topicButton).toHaveAttribute("aria-pressed", "true");
+      await expect(dialog.getByRole("checkbox", { name: "让 Bot 回复这条转发", exact: true })).toBeChecked();
+      await expect(dialog.getByRole("checkbox", { name: "Beta Reviewer", exact: true })).toBeChecked();
+
+      await search.fill("");
+      await expect(targets.first()).toHaveAccessibleName(`${latestB.title} · Host Beta`);
+      await hubA.store.publishBotMessage("alpha", { conversationId: sourceA.id, blocks: [{ type: "text", text: "Recent activity on Host Alpha" }] });
+      await expect(targets.first()).toHaveAccessibleName(`${sourceA.title} · Host Alpha`);
+      await expect(topicButton).toHaveAttribute("aria-pressed", "true");
+      expect((await hubB.store.snapshot("owner", topicB.id)).messages).toHaveLength(0);
+      expect((await hubB.store.snapshot("owner", latestB.id)).messages).toHaveLength(0);
 
       await dialog.getByRole("button", { name: "确认转发", exact: true }).click();
       await expect(dialog).toHaveCount(0);
@@ -388,6 +419,10 @@ test("legacy and offline target Hosts are shown as unavailable with clear reason
     const offlineDialog = page.getByRole("dialog", { name: "转发消息", exact: true });
     await expect(offlineDialog).toContainText("主机未连接，连接后可跨主机转发");
     await expect(offlineDialog.getByRole("button", { name: `${targetB.title} · Host Beta`, exact: true })).toBeDisabled();
+    await offlineDialog.getByRole("button", { name: "按历史", exact: true }).click();
+    const unavailable = offlineDialog.getByRole("button", { name: `${targetB.title} · Host Beta`, exact: true });
+    await expect(unavailable).toBeDisabled();
+    await expect(unavailable).toContainText("主机未连接，连接后可跨主机转发");
     await offlineDialog.getByRole("button", { name: "关闭转发", exact: true }).click();
   } finally {
     await context.close();
