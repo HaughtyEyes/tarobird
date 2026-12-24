@@ -27,8 +27,9 @@
 .project-more{margin:2px 0 0;padding:5px 8px;border:0;border-radius:var(--radius-sm);background:none;color:var(--muted);font-size:12px;cursor:pointer}
 .project-more:hover{color:var(--text);background:var(--canvas-hover)}
 .project-first{align-self:flex-start;margin:0 8px;padding:6px 12px;border:1px solid var(--border);border-radius:var(--radius);font-size:13px}
-.project-filter-row{display:flex;flex:none;align-items:center;gap:4px}
-.project-filter-row>.sidebar-unread-filter{flex:1}
+.project-search-row{display:flex;flex:none;align-items:center;gap:4px}
+.project-search-row>.sidebar-find{flex:1;min-width:0}
+.project-search-row input{min-width:0}
 .project-add{flex:none;width:28px;height:28px;min-width:28px;padding:0}
 .project-picture{display:contents}
 .project-flow{display:inline-grid;flex:none;place-items:center;border:1px solid var(--border);border-radius:28%;background:var(--surface);color:var(--muted)}

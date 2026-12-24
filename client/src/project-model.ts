@@ -2,6 +2,8 @@ import { isProject, PROJECT_ITEMS_LIMIT, PROJECT_WORK_LIMIT, sameRepository, typ
 import type { TeamworkWorkflow } from '../../src/client-protocol/teamwork.js';
 import type { AgentState } from './agent-state.js';
 import { buildConversationRows, type InboxHost, type InboxRow } from './conversation-inbox.js';
+import { overviewGroup } from './conversation-overview-groups.js';
+import type { InboxFilter } from './conversation-unread.js';
 import type { ProjectSnapshot } from './project-store.js';
 import type { WorkSnapshot } from './project-work.js';
 import type { TeamworkListSource } from './teamwork/TeamworkList.js';
@@ -34,7 +36,9 @@ export const INACTIVE_AFTER_MS = 14 * 24 * 60 * 60 * 1000;
 /** Everything that can belong to a project, on every listed Host. */
 export function projectCandidates(hosts: readonly ProjectHost[], workflows: readonly ProjectWorkflow[]): ProjectEntry[] {
   const byId = new Map(hosts.map(host => [host.id, host]));
-  const entries = buildConversationRows([...hosts]).filter(row => !row.conversation.parentId).map((row): ProjectEntry => {
+  // Projects only list group roots. A pinned topic still contributes its unread
+  // messages, open requests and navigation target to its group here.
+  const entries = buildConversationRows(hosts.map(host => ({ ...host, globalPins: [] }))).map((row): ProjectEntry => {
     const host = byId.get(row.hostId)!, item: ProjectItem = { host: host.publicKey, kind: 'conversation', id: row.conversation.id };
     return { key: projectItemKey(item), item, kind: row.conversation.type, hostId: host.id, hostName: host.name, online: host.connection.state.status === 'online',
       title: row.conversation.title, state: row.agent.state, at: row.sortAt, row };
@@ -72,14 +76,37 @@ export function buildProjects(snapshot: ProjectSnapshot, candidates: readonly Pr
   }).sort((a, b) => b.at - a.at || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
-export type ProjectFilter = 'asking' | 'working';
+function projectFilterCount(entry: ProjectEntry, filter: InboxFilter): number {
+  if (filter === 'unread') return entry.row?.unread ?? 0;
+  if (filter === 'pending') {
+    const status = entry.teamwork?.status;
+    return status?.kind === 'pending' ? status.pendingCount : entry.row?.attention.length ?? 0;
+  }
+  return overviewGroup(entry.state) === 'working' ? 1 : 0;
+}
+
+/** Count each linked item once, even when two projects share a conversation.
+ * Candidates already respect the Host selector. Search and folding do not affect badges. */
+export function projectFilterTotals(projects: readonly ProjectView[]) {
+  const seen = new Set<string>();
+  let unreadCount = 0, pendingCount = 0, workingCount = 0;
+  for (const project of projects) for (const entry of project.entries) {
+    if (seen.has(entry.key)) continue;
+    seen.add(entry.key);
+    unreadCount += projectFilterCount(entry, 'unread');
+    pendingCount += projectFilterCount(entry, 'pending');
+    workingCount += projectFilterCount(entry, 'working');
+  }
+  return { unreadCount, pendingCount, workingCount };
+}
+
 /** The sidebar list: the chosen filter and words narrow both the projects and what is listed under them. */
-export function filterProjects(projects: readonly ProjectView[], filter: ProjectFilter | undefined, query: string): ProjectView[] {
+export function filterProjects(projects: readonly ProjectView[], filter: InboxFilter | undefined, query: string): ProjectView[] {
   const words = query.trim().toLocaleLowerCase();
   const has = (text: string) => text.toLocaleLowerCase().includes(words);
   return projects.flatMap(project => {
     let entries = project.entries;
-    if (filter) entries = entries.filter(entry => entry.state === (filter === 'asking' ? 'ask' : 'working'));
+    if (filter) entries = entries.filter(entry => projectFilterCount(entry, filter) > 0);
     if (words && !has(project.name) && !project.repositories.some(has)) entries = entries.filter(entry => has(entry.title) || has(entry.hostName) || !!entry.row?.botNames.some(has));
     else if (!filter) return [project];
     return entries.length ? [{ ...project, entries }] : [];

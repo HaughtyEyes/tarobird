@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Conversation } from "../../src/client-protocol/index.js";
 import { mergeProjects, PROJECT_ITEMS_LIMIT, PROJECTS_LIMIT, projectsChangeSchema, projectsStateSchema, type Project, type ProjectRecord } from "../../src/client-protocol/projects.js";
-import { addToProject, buildProjects, editProjectRepositories, filterProjects, INACTIVE_AFTER_MS, openWork, projectCandidates, projectSections, takeFromProject, usedRepositories, type ProjectHost, type ProjectWorkflow } from "../src/project-model.js";
+import { addToProject, buildProjects, editProjectRepositories, filterProjects, INACTIVE_AFTER_MS, openWork, projectCandidates, projectFilterTotals, projectSections, takeFromProject, usedRepositories, type ProjectHost, type ProjectWorkflow } from "../src/project-model.js";
 import { acceptProjects, changeProject, ProjectSync, readProjects, removeProject, resetProjects, saveProject, type ProjectConnection } from "../src/project-store.js";
 import { readWork, refreshWork, resetWork, type WorkHost } from "../src/project-work.js";
 import { HubHttpError } from "../src/http-error.js";
@@ -19,7 +19,7 @@ function host(id: string, conversations: Conversation[]): ProjectHost {
 }
 const project = (id: string, fields: Partial<Project> = {}): Project => ({ id, name: id, repositories: ["octo/demo"], pinned: false, items: [], excluded: [], updatedAt: now, ...fields });
 const workflow = (hostId: string, id: string): ProjectWorkflow => ({
-  source: { hostId, hostName: hostId } as ProjectWorkflow["source"], status: { kind: "pending" } as ProjectWorkflow["status"],
+  source: { hostId, hostName: hostId } as ProjectWorkflow["source"], status: { kind: "pending", pendingCount: 1 } as ProjectWorkflow["status"],
   workflow: { id, name: `Flow ${id}`, updatedAt: now, nodes: [], edges: [] } as unknown as ProjectWorkflow["workflow"],
 });
 
@@ -36,6 +36,43 @@ it("collects conversations from every Host by repository, groups through their t
   expect(view!.entries[0]!.item.id).toBe("w1");
   expect([view!.asking, view!.working]).toEqual([1, 0]);
   expect([...usedRepositories({ projects: [], workspaces }, [a, b])].map(([name, use]) => [name, use.count])).toEqual([["octo/demo", 2], ["octo/other", 1]]);
+});
+
+it("counts project inbox messages and requests once across projects and folds pinned topics into their group", () => {
+  const a = host("a", [
+    chat("same"), chat("outside"), chat("room", { type: "group" }),
+    chat("pinned", { type: "group", parentId: "room" }),
+    chat("archived", { type: "group", parentId: "room", archived: true }),
+  ]);
+  a.globalPins = ["pinned"];
+  const b = host("b", [chat("same")]);
+  const read = { at: now, preview: "", lastContentSeq: 4, unread: {} };
+  const unread = { ...read, unread: { first: 1, second: 2 } };
+  a.activity = {
+    same: unread, outside: unread, archived: unread,
+    room: { ...read, attention: { ask: { kind: "question", at: 2 }, review: { kind: "approval", at: 1 } } },
+    pinned: { ...read, unread: { latest: 3 }, unreadMessageTimes: { latest: now } },
+  };
+  b.activity = { same: { ...unread, workingReplies: { running: now } } };
+  const snapshot = {
+    projects: [project("alpha"), project("beta", { repositories: ["octo/site"] })],
+    workspaces: { "key-a": { same: ["octo/demo", "octo/site"], pinned: ["octo/demo"] }, "key-b": { same: ["octo/demo"] } },
+  };
+  const collect = (hosts: ProjectHost[]) => buildProjects(snapshot, projectCandidates(hosts, []), hosts);
+  const all = collect([a, b]);
+  expect(projectFilterTotals(all)).toEqual({ unreadCount: 5, pendingCount: 2, workingCount: 2 });
+  expect(projectFilterTotals(collect([b]))).toEqual({ unreadCount: 2, pendingCount: 0, workingCount: 1 });
+  const room = filterProjects(all, "unread", "room");
+  expect(room).toHaveLength(1);
+  expect(room[0]!.entries.map(entry => entry.row?.unreadTarget)).toEqual(["pinned"]);
+  expect(filterProjects(all, "pending", "")[0]!.entries.map(entry => entry.item.id)).toEqual(["room"]);
+  expect(filterProjects(all, "working", "")[0]!.entries.map(entry => entry.hostId)).toEqual(["a", "b"]);
+  a.activity.pinned = read;
+  a.activity.same = read;
+  const remaining = collect([a, b]);
+  expect(projectFilterTotals(remaining)).toEqual({ unreadCount: 2, pendingCount: 2, workingCount: 2 });
+  expect(filterProjects(remaining, "unread", "room")).toEqual([]);
+  expect(filterProjects(remaining, "unread", "").map(view => view.name)).toEqual(["alpha"]);
 });
 
 it("adds, removes and adds again", () => {
@@ -77,8 +114,9 @@ it("filters by state and words, and moves projects that rest into their own sect
     project("new", { repositories: ["octo/new"] }), project("pinned", { repositories: ["octo/x"], pinned: true, updatedAt: 1 }),
   ], workspaces: {} }, candidates, [a]);
   const names = (list: typeof views) => list.map(view => view.name).sort();
-  expect(names(filterProjects(views, "asking", ""))).toEqual(["site"]);
-  expect(filterProjects(views, "asking", "")[0]!.entries.map(entry => entry.item.id)).toEqual(["w1"]);
+  expect(projectFilterTotals(views)).toEqual({ unreadCount: 0, pendingCount: 1, workingCount: 1 });
+  expect(names(filterProjects(views, "pending", ""))).toEqual(["site"]);
+  expect(filterProjects(views, "pending", "")[0]!.entries.map(entry => entry.item.id)).toEqual(["w1"]);
   expect(filterProjects(views, undefined, "login")[0]!.entries.map(entry => entry.item.id)).toEqual(["Fix login"]);
   expect(names(filterProjects(views, undefined, "octo/docs"))).toEqual(["docs"]);
   const sections = projectSections(views, now);

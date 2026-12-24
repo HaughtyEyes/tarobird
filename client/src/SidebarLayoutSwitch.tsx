@@ -69,7 +69,7 @@ function visibleFilterCount(widths: number[], available: number, gap: number, do
  * There is no 本主机 choice (removed 2026-12-05): the Host menu above the list picks a Host.
  * The row stays on one line (owner, 2026-12-04, option 2): filters that do not fit fold into a trailing 「···」 menu,
  * and when the selected filter is folded away that chip shows its name instead. */
-export function SidebarUnreadFilter({ filter, unreadCount, pendingCount, workingCount = 0, change }: { filter?: InboxFilter; unreadCount: number; pendingCount: number; workingCount?: number; change: (filter: InboxFilter | undefined) => void }) {
+export function SidebarUnreadFilter({ label = t("筛选会话"), filter, unreadCount, pendingCount, workingCount = 0, change }: { label?: string; filter?: InboxFilter; unreadCount: number; pendingCount: number; workingCount?: number; change: (filter: InboxFilter | undefined) => void }) {
   const overviewActive = useContext(SidebarOverviewContext)?.active;
   const group = useRef<HTMLDivElement>(null), measure = useRef<HTMLDivElement>(null), moreTrigger = useRef<HTMLButtonElement>(null);
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY);
@@ -111,7 +111,7 @@ export function SidebarUnreadFilter({ filter, unreadCount, pendingCount, working
   const foldedSelected = folded.find(item => item.pressed);
   const chip = (item: FilterItem) => <button key={item.key} type="button" className="sidebar-filter-chip" aria-pressed={item.pressed} title={item.title} onClick={item.select}><FilterLabel item={item}/></button>;
   return <>
-    <div ref={group} className="sidebar-unread-filter" role="group" aria-label={t("筛选会话")}>
+    <div ref={group} className="sidebar-unread-filter" role="group" aria-label={label}>
       {visible.map(chip)}
       {!!folded.length && <button ref={moreTrigger} type="button" className="sidebar-filter-chip sidebar-filter-more" aria-pressed={!!foldedSelected} aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined} aria-label={foldedSelected ? `${foldedSelected.label}${t("，")}${t("更多筛选")}` : t("更多筛选")} title={t("更多筛选")} onClick={() => setMenuOpen(open => !open)}>
         {foldedSelected ? <><FilterLabel item={foldedSelected}/><ChevronDown size={11} aria-hidden="true"/></> : <MoreHorizontal size={14} aria-hidden="true"/>}

@@ -51,7 +51,7 @@ test("projects collect conversations, groups and Teamwork from every Host by rep
     await a.store.createConversation("owner", ["writer"], "Fix login", "login", { workspacePath: checkout });
     const release = await b.store.createConversation("owner", ["writer"], "Release notes", "notes", { workspacePath: checkout });
     await b.store.publishBotMessage("writer", { conversationId: release.id, blocks: [{ type: "text", text: "Draft is ready" }], status: "complete" });
-    await a.store.createConversation("owner", ["writer"], "Unrelated chat", "unrelated");
+    const outside = await a.store.createConversation("owner", ["writer"], "Unrelated chat", "unrelated");
     await b.store.createConversation("owner", ["writer"], "Launch group", "group", { type: "group" });
     const flow = await b.teamworks.create("owner", { config: { name: "Nightly checks", nodes: [], edges: [] } });
     await page.setViewportSize({ width: 1360, height: 860 });
@@ -117,10 +117,34 @@ test("projects collect conversations, groups and Teamwork from every Host by rep
     // Both Hosts keep the projects.
     for (const hub of [a, b]) await expect.poll(async () => JSON.stringify(await hub.store.db.all("SELECT value FROM meta WHERE key='projects:owner'"))).toContain(flow.id);
 
+    // Only messages inside the projects count. A new message updates a folded
+    // project without making its ordinary expanded state permanent.
+    const filters = workspace(page).getByRole("group", { name: "筛选项目", exact: true });
+    const unread = filters.getByRole("button", { name: /^未读/ });
+    await list(page).getByRole("button", { name: "收起「demo」" }).click();
+    await expect(list(page).locator(".project-item")).toHaveCount(0);
+    const before = Number((await unread.locator(".sidebar-unread-total").allTextContents())[0] ?? 0);
+    for (const [hub, id] of [[a, outside.id], [b, release.id]] as const) {
+      await hub.store.publishBotMessage("writer", { conversationId: id, blocks: [{ type: "text", text: "Ready for review" }], status: "complete" });
+    }
+    await expect(unread.locator(".sidebar-unread-total")).toHaveText(String(before + 1));
+    await unread.click();
+    await expect(list(page).locator(".project-group")).toHaveCount(1);
+    await expect(list(page).locator(".project-item")).toHaveCount(1);
+    await expect(list(page).locator(".project-item")).toContainText("Release notes");
+    await filters.getByRole("button", { name: "全部", exact: true }).click();
+    await expect(list(page).locator(".project-item")).toHaveCount(0);
+    await list(page).getByRole("button", { name: "展开「demo」" }).click();
+    await unread.click();
+
     // Opening a conversation keeps the list; another Host's workspace shows the same one.
     await list(page).locator(".project-item").filter({ hasText: "Release notes" }).click();
     await expect(workspace(page).getByRole("heading", { name: "Release notes", exact: true })).toBeVisible();
     await expect(projectPage(page)).toHaveCount(0);
+    await expect(unread).toHaveAttribute("aria-pressed", "true");
+    await expect(unread.locator(".sidebar-unread-total")).toHaveCount(0);
+    await expect(list(page).locator(".project-item")).toHaveCount(0);
+    await filters.getByRole("button", { name: "全部", exact: true }).click();
     await expect(list(page).locator(".project-item[aria-current=page]")).toContainText("Release notes");
 
     // A new group from the project belongs to it; cancelling returns to the project.
@@ -188,6 +212,30 @@ test("projects collect conversations, groups and Teamwork from every Host by rep
     expect((await b.teamworks.list("owner")).map(item => item.name)).toContain("Nightly checks");
     expect((await b.store.conversations("owner")).map(chat => chat.title)).toContain("Launch group");
     expect((await run("git", ["-C", checkout, "remote", "get-url", "origin"])).stdout.trim()).toBe("git@github.com:octo/demo.git");
+
+    // The ninth match stays accessible without leaving the filtered list.
+    const reviews = [];
+    for (let index = 0; index < 9; index++) {
+      reviews.push(await a.store.createConversation("owner", ["writer"], `Review ${index}`, `review_${index}`, { workspacePath: checkout }));
+    }
+    // Direct store setup skips the server's conversation broadcast. Refresh the
+    // directory before publishing messages so all nine chats are known.
+    await page.reload();
+    await waitForClientOnline(page);
+    await expect(list(page).locator(".project-group-name").filter({ hasText: "demo" }).locator(".project-count")).toHaveText("11");
+    for (const chat of reviews) {
+      await a.store.publishBotMessage("writer", { conversationId: chat.id, blocks: [{ type: "text", text: "Ready" }], status: "complete" });
+    }
+    await unread.click();
+    await workspace(page).getByLabel("查找项目或对话", { exact: true }).fill("Review");
+    const matches = list(page).locator(".project-item");
+    const more = list(page).getByRole("button", { name: "查看全部 9 个", exact: true });
+    await expect(more).toBeVisible({ timeout: 10_000 });
+    await expect(matches).toHaveCount(8);
+    await more.click();
+    await expect(matches).toHaveCount(9);
+    await expect(unread).toHaveAttribute("aria-pressed", "true");
+    await expect(matches.filter({ hasText: "Review" })).toHaveCount(9);
 
     await rail(page).getByRole("button", { name: "按对话", exact: true }).click();
     await expect(list(page)).toHaveCount(0);

@@ -4,6 +4,7 @@ import { PROJECT_ITEMS_LIMIT, type ProjectItem } from "../../src/client-protocol
 import type { AgentState } from "./agent-state.js";
 import { AvatarProvider, ConversationAvatar } from "./Avatar.js";
 import { formatRowTime } from "./conversation-inbox.js";
+import type { InboxFilter } from "./conversation-unread.js";
 import { CreationDialog } from "./CreationDialog.js";
 import { DesktopMenu } from "./DesktopMenu.js";
 import { GithubIcon } from "./GithubIcon.js";
@@ -12,8 +13,9 @@ import { useLocalDay } from "./local-day.js";
 import { AddToProjectDialog, RepositoryDialog } from "./ProjectDialogs.js";
 import { ProjectWork, RowPulls } from "./ProjectWork.js";
 import { useProjectWork } from "./project-work.js";
-import { addToProject, buildProjects, filterProjects, openWork, projectCandidates, projectSections, takeFromProject, type ProjectEntry, type ProjectFilter, type ProjectHost, type ProjectView, type ProjectWorkflow, type PullRow } from "./project-model.js";
+import { addToProject, buildProjects, filterProjects, openWork, projectCandidates, projectFilterTotals, projectSections, takeFromProject, type ProjectEntry, type ProjectHost, type ProjectView, type ProjectWorkflow, type PullRow } from "./project-model.js";
 import { acceptProjectWorkspaces, changeProject, ProjectSync, readProjects, removeProject, subscribeProjects, type ProjectConnection, type ProjectSnapshot } from "./project-store.js";
+import { SidebarUnreadFilter } from "./SidebarLayoutSwitch.js";
 import { latestTeamworkRun } from "./teamwork/run-attention.js";
 import { sidebarReminders } from "./teamwork/sidebar-reminders.js";
 import { teamworkRuntime } from "./teamwork/runtime-manager.js";
@@ -124,8 +126,9 @@ function EntryPicture({ entry, hosts, size }: { entry: ProjectEntry; hosts: read
     <span className="project-picture"><ConversationAvatar conversation={entry.row.conversation} size={size}/></span>
   </AvatarProvider>;
 }
-function openEntry(control: ProjectsControl, entry: ProjectEntry): void {
+function openEntry(control: ProjectsControl, entry: ProjectEntry, filter?: InboxFilter): void {
   if (entry.teamwork) control.openTeamwork(entry.teamwork.source, entry.item.id);
+  else if (filter === "pending" && entry.row?.attention[0]) control.openConversation(entry.hostId, entry.row.attention[0].conversationId);
   else control.openConversation(entry.hostId, entry.row!.unreadTarget);
 }
 const isCurrent = (control: ProjectsControl, entry: ProjectEntry) => !control.pageOpen && entry.kind !== "teamwork"
@@ -136,7 +139,7 @@ function readOpen(): Set<string> {
   try { const value: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]"); return new Set(Array.isArray(value) ? value.filter(id => typeof id === "string") : []); } catch { return new Set(); }
 }
 // Each Host's workspace has its own copy of the sidebar; moving between Hosts keeps what is typed and unfolded.
-let view: { open: Set<string>; query: string; filter?: ProjectFilter; inactive: boolean } | undefined;
+let view: { open: Set<string>; query: string; filter?: InboxFilter; inactive: boolean } | undefined;
 const viewListeners = new Set<() => void>();
 const readView = () => view ??= { open: readOpen(), query: "", inactive: false };
 function changeView(change: Partial<NonNullable<typeof view>>): void {
@@ -153,39 +156,42 @@ export function ProjectSidebar({ control }: { control: ProjectsControl }) {
   const { open, query, filter, inactive } = useSyncExternalStore(subscribeView, readView, readView);
   const { projects } = useProjects(control);
   const [picking, setPicking] = useState(false);
+  const [expandedMatches, setExpandedMatches] = useState<string[]>([]);
   const narrowed = !!filter || !!query.trim();
   const listed = filterProjects(projects, filter, query), sections = projectSections(listed);
   const fold = (id: string, unfolded: boolean) => { const next = new Set(open); if (unfolded) next.add(id); else next.delete(id); changeView({ open: next }); };
   const several = control.allHosts.length > 1;
   const list = (items: ProjectView[]) => items.map(project => {
     const unfolded = narrowed || open.has(project.id), selected = control.pageOpen && control.project === project.id;
-    const shown = project.entries.slice(0, ITEMS_IN_SIDEBAR);
+    // Opening the full project page would discard the sidebar filter.
+    const shown = filter && expandedMatches.includes(project.id) ? project.entries : project.entries.slice(0, ITEMS_IN_SIDEBAR);
     return <section key={project.id} className="project-group" data-project-id={project.id} aria-label={project.name}>
       <div className="project-group-head" data-current={selected || undefined}>
         <button type="button" className="project-fold" aria-expanded={unfolded} disabled={narrowed || !project.entries.length} aria-label={unfolded ? t("收起「{0}」", project.name) : t("展开「{0}」", project.name)} onClick={() => fold(project.id, !unfolded)}><ChevronRight size={14} aria-hidden="true"/></button>
         <button type="button" className="project-group-name" aria-current={selected ? "page" : undefined} title={project.repositories.join("\n") || project.name} onClick={() => { unfold(project.id); control.showPage(project.id); }}>
           <strong>{project.name}</strong>
-          {project.asking ? <span className="project-asking" aria-label={t("{0} 项待处理", project.asking)}>{project.asking}</span> : <span className="project-count">{project.entries.length}</span>}
+          {!narrowed && project.asking ? <span className="project-asking" aria-label={t("{0} 项待处理", project.asking)}>{project.asking}</span> : <span className="project-count">{project.entries.length}</span>}
         </button>
       </div>
       {unfolded && shown.length > 0 && <ul className="project-group-items">{shown.map(entry => <li key={entry.key} data-host-id={entry.hostId}>
-        <button type="button" className="project-item" data-item={entry.key} data-conversation-id={entry.kind === "teamwork" ? undefined : entry.item.id} aria-current={isCurrent(control, entry) ? "page" : undefined} onClick={() => openEntry(control, entry)}>
+        <button type="button" className="project-item" data-item={entry.key} data-conversation-id={entry.kind === "teamwork" ? undefined : entry.item.id} aria-current={isCurrent(control, entry) ? "page" : undefined} onClick={() => openEntry(control, entry, filter)}>
           <EntryPicture entry={entry} hosts={control.hosts} size={28}/>
           <span className="project-item-copy"><span>{entry.title}</span><small>{[kindLabel(entry), several ? hostLabel(entry) : entry.kind === "direct" ? entry.row?.botNames.join("、") : undefined].filter(Boolean).join(" · ")}</small></span>
           <StateMark state={entry.state}/>{entry.state !== "idle" && <span className="screen-reader-only">{stateLabel(entry.state)}</span>}
         </button></li>)}
-        {project.entries.length > shown.length && <li><button type="button" className="project-more" onClick={() => control.showPage(project.id)}>{t("查看全部 {0} 个", project.entries.length)}</button></li>}
+        {project.entries.length > shown.length && <li><button type="button" className="project-more" onClick={() => filter ? setExpandedMatches(ids => [...ids, project.id]) : control.showPage(project.id)}>{t("查看全部 {0} 个", project.entries.length)}</button></li>}
       </ul>}
     </section>;
   });
-  const chip = (value: ProjectFilter | undefined, label: string) => <button type="button" className="sidebar-filter-chip" aria-pressed={filter === value} onClick={() => changeView({ filter: value })}><span>{label}</span></button>;
   return <>
     {control.controls}
-    <div className="search-box sidebar-find"><Search size={16}/><input aria-label={t("查找项目或对话")} placeholder={t("查找项目或对话…")} maxLength={256} value={query} onChange={event => changeView({ query: event.target.value })}
-      onKeyDown={event => { if (event.key === "Escape" && query && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); changeView({ query: "" }); } }}/>
-      {query && <button type="button" className="icon-button" aria-label={t("清除查找")} onClick={() => changeView({ query: "" })}><X size={14}/></button>}</div>
-    <div className="project-filter-row"><div className="sidebar-unread-filter" role="group" aria-label={t("筛选项目")}>{chip(undefined, t("全部"))}{chip("asking", t("待处理"))}{chip("working", t("工作中"))}</div>
-      <button type="button" className="icon-button project-add" aria-label={t("添加项目")} title={t("添加项目")} onClick={() => setPicking(true)}><Plus size={15}/></button></div>
+    <div className="project-search-row">
+      <div className="search-box sidebar-find"><Search size={16}/><input aria-label={t("查找项目或对话")} placeholder={t("查找项目或对话…")} maxLength={256} value={query} onChange={event => changeView({ query: event.target.value })}
+        onKeyDown={event => { if (event.key === "Escape" && query && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); changeView({ query: "" }); } }}/>
+        {query && <button type="button" className="icon-button" aria-label={t("清除查找")} onClick={() => changeView({ query: "" })}><X size={14}/></button>}</div>
+      <button type="button" className="icon-button project-add" aria-label={t("添加项目")} title={t("添加项目")} onClick={() => setPicking(true)}><Plus size={15}/></button>
+    </div>
+    <SidebarUnreadFilter label={t("筛选项目")} filter={filter} {...projectFilterTotals(projects)} change={filter => { setExpandedMatches([]); changeView({ filter }); }}/>
     <div className="host-directory"><nav className="project-list" aria-label={t("项目")}>
       {sections.pinned.length > 0 && <><h3>{t("置顶")}</h3>{list(sections.pinned)}</>}
       {sections.recent.length > 0 && <><h3>{t("最近")}</h3>{list(sections.recent)}</>}
