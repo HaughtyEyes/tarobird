@@ -1209,7 +1209,10 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   });
   const wideMobileTeamworkListOpen = overviewWide && !duoLandscape && mobileTab === "teamwork" && !teamworkOpen && !adhd && !pairingVisible;
   const teamworkSidebarVisible = desktopBoard && !adhd && !teamworkOpen && !wideMobileTeamworkListOpen && !pairingVisible && (browsingWorkflows || projectsOn || (!overviewOn && !inboxFilter));
-  const teamworkSidebarData = useTeamworkSidebarLists(browsingWorkflows || projectsOn ? teamworkSources : sidebarTeamworkSources, teamworkSidebarVisible);
+  const teamworkSidebarData = useTeamworkSidebarLists(
+    browsingWorkflows || projectsOn ? teamworkSources : sidebarTeamworkSources, teamworkSidebarVisible,
+    { network: teamworkSources, view: browsingWorkflows ? "directory" : projectsOn ? "projects" : "sidebar" },
+  );
   // Browsing is independent of the current chat, its host filter and the editor's storage scope.
   const teamworkDirectory = browsingWorkflows ? <div className="teamwork-directory">
     <TeamworkList directory sources={teamworkSources} data={teamworkSidebarData} showHosts={teamworkSources.length > 1}

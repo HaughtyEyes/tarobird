@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
 import { Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleAlert, CircleHelp, ExternalLink, Link2Off, Pencil, Plus, Trash2, Workflow } from "lucide-react";
 import type { TeamworkTriggerMode, TeamworkWorkflow } from "../../../src/client-protocol/teamwork.js";
+import type { HubConnection } from "../connection.js";
 import { CreationDialog } from "../CreationDialog.js";
 import { DesktopMenu } from "../DesktopMenu.js";
 import { HubHttpError } from "../http-error.js";
@@ -61,50 +62,105 @@ export type TeamworkListSource = {
 type ListedWorkflow = TeamworkWorkflow & { rowKey: string; source: TeamworkListSource };
 type WorkflowList = { unavailable?: boolean; connection: TeamworkStorageTarget["connection"]; workflows: TeamworkWorkflow[] };
 
+type SidebarRead = {
+  hostId: string;
+  target: TeamworkListSource["target"];
+  online: boolean;
+  epoch: number | undefined;
+  requested: number;
+  applied: number;
+  workflows?: TeamworkWorkflow[];
+};
+
 /** Own the snapshots above the per-host sidebars so switching chats, host
  * filters or grouping does not discard the most recent authorized list. */
-export function useTeamworkSidebarLists(sources: readonly TeamworkListSource[], visible: boolean) {
+export function useTeamworkSidebarLists(
+  sources: readonly TeamworkListSource[],
+  visible: boolean,
+  { network = sources, view = "sidebar" }: {
+    network?: readonly TeamworkListSource[];
+    view?: "sidebar" | "directory" | "projects";
+  } = {},
+) {
+  const active = useRef(new Map<string, SidebarRead>());
+  const sessions = useRef(new Map<HubConnection, number>());
   const [lists, setLists] = useState<Record<string, WorkflowList>>({});
   const update = useCallback((target: TeamworkListSource["target"], workflows: TeamworkWorkflow[], unavailable = false) => {
+    // Keep the applied snapshot with its generation, even before React commits.
+    const reader = active.current.get(target.key);
+    if (reader && reader.target.connection === target.connection) reader.workflows = workflows;
     setLists(previous => ({ ...previous, [target.key]: { connection: target.connection, workflows, unavailable } }));
   }, []);
+  const refresh = useEffectEvent((force: boolean) => {
+    if (!visible) return;
+    // A run can be coordinated by a host outside the visible list. Observe
+    // those sessions too, without fetching lists outside the current filter.
+    const connected = new Map<HubConnection, number>();
+    let joined = false;
+    for (const { target } of network) {
+      const peer = onlineTeamworkConnection(target);
+      if (!peer) continue;
+      if (!sessions.current.has(peer) || sessions.current.get(peer) !== peer.sessionEpoch) joined = true;
+      connected.set(peer, peer.sessionEpoch);
+    }
+    sessions.current = connected;
+
+    const next = new Map<string, SidebarRead>();
+    for (const { hostId, target } of sources) {
+      const { key, connection } = target;
+      // The pool republishes all hosts together. Capture mutable connection
+      // state by value so a reconnect only replaces its own list reader.
+      const epoch = connection?.sessionEpoch;
+      const online = !!onlineTeamworkConnection(target);
+      const previous = active.current.get(key);
+      const same = previous && previous.hostId === hostId && previous.target.connection === connection
+        && previous.target.remote === target.remote && previous.online === online && previous.epoch === epoch;
+      const reader: SidebarRead = same ? previous : { hostId, target, online, epoch, requested: 0, applied: 0 };
+      next.set(key, reader);
+      const reuse = same && !force;
+      if (reuse && !joined) continue;
+
+      const request = reuse ? reader.applied : ++reader.requested;
+      const current = () => active.current.get(key) === reader && connection?.sessionEpoch === epoch
+        && !!onlineTeamworkConnection(target) === online && reader.applied <= request;
+      const reconcile = (workflows: TeamworkWorkflow[]) => {
+        if (!online || !target.remote) return;
+        for (const row of workflows) {
+          if (isActiveTeamworkRun(row.latestRun) && isParticipantRun(row.latestRun)) {
+            void teamworkRuntime.reconcileListedRun(target, row, current).catch(() => undefined);
+          }
+        }
+      };
+      if (reuse) {
+        if (reader.workflows) reconcile(reader.workflows);
+        continue;
+      }
+
+      let unavailable = false;
+      void listTeamworkWorkflows(target, () => { unavailable = true; }).then(workflows => {
+        if (!current()) return;
+        reader.applied = request;
+        update(target, workflows, unavailable);
+        reconcile(workflows);
+      });
+    }
+    active.current = next;
+  });
+
+  // Opening a different view is an explicit refresh, even if its hosts overlap.
+  useEffect(() => { refresh(false); }, [sources, visible, network, view]);
   useEffect(() => {
     if (!visible) return;
-    let alive = true;
-    let revision = 0;
-    const applied = new Map<string, number>();
-    const load = () => {
-      const request = ++revision;
-      for (const { target } of sources) {
-        let unavailable = false;
-        void listTeamworkWorkflows(target, () => { unavailable = true; }).then(workflows => {
-          // A slow host or older refresh must not overwrite a newer result.
-          if (!alive || (applied.get(target.key) ?? 0) > request) return;
-          applied.set(target.key, request);
-          update(target, workflows, unavailable);
-          // A visible list must stay correct even with desktop notices disabled.
-          const connection = onlineTeamworkConnection(target);
-          if (!connection || !target.remote) return;
-          const epoch = connection.sessionEpoch;
-          const current = () => alive && applied.get(target.key) === request &&
-            onlineTeamworkConnection(target) === connection && connection.sessionEpoch === epoch;
-          for (const row of workflows) {
-            if (isActiveTeamworkRun(row.latestRun) && isParticipantRun(row.latestRun)) {
-              void teamworkRuntime.reconcileListedRun(target, row, current).catch(() => undefined);
-            }
-          }
-        });
-      }
-    };
-    load();
-    const off = subscribeTeamworksChanged(load);
-    const timer = setInterval(load, 8000);
+    const reload = () => refresh(true);
+    const off = subscribeTeamworksChanged(reload);
+    const timer = setInterval(reload, 8000);
     return () => {
-      alive = false;
+      active.current.clear();
+      sessions.current.clear();
       off();
       clearInterval(timer);
     };
-  }, [sources, update, visible]);
+  }, [visible, view]);
   return { lists, update };
 }
 

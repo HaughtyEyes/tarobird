@@ -389,7 +389,7 @@ export function TeamworkWorkspace({
   // Only read other authorized scopes while the saved-workflows menu is open.
   const otherSources = useMemo(() => directorySources?.filter(source => source.target.key !== target.key) ?? [],
     [directorySources, target.key]);
-  const otherLists = useTeamworkSidebarLists(otherSources, workflowSwitcherOpen && otherSources.length > 0);
+  const otherLists = useTeamworkSidebarLists(otherSources, workflowSwitcherOpen && otherSources.length > 0, { network: directorySources });
   const currentHostLabel = otherSources.length ? directorySources?.find(source => source.target.key === target.key)?.hostName : undefined;
   const [currentWorkflow, setCurrentWorkflow] = useState<TeamworkWorkflow | undefined>(undefined);
   const currentWorkflowRef = useRef(currentWorkflow);

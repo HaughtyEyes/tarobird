@@ -4,8 +4,10 @@ import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "../../src/client-protocol/index.js";
 import type { TeamworkNode, TeamworkRun, TeamworkWorkflow } from "../../src/client-protocol/teamwork.js";
+import { TEAMWORK_PARTICIPANT_CAPABILITY } from "../../src/client-protocol/teamwork-participant.js";
+import { TeamworkParticipants } from "../src/teamwork/participant-runtime.js";
 import type { HubConnection } from "../src/connection.js";
-import { TeamworkList, type TeamworkListSource } from "../src/teamwork/TeamworkList.js";
+import { TeamworkList, useTeamworkSidebarLists, type TeamworkListSource } from "../src/teamwork/TeamworkList.js";
 import { teamworkRuntime } from "../src/teamwork/runtime-manager.js";
 import { useMobileTeamworks } from "../src/teamwork/MobileTeamworkList.js";
 import { notifyTeamworksChanged } from "../src/teamwork/storage.js";
@@ -308,6 +310,138 @@ it("shows a host prefix and typed actionable rows, and keeps the pending count w
     await act(async () => { root.unmount(); });
     vi.unstubAllGlobals();
   }
+});
+
+describe("Teamwork sidebar list refresh", () => {
+  function host(id: string) {
+    const http = vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>().mockResolvedValue({ items: [workflow(id)] });
+    const connection = {
+      identity: { hubPublicKey: id }, sessionEpoch: 1, http,
+      state: { status: "online", user: { role: "owner", id: "owner" }, hostCapabilities: [TEAMWORK_PARTICIPANT_CAPABILITY] },
+    };
+    const source = (name = id): TeamworkListSource => ({
+      hostId: id, hostName: name,
+      target: {
+        connection: connection as unknown as HubConnection, remote: true,
+        key: JSON.stringify([id, connection.state.user.id]),
+      },
+    });
+    return { connection, source, http };
+  }
+
+  let root: ReturnType<typeof createRoot>;
+  let lists: ReturnType<typeof useTeamworkSidebarLists>["lists"];
+  function Probe({ sources, visible, network }: { sources: TeamworkListSource[]; visible: boolean; network: TeamworkListSource[] }) {
+    lists = useTeamworkSidebarLists(sources, visible, { network }).lists;
+    return null;
+  }
+  const show = (sources: TeamworkListSource[], visible = true, network = sources) =>
+    act(async () => root.render(createElement(Probe, { sources, visible, network })));
+
+  beforeEach(() => {
+    const dom = parseHTML("<html><body><div id='root'></div></body></html>");
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("window", dom.window);
+    vi.stubGlobal("document", dom.document);
+    vi.stubGlobal("Event", dom.window.Event);
+    root = createRoot(dom.document.getElementById("root") as HTMLElement);
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("refreshes only the reconnected host without delaying polls or explicit updates", async () => {
+    const a = host("a"), b = host("b");
+    const counts = () => [a.http.mock.calls.length, b.http.mock.calls.length];
+    await show([a.source(), b.source()]);
+    await act(async () => { vi.advanceTimersByTime(7000); });
+    await show([b.source("Renamed"), a.source()]);
+    expect(counts()).toEqual([1, 1]);
+    b.connection.state.status = "offline";
+    await show([a.source(), b.source()]);
+    expect(lists[b.source().target.key]?.unavailable).toBe(true);
+    b.connection.state.status = "online";
+    b.connection.sessionEpoch++;
+    await show([a.source(), b.source()]);
+    expect(counts()).toEqual([1, 2]);
+    expect(lists[b.source().target.key]?.unavailable).toBe(false);
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(counts()).toEqual([2, 3]);
+    await act(async () => notifyTeamworksChanged());
+    expect(counts()).toEqual([3, 4]);
+    await show([a.source()]);
+    await act(async () => notifyTeamworksChanged());
+    expect(counts()).toEqual([4, 4]);
+    await show([a.source(), b.source()], false);
+    await act(async () => { notifyTeamworksChanged(); vi.advanceTimersByTime(8000); });
+    expect(counts()).toEqual([4, 4]);
+    await show([a.source(), b.source()]);
+    expect(counts()).toEqual([5, 5]);
+  });
+
+  it("rechecks a live run when its coordinator reconnects outside the host filter", async () => {
+    const origin = host("origin"), coordinator = host("remote-key");
+    const active = workflow("active");
+    active.latestRun = run({ workflowId: active.id, id: "twp_" + "a".repeat(32) });
+    const complete = { ...active.latestRun, status: "completed", finishedAt: 150, snapshotSequence: 5 };
+    origin.http.mockImplementation(async (path, init) => path.endsWith("/runs")
+      ? JSON.parse(String(init?.body)).run : { items: [active, workflow("finished")] });
+    coordinator.http.mockResolvedValue({ detail: { workflow: active, runs: [complete] } });
+    const publish = vi.fn();
+    const participants = new TeamworkParticipants(() => [origin, coordinator].map(({ source }) => {
+      const { hostId: id, target: { connection } } = source();
+      return { connection, host: { id, name: id, publicKey: id, deviceId: id, databaseName: id, registrationId: id, createdAt: 0, state: "ready" } };
+    }), publish);
+    const reconcile = vi.spyOn(teamworkRuntime, "reconcileListedRun").mockImplementation(participants.reconcileListedRun.bind(participants));
+    const visible = [origin.source()];
+    const render = () => show(visible, true, [...visible, coordinator.source()]);
+    try {
+      coordinator.connection.state.status = "offline";
+      await render();
+      expect(reconcile).toHaveBeenCalledTimes(1);
+      expect(coordinator.http).not.toHaveBeenCalled();
+      coordinator.connection.state.status = "online";
+      coordinator.connection.sessionEpoch++;
+      await render();
+      await render();
+      expect(reconcile).toHaveBeenCalledTimes(2);
+      const [, row, current] = reconcile.mock.calls[1]!;
+      expect(row.id).toBe(active.id);
+      expect(current()).toBe(true);
+      expect(origin.http.mock.calls.map(([path]) => path)).toEqual(["/api/teamworks", "/api/teamworks/active/runs"]);
+      expect(coordinator.http.mock.calls.map(([path]) => path)).toEqual([expect.stringMatching(/^\/api\/teamworks\/participant\?/u)]);
+      expect(publish).toHaveBeenCalledWith(visible[0]!.target, expect.objectContaining({ status: "completed" }));
+      await show([]);
+      expect(current()).toBe(false);
+    } finally {
+      reconcile.mockRestore();
+    }
+  });
+
+  it("discards late results after reauthentication and reads a replacement connection or account", async () => {
+    const a = host("a"), b = host("b"), replacement = host("a");
+    let release!: () => void;
+    a.http.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { release = resolve; });
+      return { items: [workflow("old")] };
+    });
+    const key = a.source().target.key;
+    await show([a.source(), b.source()]);
+    a.connection.sessionEpoch++;
+    await show([a.source(), b.source()]);
+    await act(async () => release());
+    expect(lists[key]?.workflows[0]?.id).toBe("a");
+    await show([replacement.source(), b.source()]);
+    expect(lists[key]?.connection).toBe(replacement.connection);
+    replacement.connection.state.user.id = "other";
+    await show([replacement.source(), b.source()]);
+    expect(lists[replacement.source().target.key]?.workflows[0]?.id).toBe("a");
+    expect(replacement.http).toHaveBeenCalledTimes(2);
+    expect(b.http).toHaveBeenCalledTimes(1);
+  });
 });
 
 it("refreshes once when changes arrive during a mobile status read, without waiting for a poll", async () => {

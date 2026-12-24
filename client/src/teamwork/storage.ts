@@ -235,8 +235,9 @@ function requestTeamworkWorkflowList(connection: HubConnection, scope: string, s
   const result: Promise<TeamworkListResponse> = connection.http<TeamworkListResponse>(
     `/api/teamworks${query}`, { signal: AbortSignal.timeout(8_000) },
   ).then(response => {
-    if (!request.invalidated) return response;
+    // An older login must not overwrite the new session's offline cache.
     if (connection.sessionEpoch !== epoch) throw new HubHttpError(409, "device_action_cancelled");
+    if (!request.invalidated) return response;
     return requestTeamworkWorkflowList(connection, scope, summary);
   }).finally(() => {
     if (requests.get(connection)?.result === result) requests.delete(connection);

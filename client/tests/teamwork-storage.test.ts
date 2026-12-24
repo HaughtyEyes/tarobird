@@ -672,6 +672,23 @@ describe("Teamwork runtime storage target", () => {
   });
 });
 
+it("does not replace the offline cache with an earlier session's delayed list", async () => {
+  stubBrowserStorage();
+  const { connection, state, http } = makeConnection("host", "owner");
+  state.status = "online";
+  Object.assign(connection, { sessionEpoch: 1 });
+  const target = teamworkStorageTarget(connection);
+  const late = deferred<{ items: TeamworkWorkflow[] }>();
+  http.mockReturnValueOnce(late.promise).mockResolvedValue({ items: [workflow] });
+  const stale = listTeamworkWorkflows(target);
+  Object.assign(connection, { sessionEpoch: 2 });
+  await listTeamworkWorkflows(target);
+  late.resolve({ items: [] });
+  await stale;
+  state.status = "offline";
+  expect((await listTeamworkWorkflows(target))[0]?.id).toBe(workflow.id);
+});
+
 it("does not let late pre-delete list responses restore a deleted workflow", async () => {
   stubBrowserStorage();
   const { connection, state, http } = makeConnection("host", "owner");
