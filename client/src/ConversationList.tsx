@@ -5,7 +5,7 @@ import { GlobalPinSection } from "./GlobalPinSection.js";
 import { ConversationBulkCheck, useConversationBulk } from './ConversationBulkSelection.js';
 import { useBotConversationFolds, useGroupTopicFolds } from "./bot-conversation-folds.js";
 import "./bot-conversation-folds.css";
-import { conversationIndex, sameConversationList, sliceShows } from "./conversation-list-changes.js";
+import { conversationIndex, sameConversationList, sameInboxRow, sliceShows } from "./conversation-list-changes.js";
 import { useStableActions } from "./stable-value.js";
 import { DraftPreviewText, listDraftPreview, useDraftPreviews } from "./DraftPreview.js";
 import { FolderSections, MoveToFolder, type CrossHostFolderActionsContext } from "./ConversationFolders.js";
@@ -73,7 +73,9 @@ const ConversationListView = memo(function ConversationList({ connection, hostId
   const shortcuts = useContext(DesktopConversationShortcutsContext);
   const locale = useLocale(); const labels = useBotLabels(); const prefix = useId();
   // Row times are worded relative to today; render them again when the local day changes.
-  useLocalDay();
+  const localDay = useLocalDay();
+  // Travel can change the time shown beside a reply without changing the day.
+  const zoneOffset = layout === "conversations" ? new Date().getTimezoneOffset() : undefined;
   const showTickets = useTicketConversationsVisible();
   const state = useConnectionSelection(connection, current => ({
     status: current.state.status,
@@ -87,7 +89,8 @@ const ConversationListView = memo(function ConversationList({ connection, hostId
     readOnly: current.isReadOnly,
     closed: current.isClosed,
   }));
-  const sourceHost = showHostBadge && hostName ? <HostSourceBadge name={hostName} platform={state.hostPlatform}/> : null;
+  const sourceHost = useMemo(() => showHostBadge && hostName
+    ? <HostSourceBadge name={hostName} platform={state.hostPlatform}/> : null, [showHostBadge, hostName, state.hostPlatform, locale]);
   const foldScope = connection.identity.hubPublicKey ? JSON.stringify([connection.identity.hubPublicKey, connection.identity.publicKey]) : undefined;
   const botFolds = useBotConversationFolds(foldScope);
   const topicFolds = useGroupTopicFolds(foldScope);
@@ -256,6 +259,29 @@ const ConversationListView = memo(function ConversationList({ connection, hostId
     }
     return { active, ordinary, childrenByParent, directByBot };
   }, [listed.conversations, conversationsById, activity, globalPinSet, pinSet]);
+  // A skipped row must not retain a list snapshot in an event handler.
+  const rowActions = useStableActions({
+    register: (id: string, node: HTMLButtonElement | null) => {
+      if (node) rows.current.set(id, node); else rows.current.delete(id);
+    },
+    menu: openConversationMenu,
+    rename: (conversation: Conversation, node: HTMLButtonElement) => {
+      setBotMenu(undefined); setActionError(""); trigger.current = node; setRenaming(conversation);
+    },
+    open: (conversation: Conversation, targetId?: string) => {
+      setMenu(undefined); setBotMenu(undefined);
+      if (bulk?.active) return bulk.toggle(connection, conversation);
+      if (targetId !== undefined) return select(targetId);
+      // A folded tree row resolves its target only on click, from the latest topics.
+      const topics = childrenByParent.get(conversation.id) ?? [];
+      select(unreadTargetId(conversation, unreadMatch ? topics.filter(topic => unreadMatch.matchingIds.has(topic.id)) : topics, activity));
+    },
+  });
+  // Only topics with drafts can supply a parent's preview. Preserve directory
+  // order without scanning the entire directory once per row on each message.
+  const folderList = layout === "conversations" && (!slice || slice.kind === "folders" || slice.kind === "folder");
+  const draftTopics = useMemo(() => folderList ? conversations.filter(c => c.parentId && !c.archived && drafts[c.id])
+    : conversations, [folderList, conversations, drafts]);
   // Nested rows sit on their parent's guide line: the Bot or group avatar above
   // already identifies them, so chats show text only and topics a "#".
   const row = (c: Conversation, nested = false, inbox?: InboxRow) => {
@@ -271,30 +297,32 @@ const ConversationListView = memo(function ConversationList({ connection, hostId
     const parentName = recent ? inbox?.parentTitle : c.parentId && (pinSet.has(c.id) || globalPinSet.has(c.id)) ? conversationsById.get(c.parentId)?.title : undefined;
     // Nested rows show a preview only when there is one: the parent row already
     // carries the Bot's model/engine, so children do not repeat it (or "独立话题").
-    const draftPreview = listDraftPreview(c, conversations, drafts, !recent && (!!inbox || !effectiveFiltered && !!topicFolds.collapsed.has(c.id)));
-    const detail = draftPreview ? <DraftPreviewText text={draftPreview}/> : inbox ? (inbox.preview ? <ReferencePreview text={inbox.previewTopic ? t("{0}：{1}", inbox.previewTopic, inbox.preview) : inbox.preview}/> : t("暂无消息")) : activity[c.id]?.preview ? <ReferencePreview text={conversationPreview(conversationActivityPreview(activity[c.id]))}/> : nested ? undefined : c.parentId ? t("独立话题") : c.type === "group" ? t("{0} 个话题 · {1} 个 Bot", children.length, c.botIds.length + (c.remoteMemberCount ?? c.remoteAvatarMembers?.length ?? 0)) : bot?.model || bot?.engine || "TaroBird";
-    // Inbox rows put the host label on this preview line, so it never narrows the title line.
-    const preview = (parentName || detail) && <small>{parentName && `${parentName} · `}{detail}</small>;
+    const draftPreview = listDraftPreview(c, draftTopics, drafts, !recent && (!!inbox || !effectiveFiltered && !!topicFolds.collapsed.has(c.id)));
     // A folded ADHD group must still expose requests in its hidden topics.
     // Expanded/search results show each topic marker on its own row.
     const foldedTopics = selection && inbox && isGroup(c) && !effectiveFiltered && !selection.topics.expanded(c.id);
-    const attention = foldedTopics
+    const attention = !selection ? undefined : foldedTopics
       ? inbox.attention[0]
       : Object.values(activity[c.id]?.attention ?? {}).sort((a, b) => a.at - b.at)[0];
-    const rowDispatchers = c.botIds.filter(id => isDispatcher(bots.find(b => b.id === id)));
-    const rowTicketConversations = c.type === "group" && !c.parentId ? [c.id, ...children.map(child => child.id)] : [c.id];
+    const rowDispatchers = c.botIds.filter(id => isDispatcher(botsById.get(id)));
+    const tickets = rowDispatchers.length ? {
+      botIds: rowDispatchers, conversationIds: isGroup(c) ? [c.id, ...children.map(child => child.id)] : [c.id],
+    } : undefined;
     const canDragToFolder = !recent && layout === "conversations" && !nested && !c.parentId && !c.archived && !bulk?.active && !selection && state.status === "online" && !!state.foldersAvailable;
-    const rowBot = c.type === "direct" ? bot : undefined;
-    const timestamp = inbox && <time dateTime={inbox.activityAt ? new Date(inbox.activityAt).toISOString() : undefined}>{formatRowTime(inbox.activityAt, locale)}</time>;
-    const inboxTitle = inbox && <span className="inbox-row-title">
-      <strong title={c.title}>{c.title}</strong>
-      {rowBot && <span className="inbox-row-bot" title={selection ? labels.get(rowBot.id) ?? rowBot.name : undefined}>
-        <BotName id={rowBot.id} name={labels.get(rowBot.id) ?? rowBot.name} bot={rowBot} compact/>
-      </span>}
-      {(inbox.pinned || inbox.globallyPinned) && <Pin size={11} aria-label={inbox.globallyPinned ? t("已全局置顶") : t("已分组置顶")}/>}
-    </span>;
-    const content = <button role={bulk?.active ? "checkbox" : undefined} aria-checked={bulk?.active ? bulk.checked(connection, c) : undefined} title={bulk?.active ? bulk.reason(connection, c) : undefined} disabled={bulk?.active ? !!bulk.reason(connection, c) : selection && !selection.ready} aria-label={bulk?.active ? t("选择对话：{0}", c.title) : selection ? [t("在面板中查看 {0}", c.title), attention ? attention.kind === "question" ? t("待回答") : t("待批准") : "", unread ? t("{0} 条新消息", unread) : ""].filter(Boolean).join(" · ") : undefined} ref={node => { if (node) rows.current.set(c.id, node); else rows.current.delete(c.id); }} data-conversation-id={c.id} data-host-id={hostId} className={`conversation-row ${unread > 0 ? "has-unread" : ""} ${bulk?.active ? "conversation-bulk-row" : ""} ${selection && !bulk?.active ? "adhd-picker-target" : ""} ${c.parentId ? "topic-row" : ""} ${!bulk?.active && current ? "selected" : ""}`} key={c.id} aria-current={!bulk?.active && current ? "page" : undefined} aria-haspopup={bulk?.active ? undefined : "menu"} aria-expanded={bulk?.active ? undefined : menu?.conversation.id === c.id} aria-controls={menu?.conversation.id === c.id ? `${prefix}_actions` : undefined} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openConversationMenu(c, event.currentTarget, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined); }} onKeyDown={event => { if (!bulk?.active && event.key === "F2" && canEdit(c)) { event.preventDefault(); setBotMenu(undefined); setActionError(""); trigger.current = event.currentTarget; setRenaming(c); } else if (event.key === "ContextMenu" || event.key === "F10" && event.shiftKey) { event.preventDefault(); openConversationMenu(c, event.currentTarget); } }} onClick={() => { setMenu(undefined); setBotMenu(undefined); if (bulk?.active) bulk.toggle(connection, c); else select(foldsTopics ? inbox?.unreadTarget ?? unreadTargetId(c, children, activity) : c.id); }}>{bulk?.active && <ConversationBulkCheck checked={bulk.checked(connection, c)}/>} {nested ? c.parentId && <span className="row-glyph" aria-hidden="true"><Hash size={14}/></span> : <AgentAvatar signal={inbox?.agent ?? agentSignal([activity[c.id], ...children.map(child => activity[child.id])])} size={rowAvatarSizeFor(!!inbox)} className={`avatar ${c.parentId ? "topic" : c.type}`} dispatcher={!c.parentId && c.type === "direct" && isDispatcher(bot)} folderDragAvatar={canDragToFolder} shortcutDragAvatar={!bulk?.active && !selection && shortcuts?.pinState(connection, c.id) !== undefined} tickets={rowDispatchers.length ? { connection, botIds: rowDispatchers, conversationIds: rowTicketConversations } : undefined}>{layout === "conversations" ? <ConversationAvatar conversation={c} size={rowAvatarSizeFor(!!inbox)}/> : <Avatar kind={c.type === "group" ? "group" : "bot"} id={c.parentId ?? (c.type === "group" ? c.id : c.botIds[0] ?? c.id)} name={c.type === "group" ? (c.parentId ? conversationsById.get(c.parentId)?.title : undefined) ?? c.title : labels.get(c.botIds[0]!) ?? c.title} size={rowAvatarSizeFor(!!inbox)} fallback={c.parentId ? <Hash size={15}/> : c.type === "direct" && !c.botIds.length ? <MessageSquare size={15}/> : undefined}/>}<i className={online ? "online" : ""}/></AgentAvatar>}<span className="row-text">{inboxTitle ?? <strong>{c.title}{(globalPinSet.has(c.id) || pinSet.has(c.id)) && <Pin className="conversation-pin-mark" size={11} aria-label={globalPinSet.has(c.id) ? t("已全局置顶") : t("已分组置顶")}/>}</strong>}{inbox && sourceHost ? <span className="inbox-row-detail">{preview}{sourceHost}</span> : preview}</span>{selection && attention && <span className="adhd-picker-attention" title={attention.kind === "question" ? t("待回答") : t("待批准")}>{attention.kind === "question" ? t("待回答") : t("待批准")}</span>}{inbox ? <span className={`inbox-row-meta${hostUnderTime ? " has-host" : ""}`}>
-      {timestamp}{hostUnderTime && <span className="inbox-row-host" title={t("运行于 {0}", hostName!)}>{hostName}</span>}{unread > 0 && <b className={`unread-badge ${selection ? "adhd-picker-unread" : ""}`} role="img" aria-label={t("{0} 条新消息", unread)} title={t("{0} 条新消息", unread)}>{unread}</b>}</span> : <span className="row-source-meta">{!nested && sourceHost}{unread > 0 && <b className={`unread-badge ${selection ? "adhd-picker-unread" : ""}`} role="img" aria-label={t("{0} 条新消息", unread)} title={t("{0} 条新消息", unread)}>{unread}</b>}</span>}</button>;
+    const tree = inbox ? undefined : {
+      agent: agentSignal([activity[c.id], ...children.map(child => activity[child.id])]),
+      preview: activity[c.id]?.preview ? conversationPreview(conversationActivityPreview(activity[c.id])) : undefined,
+      childCount: children.length, parentTitle: c.parentId ? conversationsById.get(c.parentId)?.title : undefined,
+      pinned: pinSet.has(c.id), globallyPinned: globalPinSet.has(c.id),
+    };
+    const content = <ConversationRow key={c.id} c={c} inbox={inbox} tree={tree} nested={nested} current={current}
+      connection={connection} hostId={hostId} hostName={hostName} hostUnderTime={hostUnderTime} sourceHost={sourceHost}
+      bot={bot} botLabel={labels.get(c.botIds[0]!)} online={online} tickets={tickets} avatarSize={rowAvatarSizeFor(!!inbox)}
+      layout={layout} locale={locale} localDay={localDay} zoneOffset={zoneOffset} selection={selection} bulk={bulk?.active ? bulk : undefined}
+      unread={unread} attention={attention} parentName={parentName} draftPreview={draftPreview}
+      menuId={menu?.conversation.id === c.id ? `${prefix}_actions` : undefined} actions={rowActions} editable={canEdit(c)}
+      canDragToFolder={canDragToFolder} canDragToRail={!bulk?.active && !selection && shortcuts?.pinState(connection, c.id) !== undefined}
+      targetId={foldsTopics ? inbox?.unreadTarget : c.id}/>;
     if (!selection || bulk?.active) return content;
     const checked = selection.selected.has(c.id);
     return <div key={c.id} className={`adhd-picker-row ${checked ? "is-added" : ""} ${selected === c.id ? "is-focused" : ""}`}>
@@ -323,10 +351,10 @@ const ConversationListView = memo(function ConversationList({ connection, hostId
   const unassigned = ordinary.filter((c) => c.type === "direct" && (!c.botIds.length || isTicketConversation(c)) && (!unreadMatch || unreadMatch.matchingIds.has(c.id)));
   const groups = ordinary.filter((c) => c.type === "group" && !c.parentId && (!unreadMatch || unreadMatch.groupIds.has(c.id)));
   const inbox = useMemo(
-    () => layout === "conversations" && (!slice || slice.kind === "folders" || slice.kind === "folder")
+    () => folderList
       ? buildConversationRows([{ id: "local", name: hostName ?? "", connection, conversations: listed.conversations, bots, pins, globalPins, activity }]).filter(item => !unreadMatch || unreadMatch.matchingIds.has(item.conversation.id) || unreadMatch.groupIds.has(item.conversation.id))
       : undefined,
-    [layout, slice, hostName, connection, listed.conversations, bots, pins, globalPins, activity, unreadMatch, showTickets, state.status, state.navigationGraceUntil, state.readOnly, state.closed],
+    [folderList, hostName, connection, listed.conversations, bots, pins, globalPins, activity, unreadMatch, showTickets, state.status, state.navigationGraceUntil, state.readOnly, state.closed],
   );
   const reveal = shortcuts?.reveal;
   useLayoutEffect(() => {
@@ -438,3 +466,72 @@ const ConversationListView = memo(function ConversationList({ connection, hostId
     </>, document.body)}
   </Container>;
 }, sameConversationList);
+
+// The folder owns ordering, filtering and totals. Only give its rows their
+// own display data and click target, never the host's entire activity map.
+type ConversationRowProps = {
+  c: Conversation; nested: boolean; current: boolean; inbox?: InboxRow;
+  tree?: { agent: InboxRow["agent"]; preview?: string; childCount: number; parentTitle?: string; pinned: boolean; globallyPinned: boolean };
+  connection: HubConnection; hostId?: string; hostName?: string; hostUnderTime: boolean; sourceHost: ReactNode;
+  bot?: Bot; botLabel?: string; online: boolean; tickets?: { botIds: string[]; conversationIds: string[] }; avatarSize: number;
+  layout: SidebarLayout; locale: ReturnType<typeof useLocale>; localDay: number; zoneOffset?: number;
+  selection?: ConversationSelection; bulk?: ReturnType<typeof useConversationBulk>;
+  unread: number; attention?: Pick<InboxRow["attention"][number], "kind">; parentName?: string; draftPreview?: string;
+  menuId?: string; editable: boolean; canDragToFolder: boolean; canDragToRail: boolean; targetId?: string;
+  actions: {
+    register: (id: string, node: HTMLButtonElement | null) => void;
+    menu: (conversation: Conversation, node: HTMLElement, point?: { x: number; y: number }) => void;
+    rename: (conversation: Conversation, node: HTMLButtonElement) => void;
+    open: (conversation: Conversation, targetId?: string) => void;
+  };
+};
+
+const ConversationRow = memo(function ConversationRow({
+  c, nested, current, inbox, tree, connection, hostId, hostName, hostUnderTime, sourceHost,
+  bot, botLabel, online, tickets, avatarSize, layout, locale, selection, bulk, unread, attention,
+  parentName, draftPreview, menuId, editable, canDragToFolder, canDragToRail, actions, targetId,
+}: ConversationRowProps) {
+  const detail = draftPreview ? <DraftPreviewText text={draftPreview}/>
+    : inbox ? (inbox.preview ? <ReferencePreview text={inbox.previewTopic ? t("{0}：{1}", inbox.previewTopic, inbox.preview) : inbox.preview}/> : t("暂无消息"))
+    : tree?.preview !== undefined ? <ReferencePreview text={tree.preview}/>
+    : nested ? undefined : c.parentId ? t("独立话题")
+    : c.type === "group" ? t("{0} 个话题 · {1} 个 Bot", tree?.childCount ?? 0, c.botIds.length + (c.remoteMemberCount ?? c.remoteAvatarMembers?.length ?? 0))
+    : bot?.model || bot?.engine || "TaroBird";
+  // Inbox rows put the host label on this preview line, so it never narrows the title line.
+  const preview = (parentName || detail) && <small>{parentName && `${parentName} · `}{detail}</small>;
+  const rowBot = c.type === "direct" ? bot : undefined;
+  const timestamp = inbox && <time dateTime={inbox.activityAt ? new Date(inbox.activityAt).toISOString() : undefined}>{formatRowTime(inbox.activityAt, locale)}</time>;
+  const inboxTitle = inbox && <span className="inbox-row-title">
+    <strong title={c.title}>{c.title}</strong>
+    {rowBot && <span className="inbox-row-bot" title={selection ? botLabel ?? rowBot.name : undefined}>
+      <BotName id={rowBot.id} name={botLabel ?? rowBot.name} bot={rowBot} compact/>
+    </span>}
+    {(inbox.pinned || inbox.globallyPinned) && <Pin size={11} aria-label={inbox.globallyPinned ? t("已全局置顶") : t("已分组置顶")}/>}
+  </span>;
+  const badge = unread > 0 && <b className={`unread-badge${selection ? " adhd-picker-unread" : ""}`} role="img"
+    aria-label={t("{0} 条新消息", unread)} title={t("{0} 条新消息", unread)}>{unread}</b>;
+  return <button role={bulk?.active ? "checkbox" : undefined} aria-checked={bulk?.active ? bulk.checked(connection, c) : undefined} title={bulk?.active ? bulk.reason(connection, c) : undefined} disabled={bulk?.active ? !!bulk.reason(connection, c) : selection && !selection.ready} aria-label={bulk?.active ? t("选择对话：{0}", c.title) : selection ? [t("在面板中查看 {0}", c.title), attention ? attention.kind === "question" ? t("待回答") : t("待批准") : "", unread ? t("{0} 条新消息", unread) : ""].filter(Boolean).join(" · ") : undefined}
+    ref={node => actions.register(c.id, node)}
+    data-conversation-id={c.id} data-host-id={hostId}
+    className={`conversation-row ${unread > 0 ? "has-unread" : ""} ${bulk?.active ? "conversation-bulk-row" : ""} ${selection && !bulk?.active ? "adhd-picker-target" : ""} ${c.parentId ? "topic-row" : ""} ${!bulk?.active && current ? "selected" : ""}`}
+    aria-current={!bulk?.active && current ? "page" : undefined} aria-haspopup={bulk?.active ? undefined : "menu"} aria-expanded={bulk?.active ? undefined : !!menuId} aria-controls={menuId}
+    onContextMenu={event => { event.preventDefault(); event.stopPropagation(); actions.menu(c, event.currentTarget, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined); }}
+    onKeyDown={event => { if (!bulk?.active && event.key === "F2" && editable) { event.preventDefault(); actions.rename(c, event.currentTarget); } else if (event.key === "ContextMenu" || event.key === "F10" && event.shiftKey) { event.preventDefault(); actions.menu(c, event.currentTarget); } }}
+    onClick={() => actions.open(c, targetId)}>
+    {bulk?.active && <ConversationBulkCheck checked={bulk.checked(connection, c)}/>}
+    {nested ? c.parentId && <span className="row-glyph" aria-hidden="true"><Hash size={14}/></span> : <AgentAvatar
+      signal={inbox?.agent ?? tree!.agent} size={avatarSize} className={`avatar ${c.parentId ? "topic" : c.type}`} dispatcher={!c.parentId && c.type === "direct" && isDispatcher(bot)}
+      folderDragAvatar={canDragToFolder} shortcutDragAvatar={canDragToRail} tickets={tickets && { connection, ...tickets }}>
+      {layout === "conversations" ? <ConversationAvatar conversation={c} size={avatarSize}/> : <Avatar
+        kind={c.type === "group" ? "group" : "bot"} id={c.parentId ?? (c.type === "group" ? c.id : c.botIds[0] ?? c.id)}
+        name={c.type === "group" ? tree?.parentTitle ?? c.title : botLabel ?? c.title}
+        size={avatarSize} fallback={c.parentId ? <Hash size={15}/> : c.type === "direct" && !c.botIds.length ? <MessageSquare size={15}/> : undefined}/>}
+      <i className={online ? "online" : ""}/>
+    </AgentAvatar>}
+    <span className="row-text">{inboxTitle ?? <strong>{c.title}{(tree?.globallyPinned || tree?.pinned) && <Pin className="conversation-pin-mark" size={11} aria-label={tree?.globallyPinned ? t("已全局置顶") : t("已分组置顶")}/>}</strong>}{inbox && sourceHost ? <span className="inbox-row-detail">{preview}{sourceHost}</span> : preview}</span>
+    {selection && attention && <span className="adhd-picker-attention" title={attention.kind === "question" ? t("待回答") : t("待批准")}>{attention.kind === "question" ? t("待回答") : t("待批准")}</span>}
+    {inbox ? <span className={`inbox-row-meta${hostUnderTime ? " has-host" : ""}`}>
+      {timestamp}{hostUnderTime && <span className="inbox-row-host" title={t("运行于 {0}", hostName!)}>{hostName}</span>}{badge}
+    </span> : <span className="row-source-meta">{!nested && sourceHost}{badge}</span>}
+  </button>;
+}, sameInboxRow);

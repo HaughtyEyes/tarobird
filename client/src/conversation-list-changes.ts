@@ -70,3 +70,14 @@ export function sameConversationList<T extends ListProps>(before: T, after: T): 
   }
   return true;
 }
+
+/** A freshly sorted inbox reconstructs the plain row and ticket data. Compare
+ * everything else by identity, including handlers and the owning connection.
+ * Tree and multi-selection rows keep their existing eager update behaviour. */
+export function sameInboxRow<T extends { inbox?: unknown; selection?: unknown; bulk?: unknown }>(before: T, after: T): boolean {
+  if (!before.inbox || !after.inbox || before.selection || after.selection || before.bulk || after.bulk) return false;
+  const keys = Object.keys(after) as (keyof T)[];
+  return keys.length === Object.keys(before).length && keys.every(key => Object.hasOwn(before, key) && (
+    Object.is(before[key], after[key]) || (key === "inbox" || key === "tickets") && samePlain(before[key], after[key])
+  ));
+}

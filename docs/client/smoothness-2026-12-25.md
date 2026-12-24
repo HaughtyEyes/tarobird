@@ -54,3 +54,21 @@ fails on `5132baa0`, among them `streaming-restyle-budget.spec.ts`, whose
 largest style pass went from 799 to 564 elements (desktop) and from 909 to 813
 (phone) against a budget of 400. The rest is inside the streamed message:
 `.message` and `.message-body` still use `:has()`.
+
+## Follow-up: conversations inside folders
+
+The earlier sidebar change skipped unchanged list slices. A folder was a
+single slice, so one streaming conversation could still redraw every row
+inside it. The folder still calculates its order, filter membership and
+totals together. Each ordinary inbox row now compares its own data, including
+the unread topic to open. Actions follow the current list without capturing a
+previous activity map. Bulk selection and the ADHD picker still recompute
+their controls on list updates. No Host, CLI or message delivery change.
+
+In isolated Electron windows on macOS and Windows, one synthetic reply in a
+50-conversation folder touched 50 distinct rows at the start, during a text
+update and at completion on `92687352`. The same three samples each touched
+one row after the change. These are render counts, not frame times. Tests
+also exercise changing a folded topic target with identical preview text,
+pinning, selection, translated host labels and collapsed unread counts
+(`conversation-folder-render.test.tsx`).
