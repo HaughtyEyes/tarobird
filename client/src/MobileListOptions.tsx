@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Folder, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight, Folder, MoreHorizontal, PanelsTopLeft, SlidersHorizontal } from 'lucide-react';
 import { CreationDialog } from './CreationDialog.js';
 import { CrossHostFolderManager, FolderManager } from './ConversationFolders.js';
 import { DisconnectedBotsSwitch, HostGroupingSwitch } from './SidebarLayoutSwitch.js';
@@ -10,10 +10,11 @@ import type { InboxHost } from './conversation-inbox.js';
 /** Phone list preferences share the existing device settings. In combined
  * multi-host view, "Manage folders" opens the unified cross-host manager;
  * single-host and grouped-by-host views retain per-host Hub managers. */
-export function MobileListOptions({ botsOnly = false, hosts, registeredHostCount, activeHostId, scopedHostId, visible, disabled, groupByHost, changeGroupByHost, showDisconnectedBots, changeShowDisconnectedBots }: {
+export function MobileListOptions({ botsOnly = false, hosts, registeredHostCount, activeHostId, scopedHostId, visible, disabled, groupByHost, changeGroupByHost, showDisconnectedBots, changeShowDisconnectedBots, adhd }: {
   botsOnly?: boolean; hosts: InboxHost[]; registeredHostCount?: number; activeHostId?: string; scopedHostId?: string; visible: boolean; disabled: boolean;
   groupByHost: boolean; changeGroupByHost?: (value: boolean) => void;
   showDisconnectedBots: boolean; changeShowDisconnectedBots?: (value: boolean) => void;
+  adhd?: { open: () => void; disabled?: boolean; reason?: string };
 }) {
   const [open, setOpen] = useState(false);
   const [managedTarget, setManagedTarget] = useState<'cross' | string | undefined>();
@@ -43,6 +44,9 @@ export function MobileListOptions({ botsOnly = false, hosts, registeredHostCount
         {changeShowDisconnectedBots && <DisconnectedBotsSwitch checked={showDisconnectedBots} change={changeShowDisconnectedBots}/>}
       </div>
       {!botsOnly && <div className="mh-list-folder-actions">
+        {adhd && <button type="button" aria-label={t('打开 ADHD 模式')} disabled={adhd.disabled} title={adhd.reason} onClick={() => { close(); adhd.open(); }}>
+          <PanelsTopLeft size={18} aria-hidden="true"/><span>ADHD</span><ChevronRight size={16} aria-hidden="true"/>
+        </button>}
         {combinedFolders ? <button type="button" aria-label={t('管理分组')} onClick={() => setManagedTarget('cross')}>
           <Folder size={18} aria-hidden="true"/><span>{t('管理分组')}<small>{t('跨主机排序与管理')}</small></span><ChevronRight size={16} aria-hidden="true"/>
         </button> : folderHosts.map(host => <button key={host.id} type="button" aria-label={folderHosts.length > 1 ? t('管理 {0} 的分组', host.name) : t('管理分组')} onClick={() => setManagedTarget(host.id)}>

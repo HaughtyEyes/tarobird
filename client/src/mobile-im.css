@@ -22,7 +22,7 @@
   to { opacity: 1; transform: none; }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (min-width: 761px) and (min-height: 600px) and (orientation: landscape) {
   .mobile-home {
     display: flex;
     flex-direction: column;

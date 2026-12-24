@@ -2,5 +2,5 @@
 "NSLocalNetworkUsageDescription" = "ローカルネットワーク上の承認済みホストに接続し、メッセージの送信と添付ファイルの転送を行います。";
 "NSMicrophoneUsageDescription" = "音声メッセージを録音して、選択した Bot に送信します。";
 "NSCameraUsageDescription" = "写真を撮影してメッセージに添付したり、接続用 QR コードをスキャンしたりします。";
-"NSPhotoLibraryUsageDescription" = "写真を選択してメッセージに添付したり、写真内の接続用 QR コードを読み取ったりします。";
+"NSPhotoLibraryUsageDescription" = "選択した Live Photo を音声付きの動画として添付したり、写真から接続用の QR コードを読み取ったりします。選択した写真へのアクセスだけで利用できます。";
 "NSPhotoLibraryAddUsageDescription" = "接続用 QR コードを写真に保存します。";

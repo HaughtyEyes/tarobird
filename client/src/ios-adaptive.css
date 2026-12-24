@@ -59,6 +59,14 @@
   }
 }
 @media (min-width: 761px) {
+  /* The iOS picker is still touch-first when the inner screen is wide. */
+  :root[data-platform=ios] .attachment-sheet { width: min(360px, 100%); }
+  :root[data-platform=ios] .attachment-source-list { display: grid; }
+  :root[data-platform=ios] .attachment-source-list > button {
+    min-height: 48px; padding: 8px 12px; gap: 12px;
+    justify-content: flex-start; text-align: left; font-size: 15px;
+  }
+  :root[data-platform=ios] .attachment-source-list > button > span { display: grid; color: var(--grey); }
   :root[data-platform=ios] .app-shell > .sidebar {
     width: clamp(200px, var(--desktop-sidebar-width, calc(272px + var(--app-safe-left))), min(480px, calc(100% - 360px - var(--app-safe-right))));
     padding-right: 12px;
@@ -124,6 +132,134 @@
    for touch and pointing devices alike, without padding each nested card. */
 :root[data-platform=ios] .adhd-card .composer textarea { font-size: max(16px, var(--font-size)); }
 :root[data-platform=ios] .adhd-toolbar { padding-top: calc(8px + var(--app-safe-top)); }
+
+/* Expanded iPhone landscape shares the phone inbox, with the full chat
+   between the list and the bottom-aligned navigation. The system owns the
+   safe-area gutters and the shell height still follows the native keyboard. */
+.app-shell.duo-landscape {
+  /* Share the vertical strip below the system clock with the navigation. */
+  --duo-edge: max(var(--app-safe-right), calc(var(--duo-rail-space) + 16px));
+  --duo-right-inset: calc((var(--duo-edge) - var(--duo-rail-space)) / 2);
+  --duo-rail-top: max(116px, calc(var(--app-safe-top) + 8px));
+  --duo-list-width: calc(clamp(218px, 26vw, 268px) + var(--app-safe-left));
+  --duo-rail-space: 60px;
+  position: relative;
+  background: var(--bg);
+}
+.app-shell.duo-landscape[data-duo-rail] { padding-right: var(--duo-edge); }
+.app-shell.duo-landscape > .mobile-home {
+  --app-safe-right: 0px;
+  flex: none;
+  position: static;
+  width: var(--duo-list-width);
+  min-width: 0;
+  border-right: 1px solid var(--border);
+}
+.app-shell.duo-landscape > .mobile-home[data-duo-collapsed] {
+  width: 0;
+  border: 0;
+}
+.app-shell.duo-landscape > .mobile-home[data-duo-collapsed] > :not(.mh-rail, dialog) { display: none; }
+.app-shell.duo-landscape > .loading-screen[data-duo-collapsed] { display: none; }
+.app-shell.duo-landscape[data-duo-rail] > .conversation-main { border-right: 1px solid var(--border); }
+.app-shell.duo-landscape[data-duo-rail] > .conversation-main > :is(.conversation-header, .group-topic-navigation) { padding-right: 16px; }
+.app-shell.duo-landscape[data-duo-rail] > .conversation-main > :is(.message-scroll, .composer-wrap) { padding-right: 20px; }
+.app-shell.duo-landscape:not(.is-sidebar-collapsed) > .conversation-main > :is(.conversation-header, .group-topic-navigation) { padding-left: 16px; }
+.app-shell.duo-landscape:not(.is-sidebar-collapsed) > .conversation-main > :is(.message-scroll, .composer-wrap) { padding-left: 20px; }
+
+.duo-landscape .mobile-home .mh-header { padding-inline: calc(var(--app-safe-left) + 8px) 6px; }
+.duo-landscape .mobile-home .mh-titlebar { padding: 0 2px; }
+.duo-landscape .mobile-home .mh-titlebar[data-inbox] .mh-heading { flex: 1 1 0; }
+.duo-landscape .mobile-home .mh-title { font-size: calc(var(--density-home-title, 22px) - 4px); }
+.duo-landscape .mobile-home .mh-host-switch[data-title] { max-width: 100%; }
+.duo-landscape .mobile-home .mh-icon-button { background: transparent; box-shadow: none; }
+.duo-landscape .mobile-home .mh-header .mh-create-menu,
+.duo-landscape .mobile-home .mh-host-switch[data-title] .mh-create-menu.mh-host-menu {
+  min-width: 0;
+  max-width: calc(var(--duo-list-width) - var(--app-safe-left) - 16px);
+  max-height: min(360px, calc(var(--shell-height, 100dvh) - var(--app-safe-top) - 68px));
+  overflow-y: auto;
+}
+.duo-landscape .mobile-home .mh-create-menu .mh-menu-item { white-space: normal; }
+.duo-landscape .mobile-home .mh-filter-toolbar { gap: 0; }
+.duo-landscape .mobile-home .mh-filters { column-gap: 0; }
+.duo-landscape .mobile-home .mh-filter-toolbar .mh-chip {
+  --mh-chip-give: 2px;
+  padding-inline: 2px;
+  border-radius: 0;
+  font-size: var(--density-chip-font, 13px);
+}
+.duo-landscape .mobile-home .mh-chip[aria-pressed=true] { background: transparent; color: var(--text); }
+.duo-landscape .mobile-home .mh-chip-label > :is(.sidebar-unread-total, .sidebar-pending-total, .sidebar-working-total) {
+  position: absolute;
+  top: -3px;
+  right: 0;
+  min-width: 15px;
+  height: 15px;
+  padding-inline: 3px;
+  font-size: 10px;
+}
+.duo-landscape .mobile-home .mh-chip[aria-pressed=true]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 20px;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--accent);
+}
+.duo-landscape .mobile-home .mh-body { padding-bottom: max(12px, var(--app-safe-bottom)); }
+.duo-landscape .mobile-home .mh-folder-host-title { padding-left: max(14px, var(--app-safe-left)); }
+.duo-landscape .mobile-home .mh-bot-toggle { min-height: 44px; }
+.duo-landscape .mobile-home .mh-bot-copy { flex-direction: column; align-items: flex-start; gap: 0; }
+.duo-landscape .mobile-home .mh-bot-copy > .host-source-badge { max-width: 100%; margin-left: 0; }
+.duo-landscape .mobile-home .mh-bot-head .mh-bot-settings { width: 44px; height: 44px; }
+.duo-landscape .mobile-home .mh-row[aria-current=true] { background: var(--selected-row, var(--surface-alt)); }
+.duo-landscape .mobile-home:not([data-bulk]) .mh-bot-group :is(.mh-row, .mh-preview-row) {
+  width: calc(100% - max(52px, calc(var(--app-safe-left) + 44px)) - 8px);
+  min-height: max(44px, calc(var(--density-row-height, 68px) - 24px));
+  margin-left: max(52px, calc(var(--app-safe-left) + 44px));
+  padding-inline: 10px 8px;
+  border-radius: 9px;
+}
+.duo-landscape .mobile-home:not([data-bulk]) .mh-bot-group .mh-row-bottom:has(> .mh-row-preview:only-child):not(:has(.conversation-draft-preview)) { display: none; }
+
+.duo-landscape .mobile-home .mh-rail {
+  --mh-rail-width: var(--duo-rail-space);
+  inset: auto var(--duo-right-inset) max(34px, var(--app-safe-bottom)) auto;
+  width: var(--duo-rail-space);
+  max-height: calc(100% - var(--duo-rail-top) - max(34px, var(--app-safe-bottom)));
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  animation: none;
+}
+.duo-landscape .mobile-home .mh-rail::before,
+.duo-landscape .mobile-home .mh-rail-pins::before,
+.duo-landscape .mobile-home .mh-rail-pin-name { display: none; }
+.duo-landscape .mobile-home .mh-rail-pins { min-height: 44px; margin: 0 0 8px; padding: 1px 0; }
+.duo-landscape .mobile-home .mh-rail-pin { min-height: 44px; }
+.duo-landscape .mobile-home .mh-rail-pages {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: 6px;
+  border-radius: 999px;
+  background: var(--mh-rail-bg);
+}
+.duo-landscape .mobile-home .mh-rail-group { gap: 0; }
+.duo-landscape .mobile-home .mh-rail-group + .mh-rail-group { margin-top: 5px; padding-top: 5px; }
+.duo-landscape .mobile-home .mh-rail-group + .mh-rail-group::before { margin-top: -5px; }
+.duo-landscape .mobile-home .mh-rail-icon > svg { width: 21px; height: 21px; }
+.duo-landscape .mobile-home .mh-rail-name { left: auto; right: calc(var(--duo-right-inset) + var(--duo-rail-space)); }
+:root[data-keyboard-open=true] .duo-landscape .mobile-home .mh-rail {
+  bottom: 8px;
+  max-height: calc(100% - var(--duo-rail-top) - 8px);
+}
 /* A pointing device does not turn an iOS window into a desktop WebView. The
    native overlay still needs keyboard avoidance when touch media queries stop
    matching. Keep this complement limited to that otherwise uncovered case. */

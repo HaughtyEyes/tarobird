@@ -2,5 +2,5 @@
 "NSLocalNetworkUsageDescription" = "Connect to hosts you authorized on your local network to send messages and transfer attachments.";
 "NSMicrophoneUsageDescription" = "Record voice messages to send to the bot you choose.";
 "NSCameraUsageDescription" = "Take photos to send as message attachments, and scan connection QR codes.";
-"NSPhotoLibraryUsageDescription" = "Choose photos to send as message attachments, or read a connection QR code from a photo.";
+"NSPhotoLibraryUsageDescription" = "Read the selected Live Photo to attach motion and sound, or read a connection QR code from a photo. Access to selected photos is enough.";
 "NSPhotoLibraryAddUsageDescription" = "Save the connection QR code to Photos.";

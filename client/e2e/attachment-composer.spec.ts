@@ -115,6 +115,85 @@ async function pair(page: Page, hub: HubServer) {
   await page.getByLabel("配对码", { exact: true }).waitFor({ state: "hidden" }); await showDisconnectedBots(page); if ((page.viewportSize()?.width ?? 1360) <= 760) { await expect(mobileHome(page)).toBeVisible(); await enterMobileChat(page, "图文一起讨论"); } else await waitForClientOnline(page);
 }
 
+test("iOS picks videos and explicit Live Photo movies, isolates destinations and sends playable bytes", async ({ page }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "attachment-movie-"));
+  const hub = await HubServer.start({ stateDir: root, clientDir: process.env.TAROBOT_E2E_CLIENT_DIR ?? path.resolve("dist") });
+  try {
+    const clip = await readFile(path.resolve("e2e/fixtures/media/clip.mp4"));
+    const id = "TaroBird-Live-12345678-1234-1234-1234-123456789abc.mov";
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(({ id, size, bytes }) => {
+      const fixture = (window as any).movieFixture = { mode: "cancel", discarded: [] as string[], finish: undefined as undefined | (() => void) };
+      (window as any).Capacitor = {
+        PluginHeaders: [{ name: "TaroBirdLivePhoto", methods: ["pick", "readChunk", "discard"].map(name => ({ name, rtype: "promise" })) }],
+        async nativePromise(plugin: string, method: string, args: { id: string; offset: number }) {
+          if (plugin !== "TaroBirdLivePhoto") throw new Error(plugin);
+          if (method === "discard") { fixture.discarded.push(args.id); return; }
+          if (method === "readChunk" && args.id === id) return { data: btoa(atob(bytes).slice(args.offset, args.offset + 16384)) };
+          if (fixture.mode === "cancel") return { cancelled: true };
+          if (fixture.mode === "delayed") await new Promise<void>(resolve => { fixture.finish = resolve; });
+          return { id, size: fixture.mode === "bad" ? size + 1 : size };
+        },
+      };
+    }, { id, size: clip.length, bytes: clip.toString("base64") });
+    await hub.store.db.run("INSERT INTO bots(id,name,secret_hash) VALUES('alpha','项目助手','fixture')");
+    const chat = await hub.store.createConversation("owner", ["alpha"], "图文一起讨论", "movie-a");
+    const other = await hub.store.createConversation("owner", ["alpha"], "其他对话", "movie-b");
+    await pair(page, hub);
+    await page.evaluate(() => {
+      (window as any).Capacitor.getPlatform = () => "ios";
+      document.documentElement.dataset.platform = "ios";
+      window.dispatchEvent(new Event("resize"));
+    });
+    const plus = page.getByRole("button", { name: "添加附件", exact: true });
+    const tray = page.getByRole("region", { name: "待发送的附件" });
+    const pickLive = async (mode: string) => {
+      await page.evaluate(mode => { (window as any).movieFixture.mode = mode; }, mode);
+      await plus.click();
+      await page.getByRole("button", { name: "实况照片转视频（含原声）" }).click();
+    };
+    const discarded = () => page.evaluate(() => (window as any).movieFixture.discarded);
+    await pickLive("cancel");
+    await expect(plus).toBeEnabled();
+    await expect(tray).toHaveCount(0);
+    await pickLive("bad");
+    await expect(page.getByText(/未能读取实况照片的动态片段/).first()).toBeVisible();
+    await expect.poll(discarded).toEqual([id]);
+    await expect(tray).toHaveCount(0);
+    await pickLive("delayed");
+    await page.waitForFunction(() => !!(window as any).movieFixture.finish);
+    await page.getByRole("button", { name: "打开会话列表", exact: true }).click();
+    await enterMobileChat(page, other.title);
+    await page.evaluate(() => (window as any).movieFixture.finish());
+    await expect.poll(discarded).toEqual([id, id]);
+    await expect(tray).toHaveCount(0);
+    await page.getByRole("button", { name: "打开会话列表", exact: true }).click();
+    await enterMobileChat(page, chat.title);
+    await expect(tray).toHaveCount(0);
+    await plus.click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "附加视频", exact: true }).click();
+    const video = await chooser;
+    expect(video.isMultiple()).toBe(true);
+    expect(await video.element().getAttribute("accept")).toBe("video/*");
+    await video.setFiles({ name: "片段.mp4", mimeType: "video/mp4", buffer: clip });
+    await expect(tray).toContainText("片段.mp4");
+    await pickLive("valid");
+    await expect(tray).toContainText("Live-12345678.mov");
+    await expect.poll(discarded).toEqual([id, id, id]);
+    expect((await hub.store.snapshot("owner", chat.id)).messages).toHaveLength(0);
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    const [sent] = await sentMessages(hub, chat.id);
+    const attachments = sent!.blocks.filter(b => "attachmentId" in b);
+    expect(attachments).toHaveLength(2);
+    for (const block of attachments) {
+      const file = await hub.attachments.download({ botId: "alpha" }, block.attachmentId);
+      expect(await readFile(file.path)).toEqual(clip);
+    }
+    expect((await hub.store.snapshot("owner", other.id)).messages).toHaveLength(0);
+  } finally { await page.close(); await hub.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("phone plus offers camera, photos and files, preserves cancellation and sends a combined caption", async ({ browser }, info) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const page = await context.newPage();

@@ -45,7 +45,7 @@ export function MobileNavRail({ place, go, disabled, unread, teamwork, pins }: {
   ];
   return <nav className="mh-rail" aria-label={t("主导航")}>
     {pins}
-    {groups.map((items, index) => <div className="mh-rail-group" key={index}>
+    <div className="mh-rail-pages">{groups.map((items, index) => <div className="mh-rail-group" key={index}>
       {items.map(item => {
         const badge = item.id === "teamwork" ? teamwork?.badge : undefined;
         const note = item.id === "chats" ? unread?.label : badge?.label;
@@ -69,7 +69,7 @@ export function MobileNavRail({ place, go, disabled, unread, teamwork, pins }: {
           {named === item.id && <span className="mh-rail-name" aria-hidden="true">{item.label}</span>}
         </button>;
       })}
-    </div>)}
+    </div>)}</div>
   </nav>;
 }
 

@@ -62,6 +62,7 @@ class TaroCubBridgeViewController: CAPBridgeViewController, UIGestureRecognizerD
         bridge?.registerPluginInstance(DeviceIdentityPlugin())
         bridge?.registerPluginInstance(NotificationSettingsPlugin())
         bridge?.registerPluginInstance(QrPhotoSaverPlugin())
+        bridge?.registerPluginInstance(LivePhotoPlugin())
         bridge?.registerPluginInstance(CloudAccountPlugin())
         bridge?.registerPluginInstance(CloudStorePlugin())
         bridge?.registerPluginInstance(HostWakePlugin())

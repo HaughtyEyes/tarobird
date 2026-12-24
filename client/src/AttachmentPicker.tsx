@@ -1,14 +1,15 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Camera, FilePlus2, Image, Paperclip, ScanLine } from "lucide-react";
+import { Camera, CircleDot, FilePlus2, Image, Paperclip, ScanLine, Video } from "lucide-react";
 import { Capacitor } from "@capacitor/core";
 import { nativePlatform } from "./native.js";
 import { CreationDialog } from "./CreationDialog.js";
 import { DesktopMenu } from "./DesktopMenu.js";
 import { captureDesktopScreenshot, screenshotError } from "./desktop-screenshot.js";
+import { canPickLivePhoto, livePhotoError, pickLivePhoto } from "./live-photo.js";
 import { t } from "./i18n.js";
 
-type Source = "camera" | "images" | "files";
+type Source = "camera" | "images" | "videos" | "files";
 
 /** One persistent input preserves the native picker callback after the sheet closes.
  * Changing its mode and opening it happen in the same user gesture. */
@@ -40,6 +41,7 @@ export function useAttachmentPicker({ scope, hostActive, active, phone, disabled
     // phone breakpoint while the camera is open without changing its target.
     // Host visibility still fences A -> B -> A with identical conversation IDs.
     epoch.current++;
+    return () => { epoch.current++; };
   }, [scope, hostActive]);
   useLayoutEffect(() => { setOpen(false); }, [scope, active, mobilePicker, disabled]);
   const reset = (node: HTMLInputElement) => {
@@ -63,7 +65,8 @@ export function useAttachmentPicker({ scope, hostActive, active, phone, disabled
     if (!node || disabled || !active) return;
     origin.current = epoch.current;
     reset(node);
-    if (source !== "files") node.accept = "image/*";
+    if (source === "videos") node.accept = "video/*";
+    else if (source !== "files") node.accept = "image/*";
     if (source === "camera") { node.multiple = false; node.setAttribute("capture", "environment"); }
     // Remove native dialog inertness before opening the system picker, without
     // awaiting an animation or losing the browser's transient user activation.
@@ -71,20 +74,22 @@ export function useAttachmentPicker({ scope, hostActive, active, phone, disabled
     settle?.();
     node.click();
   };
-  const capture = async () => {
+  const capture = async (source: "screenshot" | "live") => {
     if (captureBusy.current || disabled || !active || !hostActive) return;
-    const origin = captureEpoch.current;
+    const generation = source === "live" ? epoch : captureEpoch;
+    const start = generation.current;
+    const current = () => start === generation.current && latest.current.active && !latest.current.disabled;
     captureBusy.current = true;
     flushSync(() => { setOpen(false); setCapturing(true); });
     try {
-      const file = await captureDesktopScreenshot();
-      if (file && origin === captureEpoch.current && latest.current.active && !latest.current.disabled) latest.current.add([file]);
+      const file = source === "live" ? await pickLivePhoto(current) : await captureDesktopScreenshot();
+      if (file && current()) latest.current.add([file]);
     } catch (error) {
-      if (origin === captureEpoch.current && latest.current.active) latest.current.fail(screenshotError(error));
+      if (start === generation.current && latest.current.active) latest.current.fail(source === "live" ? livePhotoError(error) : screenshotError(error));
     } finally {
       captureBusy.current = false;
       setCapturing(false);
-      if (origin === captureEpoch.current && latest.current.active && !latest.current.disabled) latest.current.settle?.();
+      if (current()) latest.current.settle?.();
     }
   };
   return {
@@ -104,12 +109,14 @@ export function useAttachmentPicker({ scope, hostActive, active, phone, disabled
       }}/>,
     desktopMenu: desktopScreenshot && <DesktopMenu id={menuId} label={t("添加附件")} open={open && active && !disabled} close={() => setOpen(false)} trigger={trigger} placement="up-start" onDismiss={settle}>
       <button type="button" onClick={() => choose("files")}><Paperclip size={17}/>{t("上传附件")}</button>
-      <button type="button" onClick={() => void capture()}><ScanLine size={17}/><span className="desktop-menu-text">{t("截屏")}<small>{t("框选后添加到草稿，Esc 取消")}</small></span></button>
+      <button type="button" onClick={() => void capture("screenshot")}><ScanLine size={17}/><span className="desktop-menu-text">{t("截屏")}<small>{t("框选后添加到草稿，Esc 取消")}</small></span></button>
     </DesktopMenu>,
     sheet: open && active && mobilePicker && !disabled && <CreationDialog title={t("添加附件")} className="attachment-sheet" closeLabel={t("关闭附件菜单")} close={() => setOpen(false)} returnFocus={trigger} initialFocus={camera}>
       <div className="attachment-source-list">
         <button type="button" ref={camera} onClick={() => choose("camera")}><span><Camera size={21}/></span>{t("拍照")}</button>
         <button type="button" onClick={() => choose("images")}><span><Image size={21}/></span>{t("附加图片")}</button>
+        {platform === "ios" && <button type="button" onClick={() => choose("videos")}><span><Video size={21}/></span>{t("附加视频")}</button>}
+        {canPickLivePhoto() && <button type="button" onClick={() => void capture("live")}><span><CircleDot size={21}/></span>{t("实况照片转视频（含原声）")}</button>}
         <button type="button" onClick={() => choose("files")}><span><Paperclip size={21}/></span>{t("上传附件")}</button>
       </div>
     </CreationDialog>,

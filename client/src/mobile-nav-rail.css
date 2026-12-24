@@ -1,7 +1,7 @@
 /* Phone home navigation (MobileNavRail.tsx): an icon-only rail beside the list.
  * Collapsed, the bottom bar in mobile-im.css takes its place. */
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (min-width: 761px) and (min-height: 600px) and (orientation: landscape) {
   .mobile-home {
     --mh-rail-width: 60px;
     --mh-rail-item: 44px;
@@ -45,6 +45,7 @@
     animation: mh-rail-in var(--t-med) var(--ease-out);
   }
   .mobile-home .mh-rail::-webkit-scrollbar { display: none; }
+  .mobile-home .mh-rail-pages { display: contents; }
   /* The desktop sidebar's bird, level with the title. Decorative, like there. */
   .mobile-home .mh-rail::before {
     content: "";

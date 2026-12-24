@@ -5,3 +5,7 @@ export function expandedIphoneWindow(platform: string, userAgent: string, width:
   return platform === 'ios' && /\biPhone\b/.test(userAgent)
     && Number.isFinite(width) && Number.isFinite(height) && Math.min(width, height) >= 600;
 }
+
+export function expandedIphoneLandscape(platform: string, userAgent: string, width: number, height: number) {
+  return expandedIphoneWindow(platform, userAgent, width, height) && width > 760 && width > height;
+}

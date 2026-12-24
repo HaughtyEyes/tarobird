@@ -34,6 +34,7 @@ import type { ProjectCreation, ProjectsControl } from "./ProjectViews.js";
 import type { ProjectHost } from "./project-model.js";
 import type { AdhdSidebarOptions } from "./AdhdBoard.js";
 import { adhdBoardSupported, adhdSupported, type AdhdPaneRef } from "./adhd-board-state.js";
+import { expandedIphoneLandscape } from "./ios-window.js";
 import { DisconnectedBotsSwitch, HostGroupingSwitch, SidebarLayoutSwitch, SidebarOverviewContext, SidebarProjectsContext, emptyInboxFilterMessage } from "./SidebarLayoutSwitch.js";
 import { OverviewBoard, OverviewSidebar, OverviewSummary, type OverviewHost } from "./ConversationOverview.js";
 import { Sidebar } from "./Sidebar.js";
@@ -154,6 +155,7 @@ export type ManagedWorkspace = {
   createTeamwork?: () => void;
   adhdBlocked?: boolean;
   adhdOwnsDrafts: boolean;
+  expandedIphoneLandscape?: boolean;
   sidebarCollapsed?: boolean;
   toggleSidebar?: () => void;
   lifecycleChanged: (registration: string, busy: boolean, dirty: boolean, saving: boolean, panels: boolean) => void;
@@ -323,6 +325,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
   // Agent Bus stays desktop-only; the ADHD board also opens on a wide iPad or unfolded iPhone.
   const desktopBoard = useSyncExternalStore(subscribeBoardWindow, () => adhdSupported(nativePlatform(), innerWidth));
   const adhdBoard = useSyncExternalStore(subscribeBoardWindow, () => adhdBoardSupported(nativePlatform(), innerWidth, innerHeight, navigator.userAgent));
+  const duoLandscape = useSyncExternalStore(subscribeBoardWindow, () => expandedIphoneLandscape(nativePlatform(), navigator.userAgent, innerWidth, innerHeight));
   const [adhd, setAdhd] = useState(false);
   // 全览 opened over the main area (B). Not remembered: 全览 always opens in the sidebar (A).
   const [overviewExpanded, setOverviewExpanded] = useState(false);
@@ -1170,7 +1173,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
     if (teamworkOpen) setTeamworkOpen(false);
     else closeMobileTeamworkList();
   });
-  const wideMobileTeamworkListOpen = overviewWide && mobileTab === "teamwork" && !teamworkOpen && !adhd && !pairingVisible;
+  const wideMobileTeamworkListOpen = overviewWide && !duoLandscape && mobileTab === "teamwork" && !teamworkOpen && !adhd && !pairingVisible;
   const teamworkSidebarVisible = desktopBoard && !adhd && !teamworkOpen && !wideMobileTeamworkListOpen && !pairingVisible && (browsingWorkflows || projectsOn || (!overviewOn && !inboxFilter));
   const teamworkSidebarData = useTeamworkSidebarLists(browsingWorkflows || projectsOn ? teamworkSources : sidebarTeamworkSources, teamworkSidebarVisible);
   // Browsing is independent of the current chat, its host filter and the editor's storage scope.
@@ -1610,7 +1613,7 @@ function HostAppSession({ Workspace, Pairing }: HostAppProps) {
       }), mobileHosts: (current) => (historyHostId === entry.host.id ? allHosts.filter(other => other.host.id === entry.host.id || !networkHostBlocked(other, localHostKey)) : hosts).flatMap((other) => {
         const data = other.host.id === entry.host.id ? current : directories[other.host.id];
         return other.connection && data ? [{ id: other.host.id, name: other.host.name, connection: other.connection, ...data, viewingHistory: viewingHistory(other) }] : [];
-      }), mobileTab, setMobileTab: changeMobileTab,
+      }), expandedIphoneLandscape: duoLandscape, mobileTab, setMobileTab: changeMobileTab,
       returnToTeamwork: teamworkReturn?.hostId === entry.host.id && selected[entry.host.id] === teamworkReturn.conversationId
         ? () => { setTeamworkReturn(undefined); setMobileTab("teamwork"); setTeamworkOpen(true); } : undefined, mobileTeamwork: !isDesktop() ? mobileTeamwork : undefined, openMobileTeamworkList: nativeTeamworkDevice ? openMobileTeamworkList : undefined, mobileInboxStore, mobileScrollPositions, mobileSelect: (id, action) => {
         if (action.kind === "direct" && phonePicker) {

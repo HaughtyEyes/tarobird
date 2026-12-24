@@ -64,8 +64,7 @@ import './sidebar-layout.css';
 
 const ListAvatarSize = createContext(48);
 
-// Phone home. The scoped action sheet owns explicit conversation writes.
-// Hidden on desktop by mobile-im.css; the desktop sidebar is untouched.
+// Phone inbox, shown alongside the conversation in an expanded landscape window.
 
 export type MobileTab = 'messages' | 'bots' | 'teamwork' | 'me';
 export type MobileFilter = MobileInboxFilter;
@@ -99,6 +98,12 @@ export type MobileHomeProps = {
   /** The icon rail is open unless this device collapsed it; collapsed, a bottom bar takes over. */
   railCollapsed?: boolean;
   changeRailCollapsed?: (value: boolean) => void;
+  expanded?: {
+    collapsed: boolean;
+    railVisible: boolean;
+    openList: () => void;
+    adhd?: { open: () => void; disabled?: boolean; reason?: string };
+  };
   teamwork?: MobileTeamworkListProps;
   archived?: (hostId: string, ids: string[]) => void;
   select: (hostId: string, conversationId: string, messageId?: string) => void;
@@ -181,7 +186,7 @@ const ignoreInboxUpdates = () => () => {};
 export const MobileHome = memo(function MobileHome(props: MobileHomeProps) {
   const visible = props.visible !== false;
   const { getSnapshot, subscribe } = props.inboxStore;
-  const inbox = useSyncExternalStore(visible ? subscribe : ignoreInboxUpdates, getSnapshot);
+  const inbox = useSyncExternalStore(visible || props.expanded?.railVisible ? subscribe : ignoreInboxUpdates, getSnapshot);
   const hostFilterOptions = (props.hostFilterOptions?.length ?? 0) > 1 ? props.hostFilterOptions! : [];
   const activeHostFilter = props.hostFilter && hostFilterOptions.some(option => option.id === props.hostFilter) ? props.hostFilter : '';
   const { botScope } = inbox;
@@ -191,7 +196,7 @@ export const MobileHome = memo(function MobileHome(props: MobileHomeProps) {
       ? props.hosts.filter(host => host.id === activeHostFilter)
       : props.hosts;
   return <ConversationBulkProvider hosts={bulkHosts} visible={visible && props.tab === 'messages' && !inbox.overview} scopeKey={`${props.tab}:${activeHostFilter}:${botScope?.hostId ?? ''}:${botScope?.botId ?? ''}:${!!inbox.recent}:${!!inbox.byBot}`} archived={(host, ids) => props.archived?.(host.id, ids)}><MobileHomeContent {...props} inbox={inbox}/></ConversationBulkProvider>;
-}, (previous, next) => previous.visible === false && next.visible === false);
+}, (previous, next) => !previous.expanded && !next.expanded && previous.visible === false && next.visible === false);
 
 const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { inbox: MobileInboxState }) {
   const { hosts, registeredHostCount, activeHostId, tab, setTab, create, changeHostFilter, inbox, inboxStore } = props;
@@ -203,9 +208,10 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
   const messageHosts = activeHostFilter ? (selectedFilterHost ? [selectedFilterHost] : []) : hosts;
   const locale = useLocale();
   const { filter, botScope } = inbox;
+  const preferByBot = inbox.byBot ?? !!props.expanded;
   const overview = tab === 'messages' && !!inbox.overview;
   const recent = tab === 'messages' && !overview && !!inbox.recent;
-  const byBot = tab === 'messages' && !overview && !recent && !botScope && !!inbox.byBot;
+  const byBot = tab === 'messages' && !overview && !recent && !botScope && preferByBot;
   const browseConversations = tab === 'messages' || tab === 'bots';
   const scrollKey: MobileScrollKey = overview ? 'overview' : recent ? 'recent' : byBot ? 'byBot' : tab;
   const messageListConditions = JSON.stringify([inbox.query, filter, activeHostFilter]);
@@ -237,9 +243,10 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
     }
   }, [hosts, actionTarget, visible, tab, byBot]);
 
-  const railOpen = !props.railCollapsed;
+  const railOpen = !!props.expanded || !props.railCollapsed;
+  const railVisible = props.expanded?.railVisible ?? (visible && railOpen);
   // The same pins as in the desktop rail, which stay on this device.
-  const railShortcuts = useDesktopConversationShortcuts(visible && railOpen, hosts.map(host => ({ ...host, open: (id: string) => props.select(host.id, id) })));
+  const railShortcuts = useDesktopConversationShortcuts(railVisible, hosts.map(host => ({ ...host, open: (id: string) => props.select(host.id, id) })));
   const railPins = railShortcuts.shortcuts.filter((item): item is RailPin => item.kind === 'conversation');
   const railPinList = useRef<HTMLUListElement>(null);
   const actionPinned = railOpen && actionHost && actionTarget ? railShortcuts.pinState(actionHost.connection, actionTarget.conversationId) : undefined;
@@ -251,8 +258,8 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
     setActionTarget({ hostId, conversationId });
   };
   useConversationHold(body, `${tab}\0${scrollKey}\0${query}\0${filter}\0${botScope?.hostId}\0${botScope?.botId}\0${activeHostFilter}\0${props.groupByHost}\0${props.showDisconnectedBots}`, visible && tab === 'messages' && !overview && !bulk?.active, openActions);
-  useConversationHold(railPinList, scrollKey, visible && railPins.length > 0 && !bulk?.active, openActions, '.mh-rail-pin');
-  useEffect(() => { setActionTarget(undefined); }, [visible, scrollKey, query, filter, botScope?.hostId, botScope?.botId, activeHostFilter, props.groupByHost, props.showDisconnectedBots]);
+  useConversationHold(railPinList, scrollKey, railVisible && railPins.length > 0 && !bulk?.active, openActions, '.mh-rail-pin');
+  useEffect(() => { setActionTarget(undefined); }, [visible, railVisible, scrollKey, query, filter, botScope?.hostId, botScope?.botId, activeHostFilter, props.groupByHost, props.showDisconnectedBots]);
   useEffect(() => { if (actionTarget && !actionHost) setActionTarget(undefined); }, [actionTarget, actionHost]);
   const [searchTab, setSearchTab] = useState<MobileTab>();
   const searchTrigger = useRef<HTMLButtonElement>(null);
@@ -290,13 +297,13 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
       byBot: next === 'chats' || next === 'byBot' ? next === 'byBot' : current.byBot,
     }));
   };
-  const returnToList = () => changeView(inbox.byBot ? 'byBot' : 'chats');
+  const returnToList = () => changeView(preferByBot ? 'byBot' : 'chats');
   // The open rail has one Bot page: conversations by Bot, with each Bot's state and settings.
   useLayoutEffect(() => {
-    if (!visible || props.railCollapsed || tab !== 'bots') return;
+    if (!visible || !railOpen || tab !== 'bots') return;
     inboxStore.update(current => ({ ...current, botScope: undefined, overview: false, recent: false, byBot: true }));
     setTab('messages');
-  }, [visible, props.railCollapsed, tab, inboxStore, setTab]);
+  }, [visible, railOpen, tab, inboxStore, setTab]);
   const browseBot = (hostId: string, botId: string) => {
     setSearchTab(undefined);
     positions.current.messages = 0;
@@ -367,7 +374,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
   const totalUnread = rows.reduce((sum, row) => sum + row.unread, 0);
   // Pins stay available outside the list. A bulk operation needs its row
   // in the current list, including the Host, search and filter scope.
-  const allowBulk = !!actionTarget && tab === 'messages' && !overview &&
+  const allowBulk = visible && !!actionTarget && tab === 'messages' && !overview &&
     (filter === 'working' ? scopedWorkingRows : scopedRows).some(row =>
       row.hostId === actionTarget.hostId && row.conversation.id === actionTarget.conversationId &&
       matchesRow(row, needle) && passesFilter(row, filter));
@@ -383,6 +390,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
     chats: t('按对话'), byBot: t('按 Bot'), recent: t('最近'), overview: t('全览'), bots: t('Bot'), teamwork: 'TeamWork', me: t('我的'),
   };
   const go = (next: MobilePlace) => {
+    props.expanded?.openList();
     if (next === 'bots' || next === 'teamwork' || next === 'me') { setTab(next); return; }
     // 最近 is a switch: pressed again it returns to the list it opened over.
     if (next === 'recent' && place === 'recent') { returnToList(); return; }
@@ -410,7 +418,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
   const noticeHidden = useSyncExternalStore(subscribeNoticeDismissals,
     () => !!noticeHost && episode !== undefined && dismissedNotices.get(noticeHost.connection)?.episode === episode,
     () => false);
-  const pane: PaneProps = { ...props, recent, byBot, collapsedBots: inbox.collapsedBots, rows: scopedRows, workingRows: scopedWorkingRows, hiddenConversations: scopedRows.length < scopedAllRows.length, activeHost, searchHost, needle, query, filter, locale, botScope, hostFilterName: selectedFilterOption?.name, clearHostFilter: activeHostFilter && changeHostFilter ? () => changeHostFilter('') : undefined, browseBot, botCounts, openActions };
+  const pane: PaneProps = { ...props, railCollapsed: !railOpen, recent, byBot, collapsedBots: inbox.collapsedBots, rows: scopedRows, workingRows: scopedWorkingRows, hiddenConversations: scopedRows.length < scopedAllRows.length, activeHost, searchHost, needle, query, filter, locale, botScope, hostFilterName: selectedFilterOption?.name, clearHostFilter: activeHostFilter && changeHostFilter ? () => changeHostFilter('') : undefined, browseBot, botCounts, openActions };
 
   const hostMenu = (title = false) => <InboxMenu kind="host" title={title} value={activeHostFilter} label={t('筛选运行主机')}
     options={[{ id: '', name: t('全部主机') }, ...hostFilterOptions.map(option => ({
@@ -474,16 +482,17 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
           hosts={hosts} registeredHostCount={totalHosts} activeHostId={activeHostId} scopedHostId={botScope?.hostId ?? (activeHostFilter || undefined)} visible={visible} disabled={!!bulk?.active}
           groupByHost={props.groupByHost ?? false} changeGroupByHost={props.changeGroupByHost}
           showDisconnectedBots={props.showDisconnectedBots ?? false} changeShowDisconnectedBots={props.changeShowDisconnectedBots}
+          adhd={props.expanded?.adhd}
         /></div>}
       </header>}
       {props.notice}
       {browseConversations && !noticeHidden && noticeHost && episode !== undefined && <HomeConnectionNotice key={noticeHost.id + ':' + episode} host={noticeHost} manage={() => props.open('hosts')} dismiss={() => setNoticeDismissal(noticeHost.connection, episode)}/>}
   </>);
   return (
-    <ListAvatarSize.Provider value={mobileListAvatarSizes[props.density ?? 'standard']}><div className="mobile-home" data-tab={tab} data-overview={overview || undefined} data-recent={recent || undefined} data-bulk={bulk?.active || undefined} data-rail={railOpen ? 'open' : 'collapsed'}>
-      {railOpen && <MobileNavRail place={place} go={go} disabled={!!bulk?.active} unread={totalUnread > 0 ? { content: badgeText(totalUnread), label: t('{0} 条未读', String(totalUnread)) } : undefined} teamwork={props.teamwork && { badge: workflowHint }}
+    <ListAvatarSize.Provider value={mobileListAvatarSizes[props.density ?? 'standard']}><div className="mobile-home" data-tab={tab} data-overview={overview || undefined} data-recent={recent || undefined} data-bulk={bulk?.active || undefined} data-rail={props.expanded ? 'right' : railOpen ? 'open' : 'collapsed'} data-duo-collapsed={props.expanded?.collapsed || undefined}>
+      {(props.expanded ? railVisible : railOpen) && <MobileNavRail place={place} go={go} disabled={!!bulk?.active} unread={totalUnread > 0 ? { content: badgeText(totalUnread), label: t('{0} 条未读', String(totalUnread)) } : undefined} teamwork={props.teamwork && { badge: workflowHint }}
         pins={railPins.length > 0 && <MobileRailPins pins={railPins} list={railPinList} showHostName={totalHosts > 1} disabled={!!bulk?.active} openActions={openActions}/>}/>}
-      {props.changeRailCollapsed && !bulk?.active && <MobileRailToggle collapsed={!railOpen} change={props.changeRailCollapsed}/>}
+      {!props.expanded && props.changeRailCollapsed && !bulk?.active && <MobileRailToggle collapsed={!railOpen} change={props.changeRailCollapsed}/>}
       {tab !== 'me' && header}
       <div className="mh-body" key={scrollKey} ref={body} onScroll={(event) => { if (visible && !restoringScroll.current) positions.current[scrollKey] = event.currentTarget.scrollTop; }}>
         {tab === 'messages' && (overview
@@ -507,7 +516,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
         {tab === 'me' && <>{header}<MePane {...pane} /></>}
       </div>
       {bulk?.active ? <ConversationBulkActions/> : !railOpen && <TabBar place={place} go={go}/>}
-      {visible && actionTarget && actionHost && <MobileConversationActions key={`${actionTarget.hostId}\0${actionTarget.conversationId}`} host={actionHost} conversationId={actionTarget.conversationId} returnFocus={actionTrigger}
+      {(visible || railVisible) && actionTarget && actionHost && <MobileConversationActions key={`${actionTarget.hostId}\0${actionTarget.conversationId}`} host={actionHost} conversationId={actionTarget.conversationId} returnFocus={actionTrigger}
         allowBulk={allowBulk}
         rail={actionPinned === undefined ? undefined : { pinned: actionPinned, change: pinned => railShortcuts.setPinned(actionHost.connection, actionTarget.conversationId, pinned) }} close={() => setActionTarget(undefined)}/>}
     </div></ListAvatarSize.Provider>
@@ -600,7 +609,7 @@ type PaneProps = MobileHomeProps & {
 };
 
 function MessagesPane({
-  hosts, registeredHostCount, railCollapsed, recent = false, byBot, collapsedBots, inboxStore, rows, workingRows, hiddenConversations, searchHost, needle, query, filter, locale, select, newChat, settingsBot, create, open, searchHistory, botScope, hostFilterName, clearHostFilter, botCounts, browseBot, openActions, groupByHost = false, showDisconnectedBots = false, visible: paneVisible = true, preview = false,
+  hosts, registeredHostCount, expanded, activeConversation, railCollapsed, recent = false, byBot, collapsedBots, inboxStore, rows, workingRows, hiddenConversations, searchHost, needle, query, filter, locale, select, newChat, settingsBot, create, open, searchHistory, botScope, hostFilterName, clearHostFilter, botCounts, browseBot, openActions, groupByHost = false, showDisconnectedBots = false, visible: paneVisible = true, preview = false,
 }: PaneProps) {
   useHostFolderUpdates(hosts);
   const crossHostOrder = useCrossHostFolderOrder();
@@ -643,7 +652,8 @@ function MessagesPane({
   const renderRow = (row: MobileConversationRow, showHost: boolean, nested = false) => {
     const host = hostById.get(row.hostId); if (!host) return null;
     const dispatcherBotIds = row.conversation.botIds.filter(id => isDispatcher(host.bots.find(bot => bot.id === id)));
-    return <AvatarProvider connection={host.connection} conversations={host.conversations} directory={host.bots}><BotReferences bots={host.bots}><ConversationRow nested={nested} row={row} connection={host.connection} conversations={host.conversations} dispatcher={row.conversation.type === 'direct' && !row.conversation.parentId && dispatcherBotIds.length > 0} dispatcherBotIds={dispatcherBotIds} multiHost={showHost} locale={locale} attentionOnly={filter === 'attention'} recent={recent} preview={preview} onSelect={select} onActions={openActions}/></BotReferences></AvatarProvider>;
+    const current = !!expanded && activeConversation?.hostId === row.hostId && activeConversation.conversationId === row.conversation.id;
+    return <AvatarProvider connection={host.connection} conversations={host.conversations} directory={host.bots}><BotReferences bots={host.bots}><ConversationRow nested={nested} row={row} connection={host.connection} conversations={host.conversations} dispatcher={row.conversation.type === 'direct' && !row.conversation.parentId && dispatcherBotIds.length > 0} dispatcherBotIds={dispatcherBotIds} multiHost={showHost} locale={locale} attentionOnly={filter === 'attention'} recent={recent} current={current} preview={preview} onSelect={select} onActions={openActions}/></BotReferences></AvatarProvider>;
   };
   const pinTargets = new Map<string, string>();
   if (!preview) for (const host of hosts) {
@@ -815,7 +825,7 @@ function MessagesPane({
   );
 }
 
-function ConversationRow({ nested, row, connection, conversations, dispatcher, dispatcherBotIds, multiHost, locale, attentionOnly, recent, preview: isPreview = false, onSelect, onActions }: {
+function ConversationRow({ nested, row, connection, conversations, dispatcher, dispatcherBotIds, multiHost, locale, attentionOnly, recent, current, preview: isPreview = false, onSelect, onActions }: {
   nested: boolean;
   row: MobileConversationRow;
   connection: HubConnection;
@@ -826,6 +836,7 @@ function ConversationRow({ nested, row, connection, conversations, dispatcher, d
   locale: Locale;
   attentionOnly: boolean;
   recent: boolean;
+  current: boolean;
   preview?: boolean;
   onActions: (row: HTMLElement) => void;
   onSelect: (hostId: string, conversationId: string, messageId?: string) => void;
@@ -897,6 +908,7 @@ function ConversationRow({ nested, row, connection, conversations, dispatcher, d
       className={`mh-row ${bulk?.active ? 'conversation-bulk-row' : ''}`}
       role={bulk?.active ? 'checkbox' : undefined}
       aria-checked={bulk?.active ? bulk.checked(connection, conversation) : undefined}
+      aria-current={current && !bulk?.active ? true : undefined}
       aria-label={bulk?.active ? t('选择对话：{0}', title) : undefined}
       disabled={bulk?.active && !!bulk.reason(connection, conversation)}
       title={bulk?.active ? bulk.reason(connection, conversation) : undefined}

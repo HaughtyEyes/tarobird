@@ -2,5 +2,5 @@
 "NSLocalNetworkUsageDescription" = "连接你授权的局域网主机，以发送消息和传输附件。";
 "NSMicrophoneUsageDescription" = "录制语音消息并发送给你选择的 bot。";
 "NSCameraUsageDescription" = "拍照作为消息附件，或扫描连接二维码。";
-"NSPhotoLibraryUsageDescription" = "选择照片作为消息附件，或读取照片里的连接二维码。";
+"NSPhotoLibraryUsageDescription" = "读取你选择的实况照片以发送动态画面和原声，或读取照片里的连接二维码。仅允许访问所选照片即可。";
 "NSPhotoLibraryAddUsageDescription" = "将连接二维码保存到照片。";
