@@ -1,5 +1,6 @@
 .workbench-canvas{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;isolation:isolate;background:var(--bg,#fff);color:var(--text,#222)}
 .workbench-canvas[hidden]{display:none}
+.workbench-canvas-actions{display:contents}
 .workbench-canvas-tools{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:6px 8px;border-bottom:1px solid var(--border,#ddd);font-size:11px;flex:none}
 .workbench-canvas-tools button,.workbench-canvas-error button,.workbench-annotation-dialog button{border:1px solid var(--border,#ddd);border-radius:6px;padding:4px 7px;background:var(--bg,#fff);color:inherit;font:inherit;cursor:pointer}
 .workbench-canvas-tools button:disabled{opacity:.45;cursor:default}
@@ -44,6 +45,29 @@
 :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .mobile-misc-tools-container .default-sidebar-trigger{
   width:44px;height:44px;min-width:44px;min-height:44px;
 }
+/* Focusing a canvas tool during rotation must not scroll the entire shell
+   past its header. Each panel still owns its own scrolling. */
+@media (orientation:landscape) and (max-height:500px) {
+  :root[data-platform=ios] .app-shell.workbench-expanded{overflow:clip}
+}
+/* When the two command rows would crowd out the editor, use a scrollable
+   side strip. Keep the full pane height for the drawing and selection bars. */
+:root[data-platform=ios] .workbench-whiteboard{container:ios-board-pane / size}
+@container ios-board-pane (max-height:240px) and (min-width:380px){
+  :root[data-platform=ios] .workbench-canvas:not([hidden]){flex-direction:row}
+  :root[data-platform=ios] .workbench-canvas-actions{
+    display:block;flex:0 0 min(32%,180px);min-width:0;overflow:auto;overscroll-behavior:contain;
+    border-inline-end:1px solid var(--border,#ddd);
+  }
+  :root[data-platform=ios] .workbench-canvas-actions .workbench-host-copy-save{
+    flex-wrap:wrap;gap:2px;padding:4px;font-size:12px;
+  }
+  :root[data-platform=ios] .workbench-canvas-actions .workbench-host-copy-save button{
+    min-height:44px;font-size:inherit;overflow-wrap:anywhere;
+  }
+  :root[data-platform=ios] .workbench-canvas-tools{padding:4px;border:0}
+  :root[data-platform=ios] .workbench-canvas-tools>button{flex:1 0 auto}
+}
 /* A rotated phone or keyboard can leave little drawing height. Keep one
    swipeable tool row in that case; never let the canvas cover the composer. */
 @container ios-whiteboard (max-height:280px){
@@ -58,6 +82,22 @@
   :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-toolbar--mobile>.Stack{flex-wrap:nowrap}
   :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .mobile-misc-tools-container{align-self:flex-start}
   :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-bottom-bar .App-toolbar-content{padding-block:2px}
+  :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .scroll-back-to-content{
+    bottom:calc(100% + 3px);font-size:14px;padding:4px 8px;min-height:44px;
+  }
+}
+/* On shorter phones the editor is too shallow even for two touch rows.
+   Make the drawing tools a vertical strip beside the selection actions. */
+@container ios-whiteboard (max-height:170px) {
+  :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-toolbar-container{
+    position:absolute;left:0;top:0;width:max-content;max-height:calc(100cqh - 8px);
+    flex-direction:column;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:none;
+  }
+  :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-toolbar--mobile>.Stack,
+  :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .mobile-misc-tools-container{flex-direction:column}
+  /* Excalidraw provides the default outer gutters as inline styles. */
+  :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-bottom-bar{margin:0 4px 0 64px!important}
+  :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-bottom-bar .App-toolbar-content{padding-inline:0}
 }
 .workbench-canvas-error{padding:6px 8px;font-size:12px;background:var(--error-bg,#fff1ef);color:var(--error,#993e30);overflow-wrap:anywhere;display:flex;align-items:center;gap:8px}
 .workbench-canvas-error button{margin-left:auto;white-space:nowrap}

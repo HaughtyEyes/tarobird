@@ -2,7 +2,7 @@ import { boardRasterMime as raster, validateBoardCopyScene as validateScene } fr
 import { useBackAction } from "./back-navigation.js";
 import { decodeBase64 } from "../../src/client-protocol/base64.js";
 import { normalizeLocale, t, useLocale, type Locale } from "./i18n.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Excalidraw, CaptureUpdateAction, convertToExcalidrawElements, exportToBlob, restoreElements, serializeAsJSON } from "@excalidraw/excalidraw";
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement, NonDeleted } from "@excalidraw/excalidraw/element/types";
@@ -36,6 +36,7 @@ if (NativeFontFace && !(NativeFontFace as { __tbTracked?: boolean }).__tbTracked
 }
 
 export type WorkbenchCanvasProps = {
+  hostCopy?: ReactNode;
   scope: string; document: BoardDocument; visible?: boolean; phone?: boolean; lang?: Locale;
   /** The stored revision of `document` (lower when it carries a retained unsaved edit). */
   savedRevision?(): number | undefined;
@@ -400,17 +401,20 @@ function BoardEditor(props: WorkbenchCanvasProps & { restart?(): void }) {
     }}
     onDragOverCapture={event => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
     onDropCapture={event => { if (!event.dataTransfer.files.length) return; event.preventDefault(); event.stopPropagation(); if (writable) { const files = Array.from(event.dataTransfer.files); run(async () => { for (const file of files) await importFile(file); }); } }}>
-    <div className="workbench-canvas-tools">
-      <span className="workbench-canvas-status" role="status">{!writable ? t(ownership === "waiting" ? "正在打开…" : ownership === "other_window" ? "另一窗口正在编辑 · 只读" : "无法取得编辑锁 · 只读") : dirty ? t("尚未保存") : t("已保存在本机")}</span>
-      <button type="button" disabled={!writable || busy || (!view.undo.length && !dirty)} onClick={() => run(() => history("undo"))}>{t("撤销")}</button>
-      <button type="button" disabled={!writable || busy || !view.redo.length} onClick={() => run(() => history("redo"))}>{t("重做")}</button>
-      <button type="button" disabled={(!writable && !props.onImportBoard) || busy} onClick={() => importer.current?.click()}>{t("导入")}</button>
-      <button type="button" disabled={busy} onClick={() => run(() => exportFile("scene"))}>{t("导出")}</button>
-      <button type="button" disabled={busy || !view.scene.elements.length} onClick={() => run(() => exportFile("png"))}>PNG</button>
-      {props.onAnnotate && <button className="workbench-canvas-send" type="button" disabled={busy || !writable} onClick={() => run(startAnnotation)}>{t("发给 Bot")}</button>}
-      <input ref={importer} type="file" accept=".excalidraw,.json,image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; run(async () => { for (const file of files) await importFile(file); }); }} />
+    <div className="workbench-canvas-actions">
+      {props.hostCopy}
+      <div className="workbench-canvas-tools">
+        <span className="workbench-canvas-status" role="status">{!writable ? t(ownership === "waiting" ? "正在打开…" : ownership === "other_window" ? "另一窗口正在编辑 · 只读" : "无法取得编辑锁 · 只读") : dirty ? t("尚未保存") : t("已保存在本机")}</span>
+        <button type="button" disabled={!writable || busy || (!view.undo.length && !dirty)} onClick={() => run(() => history("undo"))}>{t("撤销")}</button>
+        <button type="button" disabled={!writable || busy || !view.redo.length} onClick={() => run(() => history("redo"))}>{t("重做")}</button>
+        <button type="button" disabled={(!writable && !props.onImportBoard) || busy} onClick={() => importer.current?.click()}>{t("导入")}</button>
+        <button type="button" disabled={busy} onClick={() => run(() => exportFile("scene"))}>{t("导出")}</button>
+        <button type="button" disabled={busy || !view.scene.elements.length} onClick={() => run(() => exportFile("png"))}>PNG</button>
+        {props.onAnnotate && <button className="workbench-canvas-send" type="button" disabled={busy || !writable} onClick={() => run(startAnnotation)}>{t("发给 Bot")}</button>}
+        <input ref={importer} type="file" accept=".excalidraw,.json,image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; run(async () => { for (const file of files) await importFile(file); }); }} />
+      </div>
+      {error && <div className="workbench-canvas-error" role="alert" title={error}>{errorText(error)}{dirty && <button type="button" onClick={() => run(flush)}>{t("重新保存")}</button>}</div>}
     </div>
-    {error && <div className="workbench-canvas-error" role="alert" title={error}>{errorText(error)}{dirty && <button type="button" onClick={() => run(flush)}>{t("重新保存")}</button>}</div>}
     <div className="workbench-canvas-editor"><Excalidraw initialData={{ elements: props.document.scene.elements as unknown as ExcalidrawElement[], appState: props.document.scene.appState as Partial<AppState>, files: props.document.files as unknown as BinaryFiles }} excalidrawAPI={value => { apiRef.current = value; setApi(value); }} onChange={change} viewModeEnabled={!writable} langCode={excalidrawLang} handleKeyboardGlobally={false} autoFocus={false} validateEmbeddable={false} aiEnabled={false} theme={theme}
       UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false, toggleTheme: false } }} onPointerDown={() => { pointerDown.current = true; clearTimeout(timer.current); }} onPointerUp={() => { pointerDown.current = false; clearTimeout(timer.current); timer.current = setTimeout(() => void flush().catch(() => undefined), 0); }} /></div>
     {annotation && <div className="workbench-annotation-backdrop"><div ref={annotationDialog} role="dialog" aria-modal="true" aria-label={t("发送改图材料")} className="workbench-annotation-dialog">

@@ -94,6 +94,19 @@ async function assertTools(panel: Locator, safeLeft = 0, safeRight = 0) {
   return layout;
 }
 
+async function checkToolHits(toolbar: Locator) {
+  const tools = toolbar.locator('.ToolIcon, .default-sidebar-trigger');
+  for (let index = 0; index < await tools.count(); index++) {
+    const tool = tools.nth(index);
+    if (!await tool.isVisible()) continue;
+    await tool.scrollIntoViewIfNeeded();
+    expect(await tool.evaluate(element => {
+      const r = element.getBoundingClientRect(), target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return !!target && element.contains(target);
+    })).toBe(true);
+  }
+}
+
 async function savedBoard(page: Page, id: string) {
   return page.evaluate(async id => {
     for (const { name } of await indexedDB.databases()) {
@@ -146,24 +159,44 @@ test('iPhone drawing persists through asymmetric landscape insets, undo and reop
     await expect(toolbar).toHaveCSS('overflow-x', 'auto');
     await expect.poll(async () => { const layout = await geometry(f.panel); return layout.root.bottom - layout.composer.y; }).toBeLessThanOrEqual(1);
     const landscape = await geometry(f.panel);
+    expect(landscape.header.y, 'Rotating must not scroll the entire shell').toBe(0);
     expect(landscape.root.bottom).toBeLessThanOrEqual(landscape.composer.y + 1);
     expect(landscape.toolbar.right).toBeLessThanOrEqual(932 - 59);
     const bottomActions = (await f.panel.locator('.App-bottom-bar > .Island').boundingBox())!;
     expect(landscape.toolbar.bottom, 'Selection actions must not cover the drawing toolbar').toBeLessThanOrEqual(bottomActions.y + 1);
-    // Every control stays available by swiping the short editor's one-row bar.
-    const tools = toolbar.locator('.ToolIcon, .default-sidebar-trigger');
-    for (let index = 0; index < await tools.count(); index++) {
-      const tool = tools.nth(index);
-      if (!await tool.isVisible()) continue;
-      await tool.scrollIntoViewIfNeeded();
-      expect(await tool.evaluate(element => {
-        const r = element.getBoundingClientRect(), target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-        return !!target && element.contains(target);
-      })).toBe(true);
+    const recenter = f.panel.locator('.scroll-back-to-content');
+    if (await recenter.isVisible()) {
+      const box = (await recenter.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(landscape.toolbar.bottom - 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(bottomActions.y + 1);
     }
+    const actions = f.panel.locator('.workbench-canvas-actions');
+    for (const name of ['保存到主机', '撤销', '导出', '发给 Bot']) {
+      const button = actions.getByRole('button', { name, exact:true });
+      await button.scrollIntoViewIfNeeded();
+      await expect(button).toBeInViewport();
+      expect(await button.evaluate(node => {
+        const r = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), name).toBe(true);
+    }
+    // Every control stays available by swiping the short editor's one-row bar.
+    await checkToolHits(toolbar);
     await toolbar.evaluate(element => { element.scrollLeft = 0; });
     expect((await savedBoard(page, id))!.scene.elements).toEqual(original);
     await page.screenshot({ path:info.outputPath('ios-landscape.png') });
+    // A shorter landscape needs a vertical tool strip beside the actions.
+    await page.setViewportSize({ width:812, height:375 });
+    await expect.poll(async () => (await geometry(f.panel)).toolbar.height).toBeGreaterThan(64);
+    const short = await geometry(f.panel);
+    const selection = (await f.panel.locator('.App-bottom-bar > .Island').boundingBox())!;
+    expect(short.toolbar.right).toBeLessThanOrEqual(selection.x);
+    expect(short.root.bottom).toBeLessThanOrEqual(short.composer.y + 1);
+    await checkToolHits(toolbar);
+    await f.panel.getByTestId('toolbar-rectangle').locator('..').tap();
+    await expect(f.panel.getByTestId('toolbar-rectangle')).toBeChecked();
+    await f.panel.getByTestId('toolbar-selection').locator('..').tap();
+    await expect(f.panel.getByTestId('toolbar-selection')).toBeChecked();
     await nativeInsets(page, 59, 0, 34, 0); await page.setViewportSize({ width:430, height:932 });
     await expect(f.panel).toHaveClass(/workbench-phone/);
     await assertTools(f.panel);

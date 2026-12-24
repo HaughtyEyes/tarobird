@@ -63,6 +63,8 @@ test("two paired App profiles continue editing Host notes and whiteboards with t
     const empty = await hostList(a);
     await expect(empty.getByText("此对话没有已保存到主机的笔记或白板。")).toBeVisible();
     await empty.getByRole("button", { name: "关闭", exact: true }).click();
+    // Closing the import dialog returns to the start tab that launched it.
+    await panel(a).getByRole("tab", { name: "Fixture.md", exact: true }).click();
     expect((await put(a)).ok()).toBe(true);
     await expect(panel(a).getByText("已保存到主机 · 版本 1", { exact: true })).toBeVisible();
     const noteTabs = (page: Page) => panel(page).getByRole("tab", { name: "Fixture.md", exact: true });
@@ -136,7 +138,10 @@ test("two paired App profiles continue editing Host notes and whiteboards with t
     await open(b, "Fixture board");
     await expect(boardTabs).toHaveCount(2);
     const activeTab = async () => (await workbenchContentTargets(broker, actor)).find(value => value.deviceId === window.deviceId && value.windowId === window.windowId)?.activeTabId;
-    await expect.poll(activeTab).not.toBe(tab.id);
+    const openedTabId = await panel(b).getByRole("tab", { name: "Fixture board", selected: true, exact: true }).getAttribute("data-tab-id");
+    expect(openedTabId).toBeTruthy();
+    expect(openedTabId).not.toBe(tab.id);
+    await expect.poll(activeTab).toBe(openedTabId);
     const cleanBoard = await broker.request(actor, { target: { ...target, tabId: (await activeTab())! }, requestId: "read-saved-fixture-board", operation: "whiteboard.read", payload: {} });
     expect(cleanBoard).toMatchObject({ status: "success", result: { scene: { elements: [expect.objectContaining({ id: "fixture-picture" })] } } });
     await boardTabs.first().click();
@@ -165,6 +170,9 @@ test("two paired App profiles continue editing Host notes and whiteboards with t
       scene: { elements: expect.arrayContaining([expect.objectContaining({ id: "device-b-rectangle" })]) },
       files: { picture: { dataURL: png } },
     });
+    const selectedBoard = panel(a).getByRole("tab", { name: "Fixture board", exact: true, selected: true });
+    const boardTabId = await selectedBoard.getAttribute("data-tab-id");
+    expect(boardTabId).toBeTruthy();
     const copies = await hostList(a);
     await copies.getByRole("button", { name: "从主机删除「Fixture board」", exact: true }).click();
     await expect(copies.getByText(/本机内容会保留/)).toBeVisible();
@@ -173,6 +181,7 @@ test("two paired App profiles continue editing Host notes and whiteboards with t
     expect((await deletion).ok()).toBe(true);
     await expect(copies.getByRole("button", { name: "从主机删除「Fixture board」", exact: true })).toHaveCount(0);
     await copies.getByRole("button", { name: "关闭", exact: true }).click();
+    await panel(a).locator(`[role="tab"][data-tab-id="${boardTabId}"]`).click();
     await expect(panel(a).getByRole("tabpanel", { name: "Fixture board", exact: true })).toBeVisible();
     await expect(panel(a).getByText("仅保存在本机", { exact: true })).toBeVisible();
     const republished = await put(a);

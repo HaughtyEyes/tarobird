@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { HubServer } from '../../src/hub/server.js';
 import { createServer } from './fixtures/vite.js';
+import { readingAnchor } from './fixtures/reading-position.js';
 import { preparePairing } from './fixtures/pairing-invite.js';
 import { selectConversation, showDisconnectedBots, waitForClientOnline } from './fixtures/mobile.js';
 
@@ -40,19 +41,21 @@ test('iOS keyboard motion keeps the tail, reading position and draft through ope
       return tail ? tail.getBoundingClientRect().bottom + parseFloat(getComputedStyle(e).paddingBottom) - (e.getBoundingClientRect().top + e.clientTop + e.clientHeight) : Infinity;
     });
     await expect.poll(async () => Math.abs(await distance())).toBeLessThan(3);
-    const motion = (height: number, reverse = false) => page.evaluate(async ({ height, reverse }) => {
+    const motion = (height: number, reverse = false, anchorId?: string) => page.evaluate(async ({ height, reverse, anchorId }) => {
       const sc = document.querySelector('.message-scroll')!, shell = document.querySelector('.app-shell')!;
       const report = (height: number) => window.dispatchEvent(new CustomEvent('tarobot-keyboard', { detail: { height, at: Date.now(), duration: 383 } }));
       report(height);
       if (reverse) setTimeout(() => report(0), 90);
-      const start = performance.now(), frames: Array<{ height: number; distance: number; top: number }> = [];
+      const start = performance.now(), frames: Array<{ height: number; distance: number; top: number; anchorTop?: number }> = [];
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       const duration = getComputedStyle(shell).transitionDuration;
       const sample = () => {
         const tail = sc.querySelector('[data-index="39"]');
+        const anchor = anchorId ? sc.querySelector(`[data-message-id="${CSS.escape(anchorId)}"]`) : null;
         frames.push({ height: shell.getBoundingClientRect().height,
           distance: tail ? tail.getBoundingClientRect().bottom + parseFloat(getComputedStyle(sc).paddingBottom) - (sc.getBoundingClientRect().top + sc.clientTop + sc.clientHeight) : Infinity,
-          top: sc.scrollTop });
+          top: sc.scrollTop,
+          anchorTop: anchor ? anchor.getBoundingClientRect().top - sc.getBoundingClientRect().top : undefined });
       };
       // Observe after the App's follow-tail observer, at the same layout pass.
       const observer = new ResizeObserver(sample); observer.observe(sc);
@@ -61,7 +64,7 @@ test('iOS keyboard motion keeps the tail, reading position and draft through ope
       }
       observer.disconnect(); sample();
       return { frames, duration };
-    }, { height, reverse });
+    }, { height, reverse, anchorId });
     for (const height of [350, 0]) {
       const { frames, duration } = await motion(height);
       await info.attach(`motion-${height}.json`, { body: JSON.stringify(frames), contentType: 'application/json' });
@@ -90,10 +93,12 @@ test('iOS keyboard motion keeps the tail, reading position and draft through ope
       }
       throw Error('Reading position did not settle');
     });
-    const before = await scroll.evaluate(e => e.scrollTop);
+    // iOS can exchange a temporary transform for an equal scrollTop correction
+    // mid-animation. The same visible message must stay put throughout both legs.
+    const before = await readingAnchor(scroll);
     for (const height of [350, 0]) {
-      const { frames } = await motion(height);
-      expect(Math.max(...frames.map(f => Math.abs(f.top - before)))).toBeLessThan(3);
+      const { frames } = await motion(height, false, before.id);
+      expect(Math.max(...frames.map(f => Math.abs((f.anchorTop ?? Infinity) - before.top)))).toBeLessThan(3);
     }
     // A real back action while the keyboard is open must keep the draft and
     // let the inbox/tab bar land sooner, without synthesizing an inset report.
