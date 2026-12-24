@@ -17,6 +17,27 @@ function fakeViewport(height = 839, visual: (EventTarget & { height: number; off
 }
 
 describe('mobile available viewport', () => {
+  it('tracks browser focus pan immediately even when innerHeight shrinks too, excluding zoom and native overlays', async () => {
+    const visual = Object.assign(new EventTarget(), { height: 775, offsetTop: 0, scale: 1 });
+    const v = fakeViewport(775, visual);
+    const controller = installAppViewport(v.win, v.doc);
+    visual.height = 574; visual.offsetTop = 201; v.resize(574);
+    expect(v.properties.get('--app-visual-top')).toBe('201px');
+    expect(v.attributes.get('data-visual-pan')).toBe('true');
+    expect(v.properties.get('--app-height')).toBe('574px');
+    expect(v.attributes.get('data-keyboard-open')).toBe('false');
+    visual.offsetTop = 0; visual.dispatchEvent(new Event('scroll'));
+    expect(v.attributes.has('data-visual-pan')).toBe(false);
+    visual.offsetTop = 201; visual.scale = 2; visual.dispatchEvent(new Event('resize'));
+    expect(v.attributes.has('data-visual-pan')).toBe(false);
+    visual.scale = 1; visual.dispatchEvent(new Event('resize'));
+    expect(v.attributes.has('data-visual-pan')).toBe(true);
+    await controller.dispose();
+    expect(v.attributes.has('data-visual-pan')).toBe(false);
+    const native = installAppViewport(v.win, v.doc, true);
+    expect(v.attributes.has('data-visual-pan')).toBe(false);
+    await native.dispose();
+  });
   it('fits visual-only keyboard occlusion and clamps the top into visible bounds', () => {
     expect(appViewport({ width: 390, height: 844, coarse: true, visibleHeight: 500, offsetTop: 24, scale: 1 })).toEqual({ height: 500, top: 24, keyboard: true });
     expect(appViewport({ width: 390, height: 844, coarse: true, visibleHeight: 500, offsetTop: 900, scale: 1 })?.top).toBe(344);

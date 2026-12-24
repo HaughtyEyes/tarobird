@@ -197,6 +197,17 @@ test('iPhone drawing persists through asymmetric landscape insets, undo and reop
     await expect(f.panel.getByTestId('toolbar-rectangle')).toBeChecked();
     await f.panel.getByTestId('toolbar-selection').locator('..').tap();
     await expect(f.panel.getByTestId('toolbar-selection')).toBeChecked();
+    // Safari's own bars may reduce the available landscape height to 320.
+    // A selected drawing tool must leave a real drawing surface in the middle.
+    await page.setViewportSize({ width:932, height:320 });
+    await f.panel.getByTestId('toolbar-rectangle').locator('..').tap();
+    await expect(f.panel.getByTestId('toolbar-rectangle')).toBeChecked();
+    await expect.poll(() => canvas.locator('canvas.interactive').evaluate(node => {
+      const r = node.getBoundingClientRect();
+      return [0.3, 0.5, 0.7].every(row => document.elementFromPoint(r.x + r.width * 0.5, r.y + r.height * row) === node);
+    })).toBe(true);
+    await checkToolHits(toolbar);
+    await f.panel.getByTestId('toolbar-selection').locator('..').tap();
     await nativeInsets(page, 59, 0, 34, 0); await page.setViewportSize({ width:430, height:932 });
     await expect(f.panel).toHaveClass(/workbench-phone/);
     await assertTools(f.panel);

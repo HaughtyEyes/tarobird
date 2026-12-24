@@ -70,6 +70,7 @@ export function installAppViewport(win: Window, doc: Document, nativeOverlay: Ke
   let motionKeyboard = 0, motionSentAt: number | undefined, reportedDuration: number | undefined, motionTimer: ReturnType<typeof setTimeout> | undefined;
   let width = win.innerWidth, height = win.innerHeight;
   const handles: Array<{ remove(): Promise<void> }> = [];
+  const previousPan = root.getAttribute('data-visual-pan');
   const previousVisualTop = root.style.getPropertyValue('--app-visual-top');
   const previous = { height: root.style.getPropertyValue('--app-height'), top: root.style.getPropertyValue('--app-top'), motion: root.style.getPropertyValue('--keyboard-motion'), chatMotion: root.style.getPropertyValue('--ios-chat-keyboard-motion'), keyboard: root.getAttribute('data-keyboard-open'), resize: root.getAttribute('data-keyboard-resize') };
   if (motion) root.setAttribute('data-keyboard-resize', 'overlay');
@@ -109,11 +110,14 @@ export function installAppViewport(win: Window, doc: Document, nativeOverlay: Ke
     set('--app-height', value ? `${value.height}px` : ''); set('--app-top', value ? `${value.top}px` : '');
     // On iPhone Safari innerHeight can already equal the shortened visual
     // height while WebKit has also panned the page to reveal the focused field.
-    // Keep that additional offset available to the fixed phone workflow only.
-    // Native overlay insets, pinch zoom and normal chat retain their own rules.
+    // Only compensate browser panning. Overlay keyboards and pinch zoom
+    // already have their own coordinate space.
     const visualTop = value && !motion && visual && Number.isFinite(visual.offsetTop)
       ? Math.max(0, visual.offsetTop) : 0;
     set('--app-visual-top', visualTop ? `${visualTop}px` : '');
+    if (visualTop > 0 && value && !value.keyboard) {
+      if (root.getAttribute('data-visual-pan') === null) root.setAttribute('data-visual-pan', 'true');
+    } else if (root.getAttribute('data-visual-pan') !== null) root.removeAttribute('data-visual-pan');
     const opening = value?.keyboard && root.getAttribute('data-keyboard-open') !== 'true';
     root.setAttribute('data-keyboard-open', value?.keyboard ? 'true' : 'false');
     if (opening && root.getAttribute('data-native-insets') === 'android') {
@@ -160,7 +164,15 @@ export function installAppViewport(win: Window, doc: Document, nativeOverlay: Ke
     const rect = subject.getBoundingClientRect();
     if (motionTimer !== undefined && (rect.top < top || rect.bottom > bottom)) revealFrame = win.requestAnimationFrame(() => reveal(value));
   };
-  const schedule = () => { if (!stopped && !frame) frame = win.requestAnimationFrame(update); };
+  const schedule = () => {
+    if (stopped) return;
+    // Safari can deliver its pan just before paint. Deferring that correction
+    // one frame flashes the old origin on both opening and closing.
+    if (!motion && visual && (visual.offsetTop > 0 || root.getAttribute('data-visual-pan') !== null)) {
+      if (frame) win.cancelAnimationFrame(frame);
+      update();
+    } else if (!frame) frame = win.requestAnimationFrame(update);
+  };
   /** Overlay keyboards report their end-state height once per change. A repeat
    * (did-show, same IME) changes nothing, so a form the reader has scrolled is
    * not pulled back. */
@@ -205,6 +217,7 @@ export function installAppViewport(win: Window, doc: Document, nativeOverlay: Ke
       win.removeEventListener('resize', schedule); visual?.removeEventListener('resize', schedule); visual?.removeEventListener('scroll', schedule); coarse.removeEventListener('change', schedule);
       if (motion) { win.removeEventListener('tarobot-keyboard', insetEvent); doc.removeEventListener('focusin', focusIn); }
       for (const handle of handles) void handle.remove().catch(() => undefined);
+      if (previousPan === null) root.removeAttribute('data-visual-pan'); else root.setAttribute('data-visual-pan', previousPan);
       set('--app-visual-top', previousVisualTop);
       set('--app-height', previous.height); set('--app-top', previous.top); set('--keyboard-motion', previous.motion); set('--ios-chat-keyboard-motion', previous.chatMotion);
       root.removeAttribute('data-keyboard-motion');

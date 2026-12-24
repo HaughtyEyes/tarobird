@@ -99,6 +99,22 @@
   :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-bottom-bar{margin:0 4px 0 64px!important}
   :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-bottom-bar .App-toolbar-content{padding-inline:0}
 }
+/* Landscape browser chrome can leave just one touch row of height.
+   Leave the middle of the canvas free to draw, even with a shape selected. */
+@container ios-whiteboard (max-height:110px) {
+  :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-bottom-bar{
+    margin-inline-start:auto!important;width:min(38%,144px);max-width:calc(100% - 68px);
+  }
+  :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-bottom-bar>.Island{
+    overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;max-width:100%;
+  }
+  :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-bottom-bar .App-toolbar-content{
+    width:max-content;min-width:100%;
+  }
+  :root[data-platform=ios] .workbench-canvas .excalidraw--mobile .App-bottom-bar button{
+    min-width:44px;min-height:44px;
+  }
+}
 .workbench-canvas-error{padding:6px 8px;font-size:12px;background:var(--error-bg,#fff1ef);color:var(--error,#993e30);overflow-wrap:anywhere;display:flex;align-items:center;gap:8px}
 .workbench-canvas-error button{margin-left:auto;white-space:nowrap}
 .workbench-annotation-backdrop{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:#0005;padding:14px}
