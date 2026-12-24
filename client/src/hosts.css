@@ -98,8 +98,8 @@ header>.runtime-host-label { flex-basis: 100%; margin: 0; }
 
 /* Keep the lower-right card immediately above any visible chat composer,
    including when a draft or attachments make the composer taller. */
-:root:has(.desktop-update-card-position) .conversation-main > .composer-wrap:not([hidden]) { anchor-name: --desktop-update-composer; }
-:root:has(.desktop-update-card-position) .side-conversation:not([hidden]) > .side-compose { anchor-name: --desktop-update-side-composer; }
+:root[data-desktop-update-card] .conversation-main > .composer-wrap:not([hidden]) { anchor-name: --desktop-update-composer; }
+:root[data-desktop-update-card] .side-conversation:not([hidden]) > .side-compose { anchor-name: --desktop-update-side-composer; }
 .desktop-update-card-position {
   position: fixed;
   inset: 12px 16px 16px auto;

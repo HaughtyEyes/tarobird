@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useStableValue } from './stable-value.js';
 import { Check, ChevronDown, FolderInput, ListChecks, Plus, Trash2, X } from 'lucide-react';
 import { CONVERSATION_BATCH_LIMIT, conversationBatchSchema, type ConversationBatch } from '../../src/client-protocol/conversation-batch.js';
 import { conversationFolderOrder, emptyConversationFolders } from '../../src/client-protocol/conversation-folders.js';
@@ -199,7 +200,10 @@ export function ConversationBulkProvider({ hosts, visible = true, scopeKey, chil
   const pendingFolderId = pending?.action === 'move' && 'folderId' in pending.target ? pending.target.folderId : undefined;
   const affectedTopics = host?.conversations.filter(chat => chat.parentId && ids.includes(chat.parentId) && !chat.archived).length ?? 0;
   const list = <ul className="conversation-bulk-review">{ids.map(id => { const chat = host?.conversations.find(chat => chat.id === id); return <li key={id}><span>{chat?.title ?? selection?.titles[id] ?? id}{(!chat || !availableConversation(chat, host!.conversations)) && <small> · {t('已不可用')}</small>}</span>{view === 'review' && !pending && <button type="button" className="icon-button" aria-label={t('取消选择：{0}', selection?.titles[id] ?? id)} onClick={() => setSelection({ ...selection!, ids: ids.filter(value => value !== id) })}><X size={16}/></button>}</li>; })}</ul>;
-  return <BulkContext.Provider value={context}>{children}
+  // While nothing is being organised, a row only needs begin(). Do not draw every
+  // sidebar row again because this provider or its host list rendered.
+  const idle = useStableValue(selection ? undefined : context);
+  return <BulkContext.Provider value={idle ?? context}>{children}
     {visible && discarding && <CreationDialog title={t('放弃本地操作记录')} showHost={false} busy={busy} initialFocus={cancelButton} close={() => setDiscarding(false)}>
       <p>{t('只清除此设备的待确认记录，不会撤销已执行的删除或移动。请先核对列表；原请求仍可能完成。')}</p>
       {error && <p role="alert" className="error-text">{error}</p>}

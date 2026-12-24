@@ -29,7 +29,7 @@ export function useConversationHistory({ connection, conversation, enabled, acti
   pendingMessages: boolean; localBusy: boolean; fallback: RefObject<HTMLElement | null>; opened: (conversation: Conversation) => void;
 }) {
   const id = conversation?.id ?? "", botId = conversation?.botIds[0] ?? "";
-  const state = useConnectionSelection(connection, value => ({ status: value.state.status, user: value.state.user, historyAvailable: value.state.historyAvailable, readOnly: value.isReadOnly, cacheRevision: value.conversationRevision(id) }));
+  const state = useConnectionSelection(connection, value => ({ status: value.state.status, user: value.state.user, historyAvailable: value.state.historyAvailable, readOnly: value.isReadOnly }));
   const key = historyRecordKey(connection, id);
   const eligible = !!id && conversation?.type === "direct" && conversation.botIds.length === 1 && !conversation.hidden && !conversation.parentId;
   const available = eligible && !!state.historyAvailable && state.user?.role === "owner";
@@ -40,7 +40,13 @@ export function useConversationHistory({ connection, conversation, enabled, acti
   const stateRef = useRef(view); stateRef.current = view;
   const flight = useRef(false), readSerial = useRef(0), alive = useRef(true), trigger = useRef<HTMLElement | null>(null);
   const matches = (scope: string) => alive.current && latest.current.key === scope;
-  const patch = (scope: string, update: Partial<View>) => { if (matches(scope)) setView(old => ({ ...(old.key === scope ? old : initial(scope)), ...update })); };
+  const patch = (scope: string, update: Partial<View>) => {
+    if (!matches(scope)) return;
+    setView(old => {
+      if (old.key === scope && (Object.keys(update) as (keyof View)[]).every(name => Object.is(old[name], update[name]))) return old;
+      return { ...(old.key === scope ? old : initial(scope)), ...update };
+    });
+  };
   useEffect(() => { alive.current = true; return () => { alive.current = false; readSerial.current++; }; }, []);
   const returnFocus = useMemo(() => ({ get current() { return trigger.current?.isConnected && trigger.current.getClientRects().length ? trigger.current : fallback.current; } }), [fallback]);
 
@@ -70,16 +76,29 @@ export function useConversationHistory({ connection, conversation, enabled, acti
   }
   useEffect(() => { if (!flight.current && view.ready) void refresh(); }, [key, enabled, available, state.status, activity, backgroundBusy, sideState, conversation?.bindingId, view.ready, settled]);
   useEffect(() => {
-    if (!eligible || !state.user?.id || flight.current) return;
-    let cancelled = false;
-    void connection.cache.operationRecord(key).then(raw => {
-      if (cancelled || !matches(key) || flight.current) return;
-      let pending: HistoryPending | undefined, broken = false;
-      if (raw) { try { pending = historyPendingSchema.parse(JSON.parse(raw)); } catch { broken = true; } }
-      patch(key, { raw, pending, broken, ready: true, ...(pending?.result ? { result: pending.result } : {}) });
-    }, () => { if (!cancelled) patch(key, { broken: true, ready: true }); });
-    return () => { cancelled = true; };
-  }, [key, eligible, state.user?.id, state.cacheRevision, settled]);
+    if (!eligible || !state.user?.id) return;
+    let disposed = false, reading = false, dirty = false;
+    const read = () => {
+      if (reading) { dirty = true; return; }
+      if (flight.current) return;
+      reading = true; dirty = false;
+      void connection.cache.operationRecord(key).then(raw => {
+        if (disposed || !matches(key) || flight.current) return;
+        let pending: HistoryPending | undefined, broken = false;
+        if (raw) { try { pending = historyPendingSchema.parse(JSON.parse(raw)); } catch { broken = true; } }
+        patch(key, { raw, pending, broken, ready: true, ...(pending?.result ? { result: pending.result } : {}) });
+      }, () => { if (!disposed) patch(key, { broken: true, ready: true }); }).finally(() => { reading = false; if (dirty && !disposed) read(); });
+    };
+    read();
+    // Another window can write or settle this record, so each event of this
+    // conversation reads it again. Only a changed record renders the workspace.
+    let revision = connection.conversationRevision(id);
+    const unsubscribe = connection.subscribe(() => {
+      const next = connection.conversationRevision(id);
+      if (next !== revision) { revision = next; read(); }
+    });
+    return () => { disposed = true; unsubscribe(); };
+  }, [connection, key, eligible, state.user?.id, settled]);
   useEffect(() => { if (!enabled) patch(key, { open: false, intent: undefined }); }, [key, enabled]);
 
   const unresolved = !!view.raw || !!view.snapshot?.pendingOperation || view.broken;

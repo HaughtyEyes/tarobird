@@ -330,7 +330,7 @@
 
   /* Home search: the tab bar steps aside only while the search field has focus
      and the keyboard is up; blur or a closed keyboard brings it straight back. */
-  html[data-keyboard-open="true"] .mobile-home:has(.mh-search:focus-within) .mh-tabbar {
+  html[data-keyboard-open="true"] .mobile-home:where(html[data-keyboard-open="true"] *):has(.mh-search:focus-within) .mh-tabbar {
     display: none;
   }
 }
@@ -375,7 +375,7 @@
    and the existing touch Send action in the same row, inside the IME band. */
 @media (min-width: 761px) and (max-height: 400px) and (pointer: coarse) {
   :root[data-native-insets="android"][data-keyboard-open="true"]
-  .app-shell:not(.conversation-pane, .has-side-panel):not(:has(> .conversation-workspace-rail)):has(> .conversation-main > .composer-wrap:not([hidden]) .composer > textarea) {
+  .app-shell:not(.conversation-pane, .has-side-panel):not([data-shell-parts~=workspace]):where([data-keyboard-open="true"] *):has(> .conversation-main > .composer-wrap:not([hidden]) .composer > textarea) {
     --ime-composer-row: 46px; /* 44px touch target and two borders */
     --ime-composer-gap: 4px;
     --ime-header-height: clamp(26px, calc(var(--shell-height) - var(--ime-composer-row) - var(--ime-composer-gap)), 52px);
@@ -521,11 +521,11 @@
    composer has focus the group topic bar steps aside; blur or a closed keyboard
    brings it back. The header keeps its divider while the bar is away. */
 @media (max-height: 360px) and (pointer: coarse) {
-  html[data-keyboard-open="true"] .conversation-main:has(.composer:focus-within) > .group-topic-navigation {
+  html[data-keyboard-open="true"] .conversation-main:where(html[data-keyboard-open="true"] *):has(.composer:focus-within) > .group-topic-navigation {
     display: none;
   }
 
-  html[data-keyboard-open="true"] .conversation-main:has(.composer:focus-within) > .conversation-header {
+  html[data-keyboard-open="true"] .conversation-main:where(html[data-keyboard-open="true"] *):has(.composer:focus-within) > .conversation-header {
     border-bottom-color: var(--border);
   }
 }

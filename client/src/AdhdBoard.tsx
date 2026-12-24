@@ -379,7 +379,7 @@ export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obs
       }) })}</div>
       {!toolHost && <div className="sidebar-footer"><button onClick={() => guard(() => tools.manageHosts())}>{t("设备与网络")}</button><button onClick={() => guard(tools.addHost)}>{t("连接另一台主机")}</button></div>}
   </>;
-  return <><div ref={shellRoot} className={`adhd-shell${modern ? " is-modern-adhd" : ""}${browserOpen ? " has-browser-dock" : ""}`} data-side-window={browserLayout} data-adhd-mode="true" data-adhd-device={phoneBoard ? "phone" : undefined} hidden={compact} inert={compact}>
+  return <><div ref={shellRoot} className={`adhd-shell${modern ? " is-modern-adhd" : ""}${browserOpen ? " has-browser-dock" : ""}`} data-side-window={browserLayout} data-compact-sidebar={railCollapsed || undefined} data-adhd-mode="true" data-adhd-device={phoneBoard ? "phone" : undefined} hidden={compact} inert={compact}>
 
     <SidebarOverviewContext.Provider value={overview ? { active: false, open: () => leave(undefined, "overview"), close: () => {} } : undefined}>
     <SidebarProjectsContext.Provider value={projects ? { active: false, open: () => leave(undefined, "projects"), close: () => {} } : undefined}>

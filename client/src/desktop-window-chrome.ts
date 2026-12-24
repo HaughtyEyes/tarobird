@@ -1,5 +1,6 @@
 import { getDesktopWindow } from "./desktop-window.js";
 import { invoke, isDesktop, isElectron } from "./desktop-bridge.js";
+import { trackModalDialogs } from "./modal-state.js";
 
 // The Mac and Windows desktop draw content under a transparent title bar
 // (Electron hiddenInset / hidden, legacy Tauri Overlay on Mac). Rows that sit where a title bar
@@ -44,6 +45,8 @@ export function installDesktopWindowChrome(): () => void {
   root.dataset.windowChrome = windows ? "windows-overlay" : "mac-overlay";
   const stopCaption = windows ? installWindowsCaption(root) : undefined;
   if (isElectron()) root.dataset.desktopEngine = "electron";
+  // Only the native window regions of Electron depend on open modals.
+  const stopModals = isElectron() ? trackModalDialogs(root) : undefined;
   const owned = new WeakMap<Element, string>();
   const mark = (element: Element) => {
     if (element.hasAttribute("data-tauri-drag-region")) return;
@@ -97,7 +100,7 @@ export function installDesktopWindowChrome(): () => void {
   }).catch(() => { /* Keep the reserved room if the window API is unavailable. */ });
   return () => {
     if (disposed) return;
-    disposed = true; revision++; observer.disconnect(); unlisten?.(); stopCaption?.();
+    disposed = true; revision++; observer.disconnect(); unlisten?.(); stopCaption?.(); stopModals?.();
     if (isElectron()) delete root.dataset.desktopEngine;
     if (frame !== undefined) cancelAnimationFrame(frame);
     for (const element of document.querySelectorAll("[data-tauri-drag-region]")) if (owned.has(element) && element.getAttribute("data-tauri-drag-region") === owned.get(element)) element.removeAttribute("data-tauri-drag-region");

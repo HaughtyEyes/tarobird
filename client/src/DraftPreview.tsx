@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import type { Conversation } from "../../src/client-protocol/index.js";
 import type { ClientCache, DraftPreview } from "./storage.js";
 import { t } from "./i18n.js";
@@ -61,9 +61,22 @@ function storeFor(cache: PreviewSource) {
   if (!store) { store = createDraftPreviewStore(cache); stores.set(cache, store); }
   return store;
 }
-export function useDraftPreviews(cache: ClientCache): Previews {
-  const store = storeFor(cache);
-  return useSyncExternalStore(store.subscribe, store.getSnapshot);
+/** With `shows`, a list keeps its snapshot until a draft of a conversation it
+ * shows changes. Typing saves the open draft several times a second. */
+export function useDraftPreviews(cache: ClientCache, shows?: (conversationId: string) => boolean): Previews {
+  const store = storeFor(cache), kept = useRef<{ store: typeof store; value: Previews }>(undefined);
+  return useSyncExternalStore(store.subscribe, () => {
+    const next = store.getSnapshot(), previous = kept.current;
+    if (previous?.store === store && (previous.value === next || shows && !draftsDiffer(previous.value, next, shows))) return previous.value;
+    kept.current = { store, value: next };
+    return next;
+  });
+}
+function draftsDiffer(before: Previews, after: Previews, shows: (id: string) => boolean): boolean {
+  const same = (id: string) => { const a = before[id], b = after[id]; return a === b || !!a && !!b && a.text === b.text && a.files === b.files && a.reply === b.reply; };
+  for (const id in after) if (!same(id) && shows(id)) return true;
+  for (const id in before) if (!(id in after) && shows(id)) return true;
+  return false;
 }
 
 /** Row-level subscription: re-renders only when this row's preview text changes,

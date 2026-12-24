@@ -17,6 +17,9 @@ export type BotShortcutReveal = BotShortcutTarget & { located: () => void };
 export type ShortcutActions = {
   dropTarget: () => HTMLElement | null;
   pinState: (connection: HubConnection, id: string, kind?: ShortcutKind) => boolean | undefined;
+  /** Everything pinState answers from. Rows call it while they draw, so they
+   * must draw again when one of these changes. */
+  pinSources?: readonly unknown[];
   setPinned: (connection: HubConnection, id: string, pinned: boolean, kind?: ShortcutKind) => Promise<void>;
   reveal?: BotShortcutReveal;
   revealedBot?: BotShortcutTarget;
@@ -44,10 +47,11 @@ export function botConversationsPassFilter(
   return chats.some(chat => !globalPins?.includes(chat.id)) && chats.every(includes);
 }
 
+const currentBots = (host: ConversationShortcutHost) => host.connection.state.status === "online" ? host.connection.state.bots : host.bots;
+
 function availableBot(host: ConversationShortcutHost, id: string) {
   if (host.connection.state.deletedBots?.some(bot => bot.id === id)) return undefined;
-  const bots = host.connection.state.status === "online" ? host.connection.state.bots : host.bots;
-  return bots.find(bot => bot.id === id && !bot.deletedAt);
+  return currentBots(host).find(bot => bot.id === id && !bot.deletedAt);
 }
 
 function validTarget(host: ConversationShortcutHost, id: string, kind: ShortcutKind, byId?: ReadonlyMap<string, Conversation>) {
@@ -128,5 +132,7 @@ export function useDesktopConversationShortcuts(
     }
   };
 
-  return { shortcuts, pinState, setPinned, reorder };
+  const pinSources = available.flatMap(({ host, saved }) => [host.connection, saved, host.conversations, currentBots(host), host.connection.state.deletedBots]);
+
+  return { shortcuts, pinState, pinSources, setPinned, reorder };
 }

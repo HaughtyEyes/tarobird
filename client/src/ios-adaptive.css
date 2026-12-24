@@ -23,7 +23,7 @@
   /* Only native iOS chat opening and inbox height restoration use the shorter page
      motion. Keyboard geometry and the general sheet/form timing stay native.
      Older shells have no override and keep the existing fallback. */
-  :root[data-platform=ios][data-keyboard-resize=overlay][data-keyboard-motion][data-keyboard-open=true] .app-shell.mobile-chat-open:has(> .conversation-main > .composer-wrap :focus) {
+  :root[data-platform=ios][data-keyboard-resize=overlay][data-keyboard-motion][data-keyboard-open=true] .app-shell.mobile-chat-open:where([data-platform=ios][data-keyboard-open=true] *):has(> .conversation-main > .composer-wrap :focus) {
     transition: height var(--ios-chat-keyboard-motion, var(--keyboard-motion, .25s ease-out));
   }
   :root[data-platform=ios][data-keyboard-resize=overlay][data-keyboard-motion][data-keyboard-open=true] .app-shell.mobile-chat-open > .conversation-main > .composer-wrap:focus-within {
@@ -79,10 +79,10 @@
     padding-left: max(24px, var(--app-safe-left));
     padding-right: max(24px, var(--app-safe-right));
   }
-  :root[data-platform=ios] .app-shell:has(> .sidebar:not([hidden])) > .conversation-main > :is(.conversation-header, .group-topic-navigation) {
+  :root[data-platform=ios] .app-shell > .sidebar:not([hidden]) ~ .conversation-main > :is(.conversation-header, .group-topic-navigation) {
     padding-left: 16px;
   }
-  :root[data-platform=ios] .app-shell:has(> .sidebar:not([hidden])) > .conversation-main > :is(.message-scroll, .composer-wrap) {
+  :root[data-platform=ios] .app-shell > .sidebar:not([hidden]) ~ .conversation-main > :is(.message-scroll, .composer-wrap) {
     padding-left: 24px;
   }
   :root[data-platform=ios] :is(.conversation-header, .composer-toolbar, .sidebar .brand, .sidebar-footer, .host-controls) .icon-button,

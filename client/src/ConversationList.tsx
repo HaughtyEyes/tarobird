@@ -5,6 +5,8 @@ import { GlobalPinSection } from "./GlobalPinSection.js";
 import { ConversationBulkCheck, useConversationBulk } from './ConversationBulkSelection.js';
 import { useBotConversationFolds, useGroupTopicFolds } from "./bot-conversation-folds.js";
 import "./bot-conversation-folds.css";
+import { conversationIndex, sameConversationList, sliceShows } from "./conversation-list-changes.js";
+import { useStableActions } from "./stable-value.js";
 import { DraftPreviewText, listDraftPreview, useDraftPreviews } from "./DraftPreview.js";
 import { FolderSections, MoveToFolder, type CrossHostFolderActionsContext } from "./ConversationFolders.js";
 import { botAgentSignal, buildBotRows, buildConversationRows, conversationSortAt, isTicketConversation, navigationItems, formatRowTime, unreadTargetId, type InboxRow } from "./conversation-inbox.js";
@@ -45,8 +47,26 @@ export type ConversationSelection = {
   disabled: (id: string) => boolean; reason?: (id: string) => string | undefined; toggle: (id: string) => void;
 };
 
-export const ConversationList = memo(function ConversationList({ connection, hostId, hostName, slice, showHostBadge = false, showDisconnectedBots = false, visible = true, layout = "bots", selection, filtered = false, inboxFilter, retainedConversationId, conversations, bots, selected, pins, globalPins = [], showGlobalPins = true, activity, select, newChat, openBotCapabilities }: { connection: HubConnection; hostId?: string; hostName?: string; slice?: SidebarSlice; showHostBadge?: boolean; showDisconnectedBots?: boolean; visible?: boolean; layout?: SidebarLayout; selection?: ConversationSelection; filtered?: boolean; inboxFilter?: InboxFilter; retainedConversationId?: string; conversations: Conversation[]; bots: Bot[]; selected: string; pins: string[]; globalPins?: string[]; showGlobalPins?: boolean; activity: Record<string, ConversationActivity>; select: (id: string) => void; newChat: (botId: string) => void; openBotCapabilities: (botId: string) => void }) {
-  const drafts = useDraftPreviews(connection.cache);
+/** Newest message first; a group is as new as its newest topic. */
+function newestFirst(conversations: readonly Conversation[], activity: Record<string, ConversationActivity>): Conversation[] {
+  const updated = new Map(conversations.map(c => [c.id, conversationSortAt(activity[c.id], c.createdAt)]));
+  for (const c of conversations) if (c.parentId) updated.set(c.parentId, Math.max(updated.get(c.parentId) ?? 0, updated.get(c.id) ?? 0));
+  return [...conversations].sort((a, b) => (updated.get(b.id) ?? 0) - (updated.get(a.id) ?? 0));
+}
+
+export type ConversationListProps = { connection: HubConnection; hostId?: string; hostName?: string; slice?: SidebarSlice; showHostBadge?: boolean; showDisconnectedBots?: boolean; visible?: boolean; layout?: SidebarLayout; selection?: ConversationSelection; filtered?: boolean; inboxFilter?: InboxFilter; retainedConversationId?: string; conversations: Conversation[]; bots: Bot[]; selected: string; pins: string[]; globalPins?: string[]; showGlobalPins?: boolean; activity: Record<string, ConversationActivity>; select: (id: string) => void; newChat: (botId: string) => void; openBotCapabilities: (botId: string) => void };
+const noPins: string[] = [];
+
+/** A thin shell around each list or slice. Callers write the handlers inline;
+ * the list itself gets ones that never change, so it can be skipped. */
+export function ConversationList({ select, newChat, openBotCapabilities, ...props }: ConversationListProps) {
+  const actions = useStableActions({ select, newChat, openBotCapabilities, currentActivity: () => props.activity });
+  return <ConversationListView {...props} {...actions}/>;
+}
+const ConversationListView = memo(function ConversationList({ connection, hostId, hostName, slice, showHostBadge = false, showDisconnectedBots = false, visible = true, layout = "bots", selection, filtered = false, inboxFilter, retainedConversationId, conversations, bots, selected, pins, globalPins = noPins, showGlobalPins = true, activity, select, newChat, openBotCapabilities, currentActivity }: ConversationListProps & { /** The newest activity, also while this list was skipped. */ currentActivity: () => Record<string, ConversationActivity> }) {
+  const conversationsById = conversationIndex(conversations);
+  const shows = sliceShows(slice);
+  const drafts = useDraftPreviews(connection.cache, shows && (id => { const chat = conversationsById.get(id); return !!chat && shows(chat); }));
   const recent = slice?.kind === "conversation" && slice.recent;
   const hostUnderTime = slice?.kind === "conversation" && !!slice.hostUnderTime && !!hostName;
   const bulk = useConversationBulk();
@@ -99,7 +119,6 @@ export const ConversationList = memo(function ConversationList({ connection, hos
     },
   }), []);
   const botsById = useMemo(() => new Map(bots.map(bot => [bot.id, bot])), [bots]);
-  const conversationsById = useMemo(() => new Map(conversations.map(c => [c.id, c])), [conversations]);
   const settingsTargets = useMemo(
     () => resolveSidebarBotSettingsTargets(settingsBot, conversationsById, botsById, labels),
     [settingsBot, conversationsById, botsById, labels],
@@ -219,9 +238,7 @@ export const ConversationList = memo(function ConversationList({ connection, hos
   const hiddenConversations = listedConversations(conversations, activity).some(chat => !chat.archived && !chat.parentId && !listedIds.has(chat.id));
   const { active, ordinary, childrenByParent, directByBot } = useMemo(() => {
     const available = listed.conversations.filter((c) => !c.archived && (!c.parentId || !conversationsById.get(c.parentId)?.archived));
-    const updated = new Map(available.map((c) => [c.id, conversationSortAt(activity[c.id], c.createdAt)]));
-    for (const c of available) if (c.parentId) updated.set(c.parentId, Math.max(updated.get(c.parentId) ?? 0, updated.get(c.id) ?? 0));
-    const active = available.sort((a, b) => (updated.get(b.id) ?? 0) - (updated.get(a.id) ?? 0));
+    const active = newestFirst(available, activity);
     const ordinary = active.filter(c => !globalPinSet.has(c.id)).sort((a, b) => Number(pinSet.has(b.id)) - Number(pinSet.has(a.id)));
     const childrenByParent = new Map<string, Conversation[]>();
     const directByBot = new Map<string, Conversation[]>();
@@ -412,7 +429,7 @@ export const ConversationList = memo(function ConversationList({ connection, hos
     {visible && removing && <RuntimeHostContext.Provider value={hostName}><RemoveConversation key={removing.id} connection={connection} conversation={removing} returnFocus={trigger} close={() => setRemoving(undefined)} removed={() => {
       setRemoving(undefined);
       if (!selection && (selected === removing.id || conversations.find(c => c.id === selected)?.parentId === removing.id)) {
-        const next = active.find(c => c.id !== removing.id && c.parentId !== removing.id);
+        const next = newestFirst(active, currentActivity()).find(c => c.id !== removing.id && c.parentId !== removing.id);
         select(next?.id ?? "");
       }
     }}/></RuntimeHostContext.Provider>}
@@ -420,4 +437,4 @@ export const ConversationList = memo(function ConversationList({ connection, hos
     {visible && renaming && <RuntimeHostContext.Provider value={hostName}><RenameConversation key={renaming.id} connection={connection} conversation={renaming} returnFocus={trigger} close={() => setRenaming(undefined)}/></RuntimeHostContext.Provider>}
     </>, document.body)}
   </Container>;
-});
+}, sameConversationList);

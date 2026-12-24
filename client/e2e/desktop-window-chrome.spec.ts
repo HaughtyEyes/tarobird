@@ -7,6 +7,7 @@ import path from "node:path";
 import { HubServer } from "../../src/hub/server.js";
 import { clickAppAction } from "./fixtures/desktop-actions.js";
 import { openSettings, closeSettings } from "./fixtures/settings.js";
+import { trackModalDialogs } from "../src/modal-state.js";
 
 test.use({ serviceWorkers: "block" });
 
@@ -15,6 +16,9 @@ async function useClassicDesktop(page: Page) {
   await page.getByLabel("桌面界面风格", { exact: true }).selectOption("classic");
   await closeSettings(page);
 }
+
+// The desktop App marks open modals for these rules; a plain page has to start that too.
+const markModals = (page: Page) => page.evaluate(`(${trackModalDialogs.toString()})(document.documentElement); undefined`);
 
 async function pair(page: Page, hub: HubServer, name: string) {
   await hub.profile.update({ name, revision: (await hub.profile.read()).revision });
@@ -73,6 +77,7 @@ test("host notices above the title bar exclude only their own rectangle from nat
   for (const file of ["hosts.css", "desktop-window-chrome.css"]) {
     await page.addStyleTag({ content: await readFile(path.resolve("src", file), "utf8") });
   }
+  await markModals(page);
   const notice = page.getByRole("alert"), header = page.locator("body>header");
   const region = (node: Element) => getComputedStyle(node).getPropertyValue("app-region");
   const close = page.getByRole("button", { name: "Close", exact: true });
@@ -112,6 +117,7 @@ test("Electron scroll content cannot subtract the title bar's native drag region
     <section role="dialog" class="image-preview-lightbox"><header class="image-preview-toolbar"><div class="image-preview-actions" data-tauri-drag-region="deep"><span>Image title</span><button>Close image</button></div></header><p>Image content</p></section>
   </body></html>`);
   await page.addStyleTag({ content: await readFile(path.resolve("src/desktop-window-chrome.css"), "utf8") });
+  await markModals(page);
   const region = (selector: string) => page.locator(selector).evaluate(node => getComputedStyle(node).getPropertyValue("app-region"));
   await page.locator("#history").evaluate(node => { node.scrollTop = 264; });
   // The hidden history control's *unclipped* bounds overlap the title bar.
@@ -161,6 +167,7 @@ test("any modal over the title bar suspends shell handles but keeps its own wind
     <dialog class="creation-dialog"><header>Rename</header></dialog>
   </body></html>`);
   await page.addStyleTag({ content: await readFile(path.resolve("src/desktop-window-chrome.css"), "utf8") });
+  await markModals(page);
   const region = (selector: string) => page.locator(selector).evaluate(node => getComputedStyle(node).getPropertyValue("app-region"));
   const modal = (selector: string, open: boolean) => page.locator(selector).evaluate((node: HTMLDialogElement, open) => open ? node.showModal() : node.close(), open);
   expect(await region("body>header")).toBe("drag");
@@ -187,6 +194,11 @@ test("any modal over the title bar suspends shell handles but keeps its own wind
   expect(await region("#file-close")).toBe("no-drag");
   expect(await region(".file-preview>p")).toBe("none");
   await modal("dialog.file-preview-lightbox", false);
+  expect(await region("body>header")).toBe("drag");
+  // A view that is taken away while its dialog is open never closes it.
+  await modal("dialog.report-panel", true);
+  expect(await region("body>header")).toBe("none");
+  await page.locator("dialog.report-panel").evaluate(node => node.remove());
   expect(await region("body>header")).toBe("drag");
   expect(await region("#header-action")).toBe("no-drag");
 });
@@ -231,6 +243,7 @@ test("the macOS overlay title bar keeps the traffic lights clear in every deskto
     expect(await strip()).toBe("none");
     await page.evaluate(() => { document.documentElement.dataset.desktopEngine = "electron"; });
     expect(await strip()).toBe("drag");
+    await markModals(page);
     await page.evaluate(() => { const dialog = document.createElement("dialog"); dialog.id = "strip-modal"; document.body.append(dialog); dialog.showModal(); });
     expect(await strip()).toBe("none");
     await page.evaluate(() => { const dialog = document.getElementById("strip-modal") as HTMLDialogElement; dialog.close(); dialog.remove(); delete document.documentElement.dataset.desktopEngine; });

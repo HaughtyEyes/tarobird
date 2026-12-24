@@ -92,12 +92,12 @@
 }
 
 @media (min-width: 1101px) and (max-width: 1359px) {
-  .app-shell:has(> .conversation-workspace-rail) .workspace-rail-trigger { padding: 0 8px; }
-  .app-shell:has(> .conversation-workspace-rail) .workspace-rail-trigger > .workspace-rail-trigger-label { display: none; }
+  .app-shell[data-shell-parts~=workspace] .workspace-rail-trigger { padding: 0 8px; }
+  .app-shell[data-shell-parts~=workspace] .workspace-rail-trigger > .workspace-rail-trigger-label { display: none; }
 }
 
 @media (min-width: 761px) and (max-width: 1100px) {
-  .app-shell:has(.side-conversation) .workspace-rail-trigger { display: none; }
+  .app-shell[data-shell-parts~=side-chat] .workspace-rail-trigger { display: none; }
 }
 
 .workspace-rail-header {
@@ -1559,8 +1559,8 @@
    in Settings > Connection. It stays mounted so the status element does not jump in and out of the DOM. */
 .header-actions .header-action-group > .connection-pill.online { display: none; }
 
-.conversation-main:has(> .conversation-header > .header-actions) { container: conversation-header-main / inline-size; }
-.app-shell.has-side-panel > .conversation-main:has(> .conversation-header > .header-actions) { container-name: side-main conversation-header-main; }
+.conversation-main[data-header-actions] { container: conversation-header-main / inline-size; }
+.app-shell.has-side-panel > .conversation-main[data-header-actions] { container-name: side-main conversation-header-main; }
 
 @container conversation-header-main (max-width: 620px) {
   .conversation-header:has(> .header-actions) {

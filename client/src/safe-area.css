@@ -53,10 +53,10 @@
       padding-left: max(24px, var(--app-safe-left));
       padding-right: max(24px, var(--app-safe-right));
     }
-    :root .app-shell:has(> .sidebar:not([hidden])) > .conversation-main > :is(.message-scroll, .composer-wrap) {
+    :root .app-shell > .sidebar:not([hidden]) ~ .conversation-main > :is(.message-scroll, .composer-wrap) {
       padding-left: 24px;
     }
-    :root .app-shell:has(> .sidebar:not([hidden])) > .conversation-main > .conversation-header {
+    :root .app-shell > .sidebar:not([hidden]) ~ .conversation-main > .conversation-header {
       padding-left: 16px;
     }
     /* Keep the sidebar toggle clear of the cutout when the chat owns the left edge. */

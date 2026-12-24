@@ -18,7 +18,7 @@ const waitingForHistory = (receipt: Receipt, historyRevision: number, messages: 
 
 /** Fast pending feedback, with committed ACK receipts bridging slow history reads. */
 export function useConversationOutbox(connection: HubConnection, conversationId: string, visible: boolean, historyRevision: number, messages: Message[], scoped = false, deletedClientMsgIds?: ReadonlySet<string>) {
-  const [view, setView] = useState<View>();
+  const [view, setView] = useState<View>(), shown = useRef<View>(undefined); shown.current = view;
   const observations = useRef(new WeakMap<HubConnection, Map<string, View>>());
   const registry = useRef(new WeakMap<HubConnection, Map<string, Map<string, Receipt>>>());
   const localSends = useRef(new WeakMap<HubConnection, Map<string, Map<string, { missingRevision?: number }>>>());
@@ -96,7 +96,12 @@ export function useConversationOutbox(connection: HubConnection, conversationId:
         }
         const updated = { ...current, entries: next, readRevision, readQueueRevision };
         markSendTimingOutboxReload(conversationId, next, settled);
-        views.set(conversationId, updated); setView(updated);
+        views.set(conversationId, updated);
+        // Every streamed event reads the queue. While nothing is queued, tracked
+        // or waiting for history, a newer read renders exactly the same thing.
+        const idle = !next.length && !settled.size && !local?.size && shown.current?.connection === connection
+          && shown.current.conversationId === conversationId && !shown.current.entries.length;
+        if (!idle) setView(updated);
         // Confirmation needs a fresh read of this conversation only.
         if (reconcile) { receiptChanged(); connection.refreshConversation(conversationId); }
       }).catch(() => { /* Keep feedback; a later revision retries the read. */ }).finally(() => {

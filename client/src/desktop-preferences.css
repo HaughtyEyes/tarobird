@@ -16,7 +16,7 @@ dialog.preferences-dialog.desktop-preferences[open]::backdrop { background: tran
   border-left: var(--settings-rail) solid var(--canvas);
 }
 /* Only the empty strip owned by the front page can move the window. */
-:root[data-desktop-engine=electron]:not(:has(dialog:modal:not(.desktop-preferences))) .desktop-preferences:modal > .settings-titlebar[data-tauri-drag-region] {
+html:root[data-desktop-engine=electron]:not([data-modal-open][data-modal-open~="foreign"]) .desktop-preferences:modal > .settings-titlebar[data-tauri-drag-region] {
   -webkit-app-region: drag; app-region: drag;
 }
 .preferences-dialog.desktop-preferences > .preferences-header {

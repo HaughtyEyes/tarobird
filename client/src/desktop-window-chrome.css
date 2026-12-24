@@ -17,7 +17,7 @@
 }
 /* Narrow desktops hide the sidebar while details are open; the header takes the corner. */
 @media(min-width:761px) and (max-width:1100px){
-  :root[data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .host-workspace>.app-shell:has(>.conversation-details)>.conversation-main>.conversation-header{padding-left:var(--window-controls-width)}
+  :root[data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .host-workspace>.app-shell[data-shell-parts~=details]>.conversation-main>.conversation-header{padding-left:var(--window-controls-width)}
 }
 /* Team work covers the whole window, so its top bar starts after the lights at
    every width. The bar scrolls sideways in narrow windows, so the space is a
@@ -27,7 +27,7 @@
 :root[data-window-chrome=mac-overlay]:not([data-window-fullscreen]) .teamwork-shell::before{content:"";position:absolute;z-index:12;top:0;left:0;width:var(--window-controls-width);height:52px;background:var(--surface,#fff);border-bottom:1px solid var(--border,rgba(0,0,0,.08))}
 /* That strip beside the lights is part of the Team work title bar, so it moves
    the window like the bar does. A modal suspends it like every other handle. */
-:root[data-desktop-engine="electron"][data-window-chrome=mac-overlay]:not([data-window-fullscreen]):not(:has(dialog:modal)) .teamwork-shell::before{-webkit-app-region:drag;app-region:drag}
+html:root[data-desktop-engine="electron"][data-window-chrome=mac-overlay]:not([data-window-fullscreen]):not([data-modal-open~="any"]) .teamwork-shell::before{-webkit-app-region:drag;app-region:drag}
 /* The phone layout keeps the traffic lights (17-30px) in a strip above its headers via the shared top inset. */
 @media(max-width:760px){
   :root[data-window-chrome=mac-overlay]:not([data-window-fullscreen]){--app-safe-top:40px}
@@ -46,22 +46,25 @@
    Native hit regions ignore z-index: exclude only the visible notice rectangle
    so its close button and text work while the remaining title bar still drags.
    A modal makes the notice inert; it must not cut into that modal's handles. */
-:root[data-desktop-engine="electron"]:not(:has(dialog:modal)) :is(.host-error, .desktop-update-toast) { -webkit-app-region: no-drag; app-region: no-drag; }
+html:root[data-desktop-engine="electron"]:not([data-modal-open~="any"]) :is(.host-error, .desktop-update-toast) { -webkit-app-region: no-drag; app-region: no-drag; }
 /* The expanded or full-screen remote screen covers the conversation header,
    a title-bar handle, without being its child. Exclude the visible viewer so
    Start control and the rest of its toolbar take clicks instead of starting a
    window drag. Side by side it covers no handle and changes nothing. */
-:root[data-desktop-engine="electron"]:not(:has(dialog:modal)) :is(.remote-screen-panel.screen-wide, .remote-screen-panel.screen-fullscreen):not([hidden]) { -webkit-app-region: no-drag; app-region: no-drag; }
+html:root[data-desktop-engine="electron"]:not([data-modal-open~="any"]) :is(.remote-screen-panel.screen-wide, .remote-screen-panel.screen-fullscreen):not([hidden]) { -webkit-app-region: no-drag; app-region: no-drag; }
 
-/* Electron native hit regions do not follow HTML modal stacking. A modal
+/* modal-state.ts keeps data-modal-open on the document element. Do not ask for
+   the dialog with :has() here: an anchor on the document element makes every
+   inserted element and keystroke restyle the whole page.
+   Electron native hit regions do not follow HTML modal stacking. A modal
    without window handles (settings, creation, reports, expanded widgets,
    workbench dialogs) suspends every handle, including those of a lightbox
    below it, so its title/controls remain usable over the main title bar. A
    full-window lightbox keeps its own toolbar handle and suspends the rest.
    Do not add viewport-sized no-drag rectangles; they can outlive clipping and
    cover unrelated handles. */
-:root[data-desktop-engine="electron"]:has(dialog:modal:not(.lightbox)) [data-tauri-drag-region] { -webkit-app-region: initial; app-region: initial; }
-:root[data-desktop-engine="electron"]:has(dialog.lightbox:modal) [data-tauri-drag-region]:not(dialog.lightbox:modal [data-tauri-drag-region], dialog.lightbox:modal [data-tauri-drag-region] *) { -webkit-app-region: initial; app-region: initial; }
+html:root[data-desktop-engine="electron"][data-modal-open][data-modal-open~="dialog"] [data-tauri-drag-region] { -webkit-app-region: initial; app-region: initial; }
+html:root[data-desktop-engine="electron"][data-modal-open][data-modal-open~="lightbox"] [data-tauri-drag-region]:not(dialog.lightbox:modal [data-tauri-drag-region], dialog.lightbox:modal [data-tauri-drag-region] *) { -webkit-app-region: initial; app-region: initial; }
 
 /* Windows Electron. The WCO rectangle describes the available title area,
    not the buttons. Its right edge changes with DPI, maximize and zoom. */
@@ -109,7 +112,7 @@
   }
   :root[data-window-chrome=windows-overlay]:not([data-window-fullscreen]) {
     /* Only the pane at the right-hand window edge pays for the caption. */
-    & .host-workspace>.app-shell:not(:has(>:is(.conversation-side-panel,.conversation-workspace-rail,.conversation-details):not([hidden])))>.conversation-main>.conversation-header,
+    & .host-workspace>.app-shell:not([data-shell-parts][data-shell-parts~=pane])>.conversation-main>.conversation-header,
     & .adhd-shell:not(.has-browser-dock) > .adhd-workbench > .adhd-toolbar,
     & .adhd-shell[data-side-window=pending] > .adhd-workbench > .adhd-toolbar,
     & .adhd-browser-header,

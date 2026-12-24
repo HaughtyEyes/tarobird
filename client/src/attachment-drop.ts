@@ -148,7 +148,9 @@ export function useAttachmentDrop(scope: string, enabled: boolean, add: (files: 
   useLayoutEffect(() => {
     if (entry.scope !== scope && gesture?.target === entry) { gesture.cancelled = "changed"; highlight(); show(); }
     Object.assign(entry, { node, scope, enabled, add, reject, windowFallback: !!options.windowFallback, label: options.label ?? "", disabledMessage: options.disabledMessage });
-    if (!enabled) setHover(false);
+    // This runs after every commit. Even a no-op state update can make React
+    // render the owner again, so only write when there is a highlight to clear.
+    if (!enabled && hover) setHover(false);
   });
   useLayoutEffect(() => {
     targets.add(entry); const stop = installAttachmentDropGuard();

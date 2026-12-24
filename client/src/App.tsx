@@ -99,6 +99,7 @@ import { FolderListOptions } from "./ConversationFolders.js";
 import { MoveToFolder } from "./ConversationFolders.js";
 import { SideConversation } from "./SideConversation.js";
 import { useInPlaceChatWidth, useSideWindowExpansion } from "./use-side-window-expansion.js";
+import { useShellParts } from "./shell-parts.js";
 import { useSideConversation } from "./use-side-conversation.js";
 import { ConversationDetails } from "./ConversationDetails.js";
 import { ConversationWorkspace, useConversationBotComms } from "./ConversationWorkspace.js";
@@ -165,6 +166,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEff
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { createReadingScroll } from "./reading-scroll.js";
 import { clearedDirectSend, createCloseWorkspace, createControllerSubscriber, createDraftStatusReader, createElementReader, createFilePreviewOpener, createGroupRemoteSessionOpener, createMessageKey, createMessageLocator, createNativeContext, createOpenWorkbench, createPanelAvailable, createPanelScope, createPiCommandReceiver, createQuoteImage, createRailJump, createRailPositionSync, createReplyWidthMeasure, createRightModeSetter, createRowAnchor, createRowKey, createTailMeasure, createToggleSide, createToggleWorkspace, createUsageOverviewCloser, createWorkbenchEntry, createWorkbenchErrorReporter, createWorkspaceToolOpener, type CoveredMode, type RightMode } from "./workspace-callbacks.js";
+import { useStableValue } from "./stable-value.js";
 import { useConnectionSelection } from "./connection-selection.js";
 import { CalendarClock, Activity, Archive, ArrowLeft, AtSign, Folder, FolderInput, FolderOpen, ArrowUp, CornerDownLeft, Compass, Bot as BotIcon, Check, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Copy, Forward, Hash, Info, LoaderCircle, MoreHorizontal, MessageSquare, MessageSquarePlus, Monitor, PanelRight, Pencil, Plug, Plus, RotateCcw, Search, Settings, ShieldCheck, Trash2, Users, Wifi, WifiOff, X, MonitorCog, Zap } from "lucide-react";
 import { DEVICE_PLUGIN_SCOPE, getPluginRegistry } from "./plugin-registry.js";
@@ -260,6 +262,7 @@ function revealHeaderAction({ currentTarget: strip, target }: FocusEvent<HTMLDiv
   else if (button.right > viewport.right) strip.scrollLeft += Math.ceil(button.right - viewport.right);
 }
 
+const noActivity: Record<string, ConversationActivity> = {}, noPins: string[] = [];
 export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const [localUsageOverview, setLocalUsageOverview] = useState(false);
   const usageOverviewOpen = !pane && (shell ? !!shell.usageOverviewOpen : localUsageOverview);
@@ -345,7 +348,12 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     const id = typeof value === "function" ? value(selected) : value;
     if (id && id !== selected) pane.navigate(id);
   };
-  const [activity, setActivity] = useState<Record<string, ConversationActivity>>({});
+  // HostApp (or the board) already read this host's directory. Use it directly:
+  // copying it into state drew the whole workspace a second time per message.
+  const directory = shell?.directory, sharedDirectory = pane?.directory ?? directory;
+  const lastDirectory = useRef(sharedDirectory); if (sharedDirectory) lastDirectory.current = sharedDirectory;
+  const [ownActivity, setActivity] = useState<Record<string, ConversationActivity>>();
+  const activity = sharedDirectory?.activity ?? ownActivity ?? lastDirectory.current?.activity ?? noActivity;
   const [focusTarget, setFocusTarget] = useState<{ conversationId: string; messageId?: string; searchQuery?: string }>();
   useEffect(() => { if (pane?.focusRequest && selected === requestedSelected) { setFocusTarget({ conversationId: selected, messageId: pane.focusRequest.messageId }); pane.focusHandled(pane.focusRequest.serial); } }, [pane?.focusRequest?.serial, selected, requestedSelected]);
   const conversationRevision = shell || pane ? connection.conversationRevision(selected) : state.cacheRevision;
@@ -391,7 +399,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     settingsOrigin.current = { trigger, botId: botIds[0]!, hostId: shell?.host.id ?? "local" };
     setSettingsBotIds(botIds);
   };
-  const [manage, setManage] = useState(false); const [operations, setOperations] = useState(false); const [resourcesOpen, setResourcesOpen] = useState(false); const resourcesDialogId = useId(); const resourcesTriggerRef = useRef<HTMLButtonElement>(null); const resourcesReturnFocus = useRef<HTMLButtonElement | null>(null); const [pins, setPins] = useState<string[]>([]); const [globalPins, setGlobalPins] = useState<string[]>([]);
+  const [manage, setManage] = useState(false); const [operations, setOperations] = useState(false); const [resourcesOpen, setResourcesOpen] = useState(false); const resourcesDialogId = useId(); const resourcesTriggerRef = useRef<HTMLButtonElement>(null); const resourcesReturnFocus = useRef<HTMLButtonElement | null>(null); const [ownPins, setPins] = useState<string[]>(); const [ownGlobalPins, setGlobalPins] = useState<string[]>();
+  const pins = sharedDirectory?.pins ?? ownPins ?? lastDirectory.current?.pins ?? noPins, globalPins = (sharedDirectory ? sharedDirectory.globalPins : ownGlobalPins ?? lastDirectory.current?.globalPins) ?? noPins;
   const [settings, setSettings] = useState(false); const [settingsSection, setSettingsSection] = useState<"general" | "notifications" | "connection" | "screen" | "devices" | "pairing" | "workbench" | "voice">("general"); const [sidebar, setSidebar] = useState(() => matchMedia("(max-width:760px)").matches);
   const [localSidebarCollapsed, setLocalSidebarCollapsed] = useState(false);
   const narrowDesktop = useSyncExternalStore(
@@ -1217,14 +1226,15 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   // Record the selection before exposing its first paint, including a pending
   // recovery hint while the asynchronous IDB transaction is still queued.
   useLayoutEffect(() => { if (selected && !pane) void cache.saveSelectedConversation(selected, connection.identity).catch(() => setError(t("无法保存当前对话位置。"))); }, [selected]);
-  const directory = shell?.directory, ownDirectoryRevision = directory ? -1 : conversationRevision;
+  const ownDirectoryRevision = directory ? -1 : conversationRevision;
   useEffect(() => {
     // A group displays activity from its topics too. Reuse HostApp's shared
     // directory updates; only message-body/outbox reads are conversation-scoped.
-    if (pane) { setConversations(pane.directory.conversations); setActivity(pane.directory.activity); setPins(pane.directory.pins); setGlobalPins(pane.directory.globalPins ?? []); return; }
+    if (pane) { setConversations(pane.directory.conversations); return; }
     // HostApp's DirectoryObserver already reads this host's directory once per
     // revision (coalesced). Reading it again here tripled the work per event.
-    if (directory) { setActivity(directory.activity); setPins(directory.pins); setGlobalPins(directory.globalPins ?? []); }
+    // Values read here before that are out of date once it takes over.
+    if (directory) { setActivity(undefined); setPins(undefined); setGlobalPins(undefined); }
     let alive = true; void Promise.all([directory ? Promise.resolve(directory.conversations) : cache.conversations(), selected ? Promise.resolve(selected) : cache.selectedConversation()]).then(([c, saved]) => {
       if (!alive) return; setConversations(c);
       if (!selected && c.length) {
@@ -1976,6 +1986,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   };
   const recording = voice.busy;
   const backRoot = useRef<HTMLDivElement>(null);
+  useShellParts(backRoot);
   // Keep one right column until its last surface closes. Workspace opens
   // in-place; a side tab or viewer may already own an expanded desktop window.
   const rightPanelVisible = sideVisible || screenVisible || pluginSideVisible || terminalVisible || (workbenchVisible || filesVisible) && !phone;
@@ -2769,13 +2780,16 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const releaseMicrophone = pane?.releaseMicrophone;
   useEffect(() => { if (!recording) releaseMicrophone?.(); }, [recording, releaseMicrophone]);
   useEffect(() => () => releaseMicrophone?.(), [releaseMicrophone]);
-  useLayoutEffect(() => { paneBusyChanged?.(paneBusy, anyDraftFailed, pendingSave); return () => paneBusyChanged?.(false, false, false); }, [paneBusyChanged, paneBusy, anyDraftFailed, pendingSave]);
+  // Report a change once. Clearing before every report made the owner render
+  // twice for each saved draft; only leaving clears.
+  useLayoutEffect(() => { paneBusyChanged?.(paneBusy, anyDraftFailed, pendingSave); }, [paneBusyChanged, paneBusy, anyDraftFailed, pendingSave]);
+  useLayoutEffect(() => () => paneBusyChanged?.(false, false, false), [paneBusyChanged]);
   const shellLifecycle = shell?.lifecycleChanged, registration = shell?.host.registrationId;
   const hasDesktopPanels = pluginPanels.size > 0;
   useLayoutEffect(() => {
     if (registration) shellLifecycle?.(registration, paneBusy, anyDraftFailed, pendingSave, hasDesktopPanels);
-    return () => { if (registration) shellLifecycle?.(registration, false, false, false, false); };
   }, [shellLifecycle, registration, paneBusy, anyDraftFailed, pendingSave, hasDesktopPanels]);
+  useLayoutEffect(() => () => { if (registration) shellLifecycle?.(registration, false, false, false, false); }, [shellLifecycle, registration]);
   const dropDisabledMessage = !selected ? t("请先打开一个对话，再拖入文件。")
     : current?.archived || group?.archived ? t("对话已归档，恢复后可重新发送。")
     : connection.isReadOnly ? t("当前为只读模式，无法添加附件。")
@@ -3124,13 +3138,14 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     }
     setLocalPreferences(old => ({ ...old, sidebarLayout: "bots", sidebarOverview: false, sidebarProjects: false }));
   };
-  const railShortcutActions = railShortcutEnabled ? {
+  const railShortcutActions = useStableValue(railShortcutEnabled ? {
     reveal: desktopBotReveal,
     revealedBot: shell ? shell.revealedDesktopBot : standaloneRevealedBot,
     pinState: railShortcuts.pinState,
+    pinSources: railShortcuts.pinSources,
     setPinned: railShortcuts.setPinned,
     dropTarget: () => railCollapsed ? null : railShortcutDropTarget.current,
-  } : undefined;
+  } : undefined);
   const { railAnim, cancelRailAnim, setRailCollapsed } = useDesktopRail(backRoot, railCollapsed,
     collapsed => setPreferences({ ...preferences, desktopRailCollapsed: collapsed }), menu === "workspace" ? closeMenu : undefined);
   const browsingTeamwork = modernDesktop && !!shell?.teamworkDirectory;
@@ -3168,13 +3183,18 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     ...(shell?.createTeamwork ? [["teamwork", Workflow, t("新建 Team work"), t("多个 Bot 按流程接力完成任务"), shell.createTeamwork] as const] : []),
     ["schedule", CalendarClock, t("新建定时任务"), t("让 Bot 按计划自动完成工作"), () => shell ? shell.create("schedule") : setScheduledTasks("create")],
   ] as const).map(([kind, Icon, label, detail, run]) => <button key={kind} aria-labelledby={`${menuId}-create-${kind}`} aria-describedby={`${menuId}-create-${kind}-detail`} disabled={kind === "teamwork" && (paneBusy || shell?.adhdBlocked)} onClick={run}><Icon size={16}/><span className="desktop-menu-text"><span id={`${menuId}-create-${kind}`}>{label}</span><small id={`${menuId}-create-${kind}-detail`}>{detail}</small></span></button>)}</DesktopMenu>;
+  // Typing, streamed text and panels do not change the list. HostApp passes a new
+  // `navigation` whenever anything it reads has changed.
+  const navigation = shell?.navigation;
+  const hostNavigation = useMemo(() => navigation?.({ conversations, bots: navigationBots, selected, pins, globalPins, activity }, findQuery),
+    [navigation, conversations, navigationBots, selected, pins, globalPins, activity, findQuery, locale, showTickets]);
   const sidebarSearchAndList = browsingTeamwork ? shell?.teamworkDirectory : shell?.projects ? shell.projects.sidebar : <>
     {shell?.controls}
     <form className="search-box sidebar-find" onSubmit={(event) => search(event, true, findText)}><Search size={16}/><input ref={findInput} aria-label={t("查找会话或搜索消息")} placeholder={t("查找会话或搜索消息…")} maxLength={256} value={findText} onChange={(e) => { setFindText(e.target.value); if (!(e.nativeEvent as InputEvent).isComposing) setFindQuery(e.target.value); }} onCompositionEnd={(e) => setFindQuery(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape" && findText && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); setFindText(""); setFindQuery(""); } }}/>{findText ? <button type="button" className="icon-button" aria-label={t("清除查找")} title={t("清除查找")} onClick={() => { setFindText(""); setFindQuery(""); findInput.current?.focus(); }}><X size={14}/></button> : <kbd>↵</kbd>}</form>
     {findText.trim() && <button type="button" className="sidebar-message-search" aria-label={t("搜索历史消息")} onClick={(event) => search(event, true, findText)}><Search size={16} aria-hidden="true"/><span><b>{t("搜索历史消息")}</b>{shell && <small>{t("仅当前主机：{0}", shell.host.name)}</small>}</span><kbd aria-hidden="true">↵</kbd></button>}
     {!modernDesktop && <SidebarLayoutSwitch value={preferences.sidebarLayout} change={sidebarLayout => setPreferences({ ...preferences, sidebarLayout })} adhd={sidebarAdhdConfig}/>}
     <SidebarUnreadFilter filter={shell ? shell.inboxFilter : localInboxFilter} unreadCount={shell ? shell.unreadCount : localUnreadCount} pendingCount={shell ? shell.pendingCount : localPendingCount} workingCount={shell ? shell.workingCount : localWorkingCount} change={shell ? shell.changeInboxFilter : changeLocalInboxFilter}/>
-    {shell ? shell.navigation({ conversations, bots: navigationBots, selected, pins, globalPins, activity }, findQuery) : <FolderListOptions hosts={standaloneSidebarHosts} defaultConnection={connection} visible={visible} scope={preferences.sidebarLayout} conversationDrag={preferences.sidebarLayout === "conversations"} options={standaloneSidebarOptions}><ConversationList showDisconnectedBots={preferences.showDisconnectedBots} layout={preferences.sidebarLayout} inboxFilter={localInboxFilter} retainedConversationId={localInboxFilter ? localRetainedOpen : undefined} openBotCapabilities={openStandaloneBotCapabilities} connection={connection} hostId="local" newChat={newStandaloneDirectChat} filtered={!!findQuery.trim()} conversations={findQuery.trim() ? conversationsMatching(conversations, navigationBots, findQuery, hostName) : conversations} bots={navigationBots} selected={mainPageOpen ? "" : selected} pins={pins} globalPins={globalPins} activity={activity} select={selectStandaloneChat}/></FolderListOptions>}
+    {shell ? hostNavigation : <FolderListOptions hosts={standaloneSidebarHosts} defaultConnection={connection} visible={visible} scope={preferences.sidebarLayout} conversationDrag={preferences.sidebarLayout === "conversations"} options={standaloneSidebarOptions}><ConversationList showDisconnectedBots={preferences.showDisconnectedBots} layout={preferences.sidebarLayout} inboxFilter={localInboxFilter} retainedConversationId={localInboxFilter ? localRetainedOpen : undefined} openBotCapabilities={openStandaloneBotCapabilities} connection={connection} hostId="local" newChat={newStandaloneDirectChat} filtered={!!findQuery.trim()} conversations={findQuery.trim() ? conversationsMatching(conversations, navigationBots, findQuery, hostName) : conversations} bots={navigationBots} selected={mainPageOpen ? "" : selected} pins={pins} globalPins={globalPins} activity={activity} select={selectStandaloneChat}/></FolderListOptions>}
   </>;
   const updateFooterVisible = visible && !pane && !phone && !duoLandscape && !sidebarEffectivelyCollapsed;
   const reportUpdateFooterVisibility = shell?.updateFooterVisibility;
@@ -3286,7 +3306,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     }
     setCapabilities(false); setSidebar(false); closeSearch(); setFocusTarget(undefined); if (!phone) pendingComposerFocus.current = conversation.id;
   };
-  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><WorkbenchFileEntryContext.Provider value={filePreviewEntry.entry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} {...filePreviewEntry.dropHandlers} data-side-window={sideWindowLayout} data-dock-mode={dockMode} data-widget-owner={widgetOwner} data-duo-rail={duoRailVisible || undefined} className={`app-shell ${duoLandscape ? "duo-landscape" : ""} ${desktopDock || rightPanelVisible ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && !duoLandscape && <>{modernDesktop ? <DesktopConversationShortcutsContext.Provider value={railShortcutActions}><Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
+  return <GroupSessionNavigationContext.Provider value={groupSessionNavigation}><GroupMentionLabelsContext.Provider value={groupMentionLabels}><RunChangesEntryContext.Provider value={openRunChangesInFiles}><WorkbenchEntryContext.Provider value={workbenchEntry}><WorkbenchFileEntryContext.Provider value={filePreviewEntry.entry}><NativeInputContext.Provider value={nativeContext}><DesktopMenuPortalContext.Provider value={!!pane}><RuntimeHostActiveContext.Provider value={visible}><RuntimeHostContext.Provider value={shell?.host.name ?? pane?.host.name}><AvatarProvider connection={connection} conversations={conversations} directory={botDirectory}><BotReferences bots={botDirectory}><div ref={backRoot} {...filePreviewEntry.dropHandlers} data-side-window={sideWindowLayout} data-dock-mode={dockMode} data-widget-owner={widgetOwner} data-duo-rail={duoRailVisible || undefined} data-compact-sidebar={railCollapsed || undefined} className={`app-shell ${duoLandscape ? "duo-landscape" : ""} ${desktopDock || rightPanelVisible ? "has-side-panel" : ""} ${workbenchVisible && workbenchExpanded ? "workbench-expanded" : ""} ${workbenchVisible && phone ? "workbench-phone" : ""} ${pane ? "conversation-pane" : ""} ${sidebarEffectivelyCollapsed ? "is-sidebar-collapsed" : ""} ${sidebar ? "mobile-home-open" : "mobile-chat-open"}`}>{!pane && !phone && !duoLandscape && <>{modernDesktop ? <DesktopConversationShortcutsContext.Provider value={railShortcutActions}><Sidebar className="is-modern-sidebar" compactAvatars railCollapsed={railCollapsed} railAnimating={railAnim} onRailAnimCancel={cancelRailAnim} shown={sidebar} active={visible && !phone && !sidebarEffectivelyCollapsed} collapsed={sidebarEffectivelyCollapsed}>
     <DesktopNavRail
       collapsed={railCollapsed}
       onCollapse={event => setRailCollapsed(true, event)}
@@ -3364,7 +3384,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     searchHistory={(text, hostId) => { if (shell && hostId && hostId !== shell.host.id) { shell.mobileSelect(hostId, { kind: "search-history", query: text }); return; } setSearchConversation(undefined); setQuery(text); setSearchBot(""); setSearchFrom(""); setSearchTo(""); setSearchFiles(false); setSidebar(false); setFocusTarget(undefined); historySearch.start(new URLSearchParams({ q: text }).toString(), ""); }}/></Suspense>}
   {usageOverviewOpen && !pane && (!phone || visible) && <Suspense fallback={<div className="usage-overview-loading loading-screen">{t("正在读取用量汇总…")}</div>}><UsageOverviewWorkspace hosts={shell?.usageOverviewHosts ?? standaloneUsageHosts} close={closeUsageOverview} sidebarToggle={!phone && sidebarEffectivelyCollapsed ? sidebarToggleButton : undefined}/></Suspense>}
   {!usageOverviewOpen && !pane && shell?.projects?.page?.(sidebarEffectivelyCollapsed ? sidebarToggleButton : undefined)}
-  <main ref={attachmentDrop.ref} hidden={mainPageOpen && !phone} className={`conversation-main${attachmentDrop.hover ? " is-file-drop-target" : ""}`} {...attachmentDrop.events}>{searching ? <header className="conversation-header history-search-header">
+  <main ref={attachmentDrop.ref} hidden={mainPageOpen && !phone} data-header-actions={groupedActions && !searching || undefined} className={`conversation-main${attachmentDrop.hover ? " is-file-drop-target" : ""}`} {...attachmentDrop.events}>{searching ? <header className="conversation-header history-search-header">
     {phone ? <button className="icon-button" aria-label={t("打开会话列表")} onClick={exitHistorySearch}><ChevronLeft size={24}/></button> : <>{expandSidebarButton}<Search className="history-search-symbol" size={20} aria-hidden="true"/></>}
     {pane?.headerLeading}<div className="header-title"><h1>{searchConversation ? t("搜索当前对话") : t("搜索历史消息")}</h1><span title={searchScope}>{searchScope}</span></div>{side.shown && sideButton}{duoLandscape && collapseSidebarButton}{pane?.headerTrailing}
   </header> : <header className="conversation-header"><button className="icon-button mobile-menu" aria-label={t("打开会话列表")} onClick={leaveMobileChat}><ChevronLeft size={24}/></button>{expandSidebarButton}{!phone && group && current?.parentId && <button className="icon-button header-group-back" aria-label={t("返回群组「{0}」", group.title)} title={t("返回群组「{0}」", group.title)} onClick={() => selectChat(group.id)}><ArrowLeft size={18}/></button>}{pane?.headerLeading}<div className="header-title">

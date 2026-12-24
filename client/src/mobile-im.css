@@ -1109,8 +1109,8 @@
 
   /* Keep native safety areas and the Me page on the same subtle canvas as Settings,
      so raised grouped cards separate cleanly from the backdrop. */
-  .mobile-home:has(.mh-me),
-  .mobile-home:has(.mh-me) .mh-header {
+  .mobile-home[data-tab="me"],
+  .mobile-home[data-tab="me"] .mh-header {
     background: var(--canvas);
   }
 

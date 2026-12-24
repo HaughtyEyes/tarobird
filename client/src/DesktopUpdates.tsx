@@ -107,6 +107,12 @@ export function DesktopUpdateSidebarStatus({ onOpenSettings }: { onOpenSettings:
 function DesktopUpdateCard({ phase, version, notes }: { phase: "available" | "ready"; version: string; notes?: string }) {
   const titleId = useId();
   const ready = phase === "ready";
+  // hosts.css anchors the card above the composer only while it is shown.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-desktop-update-card", "");
+    return () => root.removeAttribute("data-desktop-update-card");
+  }, []);
   const dismiss = () => { if (ready) updater.dismissReadyPrompt(); else updater.dismissAvailablePrompt(); };
   return <div className="desktop-update-card-position">
     <section className={`desktop-update-toast desktop-update-card is-${phase}`} aria-labelledby={titleId}>

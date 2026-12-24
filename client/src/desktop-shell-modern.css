@@ -199,7 +199,7 @@
 
   /* Resolve width on the shell so side panels and the splitter use the same
      value. Neither mode overwrites the other mode's window-local override. */
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd):has(> .sidebar.is-modern-sidebar[data-rail-collapsed="true"]) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd)[data-compact-sidebar] {
     --desktop-sidebar-default: 264px;
     --desktop-sidebar-width: var(--desktop-compact-sidebar-width, var(--desktop-sidebar-default));
   }
@@ -1178,7 +1178,7 @@
   }
 
   /* Seamlessly stitch Chat + visible right pane(s) into ONE unified floating board */
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane):has(> :is(.conversation-workspace-rail, .conversation-side-panel, .conversation-details):not([hidden])) > .conversation-main {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] .app-shell:not(.conversation-pane)[data-shell-parts][data-shell-parts~=pane] > .conversation-main {
     margin-right: 0;
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
@@ -1322,7 +1322,7 @@
   :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd) {
     --desktop-sidebar-default: 346px;
   }
-  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd):has(> .sidebar.is-modern-sidebar[data-rail-collapsed="true"]) {
+  :root:not([data-platform=ios],[data-platform=android])[data-desktop-layout=modern] :is(.app-shell:not(.conversation-pane), .adhd-shell.is-modern-adhd)[data-compact-sidebar] {
     --desktop-sidebar-default: 280px;
   }
 }
