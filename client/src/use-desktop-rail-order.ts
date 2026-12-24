@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 
-/** These lists are device-local. Only a successful drag changes the conversation order. */
-export function desktopRailStorage(key: string) {
+/** Small, device-local preferences shared by the mounted desktop surfaces. */
+export function desktopRailValue(key: string) {
   const listeners = new Set<() => void>();
   let unsaved: string | undefined;
   const getSnapshot = () => {
@@ -13,6 +13,17 @@ export function desktopRailStorage(key: string) {
     listeners.add(listener);
     return () => { window.removeEventListener("storage", onStorage); listeners.delete(listener); };
   };
+  const write = (next: string) => {
+    try { localStorage.setItem(key, next); unsaved = undefined; } catch { unsaved = next; }
+    listeners.forEach(notify => notify());
+    return unsaved === undefined;
+  };
+  return { subscribe, getSnapshot, write };
+}
+
+/** Only a successful drag changes the conversation order. */
+export function desktopRailStorage(key: string) {
+  const { subscribe, getSnapshot, write } = desktopRailValue(key);
   const read = (raw: string | null): string[] => {
     try {
       const parsed: unknown = JSON.parse(raw ?? "[]");
@@ -21,9 +32,7 @@ export function desktopRailStorage(key: string) {
     return [];
   };
   const update = (change: (previous: string[]) => string[]) => {
-    const next = JSON.stringify(change(read(getSnapshot())));
-    try { localStorage.setItem(key, next); unsaved = undefined; } catch { unsaved = next; }
-    listeners.forEach(notify => notify());
+    write(JSON.stringify(change(read(getSnapshot()))));
   };
   function useOrder() {
     const raw = useSyncExternalStore(subscribe, getSnapshot);

@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { desktopRailValue } from "./use-desktop-rail-order.js";
+
+// The preferences effect can still be waiting for IndexedDB when a reload
+// tears down the page. Commit only explicit toggles synchronously, never a
+// hidden workspace's (possibly stale) copy of the full preferences object.
+const collapsedValue = desktopRailValue("tarobird.desktopRailCollapsed");
 
 /** Both desktop surfaces keep the same transition and keyboard focus behavior. */
-export function useDesktopRail(root: RefObject<HTMLElement | null>, railCollapsed: boolean,
-  onChange: (collapsed: boolean) => void, beforeChange?: () => void) {
+export function useDesktopRail(root: RefObject<HTMLElement | null>, modern: boolean,
+  legacyCollapsed: boolean, saveFallback: (collapsed: boolean) => void, beforeChange?: () => void) {
+  const saved = useSyncExternalStore(collapsedValue.subscribe, collapsedValue.getSnapshot);
+  const railCollapsed = modern && (saved === "1" || (saved !== "0" && legacyCollapsed));
   const [railAnim, setRailAnim] = useState<"collapsing" | "expanding" | null>(null);
   const railAnimTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(railAnimTimer.current), []);
@@ -30,7 +38,7 @@ export function useDesktopRail(root: RefObject<HTMLElement | null>, railCollapse
         setRailAnim(null);
       }, 250);
     }
-    onChange(collapsed);
-  }, [railCollapsed, onChange, beforeChange]);
-  return { railAnim, cancelRailAnim, setRailCollapsed };
+    if (!collapsedValue.write(collapsed ? "1" : "0")) saveFallback(collapsed);
+  }, [railCollapsed, saveFallback, beforeChange]);
+  return { railCollapsed, railAnim, cancelRailAnim, setRailCollapsed };
 }

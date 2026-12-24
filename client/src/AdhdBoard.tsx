@@ -340,8 +340,7 @@ export function AdhdBoard({ openTeamwork, navigationRejected, busNavigation, obs
   const busHost = selectedBusHost ?? (retainedBusHost.current && retainedBusHost.current.host.registrationId === busSelection?.registrationId ? { ...retainedBusHost.current, blocked: true } : undefined);
   const toolHost = toolHosts.find(host => host.host.id === focusedPane?.hostId && host.host.registrationId === focusedPane.registrationId) ?? toolHosts.find(host => host.host.id === activeHostId) ?? toolHosts[0];
   const modern = isDesktopDevice(nativePlatform()) && normalizeDesktopLayout(preferences.desktopLayout) === "modern";
-  const railCollapsed = modern && !!preferences.desktopRailCollapsed;
-  const { railAnim, cancelRailAnim, setRailCollapsed } = useDesktopRail(shellRoot, railCollapsed,
+  const { railCollapsed, railAnim, cancelRailAnim, setRailCollapsed } = useDesktopRail(shellRoot, modern, !!preferences.desktopRailCollapsed,
     collapsed => updatePreferences({ ...preferences, desktopRailCollapsed: collapsed }));
   const [railNode, setRailNode] = useState<HTMLElement | null>(null);
   const [listNode, setListNode] = useState<HTMLDivElement | null>(null);

@@ -13,15 +13,21 @@ export function samePlain(before: unknown, after: unknown): boolean {
     && keys.every(key => Object.hasOwn(before, key) && samePlain((before as Record<string, unknown>)[key], (after as Record<string, unknown>)[key]));
 }
 
-// Every row of one sidebar asks about the same two snapshots.
-const differences = new WeakMap<Activity, { before: Activity; ids: ReadonlySet<string> }>();
+// Rows share the diff for a pair of snapshots. Both keys must be weak:
+// a strong reference to the previous snapshot retains the whole update chain.
+const differences = new WeakMap<Activity, WeakMap<Activity, ReadonlySet<string>>>();
 export function changedActivity(before: Activity, after: Activity): ReadonlySet<string> {
-  const known = differences.get(after);
-  if (known?.before === before) return known.ids;
+  let pairs = differences.get(after);
+  if (!pairs) {
+    pairs = new WeakMap();
+    differences.set(after, pairs);
+  }
+  const known = pairs.get(before);
+  if (known) return known;
   const ids = new Set<string>();
   for (const id of Object.keys(after)) if (before[id] !== after[id]) ids.add(id);
   for (const id of Object.keys(before)) if (!Object.hasOwn(after, id)) ids.add(id);
-  differences.set(after, { before, ids });
+  pairs.set(before, ids);
   return ids;
 }
 const indexes = new WeakMap<readonly Conversation[], ReadonlyMap<string, Conversation>>();

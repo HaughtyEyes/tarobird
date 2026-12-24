@@ -96,15 +96,16 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
     });
     const checkRailItems = async () => {
       const items = rail.locator(".desktop-rail-nav > .desktop-rail-item");
-      await expect(items).toHaveCount(6);
+      await expect(items).toHaveCount(7);
+      await expect(items.nth(2)).toHaveAccessibleName("按项目");
       expect(await items.evaluateAll(buttons => buttons.map(button => {
         const icon = button.querySelector("svg")!.getBoundingClientRect();
         const label = button.querySelector("span")!.getBoundingClientRect();
         return [icon.width, icon.height, label.top - icon.bottom, button.getBoundingClientRect().height];
-      }))).toEqual(Array(6).fill([18, 18, 3, 42.5]));
+      }))).toEqual(Array(7).fill([18, 18, 3, 42.5]));
       const labels = rail.locator(".desktop-rail-item:not(.desktop-rail-teamwork) > span");
-      await expect(labels).toHaveCount(5);
-      expect(await labels.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fontSize))).toEqual(Array(5).fill("11px"));
+      await expect(labels).toHaveCount(6);
+      expect(await labels.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fontSize))).toEqual(Array(6).fill("11px"));
       await expect(rail.locator(".desktop-rail-teamwork > span")).toHaveCSS("font-size", "10px");
       expect(await labels.evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.textContent))).toEqual([]);
     };
@@ -116,7 +117,7 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
       });
       return centers.slice(1).map((y, i) => Math.round(y - centers[i]!));
     });
-    expect(await railSpacing()).toEqual([48, 48, 60, 48, 48]);
+    expect(await railSpacing()).toEqual([48, 48, 48, 60, 48, 48]);
     const dragArea = rail.locator(".desktop-nav-rail-drag");
     const wordmark = sidebar(page).locator(".sidebar-list-column > .brand .wordmark");
     await expect(wordmark.locator(".wordmark-icon-sidebar")).toBeHidden();
@@ -156,7 +157,7 @@ test("modern desktop shell supports 3-state collapse, floating board, macOS clea
     });
     await checkRailItems();
     await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(78);
-    expect(await railSpacing()).toEqual([46, 46, 65, 46, 46]);
+    expect(await railSpacing()).toEqual([46, 46, 46, 65, 46, 46]);
     await expect(wordmark.locator(".wordmark-icon-sidebar")).toBeVisible();
     expect(await dragArea.evaluate(el => getComputedStyle(el, "::before").backgroundImage)).toBe("none");
     await expect.poll(() => sidebar(page).evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(330);

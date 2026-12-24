@@ -3078,7 +3078,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const duoRailVisible = duoLandscape && visible && !mainPageOpen && !workspaceVisible && !rightPanelVisible && !detailsVisible;
   // Keep the multi-host label available to assistive technology while the desktop list shows the source.
   const hostInSidebar = groupedActions && desktopDevice && !sidebarEffectivelyCollapsed;
-  const railCollapsed = modernDesktop && preferences.desktopRailCollapsed === true;
+  const { railCollapsed, railAnim, cancelRailAnim, setRailCollapsed } = useDesktopRail(backRoot, modernDesktop, preferences.desktopRailCollapsed === true,
+    collapsed => setPreferences({ ...preferences, desktopRailCollapsed: collapsed }), menu === "workspace" ? closeMenu : undefined);
   const railShortcutDropTarget = useRef<HTMLDivElement>(null);
   const railShortcutEnabled = modernDesktop && visible && !sidebarEffectivelyCollapsed;
   const shortcutHosts = !railShortcutEnabled ? [] : shell?.desktopShortcutHosts?.({ conversations, activity, pins, globalPins, bots: navigationBots })
@@ -3146,8 +3147,6 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     setPinned: railShortcuts.setPinned,
     dropTarget: () => railCollapsed ? null : railShortcutDropTarget.current,
   } : undefined);
-  const { railAnim, cancelRailAnim, setRailCollapsed } = useDesktopRail(backRoot, railCollapsed,
-    collapsed => setPreferences({ ...preferences, desktopRailCollapsed: collapsed }), menu === "workspace" ? closeMenu : undefined);
   const browsingTeamwork = modernDesktop && !!shell?.teamworkDirectory;
   const openTeamworkList = modernDesktop && shell?.browseTeamwork ? () => shell.browseTeamwork!(true) : shell?.openAgentBus;
   const changeDesktopList = (sidebarLayout: Preferences["sidebarLayout"]) => {

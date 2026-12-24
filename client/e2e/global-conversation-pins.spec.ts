@@ -810,8 +810,11 @@ test("desktop rail moves pinned avatars to exact gaps and scrolls to offscreen p
     await expect.poll(order).toEqual(["a", "c", "b", "d", "e", "f", "g", "h", "i"]);
 
     await mode(page, "收起左侧导航栏").click();
+    await page.reload();
+    await expect(mode(page, "展开左侧导航栏")).toBeVisible();
     await mode(page, "展开左侧导航栏").click();
     await page.reload();
+    await expect(mode(page, "收起左侧导航栏")).toBeVisible();
     await expect.poll(order).toEqual(["a", "c", "b", "d", "e", "f", "g", "h", "i"]);
     await item("a").click();
     await expect(workspace(page).getByRole("heading", { name: "Fixture A", level: 1, exact: true })).toBeVisible();
