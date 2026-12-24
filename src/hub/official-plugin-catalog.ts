@@ -6,6 +6,7 @@ import type { PluginManifest } from "../client-protocol/plugins.js";
 import {
   DEFAULT_OFFICIAL_PLUGIN_CATALOG_SIGNATURE_URL,
   DEFAULT_OFFICIAL_PLUGIN_CATALOG_URL,
+  OFFICIAL_PLUGIN_CATALOG_CAPABILITY,
   OFFICIAL_PLUGIN_CATALOG_SCHEMA_VERSION,
   OFFICIAL_PLUGIN_REPOSITORY,
   officialPluginCatalogSchema,
@@ -702,6 +703,12 @@ export class OfficialPluginCatalogService {
   }): Promise<OfficialPluginCatalogResponse> {
     const hostVersion = this.options.hostVersion ?? await detectHostVersion();
     const verifiedManifests = await this.readVerifiedManifests(params.publicKey);
+    // Legacy clients allow 128 capabilities here. Keep the full handshake list
+    // out of this response, without losing a requirement late in that list.
+    const relevant = new Set<string>([OFFICIAL_PLUGIN_CATALOG_CAPABILITY]);
+    for (const entry of params.snapshot?.catalog.entries ?? []) {
+      for (const capability of entry.compatibility?.requiredHostCapabilities ?? []) relevant.add(capability);
+    }
     return {
       schemaVersion: OFFICIAL_PLUGIN_CATALOG_SCHEMA_VERSION,
       source: params.source,
@@ -716,7 +723,7 @@ export class OfficialPluginCatalogService {
       }),
       ...(verifiedManifests.length > 0 ? { verifiedManifests: structuredClone(verifiedManifests) } : {}),
       hostVersion,
-      hostCapabilities: [...this.hostCapabilities],
+      hostCapabilities: this.hostCapabilities.filter(capability => relevant.has(capability)),
       ...(params.refreshError ? { refreshError: params.refreshError } : {}),
     };
   }
