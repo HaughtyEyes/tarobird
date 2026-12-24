@@ -38,6 +38,13 @@ final class HubTransport implements AutoCloseable {
         return ("GET".equals(method) && "/api/bots/catalog".equals(url.encodedPath()) && !"1".equals(url.queryParameter("deferDeepseek")))
             || ("POST".equals(method) && "/api/bots".equals(url.encodedPath()));
     }
+    static boolean waitsForNativeHistory(String method, HttpUrl url) {
+        String mode = url.queryParameter("historyRead");
+        if ("GET".equals(method) && "prepare".equals(mode))
+            return url.encodedPath().matches("/api/conversations/[A-Za-z0-9_-]+/history");
+        return "POST".equals(method) && "fork".equals(mode)
+            && url.encodedPath().matches("/api/conversations/[A-Za-z0-9_-]+/history/operations");
+    }
     private final HubTls network;
     private final Events events;
     private final java.util.function.BooleanSupplier screenActive;
@@ -177,8 +184,11 @@ final class HubTransport implements AutoCloseable {
             }
             payload=bytes!=null?new UploadBody(bytes):Arrays.asList("POST","PUT","PATCH").contains(method)?new UploadBody(new byte[0]):null;
             Request httpRequest = request.method(method, payload).build();
-            OkHttpClient client = waitsForDeepSeekCatalog(method, httpRequest.url())
-                ? route.client.newBuilder().readTimeout(112, TimeUnit.SECONDS).build() : route.client;
+            OkHttpClient client = route.client;
+            if (waitsForDeepSeekCatalog(method, httpRequest.url()))
+                client = client.newBuilder().readTimeout(112, TimeUnit.SECONDS).build();
+            else if (waitsForNativeHistory(method, httpRequest.url()))
+                client = client.newBuilder().readTimeout("GET".equals(method) ? 80 : 185, TimeUnit.SECONDS).build();
             Call call=client.newCall(httpRequest); call.timeout().timeout(300,TimeUnit.SECONDS); track(slot,call);
             Response response=call.execute();
             boolean accepted=false;

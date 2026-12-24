@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { idSchema, type Conversation, type HubEvent, type Json } from "../client-protocol/index.js";
-import { historyActionSchema, historyAnchorEvidenceSchema, numberedForkTitle, historyAnchorPageSchema, historyChangeSchema, historyInternalSnapshotSchema, historyNativeResultSchema, historyOperationSchema, historySnapshotSchema, type HistoryAnchorEvidence, type HistoryChange, type HistoryInternalSnapshot, type HistoryNativeResult, type HistoryOperation } from "../client-protocol/conversation-history.js";
+import { historyActionSchema, historyAnchorEvidenceSchema, numberedForkTitle, historyAnchorPageSchema, historyChangeSchema, historyInternalSnapshotSchema, historyNativeResultSchema, historyOperationSchema, historySnapshotSchema, type HistoryAnchorEvidence, type HistoryChange, type HistoryReadMode, type HistoryInternalSnapshot, type HistoryNativeResult, type HistoryOperation } from "../client-protocol/conversation-history.js";
 import { HubError, HubStore, newId, type TransactionGuard } from "./store.js";
 
 type OperationRow = { id: string; owner_id: string; request_id: string; payload_hash: string; bot_id: string; source_conversation_id: string; expected_revision: string; action_json: string; anchor_json: string | null; destination_conversation_id: string | null; state: string; native_result_json: string | null; result_json: string };
@@ -9,7 +9,7 @@ type AnchorRow = { id: string; message_id: string; generation: string; session_i
 type HistoryHost = {
   available(botId: string): "ready" | "offline" | "unsupported";
   busy(botId: string, conversationId: string): boolean;
-  call(botId: string, method: string, input: unknown): Promise<Json>;
+  call(botId: string, method: string, input: unknown, prepare?: boolean): Promise<Json>;
   changed(conversation: Conversation): Promise<void>;
   /** The Host log. Opaque ids only: no titles, message text or paths. */
   log?(line: string): void;
@@ -64,15 +64,19 @@ export class HubConversationHistory {
   private async pending(conversationId: string): Promise<OperationRow | undefined> {
     return this.store.db.get("SELECT * FROM history_operations WHERE (source_conversation_id=? OR destination_conversation_id=?) AND state NOT IN ('applied','rejected') LIMIT 1", [conversationId, conversationId]);
   }
-  private async internalSnapshot(userId: string, botId: string, conversationId: string): Promise<HistoryInternalSnapshot> {
+  private async internalSnapshot(userId: string, botId: string, conversationId: string, mode?: HistoryReadMode): Promise<HistoryInternalSnapshot> {
     const availability = this.host.available(botId);
     if (availability === "unsupported") return { supported: false };
     if (availability === "offline") return { supported: true, blocked: "not_ready" };
-    return historyInternalSnapshotSchema.parse(await this.host.call(botId, "history.snapshot", { userId, botId, conversationId }));
+    const request = { userId, botId, conversationId, ...(mode === "preview" ? { preview: true } : {}) };
+    const read = mode === "prepare" ? this.host.call(botId, "history.snapshot", request, true) : this.host.call(botId, "history.snapshot", request);
+    const snapshot = historyInternalSnapshotSchema.parse(await read);
+    if (snapshot.deferred && (mode !== "preview" || snapshot.revision)) throw new HubError("history_unavailable", 503);
+    return snapshot;
   }
-  async snapshot(userId: string, botId: string, conversationId: string, validate?: TransactionGuard) {
+  async snapshot(userId: string, botId: string, conversationId: string, validate?: TransactionGuard, mode?: HistoryReadMode) {
     await this.store.db.serial(async () => { await validate?.(); await this.authorizeInTransaction(userId, botId, conversationId); });
-    const snapshot = await this.internalSnapshot(userId, botId, conversationId).catch(() => ({ supported: true, blocked: "not_ready" as const }));
+    const snapshot = await this.internalSnapshot(userId, botId, conversationId, mode).catch(() => ({ supported: true, blocked: "not_ready" as const }));
     return this.store.db.serial(async () => {
       await validate?.(); await this.authorizeInTransaction(userId, botId, conversationId);
       const operation = await this.pending(conversationId);
@@ -84,9 +88,9 @@ export class HubConversationHistory {
       return historySnapshotSchema.parse(result);
     });
   }
-  async anchors(userId: string, botId: string, conversationId: string, input: { messageId?: string; cursor?: string }, validate?: TransactionGuard) {
+  async anchors(userId: string, botId: string, conversationId: string, input: { messageId?: string; cursor?: string }, validate?: TransactionGuard, preview = false) {
     await this.store.db.serial(async () => { await validate?.(); await this.authorizeInTransaction(userId, botId, conversationId); });
-    const snapshot = await this.internalSnapshot(userId, botId, conversationId);
+    const snapshot = await this.internalSnapshot(userId, botId, conversationId, preview ? "preview" : undefined);
     return this.store.db.serial(async () => {
       await validate?.(); await this.authorizeInTransaction(userId, botId, conversationId);
       if (!snapshot.supported || !snapshot.bindingGeneration || !snapshot.sourceSessionId) return { anchors: [] };

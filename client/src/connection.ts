@@ -4,7 +4,7 @@ import { CODEX_PICKER_CATALOG_CAPABILITY } from "../../src/client-protocol/model
 import canvasArtifact from "./infinite-canvas-artifact.json";
 import { HOST_BALANCE_RESOURCES_CAPABILITY } from "../../src/client-protocol/host-balance-resources.js";
 import { WORKSPACE_FILES_CAPABILITY, WORKSPACE_FILES_DISPLAY_PATH_CAPABILITY, WORKSPACE_FILES_DOWNLOAD_CAPABILITY } from "../../src/client-protocol/workspace-files.js";
-import { CONVERSATION_HISTORY_CAPABILITY, HISTORY_SIDE_REASON_QUERY, historyClientSnapshotSchema, historyAnchorPageSchema, historyChangeSchema, historyClientOperationSchema, type HistoryChange, type HistoryClientOperation } from "../../src/client-protocol/conversation-history.js";
+import { CONVERSATION_HISTORY_CAPABILITY, HISTORY_SIDE_REASON_QUERY, historyClientSnapshotSchema, historyAnchorPageSchema, historyChangeSchema, historyClientOperationSchema, type HistoryChange, type HistoryClientOperation, type HistoryReadMode } from "../../src/client-protocol/conversation-history.js";
 import { GROUP_RECIPIENT_KEYS_CAPABILITY, GROUP_RECIPIENT_RETRY_CAPABILITY } from "../../src/client-protocol/group-recipients.js";
 import { CROSS_HOST_GROUPS_CAPABILITY } from "../../src/client-protocol/group-members.js";
 import { CONVERSATION_BOT_COMMS_CAPABILITY } from "../../src/client-protocol/workspace-comms.js";
@@ -1890,18 +1890,28 @@ export class HubConnection {
     if (!this.state.deletedBots?.some(b => b.id === bot.id) && !this.state.bots.some((b) => b.id === bot.id)) this.update({ bots: [...this.state.bots, bot] });
     return this.state.bots.find((b) => b.id === bot.id) ?? bot;
   }
-  async historySnapshot(conversationId: string, botId: string, signal?: AbortSignal) {
+  async historySnapshot(conversationId: string, botId: string, signal?: AbortSignal, mode?: HistoryReadMode) {
     if (!this.state.historyAvailable) throw new Error("history_unavailable");
-    return historyClientSnapshotSchema.parse(await this.http(`/api/conversations/${encodeURIComponent(conversationId)}/history?botId=${encodeURIComponent(botId)}&${HISTORY_SIDE_REASON_QUERY}=1`, { signal: signal ?? timeoutSignal(15_000) }));
+    // During reconnect the local Bot directory can still be empty. The Hub
+    // independently gates preview mode on the connected worker's capability.
+    const engine = this.state.bots?.find(bot => bot.id === botId)?.engine;
+    const read = !engine || engine === "claude" ? mode : undefined;
+    const query = read ? `&historyRead=${read}` : "";
+    const timeout = read === "prepare" ? 75_000 : 15_000;
+    return historyClientSnapshotSchema.parse(await this.http(`/api/conversations/${encodeURIComponent(conversationId)}/history?botId=${encodeURIComponent(botId)}&${HISTORY_SIDE_REASON_QUERY}=1${query}`, { signal: signal ?? timeoutSignal(timeout) }));
   }
-  async historyAnchors(conversationId: string, botId: string, messageId: string, signal?: AbortSignal) {
+  async historyAnchors(conversationId: string, botId: string, messageId: string, signal?: AbortSignal, preview = false) {
     if (!this.state.historyAvailable) throw new Error("history_unavailable");
-    return historyAnchorPageSchema.parse(await this.http(`/api/conversations/${encodeURIComponent(conversationId)}/history/anchors?${new URLSearchParams({ botId, messageId })}`, { signal: signal ?? timeoutSignal(15_000) }));
+    return historyAnchorPageSchema.parse(await this.http(`/api/conversations/${encodeURIComponent(conversationId)}/history/anchors?${new URLSearchParams({ botId, messageId, ...(preview ? { historyRead: "preview" } : {}) })}`, { signal: signal ?? timeoutSignal(15_000) }));
   }
-  async changeHistory(conversationId: string, change: HistoryChange) {
+  async changeHistory(conversationId: string, change: HistoryChange, prepared = false) {
     if (!this.state.historyAvailable || this.isReadOnly || this.state.status !== "online") throw new Error("history_unavailable");
     const body = historyChangeSchema.parse(change);
-    return historyClientOperationSchema.parse(await this.http(`/api/conversations/${encodeURIComponent(conversationId)}/history/operations?${HISTORY_SIDE_REASON_QUERY}=1`, { method: "POST", body: JSON.stringify(body), signal: timeoutSignal(20_000) }));
+    // A prepared Claude fork revalidates the source and verifies the copy.
+    // Do not shorten either native check to the ordinary UI request budget.
+    const longFork = prepared && body.action.kind === "fork";
+    const query = longFork ? "&historyRead=fork" : "";
+    return historyClientOperationSchema.parse(await this.http(`/api/conversations/${encodeURIComponent(conversationId)}/history/operations?${HISTORY_SIDE_REASON_QUERY}=1${query}`, { method: "POST", body: JSON.stringify(body), signal: timeoutSignal(longFork ? 180_000 : 20_000) }));
   }
   /** Receipt lookup only: recovery must never repeat a native history operation. */
   async historyOperation(conversationId: string, botId: string, requestId: string) {

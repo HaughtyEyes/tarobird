@@ -1,3 +1,6 @@
+import { appendFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { EventEmitter } from "node:events";
 
 import { describe, expect, it, vi } from "vitest";
@@ -51,6 +54,35 @@ function scripted(options: { messages?: ClaudeHistoryMessage[]; override?: (requ
   const asked = (operation: string) => calls.filter(call => call.request.operation === operation).map(call => call.request);
   return { helper, base, calls, asked, sessions, head, refuse, through };
 }
+
+it("never loads a Claude transcript for previews and reuses only verified, unchanged idle inspections", async () => {
+  const home = await realpath(await mkdtemp(path.join(os.tmpdir(), "claude-preview-")));
+  const workspace = path.join(home, "work"), project = path.join(home, "projects", workspace.replace(/[^a-zA-Z0-9]/g, "-"));
+  const transcript = path.join(project, SOURCE + ".jsonl");
+  const h = scripted();
+  const adapter = new ClaudeStreamAdapter("claude", { workspacePath: workspace, historyHelper: h.helper, childEnv: { CLAUDE_CONFIG_DIR: home } });
+  try {
+    await mkdir(workspace); await mkdir(project, { recursive: true });
+    await writeFile(transcript, "fixture");
+    for (let i = 0; i < 60; i++) expect(adapter.getHistoryPreview(SOURCE)).toEqual({ head: null, fork: { whole: true, anchored: true } });
+    expect(adapter.getHistoryPreview("invalid").fork).toBeUndefined();
+    expect(h.calls).toHaveLength(0);
+    const inspect = () => adapter.getHistoryState(SOURCE, { allowCached: true });
+    const one = await inspect();
+    expect(one.head).toBe(h.head(SOURCE));
+    expect(await inspect()).toEqual(one);
+    expect(h.calls).toHaveLength(1);
+    // No cache on the mutation path, even with the same metadata.
+    await adapter.getHistoryState(SOURCE);
+    expect(h.calls).toHaveLength(2);
+    await appendFile(transcript, "changed");
+    await inspect(); await inspect();
+    expect(h.calls).toHaveLength(3);
+    await rm(transcript);
+    await inspect(); await inspect();
+    expect(h.calls).toHaveLength(5);
+  } finally { await adapter.destroy(); await rm(home, { recursive: true, force: true }); }
+});
 
 describe("what a Claude session's history can do now", () => {
   it("can be forked, whole or through a turn, and is never offered a rewind", async () => {

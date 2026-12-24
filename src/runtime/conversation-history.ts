@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { CodexAdapter, NativeHistoryAnchor, NativeHistoryState } from "../codex/adapter.js";
 
 export interface ConversationHistoryScope {
+  historyPreview?: true;
   chatId: number; conversationKey: string; workspaceOverride?: string;
   isCurrentSession?: () => Promise<boolean>;
 }
@@ -26,7 +27,7 @@ export function nativeHistoryAnchor(event: unknown): NativeHistoryAnchor | undef
   const result = z.object({ type: z.literal("history_anchor"), anchor: historyNativeAnchorSchema }).safeParse(event);
   return result.success ? result.data.anchor : undefined;
 }
-export type NativeConversationHistoryAdapter = Pick<CodexAdapter, "canInterruptHistorySnapshot" | "getHistoryState" | "forkHistory" | "rewindHistory">;
+export type NativeConversationHistoryAdapter = Pick<CodexAdapter, "canInterruptHistorySnapshot" | "getHistoryPreview" | "getHistoryState" | "forkHistory" | "rewindHistory">;
 export interface HistorySessionManager {
   getLockNamespace?(): Promise<string>;
   getHistoryBinding?(scope: ConversationHistoryScope): Promise<SessionHistoryBinding | null>;
@@ -73,7 +74,11 @@ export class ConversationHistoryController {
     }
     try {
       const controller = interruptible ? new AbortController() : undefined;
-      const snapshot = await this.idleLock(input, () => this.inspect(input, controller), controller);
+      // A capability-only preview neither reads the transcript nor issues a
+      // revision. It must not contend with an in-progress native inspection.
+      const snapshot = input.historyPreview && this.adapter.getHistoryPreview
+        ? await this.inspect(input)
+        : await this.idleLock(input, () => this.inspect(input, controller), controller);
       this.known.delete(input.conversationKey);
       if (snapshot.supported && snapshot.capabilities) {
         this.known.set(input.conversationKey, snapshot.capabilities);
@@ -103,15 +108,20 @@ export class ConversationHistoryController {
     const workspaceOverride = input.workspaceOverride ?? binding.record.resume?.workspacePath;
     // Some native reads load/replay a session. They must not race an owned
     // prompt even though they do not change its conversation history.
-    const native = await this.idleLock(binding.record.codexSessionId,
-      () => this.adapter.getHistoryState!(binding.record.codexSessionId, { workspaceOverride, ...(controller ? { signal: controller.signal } : {}) }),
-      controller);
+    const preview = input.historyPreview && !!this.adapter.getHistoryPreview;
+    const native = preview
+      ? this.adapter.getHistoryPreview!(binding.record.codexSessionId, workspaceOverride)
+      : await this.idleLock(binding.record.codexSessionId,
+        () => this.adapter.getHistoryState!(binding.record.codexSessionId, { workspaceOverride, ...(controller ? { signal: controller.signal } : {}),
+          ...(this.adapter.getHistoryPreview ? { allowCached: true } : {}) }),
+        controller);
     if (!native) return { supported: false };
-    if (native.head === null) return { supported: true, capabilities: capabilities(native), blocked: native.blocked ?? "not_ready" };
+    if (native.head === null && !(preview && native.fork)) return { supported: true, capabilities: capabilities(native), blocked: native.blocked ?? "not_ready" };
     const current = await this.sessions.getHistoryBinding!(input);
     if (!current || current.record.historyRevision !== binding.record.historyRevision || input.isCurrentSession && !await input.isCurrentSession()) return { supported: true, blocked: "source_changed" };
     return {
-      supported: true, revision: token(binding, native.head, workspaceOverride), capabilities: capabilities(native),
+      supported: true, ...(preview ? { deferred: true as const } : { revision: token(binding, native.head!, workspaceOverride) }),
+      capabilities: capabilities(native),
       sourceSessionId: binding.record.codexSessionId, bindingGeneration: binding.record.historyGeneration,
       ...(current.record.historyFence ? { blocked: "outcome_unknown" as const, pendingOperation: current.record.historyFence.operationId }
         : binding.shared ? { blocked: "shared_session" as const }

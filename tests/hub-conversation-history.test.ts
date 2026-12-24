@@ -29,6 +29,19 @@ beforeEach(async () => {
 });
 afterEach(async () => { await store.db.close(); await rm(directory, { recursive: true, force: true }); });
 const change = (requestId = "request") => ({ botId: "bot", requestId, expectedRevision: "revision", action: { kind: "fork" as const, scope: "whole" as const } });
+it("keeps deferred hints out of legacy, executable and mixed-version replies", async () => {
+  const deferred = { supported: true, deferred: true, sourceSessionId: "private", bindingGeneration: "generation" };
+  const unavailable = { supported: true, blocked: "not_ready" };
+  call.mockResolvedValueOnce(deferred);
+  expect(await history.snapshot("owner", "bot", conversationId)).toEqual(unavailable);
+  call.mockResolvedValueOnce(deferred);
+  expect(await history.snapshot("owner", "bot", conversationId, undefined, "prepare")).toEqual(unavailable);
+  call.mockResolvedValueOnce({ ...deferred, revision: "unusable" });
+  expect(await history.snapshot("owner", "bot", conversationId, undefined, "preview")).toEqual(unavailable);
+  call.mockResolvedValueOnce(deferred);
+  expect(await history.snapshot("owner", "bot", conversationId, undefined, "preview")).toEqual({ supported: true, deferred: true });
+});
+
 async function anchor(name: string) {
   const { message } = await store.sendMessage("owner", { conversationId, clientMsgId: name, text: name, attachments: [] });
   await store.db.run("UPDATE deliveries SET dispatched=1,status='delivered' WHERE message_id=?", [message.id]);

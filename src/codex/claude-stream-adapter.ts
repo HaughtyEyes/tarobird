@@ -34,7 +34,7 @@ import {
   type ClaudeGoalCommand, type ClaudeGoalStdout, type ClaudeNativeGoalReceipt, type ClaudeNativeGoalTurnInput, type ClaudeNativeGoalUpdate,
 } from "./claude-native-goal.js";
 import { ClaudeTurnRecovery, claudeNoResponseError, isClaudeNoResponsePlaceholder } from "./claude-turn-recovery.js";
-import { claudeForkHistory, claudeHistoryState, resolveClaudeHistoryHelperPath, spawnClaudeHistoryHelper, type ClaudeHistoryHelper } from "./claude-history.js";
+import { ClaudeHistoryReadCache, claudeForkHistory, claudeHistoryState, resolveClaudeHistoryHelperPath, spawnClaudeHistoryHelper, type ClaudeHistoryHelper } from "./claude-history.js";
 import { ClaudeSessionUsage } from "./claude-session-usage.js";
 import { EngineRetryableError, type EngineRetryReason } from "./turn-retry.js";
 import { classifyFailure } from "../runtime/error-classification.js";
@@ -1307,6 +1307,7 @@ export class ClaudeStreamAdapter implements CodexAdapter {
   private readonly workers = new Map<string, ClaudeWorker>();
   private readonly sessionRestarts = new EngineSessionRestarts();
   private readonly historyHelper: ClaudeHistoryHelper | undefined;
+  private readonly historyReads = new ClaudeHistoryReadCache();
   /** History helper calls in flight. They belong to no worker, so nothing else would wait for or end them. */
   private readonly historyRuns = new Set<Promise<unknown>>();
   private readonly historyAbort = new AbortController();
@@ -4565,17 +4566,29 @@ export class ClaudeStreamAdapter implements CodexAdapter {
     try { return await run; } finally { this.historyRuns.delete(run); }
   }
 
-  async getHistoryState(sessionId: string, input: { workspaceOverride?: string; signal?: AbortSignal } = {}): Promise<NativeHistoryState> {
+  getHistoryPreview(sessionId: string, workspaceOverride?: string): NativeHistoryState {
+    if (!this.historyHelper || !(workspaceOverride ?? this.workspacePath) || this.destroyPromise
+        || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sessionId)) return { head: null, blocked: "not_ready" };
+    const liveWorker = this.workers.get(sessionId);
+    if (liveWorker && !liveWorker.retired) this.advanceTaskNotificationQueue(liveWorker);
+    const blocked = this.historyBlock(sessionId);
+    return { head: null, fork: { whole: true, anchored: true }, ...(blocked ? { blocked } : {}) };
+  }
+
+  async getHistoryState(sessionId: string, input: { workspaceOverride?: string; signal?: AbortSignal; allowCached?: boolean } = {}): Promise<NativeHistoryState> {
     if (isLogicalTelegramSessionId(sessionId) || this.destroyPromise) return { head: null, blocked: "not_ready" };
     const liveWorker = this.workers.get(sessionId);
     if (liveWorker && !liveWorker.retired) this.advanceTaskNotificationQueue(liveWorker);
     const workspace = input.workspaceOverride ?? this.workspacePath;
     // Without the helper, or without a project directory to look in, nothing is offered.
     if (!this.historyHelper || !workspace) return { head: null };
-    return await this.trackHistoryRun(claudeHistoryState({
+    const inspection = {
       helper: this.historyHelper, env: this.childEnv, sessionId, workspace, blocked: () => this.historyBlock(sessionId),
       ...(input.signal ? { signal: input.signal } : {}), lifetime: this.historyAbort.signal,
-    }));
+    };
+    return await this.trackHistoryRun(input.allowCached
+      ? this.historyReads.read(resolveClaudeConfigDir(this.childEnv, this.platform), inspection)
+      : claudeHistoryState(inspection));
   }
 
   async forkHistory(sessionId: string, input: {

@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import { lstat, realpath } from "node:fs/promises";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { NativeHistoryAnchor, NativeHistoryRejection, NativeHistoryResult, NativeHistoryState } from "./adapter.js";
@@ -37,6 +39,49 @@ export interface ClaudeHistoryMessage { uuid: string; type: "user" | "assistant"
 export type ClaudeHistoryReply =
   | { v: 1; ok: true; sessionId: string; messages?: ClaudeHistoryMessage[]; hasConversationMessages?: boolean; head?: string }
   | { v: 1; ok: false; phase: "validate" | "inspect" | "fork"; error: { code: string; message: string } };
+
+/** Only the direct, unambiguous SDK project layout is eligible for reuse.
+ * Never search other worktrees or open the transcript here. A miss falls
+ * through to the SDK, including long/hashed paths and alternate layouts. */
+async function transcriptStamp(home: string, workspace: string, sessionId: string): Promise<string | undefined> {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sessionId) || !path.isAbsolute(home) || !path.isAbsolute(workspace)) return;
+  try {
+    const directory = await realpath(workspace);
+    const project = directory.replace(/[^a-zA-Z0-9]/g, "-");
+    if (project.length > 200 || directory !== path.resolve(workspace)) return;
+    const file = path.join(home, "projects", project, sessionId + ".jsonl");
+    const stat = await lstat(file, { bigint: true });
+    if (!stat.isFile() || stat.ino === 0n) return;
+    return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
+  } catch { return; }
+}
+
+/** Per adapter, read-only hints for legacy clients and repeated preflights.
+ * An actual apply always reads the native head again. Never retain transcripts,
+ * busy state, session permissions, or failed/cancelled inspections. */
+export class ClaudeHistoryReadCache {
+  private readonly entries = new Map<string, { stamp: string; head: string; whole: boolean }>();
+
+  async read(home: string, input: Parameters<typeof claudeHistoryState>[0]): Promise<NativeHistoryState> {
+    const { workspace, sessionId, signal, lifetime } = input;
+    const key = JSON.stringify([home, workspace, sessionId]);
+    const before = await transcriptStamp(home, workspace, sessionId);
+    const prior = this.entries.get(key);
+    if (signal?.aborted || lifetime?.aborted) return { head: null, blocked: "not_ready" };
+    if (before && prior?.stamp === before) {
+      const blocked = input.blocked();
+      return { head: prior.head, fork: { whole: prior.whole, anchored: true }, ...(blocked ? { blocked } : {}) };
+    }
+    this.entries.delete(key);
+    const state = await claudeHistoryState(input);
+    if (before && state.head && state.fork?.anchored
+      && before === await transcriptStamp(home, workspace, sessionId) && !signal?.aborted && !lifetime?.aborted) {
+      this.entries.set(key, { stamp: before, head: state.head, whole: state.fork.whole });
+      if (this.entries.size > 64) this.entries.delete(this.entries.keys().next().value!);
+    }
+    return state;
+  }
+}
 
 /** What running the helper once came to. */
 export type ClaudeHistoryHelperOutcome =

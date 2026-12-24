@@ -237,3 +237,89 @@ test("narrow English phone uses the same message actions, readable boundary and 
   await page.screenshot({ path: info.outputPath("history-phone-en.png") });
   await page.evaluate(() => window.dispatchEvent(new Event("tarocub-native-back", { cancelable: true }))); await expect(dialog).toHaveCount(0); expect(await posts(page)).toHaveLength(0);
 });
+
+test("Claude refreshes and message menus only preview, cancellation never arms a pending fork", async ({ page }) => {
+  await fixture(page, "?claude=1");
+  const fork = page.getByRole("button", { name: "分叉当前对话", exact: true });
+  const confirm = page.getByRole("button", { name: "创建分叉对话", exact: true });
+  await expect(fork).toBeEnabled();
+  await change(page, { activity: "replying" });
+  await expect(fork).toBeDisabled();
+  await change(page, { activity: "" });
+  await expect(fork).toBeEnabled();
+  for (const status of ["offline", "online"]) {
+    await page.evaluate(status => { const f = (window as any).historyFixture; f.connection.state.status = status; f.connection.update(); }, status);
+    if (status === "offline") await expect(fork).toBeDisabled();
+    else await expect(fork).toBeEnabled();
+  }
+  const menu = await pointMenu(page);
+  const anchored = menu.getByRole("menuitem", { name: "从此处分叉", exact: true });
+  await expect(anchored).toBeEnabled();
+  const reads = await page.evaluate(() => (window as any).historyFixture.calls.map((c: any) => c.route));
+  expect(reads.length).toBeGreaterThan(2);
+  for (const route of reads) expect(route).toContain("historyRead=preview");
+  await page.keyboard.press("Escape");
+  await change(page, { mode: "checking" });
+  await fork.click();
+  await expect(confirm).toBeDisabled();
+  await page.waitForFunction(() => !!(window as any).historyFixture.release);
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await page.evaluate(() => (window as any).historyFixture.release());
+  await expect(confirm).toHaveCount(0);
+  expect(await posts(page)).toHaveLength(0);
+  await change(page, { mode: "normal" });
+  await fork.click(); await expect(confirm).toBeEnabled();
+  await page.evaluate(() => { (window as any).historyFixture.snapshot.revision = "changed"; });
+  await confirm.click();
+  await expect(page.getByRole("alert")).toContainText("会话已变化");
+  expect(await posts(page)).toHaveLength(0);
+});
+
+test("Claude confirms only the explicitly prepared revision and never submits when leaving", async ({ page }) => {
+  await fixture(page, "?claude=1");
+  const fork = page.getByRole("button", { name: "分叉当前对话", exact: true });
+  const confirm = page.getByRole("button", { name: "创建分叉对话", exact: true });
+  await change(page, { mode: "checking" });
+  await fork.click();
+  await page.waitForFunction(() => !!(window as any).historyFixture.release);
+  await change(page, { active: false });
+  await expect(confirm).toHaveCount(0);
+  await page.evaluate(() => (window as any).historyFixture.release());
+  await change(page, { active: true, mode: "normal" });
+  await expect(fork).toBeEnabled();
+  expect(await posts(page)).toHaveLength(0);
+  await fork.click();
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(page.getByRole("heading", { name: "研究计划 · 分叉", exact: true })).toBeVisible();
+  expect(await posts(page)).toEqual([expect.objectContaining({ expectedRevision: "revision_a", action: expect.objectContaining({ kind: "fork", scope: "whole" }) })]);
+});
+
+test("Claude anchor lookup stays light while the queue drains, even before the Bot directory arrives", async ({ page }) => {
+  await fixture(page, "?claude=1");
+  const fork = page.getByRole("button", { name: "分叉当前对话", exact: true });
+  await expect(fork).toBeEnabled();
+  await page.evaluate(() => {
+    const f = (window as any).historyFixture;
+    f.connection.state.bots = [];
+    f.queued = true;
+  });
+  const menu = await pointMenu(page);
+  await expect(menu.getByRole("menuitem", { name: "从此处分叉", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    const f = (window as any).historyFixture;
+    f.queued = false;
+    f.history.refresh();
+  });
+  await expect(fork).toBeEnabled();
+  const next = await pointMenu(page);
+  await next.getByRole("menuitem", { name: "从此处分叉", exact: true }).click();
+  await page.getByRole("button", { name: "创建分叉对话", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "研究计划 · 分叉", exact: true })).toBeVisible();
+  const routes: string[] = await page.evaluate(() => (window as any).historyFixture.calls.map((c: any) => c.route));
+  expect(routes.filter(route => route.includes("/history/anchors")).length).toBeGreaterThanOrEqual(2);
+  for (const route of routes.filter(route => route.includes("/history/anchors"))) expect(route).toContain("historyRead=preview");
+  expect(routes.filter(route => route.includes("historyRead=fork"))).toHaveLength(1);
+  expect((await posts(page))[0].action).toMatchObject({ kind: "fork", scope: "anchor", anchorId: "anchor_b" });
+});

@@ -8,8 +8,8 @@ import { messageExcerpt } from "./MessageReference.js";
 import { randomNonce } from "./identity.js";
 import { t } from "./i18n.js";
 
-export type HistoryIntent = { action: HistoryAction; revision: string; excerpt?: string; boundary?: HistoryBoundary };
-type View = { key: string; snapshot?: HistoryClientSnapshot; anchors: Record<string, HistoryAnchor | undefined>; ready: boolean; stale: boolean; raw: string; pending?: HistoryPending; broken: boolean; error: string; notice: string; result?: HistoryClientOperation; destination?: Conversation; intent?: HistoryIntent; open: boolean; busy: boolean };
+export type HistoryIntent = { action: HistoryAction; revision?: string; excerpt?: string; boundary?: HistoryBoundary };
+type View = { key: string; bindingId?: string; snapshot?: HistoryClientSnapshot; anchors: Record<string, HistoryAnchor | undefined>; ready: boolean; stale: boolean; raw: string; pending?: HistoryPending; broken: boolean; error: string; notice: string; result?: HistoryClientOperation; destination?: Conversation; intent?: HistoryIntent; open: boolean; busy: boolean };
 const initial = (key: string): View => ({ key, anchors: {}, ready: false, stale: false, raw: "", broken: false, error: "", notice: "", open: false, busy: false });
 
 /** One durable operation per Host/user/conversation. Only submit() applies a
@@ -42,20 +42,22 @@ export function useConversationHistory({ connection, conversation, enabled, acti
     const scope = key, serial = ++readSerial.current;
     if (!available || !enabled || state.status !== "online") return;
     try {
-      const snapshot = await connection.historySnapshot(id, botId);
+      const snapshot = await connection.historySnapshot(id, botId, undefined, "preview");
       let anchor: HistoryAnchor | undefined;
       if (historyRecordKey(connection, id) !== scope) return;
       if (messageId && snapshot.supported && (snapshot.capabilities?.rewind || snapshot.capabilities?.anchoredFork)) {
-        const page = await connection.historyAnchors(id, botId, messageId);
+        // A busy answer may carry remembered capabilities without a revision.
+        // Do not trigger a full read if the queue drains before the anchor lookup.
+        const page = await connection.historyAnchors(id, botId, messageId, undefined, !snapshot.revision);
         anchor = page.anchors.find(value => value.messageId === messageId);
       }
       if (matches(scope) && serial === readSerial.current && latest.current.enabled) setView(old => {
         const current = old.key === scope ? old : initial(scope);
-        const anchors = current.snapshot?.revision === snapshot.revision ? current.anchors : {};
+        const anchors = current.bindingId === conversation?.bindingId && current.snapshot?.revision === snapshot.revision ? current.anchors : {};
         // Older Hosts answer a running conversation without capabilities. Keep
         // what it could do when last read, so the entry stays visible and disabled.
         const known = snapshot.supported && snapshot.blocked && !snapshot.capabilities && current.snapshot?.supported ? current.snapshot.capabilities : undefined;
-        return { ...current, snapshot: known ? { ...snapshot, capabilities: known } : snapshot, stale: false, anchors: messageId ? { ...anchors, [messageId]: anchor } : anchors };
+        return { ...current, bindingId: conversation?.bindingId, snapshot: known ? { ...snapshot, capabilities: known } : snapshot, stale: false, anchors: messageId ? { ...anchors, [messageId]: anchor } : anchors };
       });
     } catch { if (serial === readSerial.current) patch(scope, { stale: true }); }
   }
@@ -83,13 +85,37 @@ export function useConversationHistory({ connection, conversation, enabled, acti
     : pendingMessages ? historyReason("queued")
     : view.stale ? t("请刷新会话状态后重试。")
     : view.snapshot?.blocked ? historyReason(view.snapshot.blocked)
-    : !view.snapshot?.revision ? t("正在检查会话状态…") : undefined;
+    : view.intent && !view.intent.revision ? t("正在检查会话状态…")
+    : !view.snapshot?.revision && !view.snapshot?.deferred ? t("正在检查会话状态…") : undefined;
 
   function ask(action: HistoryAction, origin: HTMLElement | null, message?: Message, boundary?: HistoryBoundary) {
-    if (reason || !view.snapshot?.revision || !enabled) return;
+    if (reason || !view.snapshot || !enabled || flight.current) return;
+    if (!view.snapshot.revision && !(view.snapshot.deferred && action.kind === "fork")) return;
     trigger.current = origin;
     patch(key, { open: true, intent: { action, revision: view.snapshot.revision, excerpt: message ? messageExcerpt(message).slice(0, 500) : undefined, boundary }, error: "", notice: "", result: undefined, destination: undefined });
   }
+  // A Claude menu answer intentionally has no revision. Only an explicit fork
+  // opens the existing confirmation and starts the native read. Closing the
+  // dialog or switching scope must never arm another confirmation.
+  useEffect(() => {
+    const intent = view.intent;
+    if (!view.open || !enabled || !available || !intent || intent.revision || intent.action.kind !== "fork") return;
+    let ignore = false;
+    const anchored = intent.action.scope === "anchor";
+    void connection.historySnapshot(id, botId, undefined, "prepare").then(snapshot => {
+      if (ignore || !matches(key) || stateRef.current.intent !== intent) return;
+      const capable = anchored ? snapshot.capabilities?.anchoredFork : snapshot.capabilities?.fork;
+      if (!snapshot.supported || !snapshot.revision || snapshot.deferred || !capable || snapshot.blocked || snapshot.pendingOperation) {
+        patch(key, { intent: undefined, snapshot, anchors: {}, error: historyReason(snapshot.blocked ?? (snapshot.pendingOperation ? "outcome_unknown" : "not_ready")) });
+        return;
+      }
+      patch(key, { intent: { ...intent, revision: snapshot.revision } });
+      void refresh();
+    }).catch(() => {
+      if (!ignore && matches(key) && stateRef.current.intent === intent) patch(key, { intent: undefined, error: historyReason() });
+    });
+    return () => { ignore = true; };
+  }, [key, id, botId, connection, enabled, available, view.open, view.intent]);
   const title = numberedForkTitle(t("{0} · 分叉", (conversation?.title ?? "").slice(0, 240)), forkTitles);
   const fork = available && view.snapshot?.supported && view.snapshot.capabilities?.fork ? {
     reason, run: (origin: HTMLElement | null) => ask({ kind: "fork", scope: "whole", title }, origin),
@@ -143,13 +169,13 @@ export function useConversationHistory({ connection, conversation, enabled, acti
 
   async function submit() {
     const intent = stateRef.current.intent, scope = key;
-    if (flight.current || !intent || reason || !latest.current.enabled) return;
+    if (flight.current || !intent?.revision || reason || !latest.current.enabled || !view.open) return;
     flight.current = true; patch(scope, { busy: true, error: "" });
     let raw = "", record: HistoryPending | undefined, stage: "snapshot" | "storage" | "request" = "snapshot";
     try {
       // The preview is not admission. Re-read current native state and refuse
       // a changed boundary instead of silently forking a newer conversation.
-      const snapshot = await connection.historySnapshot(id, botId);
+      const snapshot = await connection.historySnapshot(id, botId, undefined, view.snapshot?.deferred ? "prepare" : undefined);
       if (!matches(scope) || !latest.current.enabled || !latest.current.available || connection.isReadOnly) return;
       if (!snapshot.supported || snapshot.blocked || snapshot.pendingOperation || snapshot.revision !== intent.revision) {
         patch(scope, { snapshot, error: historyReason(snapshot.blocked ?? (snapshot.pendingOperation ? "outcome_unknown" : "source_changed")), intent: undefined }); return;
@@ -171,7 +197,7 @@ export function useConversationHistory({ connection, conversation, enabled, acti
       patch(scope, { raw, pending: record }); connection.refreshConversation(id);
       // Persisting first means even a reload during the POST only reconciles
       // this request. A locally persisted but unadmitted request is tombstoned.
-      const result = await connection.changeHistory(id, record.change);
+      const result = await connection.changeHistory(id, record.change, view.snapshot?.deferred);
       await settle(scope, raw, record, result, true);
     } catch {
       patch(scope, { ...(stage === "snapshot" ? { stale: true } : {}), error: stage === "snapshot" ? t("请刷新会话状态后重试。") : stage === "storage" ? t("无法保存操作记录，请检查本机存储后重试。") : t("操作结果尚未确认，请先核对。") });

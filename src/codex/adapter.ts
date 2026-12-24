@@ -762,7 +762,9 @@ export interface CodexAdapter {
    */
   /** Only for reads that honor cancellation and wait for native cleanup. */
   readonly canInterruptHistorySnapshot?: true;
-  getHistoryState?(sessionId: string, input?: { workspaceOverride?: string; signal?: AbortSignal }): Promise<NativeHistoryState>;
+  /** Optional capability-only menu read. A hint never admits a mutation. */
+  getHistoryPreview?(sessionId: string, workspaceOverride?: string): NativeHistoryState;
+  getHistoryState?(sessionId: string, input?: { workspaceOverride?: string; signal?: AbortSignal; allowCached?: boolean }): Promise<NativeHistoryState>;
   /** Without an anchor the whole history is forked. */
   forkHistory?(sessionId: string, input?: {
     anchor?: NativeHistoryAnchor;

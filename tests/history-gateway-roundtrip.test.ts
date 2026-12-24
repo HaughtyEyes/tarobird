@@ -13,12 +13,12 @@ import { createCoreServiceRuntime } from "../src/core/runtime.js";
 import { bootstrapTrusted } from "./helpers/pairing-invite.js";
 import { CONVERSATION_HISTORY_CAPABILITY } from "../src/client-protocol/conversation-history.js";
 
-it("uses signed owner HTTP and real GatewayChannel receipts without replaying a mutation", async () => {
+it.each(["codex", "claude"] as const)("uses signed owner HTTP and real %s GatewayChannel receipts without replaying a mutation", async engine => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "history-roundtrip-")), hub = await HubServer.start({ stateDir: directory });
   let socket: WebSocket | undefined, channel: GatewayChannel | undefined;
   try {
     const secret = randomBytes(32).toString("base64url");
-    await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine) VALUES('bot','Fixture',?,'codex')", [hashSecret(secret)]);
+    await hub.store.db.run("INSERT INTO bots(id,name,secret_hash,engine) VALUES('bot','Fixture',?,?)", [hashSecret(secret), engine]);
     const conversationId = (await hub.store.createConversation("owner", ["bot"], "Source", "create")).id;
     const keys = generateKeyPairSync("ed25519");
     await bootstrapTrusted(hub.auth, { deviceId: "device", name: "Fixture", platform: "web", publicKey: keys.publicKey.export({ type: "spki", format: "der" }).toString("base64") });
@@ -34,12 +34,13 @@ it("uses signed owner HTTP and real GatewayChannel receipts without replaying a 
     const ready = await next("ready"); await next("sync.complete");
     expect(ready.serverCapabilities).toContain(CONVERSATION_HISTORY_CAPABILITY);
     const headers = { Authorization: `Bearer ${ready.sessionToken}` };
-    const transport = new GatewayTransport({ stateDir: path.join(directory, "worker"), url: hub.instanceUrl.replace("http", "ws") + "/instance", botId: "bot", secret, engine: "codex" });
+    const transport = new GatewayTransport({ stateDir: path.join(directory, "worker"), url: hub.instanceUrl.replace("http", "ws") + "/instance", botId: "bot", secret, engine });
     await mkdir(transport.options.stateDir, { recursive: true });
     await writeFile(path.join(transport.options.stateDir, "config.json"), "{}");
     channel = new GatewayChannel(transport); channel.canSteerConversation = async () => true;
     const bridge = { handleAuthorizedMessage: vi.fn(async () => ({ text: "unused" })),
-      getConversationHistory: vi.fn(async () => ({ supported: true, revision: "revision", sourceSessionId: "native", bindingGeneration: "generation", capabilities: { rewind: false, fork: true, anchoredFork: false } })),
+      getConversationHistory: vi.fn(async (scope: { historyPreview?: true }) => ({ supported: true,
+        ...(scope.historyPreview ? { deferred: true as const } : { revision: "revision" }), sourceSessionId: "native", bindingGeneration: "generation", capabilities: { rewind: false, fork: true, anchoredFork: false } })),
       applyConversationHistory: vi.fn(async () => ({ outcome: "applied" as const, sourceSessionId: "native", destinationSessionId: "native_fork" })),
       finalizeConversationHistory: vi.fn(async () => ({ revision: "next_revision" })),
     };
@@ -47,6 +48,15 @@ it("uses signed owner HTTP and real GatewayChannel receipts without replaying a 
     let attached!: () => void; const attachedPromise = new Promise<void>(resolve => { attached = resolve; }); transport.onBoot = async () => attached();
     await channel.connect(); await attachedPromise;
     const base = `${hub.url}/api/conversations/${conversationId}/history`;
+    const preview = await (await fetch(`${base}?botId=bot&historyRead=preview`, { headers })).json();
+    expect(preview).toEqual({ supported: true, ...(engine === "claude" ? { deferred: true } : { revision: "revision" }),
+      capabilities: { rewind: false, fork: true, anchoredFork: false } });
+    await fetch(`${base}/anchors?botId=bot&historyRead=preview&messageId=m`, { headers });
+    expect(bridge.getConversationHistory.mock.calls.map(([scope]) => !!scope.historyPreview))
+      .toEqual(engine === "claude" ? [true, true] : [false, false]);
+    const prepared = await (await fetch(`${base}?botId=bot&historyRead=prepare`, { headers })).json();
+    expect(prepared.revision).toBe("revision");
+    expect(prepared.deferred).toBeUndefined();
     const snapshot = await (await fetch(`${base}?botId=bot`, { headers })).json();
     expect(snapshot).toEqual({ supported: true, revision: "revision", capabilities: { rewind: false, fork: true, anchoredFork: false } });
     const input = { botId: "bot", requestId: "request", expectedRevision: "revision", action: { kind: "fork", scope: "whole" } };

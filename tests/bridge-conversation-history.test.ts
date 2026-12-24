@@ -29,6 +29,37 @@ async function setup() {
 }
 
 describe("conversation history native transaction", () => {
+  it("previews without an executable revision, even while a full history read holds the lock", async () => {
+    const f = await setup();
+    const getHistoryPreview = vi.fn(() => ({ head: null, fork: { whole: true, anchored: true } }));
+    const controller = new ConversationHistoryController(f.sessions, { ...f.adapter, getHistoryPreview, canInterruptHistorySnapshot: true });
+    const preview = { ...scope, historyPreview: true as const };
+    f.adapter.getHistoryState.mockClear();
+    expect(await controller.get({ ...preview, isCurrentSession: async () => false })).toEqual({ supported: false });
+    expect(getHistoryPreview).not.toHaveBeenCalled();
+    const menu = await controller.get(preview);
+    expect(menu).toMatchObject({ supported: true, deferred: true, capabilities: { fork: true, anchoredFork: true, rewind: false } });
+    expect(menu.revision).toBeUndefined();
+    expect(f.adapter.getHistoryState).not.toHaveBeenCalled();
+    const started = gate(), finish = gate();
+    f.adapter.getHistoryState.mockImplementationOnce(async () => {
+      started.resolve(); await finish.promise;
+      return { head: "head-1", fork: { whole: true, anchored: true } };
+    });
+    const pending = controller.get(scope);
+    await started.promise;
+    try {
+      expect(await controller.get(preview)).toEqual(menu);
+      expect(await controller.get(preview, { turnPending: true })).toMatchObject({ blocked: "busy", cachedWhilePending: true });
+    } finally { finish.resolve(); }
+    expect((await pending).revision).toBe(f.request.expectedRevision);
+    expect(f.adapter.getHistoryState).toHaveBeenCalledTimes(1);
+    f.adapter.getHistoryState.mockResolvedValueOnce({ head: "external-change", fork: { whole: true, anchored: true } });
+    expect(await controller.apply(f.request)).toMatchObject({ outcome: "rejected", reason: "source_changed" });
+    expect(f.adapter.getHistoryState.mock.calls.at(-1)?.[1]?.allowCached).toBeUndefined();
+    expect(f.adapter.forkHistory).not.toHaveBeenCalled();
+  });
+
   it("keeps the fence when finalization authorization changes during binding readback", async () => {
     const f = await setup();
     const result = await f.controller.apply(f.request);

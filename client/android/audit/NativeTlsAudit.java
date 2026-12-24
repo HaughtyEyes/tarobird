@@ -139,6 +139,14 @@ public final class NativeTlsAudit {
         check(!HubTransport.waitsForDeepSeekCatalog("POST", model), "unrelatedMethodKeepsNormalRead");
         check(HubTransport.waitsForDeepSeekCatalog("PUT", model.newBuilder().encodedPath("/api/conversations/chat/effort").build()), "deepSeekConversationEffort");
         check(!HubTransport.waitsForDeepSeekCatalog("GET", model.newBuilder().encodedPath("/api/bots/bot/permissions").build()), "unrelatedRouteKeepsNormalRead");
+        okhttp3.HttpUrl prepare = okhttp3.HttpUrl.get("https://example.invalid/api/conversations/chat_1/history?historyRead=prepare");
+        check(HubTransport.waitsForNativeHistory("GET", prepare), "preparedHistoryUsesNativeBudget");
+        check(!HubTransport.waitsForNativeHistory("POST", prepare), "prepareOnlyAppliesToRead");
+        check(!HubTransport.waitsForNativeHistory("GET", prepare.newBuilder().setQueryParameter("historyRead", "preview").build()), "menuKeepsNormalRead");
+        okhttp3.HttpUrl fork = prepare.newBuilder().addPathSegment("operations").setQueryParameter("historyRead", "fork").build();
+        check(HubTransport.waitsForNativeHistory("POST", fork), "confirmedForkUsesNativeBudget");
+        check(!HubTransport.waitsForNativeHistory("GET", fork), "statusKeepsNormalRead");
+        check(!HubTransport.waitsForNativeHistory("POST", fork.newBuilder().addPathSegment("other").build()), "otherPathsKeepNormalRead");
         Path repo=Paths.get(args[0]),scratch=Paths.get(args[1]),receipt=Paths.get(args[2]);
         Process fixture=null; ExecutorService worker=Executors.newFixedThreadPool(6); boolean ok=false;
         try {

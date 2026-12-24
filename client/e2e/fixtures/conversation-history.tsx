@@ -19,7 +19,7 @@ if (query.get("en")) setLocale("en");
 const source = { id: "source", type: "direct", title: "研究计划", ownerId: "owner", botIds: ["bot"], archived: false, createdAt: 1 };
 const c = Object.create(HubConnection.prototype);
 c.identity = { hubPublicKey: "synthetic_host", publicKey: "synthetic_user", deviceId: "device" };
-c.state = { cacheRevision: 0, status: "online", user: { id: "owner", role: "owner" }, bots: [{ id: "bot", name: "测试助手", engine: "fixture", online: 1 }], historyAvailable: !query.has("old"), avatars: [], outbox: 0 };
+c.state = { cacheRevision: 0, status: "online", user: { id: "owner", role: "owner" }, bots: [{ id: "bot", name: "测试助手", engine: query.has("claude") ? "claude" : "fixture", online: 1 }], historyAvailable: !query.has("old"), avatars: [], outbox: 0 };
 c.subscribe = notify => { listeners.add(notify); return () => listeners.delete(notify); };
 c.subscribeConversationHistory = (_conversationId: string, notify: () => void) => c.subscribe(notify);
 c.update = () => { c.state = { ...c.state, cacheRevision: c.state.cacheRevision + 1 }; listeners.forEach(fn => fn()); };
@@ -51,7 +51,14 @@ c.http = async (route, init) => {
   const [pathname, search = ""] = route.split("?");
   if (pathname === "/api/conversations") { if (f.directoryFailure) throw Error("directory_unavailable"); return f.conversations; }
   if (pathname.endsWith("/history/anchors")) return { anchors: f.anchors.filter(anchor => anchor.messageId === new URLSearchParams(search).get("messageId")) };
-  if (pathname.endsWith("/history")) { if (f.snapshotFailure) throw Error("snapshot_unavailable"); return structuredClone(f.snapshot); }
+  if (pathname.endsWith("/history")) {
+    if (f.snapshotFailure) throw Error("snapshot_unavailable");
+    const read = new URLSearchParams(search).get("historyRead");
+    if (f.queued && read === "preview") return { ...f.snapshot, revision: undefined, blocked: "busy" };
+    if (query.has("claude") && read === "preview") return { ...f.snapshot, revision: undefined, deferred: true };
+    if (read === "prepare" && f.mode === "checking") await new Promise(resolve => { f.release = resolve; });
+    return structuredClone(f.snapshot);
+  }
   if (pathname.endsWith("/reconcile") && init?.method === "POST") {
     if (f.checkFailure) throw Error("receipt_unavailable");
     const body = JSON.parse(init.body);

@@ -2,6 +2,9 @@ import { z } from "zod";
 
 /** Host/worker history support. Native operations remain engine-specific. */
 export const CONVERSATION_HISTORY_CAPABILITY = "conversations.history.v1";
+/** Only an opted-in worker can answer an App menu check without a native read. */
+export const CLAUDE_HISTORY_PREVIEW = "conversations.history.claude-preview.v1";
+export type HistoryReadMode = "preview" | "prepare";
 /** Query opt-in for extended reasons (`side_session`): older v1.6.0 clients parse `historyReasonSchema` strictly without it. */
 export const HISTORY_SIDE_REASON_QUERY = "sideReason";
 const id = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
@@ -21,6 +24,8 @@ export const historyCapabilitiesSchema = z.object({
   rewind: z.boolean(), fork: z.boolean(), anchoredFork: z.boolean(),
 }).strict();
 export const historySnapshotSchema = z.object({
+  /** A menu hint only. Never carries an actionable revision. */
+  deferred: z.literal(true).optional(),
   supported: z.boolean(), revision: id.optional(),
   capabilities: historyCapabilitiesSchema.optional(), blocked: historyReasonSchema.optional(),
   pendingOperation: id.optional(),

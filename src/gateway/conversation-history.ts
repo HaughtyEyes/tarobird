@@ -11,13 +11,14 @@ import { readValidatedConfigFile } from "../state/instance-config.js";
 import { captureAppToolVersion, inheritAppToolVersion } from "./app-tool-registration.js";
 import { appendTimelineEventBestEffort } from "../runtime/timeline-events.js";
 
-type Scope = { chatId: number; conversationKey: string; workspaceOverride?: string; isCurrentSession: () => Promise<boolean> };
+type Scope = { historyPreview?: true; chatId: number; conversationKey: string; workspaceOverride?: string; isCurrentSession: () => Promise<boolean> };
 type HistoryBridge = CoreBridgeLike & {
   applyConversationHistory?(input: Scope & { operationId: string; expectedRevision: string; action: HistoryAction; nativeAnchor?: Json }): Promise<HistoryNativeResult>;
   finalizeConversationHistory?(input: Scope & { operationId: string; expectedRevision: string; action: HistoryAction; result: HistoryNativeResult; destination?: { conversationId: string; chatId: number; conversationKey: string } }): Promise<{ revision: string }>;
 };
 const snapshotReadSchema = historyInternalSnapshotSchema.extend({ cachedWhilePending: z.literal(true).optional() });
 const readSchema = z.object({ userId: idSchema, botId: idSchema, conversationId: idSchema }).strict();
+const snapshotRequest = readSchema.extend({ preview: z.literal(true).optional() });
 const applySchema = readSchema.extend({ operationId: idSchema, expectedRevision: idSchema, action: historyActionSchema,
   nativeAnchor: z.json().optional(), anchorGeneration: idSchema.optional(), anchorSessionId: z.string().min(1).max(4096).optional(),
 }).strict();
@@ -28,7 +29,7 @@ const HISTORY_READ_LOG_AFTER_MS = 1_000;
 const reservationSchema = z.object({ identity: z.string(), workspaceOverride: z.string().optional(), workspaceUnreadable: z.literal(true).optional() }).strict();
 const toolsSchema = z.object({ sourceSessionId: z.string().min(1).max(4096), toolVersion: z.string().min(1).max(256).nullable() }).strict();
 
-type HistoryInput = z.infer<typeof readSchema> | z.infer<typeof applySchema> | z.infer<typeof finalizeSchema>;
+type HistoryInput = z.infer<typeof snapshotRequest> | z.infer<typeof applySchema> | z.infer<typeof finalizeSchema>;
 type PrioritizeHistory = (work: () => Promise<Json>, blocked: () => Json, options: { snapshot: boolean }) => Promise<Json>;
 
 export function gatewayConversationHistory(bridge: HistoryBridge, channel: GatewayChannel, runtime: CoreServiceRuntime, stateDir: string, botId: string,
@@ -44,6 +45,7 @@ export function gatewayConversationHistory(bridge: HistoryBridge, channel: Gatew
       || [...runtime.pendingApprovals.values()].some(approval => approval.conversationKey === conversationKey || approval.chatId === p.conversationId)
       || channel.isConversationProcessing(p.conversationId);
     if (method === "history.snapshot") {
+      if ("preview" in p && p.preview) scope.historyPreview = true;
       const getHistory = bridge.getConversationHistory?.bind(bridge);
       if (!getHistory) return { supported: false };
       const config = await readConfig();
@@ -71,7 +73,7 @@ export function gatewayConversationHistory(bridge: HistoryBridge, channel: Gatew
       // A menu-open read and an activity-driven refresh may arrive together.
       // Share only the in-flight idle read, scoped to the owner and workspace.
       const readIdle = () => {
-        const key = JSON.stringify([p.userId, conversationKey, workspaceOverride]);
+        const key = JSON.stringify([p.userId, conversationKey, workspaceOverride, scope.historyPreview]);
         const existing = idleReads.get(key);
         if (existing) return existing;
         const read = readSnapshot(false).finally(() => idleReads.delete(key));
@@ -178,7 +180,7 @@ export function gatewayConversationHistory(bridge: HistoryBridge, channel: Gatew
     return z.json().parse(result);
   };
   return async (method: string, raw: unknown): Promise<Json> => {
-    const p = method === "history.snapshot" ? readSchema.parse(raw) : method === "history.finalize" ? finalizeSchema.parse(raw) : applySchema.parse(raw);
+    const p = method === "history.snapshot" ? snapshotRequest.parse(raw) : method === "history.finalize" ? finalizeSchema.parse(raw) : applySchema.parse(raw);
     const operationId = "operationId" in p ? p.operationId : undefined;
     const authorized = async () => {
       if (p.botId !== botId || !channel.transport.capabilities.includes(CONVERSATION_HISTORY_CAPABILITY)) return false;
