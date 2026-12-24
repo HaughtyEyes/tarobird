@@ -693,6 +693,14 @@ export class ProcessCodexAdapter implements CodexAdapter {
     return { ...(value === undefined ? {} : { value }), failed, cancelled: lifetime.signal.aborted, submitted, cleanupFailed };
   }
 
+  // exec only has a whole-thread fork. Creating its temporary app-server is
+  // reserved for an explicit check or operation, never a menu refresh.
+  getHistoryPreview(sessionId: string): NativeHistoryState {
+    if (!sessionId || isLogicalTelegramSessionId(sessionId)) return { head: null, blocked: "not_ready" };
+    const busy = this.runningTurns > 0 || this.historyOperations.size > 0;
+    return { head: null, fork: { whole: true, anchored: false }, ...(busy ? { blocked: "busy" as const } : {}) };
+  }
+
   async getHistoryState(sessionId: string, input: { workspaceOverride?: string; signal?: AbortSignal } = {}): Promise<NativeHistoryState> {
     if (this.runningTurns > 0 || this.historyOperations.size > 0) return { head: null, blocked: "busy" };
     const result = await this.withHistoryAppServer("read", input, (server, signal) => server.getHistoryState(sessionId, { ...input, signal }));

@@ -46,20 +46,31 @@ The Claude SDK is an exact build-only dependency bundled into a dedicated helper
 its original component notices ship with the Host. It does not add another Claude
 CLI installation or send a model request to create a fork.
 
-With a supporting Claude worker, the App requests a capability preview for
+With a supporting Claude or Codex worker, the App requests a capability preview for
 menus, reconnects and activity changes. The preview reads the binding and live
 state without taking a native read lock. It has no executable revision. Opening
-the fork confirmation requests the native revision. The App waits for this
+the fork or rewind confirmation requests the native revision. The App waits for this
 check and rechecks before submitting. The Host always validates the native
 head again under the mutation locks. Cancellation never submits the operation.
+
+Codex requires an additional App opt-in for both snapshots and message anchors,
+so fork-only preview clients retain their previous behavior. The app-server
+preview checks local activity without resuming a thread or paging through
+turns. The exec preview offers only whole-thread fork without starting a
+temporary helper. These are candidate actions. The explicit check still
+verifies native support, the source, all turn states and active goals. Codex
+does not cache native revisions. On supporting Hosts the App compares an
+opaque binding tag across preview, preparation and confirmation. A rebind
+or a concurrent rewind, even in the same native session, requires a new selection. CLI reads and clients without the opt-in
+continue to receive a full snapshot.
 
 Legacy snapshot requests and repeated preflight reads can reuse up to 64
 successful inspection results per Claude adapter. Only the head and fork
 capability are reused, scoped by Claude home, workspace and session. A changed
 file identity, size or timestamp, or an unrecognized layout, forces a fresh
 read. Busy state and authorization are checked anew. The extended client waits
-apply only to explicit Claude fork preparation and confirmation. Ordinary
-snapshots, other engines and the helper's own lifetime retain their deadlines.
+apply to explicit preparation of deferred operations and Claude fork confirmation.
+Ordinary snapshots, other engines and the helper's own lifetime retain their deadlines.
 
 A turn the upstream refused as an invalid input is explained only from the
 engine's own structured terminal signal: Codex app-server `codexErrorInfo:

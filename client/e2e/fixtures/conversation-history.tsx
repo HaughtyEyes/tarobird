@@ -19,7 +19,7 @@ if (query.get("en")) setLocale("en");
 const source = { id: "source", type: "direct", title: "研究计划", ownerId: "owner", botIds: ["bot"], archived: false, createdAt: 1 };
 const c = Object.create(HubConnection.prototype);
 c.identity = { hubPublicKey: "synthetic_host", publicKey: "synthetic_user", deviceId: "device" };
-c.state = { cacheRevision: 0, status: "online", user: { id: "owner", role: "owner" }, bots: [{ id: "bot", name: "测试助手", engine: query.has("claude") ? "claude" : "fixture", online: 1 }], historyAvailable: !query.has("old"), avatars: [], outbox: 0 };
+c.state = { cacheRevision: 0, status: "online", user: { id: "owner", role: "owner" }, bots: [{ id: "bot", name: "测试助手", engine: query.has("claude") ? "claude" : query.has("codex") ? "codex" : "fixture", online: 1 }], historyAvailable: !query.has("old"), avatars: [], outbox: 0 };
 c.subscribe = notify => { listeners.add(notify); return () => listeners.delete(notify); };
 c.subscribeConversationHistory = (_conversationId: string, notify: () => void) => c.subscribe(notify);
 c.update = () => { c.state = { ...c.state, cacheRevision: c.state.cacheRevision + 1 }; listeners.forEach(fn => fn()); };
@@ -27,7 +27,7 @@ c.refreshCache = c.update; c.refreshConversation = c.update; c.conversationRevis
 const saved = JSON.parse(localStorage.getItem("fixture-history-server") ?? "{}");
 const f = window.historyFixture = {
   connection: c, selected: "source", active: true, pendingMessages: false, localBusy: false, activity: "", mode: "normal", calls: [], posts: saved.posts ?? [], operations: saved.operations ?? {},
-  snapshot: { supported: !query.has("unsupported"), revision: saved.revision ?? "revision_a", capabilities: { rewind: !query.has("whole"), fork: true, anchoredFork: !query.has("whole") } },
+  snapshot: { ...(query.has("codex") && !query.has("legacy") ? { sourceTag: "source_a" } : {}), supported: !query.has("unsupported"), revision: saved.revision ?? "revision_a", capabilities: { rewind: !query.has("whole"), fork: true, anchoredFork: !query.has("whole") } },
   conversations: saved.conversations ?? [source],
   messages: saved.messages ?? [
     { id: "user_a", conversationId: "source", authorId: "owner", authorType: "user", status: "complete", version: 1, createdAt: 1, blocks: [{ type: "text", text: "第一条消息" }] },
@@ -35,7 +35,7 @@ const f = window.historyFixture = {
     { id: "bot_b", conversationId: "source", authorId: "bot", authorType: "bot", status: "complete", version: 1, createdAt: 3, blocks: [{ type: "text", text: "这段回复保留可见" }, { type: "card", elements: [{ type: "button", text: "继续原任务", actionId: "resume_original" }] }] },
     { id: "unmapped", conversationId: "source", authorId: "owner", authorType: "user", status: "complete", version: 1, createdAt: 4, blocks: [{ type: "text", text: "没有原生锚点" }] },
   ],
-  anchors: [{ id: "anchor_b", messageId: "user_b", rewind: true, fork: true, forkBoundary: "before-input" }],
+  anchors: [{ id: "anchor_b", messageId: "user_b", rewind: true, fork: true, forkBoundary: query.has("codex") ? "after-turn" : "before-input" }],
   update: () => c.update(), setLocale,
 };
 function persist() { localStorage.setItem("fixture-history-server", JSON.stringify({ posts: f.posts, operations: f.operations, revision: f.snapshot.revision, messages: f.messages, conversations: f.conversations })); }
@@ -55,9 +55,12 @@ c.http = async (route, init) => {
     if (f.snapshotFailure) throw Error("snapshot_unavailable");
     const read = new URLSearchParams(search).get("historyRead");
     if (f.queued && read === "preview") return { ...f.snapshot, revision: undefined, blocked: "busy" };
-    if (query.has("claude") && read === "preview") return { ...f.snapshot, revision: undefined, deferred: true };
+    const codex = query.has("codex") && !query.has("legacy");
+    if (read === "preview" && (query.has("claude") || (codex && new URLSearchParams(search).get("boundPreview") === "1"))) {
+      return { ...f.snapshot, revision: undefined, deferred: true };
+    }
     if (read === "prepare" && f.mode === "checking") await new Promise(resolve => { f.release = resolve; });
-    return structuredClone(f.snapshot);
+    return structuredClone(read === "prepare" && f.prepared ? f.prepared : f.snapshot);
   }
   if (pathname.endsWith("/reconcile") && init?.method === "POST") {
     if (f.checkFailure) throw Error("receipt_unavailable");

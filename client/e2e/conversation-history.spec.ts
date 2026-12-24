@@ -323,3 +323,122 @@ test("Claude anchor lookup stays light while the queue drains, even before the B
   expect(routes.filter(route => route.includes("historyRead=fork"))).toHaveLength(1);
   expect((await posts(page))[0].action).toMatchObject({ kind: "fork", scope: "anchor", anchorId: "anchor_b" });
 });
+
+test("Codex menu, activity and reconnect do not load turns, even with a stale engine directory", async ({ page }) => {
+  await fixture(page, "?codex=1");
+  const fork = page.getByRole("button", { name: "分叉当前对话", exact: true });
+  await expect(fork).toBeEnabled();
+  await page.evaluate(() => {
+    const f = (window as any).historyFixture;
+    f.connection.state.bots[0].engine = "pi";
+    f.connection.state.status = "offline"; f.update();
+  });
+  await expect(fork).toBeDisabled();
+  await page.evaluate(() => { const f = (window as any).historyFixture; f.connection.state.status = "online"; f.update(); });
+  await expect(fork).toBeEnabled();
+  await change(page, { activity: "replying" }); await expect(fork).toBeDisabled();
+  await change(page, { activity: "" }); await expect(fork).toBeEnabled();
+  const menu = await pointMenu(page);
+  const rewind = menu.getByRole("menuitem", { name: "回退到这条消息之前", exact: true });
+  await expect(rewind).toBeEnabled();
+  const routes: string[] = await page.evaluate(() => (window as any).historyFixture.calls.map((c: any) => c.route));
+  expect(routes.filter(route => route.includes("/history?")).length).toBeGreaterThan(2);
+  expect(routes.some(route => route.includes("/history/anchors?"))).toBe(true);
+  for (const route of routes) {
+    expect(route).toContain("historyRead=preview");
+    expect(route).toContain("boundPreview=1");
+  }
+  await change(page, { mode: "checking" });
+  await rewind.click();
+  const confirm = page.getByRole("button", { name: "确认回退", exact: true });
+  await expect(confirm).toBeDisabled();
+  await page.waitForFunction(() => !!(window as any).historyFixture.release);
+  await page.evaluate(() => { const f = (window as any).historyFixture; f.mode = "normal"; f.release(); });
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(message(page).getByText("已排除出上下文", { exact: true })).toBeVisible();
+  expect(await posts(page)).toEqual([expect.objectContaining({ expectedRevision: "revision_a", action: { kind: "rewind", anchorId: "anchor_b" } })]);
+  const prepared = await page.evaluate(() => (window as any).historyFixture.calls.filter((c: any) => c.route.includes("historyRead=prepare")));
+  expect(prepared).toHaveLength(2);
+});
+
+test("Codex does not arm a whole fork on a different binding or a stale revision", async ({ page }) => {
+  await fixture(page, "?codex=1&whole=1");
+  const fork = page.getByRole("button", { name: "分叉当前对话", exact: true });
+  const confirm = page.getByRole("button", { name: "创建分叉对话", exact: true });
+  await change(page, { mode: "checking" }); await fork.click();
+  await expect(confirm).toBeDisabled();
+  await page.waitForFunction(() => !!(window as any).historyFixture.release);
+  await page.evaluate(() => {
+    const f = (window as any).historyFixture;
+    f.snapshot.sourceTag = "rebound"; f.mode = "normal"; f.release();
+  });
+  await expect(page.getByRole("alert")).toContainText("会话已变化");
+  await expect(confirm).toHaveCount(0);
+  await page.getByRole("button", { name: "关闭", exact: true }).click();
+  await fork.click(); await expect(confirm).toBeEnabled();
+  await page.evaluate(() => { (window as any).historyFixture.snapshot.revision = "changed"; });
+  await confirm.click();
+  await expect(page.getByRole("alert")).toContainText("会话已变化");
+  expect(await posts(page)).toHaveLength(0);
+});
+
+test("Codex never confirms a rewind on a goal, lost capability or cancelled inspection", async ({ page }) => {
+  await fixture(page, "?codex=1");
+  const confirm = page.getByRole("button", { name: "确认回退", exact: true });
+  const select = async () => (await pointMenu(page)).getByRole("menuitem", { name: "回退到这条消息之前", exact: true }).click();
+  await change(page, { mode: "checking" }); await select();
+  await page.waitForFunction(() => !!(window as any).historyFixture.release);
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await page.evaluate(() => { const f = (window as any).historyFixture; f.mode = "normal"; f.release(); });
+  await expect(confirm).toHaveCount(0);
+  for (const prepared of [
+    { supported: true, blocked: "goal_active" },
+    { supported: true, revision: "revision_a", sourceTag: "source_a", capabilities: { fork: true, anchoredFork: true, rewind: false } },
+  ]) {
+    await change(page, { prepared }); await select();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(confirm).toHaveCount(0);
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
+  }
+  expect(await posts(page)).toHaveLength(0);
+});
+
+test("Codex phone forks after the selected turn without duplicating any input", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page, "?codex=1");
+  await message(page).click();
+  await page.getByRole("button", { name: "从此处分叉", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("直到本轮回复结束");
+  await page.getByRole("button", { name: "创建分叉对话", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "研究计划 · 分叉", exact: true })).toBeVisible();
+  expect(await posts(page)).toEqual([expect.objectContaining({ expectedRevision: "revision_a",
+    action: expect.objectContaining({ kind: "fork", scope: "anchor", anchorId: "anchor_b" }) })]);
+});
+
+test("Codex against a legacy Host keeps the existing actionable snapshot", async ({ page }) => {
+  await fixture(page, "?codex=1&legacy=1");
+  const menu = await pointMenu(page);
+  await menu.getByRole("menuitem", { name: "回退到这条消息之前", exact: true }).click();
+  await page.getByRole("button", { name: "确认回退", exact: true }).click();
+  await expect(message(page).getByText("已排除出上下文", { exact: true })).toBeVisible();
+  expect(await posts(page)).toHaveLength(1);
+  expect(await page.evaluate(() => (window as any).historyFixture.calls.some((c: any) => c.route.includes("historyRead=prepare")))).toBe(false);
+});
+
+test("Codex cancels the local admission if the conversation rebinds while saving", async ({ page }) => {
+  await fixture(page, "?codex=1");
+  await change(page, { holdPersistence: true });
+  await page.getByRole("button", { name: "分叉当前对话", exact: true }).click();
+  await page.getByRole("button", { name: "创建分叉对话", exact: true }).click();
+  await page.waitForFunction(() => !!(window as any).historyFixture.releasePersistence);
+  await page.evaluate(() => {
+    const f = (window as any).historyFixture;
+    f.conversations[0] = { ...f.conversations[0], bindingId: "other" }; f.update();
+  });
+  await expect(page.getByRole("dialog")).toContainText("会话已变化");
+  await page.evaluate(() => (window as any).historyFixture.releasePersistence());
+  await expect(page.getByRole("alert")).toContainText("会话已变化");
+  expect(await posts(page)).toHaveLength(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("record:")))).toHaveLength(0);
+});

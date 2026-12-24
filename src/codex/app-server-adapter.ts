@@ -1785,6 +1785,15 @@ export class CodexAppServerAdapter implements CodexAdapter {
       || (this.unresolvedTurnStarts.get(threadId)?.size ?? 0) > 0 ? "busy" : undefined;
   }
 
+  // Passive checks must not launch the child, resume a thread, or enumerate
+  // turns. The native head, remote goals and turn status are required when an
+  // action is selected and again under the mutation guard.
+  getHistoryPreview(sessionId: string): NativeHistoryState {
+    if (!sessionId || isLogicalTelegramSessionId(sessionId)) return { head: null, blocked: "not_ready" };
+    const blocked = this.historyBlock(sessionId);
+    return { head: null, fork: { whole: true, anchored: true }, rewind: true, ...(blocked ? { blocked } : {}) };
+  }
+
   private async listHistoryTurns(threadId: string, signal?: AbortSignal): Promise<Array<{ id: string; status: string }>> {
     const turns: Array<{ id: string; status: string }> = [];
     let cursor: string | undefined;

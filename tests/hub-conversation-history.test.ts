@@ -42,6 +42,32 @@ it("keeps deferred hints out of legacy, executable and mixed-version replies", a
   expect(await history.snapshot("owner", "bot", conversationId, undefined, "preview")).toEqual({ supported: true, deferred: true });
 });
 
+it("scopes the opt-in hint to the original binding and rejects a rebind during inspection", async () => {
+  const bound = () => history.snapshot("owner", "bot", conversationId, undefined, "prepare", true);
+  const src = { supported: true, sourceSessionId: "native_source", bindingGeneration: "generation", bindingRevision: "before_rewind" };
+  call.mockResolvedValueOnce({ ...src, deferred: true });
+  const menu = await history.snapshot("owner", "bot", conversationId, undefined, "preview", true);
+  expect(menu).toMatchObject({ deferred: true, sourceTag: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  expect(menu.revision).toBeUndefined();
+  call.mockResolvedValueOnce({ ...src, revision: "revision" });
+  const original = await bound();
+  if (!("sourceTag" in menu)) throw new Error("missing preview binding");
+  expect(original).toMatchObject({ sourceTag: menu.sourceTag, revision: "revision" });
+  call.mockResolvedValueOnce({ ...src, bindingRevision: "after_rewind", revision: "revision" });
+  const rewound = await bound();
+  expect(rewound).toMatchObject({ revision: "revision", sourceTag: expect.any(String) });
+  expect(rewound).not.toEqual(original);
+  call.mockResolvedValueOnce({ ...src, bindingGeneration: "new", revision: "revision" });
+  expect(await bound()).not.toEqual(original);
+  call.mockImplementationOnce(async () => {
+    await store.db.run("UPDATE conversations SET binding_id='other' WHERE id=?", [conversationId]);
+    return { ...src, revision: "revision" };
+  });
+  expect(await bound()).toEqual({ supported: true, blocked: "source_changed" });
+  call.mockResolvedValueOnce({ supported: true, deferred: true });
+  expect(await history.snapshot("owner", "bot", conversationId, undefined, "preview", true)).toEqual({ supported: true, blocked: "source_changed" });
+});
+
 async function anchor(name: string) {
   const { message } = await store.sendMessage("owner", { conversationId, clientMsgId: name, text: name, attachments: [] });
   await store.db.run("UPDATE deliveries SET dispatched=1,status='delivered' WHERE message_id=?", [message.id]);

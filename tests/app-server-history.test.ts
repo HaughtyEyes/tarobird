@@ -134,6 +134,19 @@ describe("the place in history a Codex turn offers", () => {
 });
 
 describe("what a Codex thread's history can do now", () => {
+  it("keeps passive checks local, then inspects even early busy turns before admitting an action", async () => {
+    const server = appServer({ turns: 250 });
+    expect(server.adapter.getHistoryPreview(UNBOUND)).toEqual({ head: null, blocked: "not_ready" });
+    for (let i = 0; i < 10; i++) {
+      expect(server.adapter.getHistoryPreview(SOURCE)).toEqual({ head: null, fork: { whole: true, anchored: true }, rewind: true });
+    }
+    expect(server.requests).toEqual([]);
+    server.threads.get(SOURCE)![0]!.status = "inProgress";
+    expect(await server.adapter.getHistoryState(SOURCE)).toMatchObject({ head: turn(250).id, blocked: "busy" });
+    expect(server.sent("thread/turns/list")).toHaveLength(3);
+    expect(writes(server)).toEqual([]);
+  });
+
   it("reports fork, rewind and the last turn as head for an idle thread, and changes nothing", async () => {
     const server = appServer();
     expect(await server.adapter.getHistoryState(SOURCE)).toEqual({ fork: { whole: true, anchored: true }, rewind: true, head: turn(3).id });
@@ -177,6 +190,7 @@ describe("what a Codex thread's history can do now", () => {
     server.goals.delete(SOURCE);
 
     const { finish } = await server.runningTurn();
+    expect(server.adapter.getHistoryPreview(SOURCE).blocked).toBe("busy");
     expect((await server.adapter.getHistoryState(SOURCE)).blocked).toBe("busy");
     await finish();
     expect((await server.adapter.getHistoryState(SOURCE)).blocked).toBeUndefined();

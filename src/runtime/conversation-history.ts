@@ -9,6 +9,7 @@ import type { CodexAdapter, NativeHistoryAnchor, NativeHistoryState } from "../c
 
 export interface ConversationHistoryScope {
   historyPreview?: true;
+  historyBound?: true;
   chatId: number; conversationKey: string; workspaceOverride?: string;
   isCurrentSession?: () => Promise<boolean>;
 }
@@ -122,6 +123,7 @@ export class ConversationHistoryController {
     return {
       supported: true, ...(preview ? { deferred: true as const } : { revision: token(binding, native.head!, workspaceOverride) }),
       capabilities: capabilities(native),
+      ...(input.historyBound ? { bindingRevision: binding.record.historyRevision } : {}),
       sourceSessionId: binding.record.codexSessionId, bindingGeneration: binding.record.historyGeneration,
       ...(current.record.historyFence ? { blocked: "outcome_unknown" as const, pendingOperation: current.record.historyFence.operationId }
         : binding.shared ? { blocked: "shared_session" as const }

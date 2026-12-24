@@ -17,7 +17,7 @@ import { SessionStore } from "../src/state/session-store.js";
 import { createCoreServiceRuntime } from "../src/core/runtime.js";
 import { buildCoreConversationKey } from "../src/core/message-normalizer.js";
 import { bootstrapTrusted } from "./helpers/pairing-invite.js";
-import type { HistoryAction, HistoryAnchorPage, HistoryOperation, HistorySnapshot } from "../src/client-protocol/conversation-history.js";
+import type { HistoryAction, HistoryAnchorPage, HistoryClientSnapshot, HistoryOperation, HistorySnapshot } from "../src/client-protocol/conversation-history.js";
 import type { Message } from "../src/client-protocol/index.js";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -241,11 +241,27 @@ it.skipIf(!process.env.TAROBIRD_HISTORY_REAL_CODEX)("roundtrips real Codex histo
   const makeAdapter = () => new CodexAppServerAdapter(process.env.TAROBIRD_HISTORY_REAL_CODEX!, workspace, {
     PATH: process.env.PATH, HOME: fakeHome, CODEX_HOME: engineHome, TMPDIR: process.env.TMPDIR ?? os.tmpdir(), LANG: "en_US.UTF-8",
   });
-  const f = await fixture(makeAdapter());
+  const adapter = makeAdapter();
+  const nativeReads = vi.spyOn(adapter, "getHistoryState");
+  const f = await fixture(adapter);
   const one = await f.send(f.source.id, "fixture first"), two = await f.send(f.source.id, "fixture second"), three = await f.send(f.source.id, "fixture third");
   expect(responses).toBe(3);
   const sourceKey = buildCoreConversationKey(f.source.id), sourceId = (await f.sessions.findByConversationKey(sourceKey))!.codexSessionId;
-  const before = await f.snapshot(), point = (await f.anchors(two.id)).anchors[0]!;
+  nativeReads.mockClear();
+  const passive = "?botId=bot&historyRead=preview&boundPreview=1";
+  const preview = await f.request<HistoryClientSnapshot>(f.source.id, passive);
+  expect(preview.sourceTag).toMatch(/^[0-9a-f]{64}$/);
+  expect(preview).toMatchObject({ deferred: true, capabilities: { fork: true, anchoredFork: true, rewind: true } });
+  expect(preview.revision).toBeUndefined();
+  const menu = await f.request<HistoryAnchorPage>(f.source.id, `/anchors${passive}&messageId=${two.id}`);
+  expect(menu.anchors[0]).toMatchObject({ rewind: true, fork: true, forkBoundary: "after-turn" });
+  expect(nativeReads).not.toHaveBeenCalled();
+  const prepare = () => f.request<HistoryClientSnapshot>(f.source.id, "?botId=bot&historyRead=prepare&boundPreview=1");
+  const before = await prepare(), point = (await f.anchors(two.id)).anchors[0]!;
+  expect(before.sourceTag).toBe(preview.sourceTag);
+  expect(before.revision).toBeDefined();
+  expect(nativeReads).toHaveBeenCalled();
+  expect(point.id).toBe(menu.anchors[0]?.id);
   expect(point).toMatchObject({ rewind: true, fork: true, forkBoundary: "after-turn" });
   const branch = await f.operation("real_point_fork", { kind: "fork", scope: "anchor", anchorId: point.id }, before.revision);
   expect(branch.result.state).toBe("applied");
@@ -266,6 +282,10 @@ it.skipIf(!process.env.TAROBIRD_HISTORY_REAL_CODEX)("roundtrips real Codex histo
   expect((await f.hub.store.messageForBot("bot", one.id)).historyContext).toBeUndefined();
   for (const id of [two.id, three.id]) expect((await f.hub.store.messageForBot("bot", id)).historyContext?.excludedBy).toBe(rewind.result.operationId);
   expect((await f.sessions.findByConversationKey(sourceKey))?.codexSessionId).toBe(sourceId);
+  const afterRewind = await prepare();
+  expect(afterRewind.sourceTag).toBeDefined();
+  expect(afterRewind.sourceTag).not.toBe(preview.sourceTag);
+  expect(afterRewind.revision).not.toBe(before.revision);
   const forkBeforeRestart = await f.snapshot(branch.result.destinationConversationId!);
   await f.restart(makeAdapter());
   expect((await f.snapshot(branch.result.destinationConversationId!)).revision).toBe(forkBeforeRestart.revision);

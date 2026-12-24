@@ -17,6 +17,20 @@ function adapter(state: NativeHistoryState, forked: NativeHistoryResult = { outc
 const IDLE: NativeHistoryState = { fork: { whole: true, anchored: true }, rewind: true, head: "turn-3" };
 
 describe("native history through the Codex process adapter", () => {
+  it("previews only whole fork without starting a helper, even on repeated refreshes", async () => {
+    const a = adapter(IDLE);
+    expect(a.process.getHistoryPreview("tarobot-1")).toEqual({ head: null, blocked: "not_ready" });
+    for (let i = 0; i < 10; i++) {
+      expect(a.process.getHistoryPreview("thread-1")).toEqual({ head: null, fork: { whole: true, anchored: false } });
+    }
+    a.running.runningTurns = 1;
+    expect(a.process.getHistoryPreview("thread-1").blocked).toBe("busy");
+    expect(a.create).not.toHaveBeenCalled();
+    a.running.runningTurns = 0;
+    expect((await a.process.getHistoryState("thread-1")).head).toBe("turn-3");
+    expect(a.create).toHaveBeenCalledTimes(1);
+  });
+
   it("offers the whole thread to fork and nothing that needs a turn it cannot name", async () => {
     const a = adapter(IDLE);
 
@@ -151,7 +165,7 @@ it("waits for helper exit during destroy and permits a later independent history
   const f = historyPeer("thread/turns/list"); f.delayExit();
   const pending = f.process.getHistoryState("source");
   await vi.waitFor(() => expect(f.requests.some(r => r.method === "thread/turns/list")).toBe(true));
-  let destroyed = false; const destruction = f.history.destroy!().then(() => { destroyed = true; });
+  let destroyed = false; const destruction = f.process.destroy().then(() => { destroyed = true; });
   await new Promise(resolve => setTimeout(resolve, 10)); expect(destroyed).toBe(false); expect(f.history.hasPendingNativeWork!()).toBe(true);
   f.releaseExits(); await destruction; expect((await pending).head).toBeNull();
   const next = f.process.getHistoryState("source");

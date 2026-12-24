@@ -4,6 +4,9 @@ import { z } from "zod";
 export const CONVERSATION_HISTORY_CAPABILITY = "conversations.history.v1";
 /** Only an opted-in worker can answer an App menu check without a native read. */
 export const CLAUDE_HISTORY_PREVIEW = "conversations.history.claude-preview.v1";
+export const BOUND_HISTORY_PREVIEW = "conversations.history.bound-preview.v1";
+/** Earlier preview clients can prepare only forks. Require an explicit opt-in for rewind. */
+export const HISTORY_BOUND_PREVIEW_QUERY = "boundPreview";
 export type HistoryReadMode = "preview" | "prepare";
 /** Query opt-in for extended reasons (`side_session`): older v1.6.0 clients parse `historyReasonSchema` strictly without it. */
 export const HISTORY_SIDE_REASON_QUERY = "sideReason";
@@ -75,6 +78,8 @@ export const historyNativeResultSchema = z.object({
 }).strict();
 export const historyInternalSnapshotSchema = historySnapshotSchema.extend({
   sourceSessionId: z.string().min(1).max(4096).optional(), bindingGeneration: id.optional(),
+  /** Private, opt-in only. Changes on a rewind even when the session id stays the same. */
+  bindingRevision: id.optional(),
 });
 export const historyNativeAnchorSchema = z.object({
   sessionId: z.string().min(1).max(4096), inputId: z.string().min(1).max(4096),
@@ -86,7 +91,11 @@ export const historyAnchorEvidenceSchema = z.object({
   bindingGeneration: id, revision: id, nativeAnchor: historyNativeAnchorSchema,
 }).strict().refine(value => JSON.stringify(value.nativeAnchor).length <= 16384, "history_anchor_too_large")
   .refine(value => value.sessionId === value.nativeAnchor.sessionId, "history_anchor_session_mismatch");
-export const historyClientSnapshotSchema = historySnapshotSchema.extend({ blocked: historyClientReasonSchema.optional() }).strict();
+export const historyClientSnapshotSchema = historySnapshotSchema.extend({
+  blocked: historyClientReasonSchema.optional(),
+  /** Client opt-in only. Identifies a binding across preview and preparation, never a native head. */
+  sourceTag: id.optional(),
+}).strict();
 export const historyClientOperationSchema = historyOperationSchema.extend({ reason: historyClientReasonSchema.optional() }).strict();
 export type HistoryBoundary = z.infer<typeof historyBoundarySchema>;
 export type HistoryReason = z.infer<typeof historyReasonSchema>;

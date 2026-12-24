@@ -64,28 +64,35 @@ export class HubConversationHistory {
   private async pending(conversationId: string): Promise<OperationRow | undefined> {
     return this.store.db.get("SELECT * FROM history_operations WHERE (source_conversation_id=? OR destination_conversation_id=?) AND state NOT IN ('applied','rejected') LIMIT 1", [conversationId, conversationId]);
   }
-  private async internalSnapshot(userId: string, botId: string, conversationId: string, mode?: HistoryReadMode): Promise<HistoryInternalSnapshot> {
+  private async internalSnapshot(userId: string, botId: string, conversationId: string, mode?: HistoryReadMode, bindSource = false): Promise<HistoryInternalSnapshot> {
     const availability = this.host.available(botId);
     if (availability === "unsupported") return { supported: false };
     if (availability === "offline") return { supported: true, blocked: "not_ready" };
-    const request = { userId, botId, conversationId, ...(mode === "preview" ? { preview: true } : {}) };
+    const request = { userId, botId, conversationId, ...(mode === "preview" ? { preview: true } : {}), ...(bindSource && mode ? { bound: true } : {}) };
     const read = mode === "prepare" ? this.host.call(botId, "history.snapshot", request, true) : this.host.call(botId, "history.snapshot", request);
     const snapshot = historyInternalSnapshotSchema.parse(await read);
     if (snapshot.deferred && (mode !== "preview" || snapshot.revision)) throw new HubError("history_unavailable", 503);
     return snapshot;
   }
-  async snapshot(userId: string, botId: string, conversationId: string, validate?: TransactionGuard, mode?: HistoryReadMode) {
-    await this.store.db.serial(async () => { await validate?.(); await this.authorizeInTransaction(userId, botId, conversationId); });
-    const snapshot = await this.internalSnapshot(userId, botId, conversationId, mode).catch(() => ({ supported: true, blocked: "not_ready" as const }));
+  async snapshot(userId: string, botId: string, conversationId: string, validate?: TransactionGuard, mode?: HistoryReadMode, bindSource = false) {
+    const before = await this.store.db.serial(async () => { await validate?.(); return this.authorizeInTransaction(userId, botId, conversationId); });
+    const snapshot = await this.internalSnapshot(userId, botId, conversationId, mode, bindSource).catch(() => ({ supported: true, blocked: "not_ready" as const }));
     return this.store.db.serial(async () => {
-      await validate?.(); await this.authorizeInTransaction(userId, botId, conversationId);
+      await validate?.(); const current = await this.authorizeInTransaction(userId, botId, conversationId);
       const operation = await this.pending(conversationId);
-      const { sourceSessionId: _session, bindingGeneration: _generation, ...result } = snapshot as HistoryInternalSnapshot;
+      const { sourceSessionId, bindingGeneration, bindingRevision, ...result } = snapshot as HistoryInternalSnapshot;
       if (operation) { result.pendingOperation = operation.request_id; result.blocked = operation.state === "unknown" ? "outcome_unknown" : "busy"; }
       // A reply in progress keeps its own delivery pending; the Gateway's
       // "busy" says that more precisely than "queued".
       else if (!result.blocked && await this.queued(conversationId)) result.blocked = "queued";
-      return historySnapshotSchema.parse(result);
+      const visible = historySnapshotSchema.parse(result);
+      if (!bindSource || !mode || visible.blocked || !(visible.deferred || visible.revision)) return visible;
+      // Keep private worker ids off the wire. Never let a newly bound session
+      // supply the first actionable revision for an earlier menu selection.
+      if (before.bindingId !== current.bindingId || !sourceSessionId || !bindingGeneration || !bindingRevision) {
+        return historySnapshotSchema.parse({ supported: true, blocked: "source_changed" });
+      }
+      return { ...visible, sourceTag: fingerprint([userId, botId, conversationId, current.bindingId, bindingGeneration, bindingRevision, sourceSessionId]) };
     });
   }
   async anchors(userId: string, botId: string, conversationId: string, input: { messageId?: string; cursor?: string }, validate?: TransactionGuard, preview = false) {

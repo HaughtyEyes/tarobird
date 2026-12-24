@@ -11,14 +11,14 @@ import { readValidatedConfigFile } from "../state/instance-config.js";
 import { captureAppToolVersion, inheritAppToolVersion } from "./app-tool-registration.js";
 import { appendTimelineEventBestEffort } from "../runtime/timeline-events.js";
 
-type Scope = { historyPreview?: true; chatId: number; conversationKey: string; workspaceOverride?: string; isCurrentSession: () => Promise<boolean> };
+type Scope = { historyPreview?: true; historyBound?: true; chatId: number; conversationKey: string; workspaceOverride?: string; isCurrentSession: () => Promise<boolean> };
 type HistoryBridge = CoreBridgeLike & {
   applyConversationHistory?(input: Scope & { operationId: string; expectedRevision: string; action: HistoryAction; nativeAnchor?: Json }): Promise<HistoryNativeResult>;
   finalizeConversationHistory?(input: Scope & { operationId: string; expectedRevision: string; action: HistoryAction; result: HistoryNativeResult; destination?: { conversationId: string; chatId: number; conversationKey: string } }): Promise<{ revision: string }>;
 };
 const snapshotReadSchema = historyInternalSnapshotSchema.extend({ cachedWhilePending: z.literal(true).optional() });
 const readSchema = z.object({ userId: idSchema, botId: idSchema, conversationId: idSchema }).strict();
-const snapshotRequest = readSchema.extend({ preview: z.literal(true).optional() });
+const snapshotRequest = readSchema.extend({ preview: z.literal(true).optional(), bound: z.literal(true).optional() });
 const applySchema = readSchema.extend({ operationId: idSchema, expectedRevision: idSchema, action: historyActionSchema,
   nativeAnchor: z.json().optional(), anchorGeneration: idSchema.optional(), anchorSessionId: z.string().min(1).max(4096).optional(),
 }).strict();
@@ -46,6 +46,7 @@ export function gatewayConversationHistory(bridge: HistoryBridge, channel: Gatew
       || channel.isConversationProcessing(p.conversationId);
     if (method === "history.snapshot") {
       if ("preview" in p && p.preview) scope.historyPreview = true;
+      if ("bound" in p && p.bound) scope.historyBound = true;
       const getHistory = bridge.getConversationHistory?.bind(bridge);
       if (!getHistory) return { supported: false };
       const config = await readConfig();
@@ -73,7 +74,7 @@ export function gatewayConversationHistory(bridge: HistoryBridge, channel: Gatew
       // A menu-open read and an activity-driven refresh may arrive together.
       // Share only the in-flight idle read, scoped to the owner and workspace.
       const readIdle = () => {
-        const key = JSON.stringify([p.userId, conversationKey, workspaceOverride, scope.historyPreview]);
+        const key = JSON.stringify([p.userId, conversationKey, workspaceOverride, scope.historyPreview, scope.historyBound]);
         const existing = idleReads.get(key);
         if (existing) return existing;
         const read = readSnapshot(false).finally(() => idleReads.delete(key));

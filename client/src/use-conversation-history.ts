@@ -8,7 +8,13 @@ import { messageExcerpt } from "./MessageReference.js";
 import { randomNonce } from "./identity.js";
 import { t } from "./i18n.js";
 
-export type HistoryIntent = { action: HistoryAction; revision?: string; excerpt?: string; boundary?: HistoryBoundary };
+export type HistoryIntent = {
+  action: HistoryAction; revision?: string; deferred?: boolean; bindingId?: string;
+  sourceTag?: string; excerpt?: string; boundary?: HistoryBoundary;
+};
+const supportsAction = (snapshot: HistoryClientSnapshot, action: HistoryAction) => snapshot.capabilities?.[
+  action.kind === "rewind" ? "rewind" : action.scope === "anchor" ? "anchoredFork" : "fork"
+] === true;
 type View = { key: string; bindingId?: string; snapshot?: HistoryClientSnapshot; anchors: Record<string, HistoryAnchor | undefined>; ready: boolean; stale: boolean; raw: string; pending?: HistoryPending; broken: boolean; error: string; notice: string; result?: HistoryClientOperation; destination?: Conversation; intent?: HistoryIntent; open: boolean; busy: boolean };
 const initial = (key: string): View => ({ key, anchors: {}, ready: false, stale: false, raw: "", broken: false, error: "", notice: "", open: false, busy: false });
 
@@ -48,12 +54,13 @@ export function useConversationHistory({ connection, conversation, enabled, acti
       if (messageId && snapshot.supported && (snapshot.capabilities?.rewind || snapshot.capabilities?.anchoredFork)) {
         // A busy answer may carry remembered capabilities without a revision.
         // Do not trigger a full read if the queue drains before the anchor lookup.
-        const page = await connection.historyAnchors(id, botId, messageId, undefined, !snapshot.revision);
+        const page = await connection.historyAnchors(id, botId, messageId, undefined, true);
         anchor = page.anchors.find(value => value.messageId === messageId);
       }
       if (matches(scope) && serial === readSerial.current && latest.current.enabled) setView(old => {
         const current = old.key === scope ? old : initial(scope);
-        const anchors = current.bindingId === conversation?.bindingId && current.snapshot?.revision === snapshot.revision ? current.anchors : {};
+        const anchors = current.bindingId === conversation?.bindingId && current.snapshot?.revision === snapshot.revision
+          && current.snapshot?.sourceTag === snapshot.sourceTag ? current.anchors : {};
         // Older Hosts answer a running conversation without capabilities. Keep
         // what it could do when last read, so the entry stays visible and disabled.
         const known = snapshot.supported && snapshot.blocked && !snapshot.capabilities && current.snapshot?.supported ? current.snapshot.capabilities : undefined;
@@ -83,6 +90,8 @@ export function useConversationHistory({ connection, conversation, enabled, acti
     : conversation?.archived ? t("对话已归档，恢复后可操作。")
     : localBusy || activity ? historyReason("busy")
     : pendingMessages ? historyReason("queued")
+    : view.intent && (view.intent.bindingId !== conversation?.bindingId
+      || (view.intent.sourceTag && view.snapshot?.sourceTag && view.intent.sourceTag !== view.snapshot.sourceTag)) ? historyReason("source_changed")
     : view.stale ? t("请刷新会话状态后重试。")
     : view.snapshot?.blocked ? historyReason(view.snapshot.blocked)
     : view.intent && !view.intent.revision ? t("正在检查会话状态…")
@@ -90,23 +99,33 @@ export function useConversationHistory({ connection, conversation, enabled, acti
 
   function ask(action: HistoryAction, origin: HTMLElement | null, message?: Message, boundary?: HistoryBoundary) {
     if (reason || !view.snapshot || !enabled || flight.current) return;
-    if (!view.snapshot.revision && !(view.snapshot.deferred && action.kind === "fork")) return;
+    if (view.bindingId !== conversation?.bindingId || (!view.snapshot.revision && !view.snapshot.deferred)) return;
     trigger.current = origin;
-    patch(key, { open: true, intent: { action, revision: view.snapshot.revision, excerpt: message ? messageExcerpt(message).slice(0, 500) : undefined, boundary }, error: "", notice: "", result: undefined, destination: undefined });
+    const intent: HistoryIntent = {
+      action, revision: view.snapshot.revision, deferred: view.snapshot.deferred, sourceTag: view.snapshot.sourceTag,
+      bindingId: view.bindingId, excerpt: message ? messageExcerpt(message).slice(0, 500) : undefined, boundary,
+    };
+    patch(key, { open: true, intent, error: "", notice: "", result: undefined, destination: undefined });
   }
-  // A Claude menu answer intentionally has no revision. Only an explicit fork
+  // A menu preview intentionally has no revision. Selecting a fork or rewind
   // opens the existing confirmation and starts the native read. Closing the
   // dialog or switching scope must never arm another confirmation.
   useEffect(() => {
     const intent = view.intent;
-    if (!view.open || !enabled || !available || !intent || intent.revision || intent.action.kind !== "fork") return;
+    if (!view.open || !enabled || !available || !intent || intent.revision) return;
     let ignore = false;
-    const anchored = intent.action.scope === "anchor";
     void connection.historySnapshot(id, botId, undefined, "prepare").then(snapshot => {
       if (ignore || !matches(key) || stateRef.current.intent !== intent) return;
-      const capable = anchored ? snapshot.capabilities?.anchoredFork : snapshot.capabilities?.fork;
+      if (intent.bindingId !== latest.current.conversation?.bindingId
+        || (!snapshot.blocked && !snapshot.pendingOperation && intent.sourceTag && snapshot.sourceTag !== intent.sourceTag)) {
+        patch(key, { intent: undefined, anchors: {}, error: historyReason("source_changed") });
+        void refresh();
+        return;
+      }
+      const capable = supportsAction(snapshot, intent.action);
       if (!snapshot.supported || !snapshot.revision || snapshot.deferred || !capable || snapshot.blocked || snapshot.pendingOperation) {
-        patch(key, { intent: undefined, snapshot, anchors: {}, error: historyReason(snapshot.blocked ?? (snapshot.pendingOperation ? "outcome_unknown" : "not_ready")) });
+        const error = snapshot.blocked ?? (snapshot.pendingOperation ? "outcome_unknown" : !snapshot.supported || !capable ? "unsupported" : "not_ready");
+        patch(key, { intent: undefined, snapshot, anchors: {}, error: historyReason(error) });
         return;
       }
       patch(key, { intent: { ...intent, revision: snapshot.revision } });
@@ -174,10 +193,12 @@ export function useConversationHistory({ connection, conversation, enabled, acti
     let raw = "", record: HistoryPending | undefined, stage: "snapshot" | "storage" | "request" = "snapshot";
     try {
       // The preview is not admission. Re-read current native state and refuse
-      // a changed boundary instead of silently forking a newer conversation.
-      const snapshot = await connection.historySnapshot(id, botId, undefined, view.snapshot?.deferred ? "prepare" : undefined);
+      // a changed boundary instead of silently acting on a newer conversation.
+      const snapshot = await connection.historySnapshot(id, botId, undefined, intent.deferred ? "prepare" : undefined);
       if (!matches(scope) || !latest.current.enabled || !latest.current.available || connection.isReadOnly) return;
-      if (!snapshot.supported || snapshot.blocked || snapshot.pendingOperation || snapshot.revision !== intent.revision) {
+      if (!snapshot.supported || snapshot.deferred || !supportsAction(snapshot, intent.action)
+        || snapshot.blocked || snapshot.pendingOperation || snapshot.revision !== intent.revision
+        || intent.bindingId !== latest.current.conversation?.bindingId || (intent.sourceTag && snapshot.sourceTag !== intent.sourceTag)) {
         patch(scope, { snapshot, error: historyReason(snapshot.blocked ?? (snapshot.pendingOperation ? "outcome_unknown" : "source_changed")), intent: undefined }); return;
       }
       if (latest.current.pendingMessages || latest.current.localBusy || latest.current.state.status !== "online") {
@@ -191,13 +212,16 @@ export function useConversationHistory({ connection, conversation, enabled, acti
         patch(scope, { raw: saved, pending: historyPendingSchema.parse(JSON.parse(saved)), error: t("操作结果尚未确认，请先核对。") }); return;
       }
       stage = "request";
-      if (!matches(scope) || !latest.current.enabled || historyRecordKey(connection, id) !== scope) {
-        await connection.cache.clearOperationIfMatches(scope, raw); return;
+      if (!matches(scope) || !latest.current.enabled || historyRecordKey(connection, id) !== scope
+        || latest.current.conversation?.bindingId !== intent.bindingId) {
+        await connection.cache.clearOperationIfMatches(scope, raw);
+        if (matches(scope)) patch(scope, { intent: undefined, error: historyReason("source_changed") });
+        return;
       }
       patch(scope, { raw, pending: record }); connection.refreshConversation(id);
       // Persisting first means even a reload during the POST only reconciles
       // this request. A locally persisted but unadmitted request is tombstoned.
-      const result = await connection.changeHistory(id, record.change, view.snapshot?.deferred);
+      const result = await connection.changeHistory(id, record.change, intent.deferred);
       await settle(scope, raw, record, result, true);
     } catch {
       patch(scope, { ...(stage === "snapshot" ? { stale: true } : {}), error: stage === "snapshot" ? t("请刷新会话状态后重试。") : stage === "storage" ? t("无法保存操作记录，请检查本机存储后重试。") : t("操作结果尚未确认，请先核对。") });

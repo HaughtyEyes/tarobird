@@ -13,7 +13,7 @@ import { createCoreServiceRuntime } from "../src/core/runtime.js";
 import { bootstrapTrusted } from "./helpers/pairing-invite.js";
 import { CONVERSATION_HISTORY_CAPABILITY } from "../src/client-protocol/conversation-history.js";
 
-it.each(["codex", "claude"] as const)("uses signed owner HTTP and real %s GatewayChannel receipts without replaying a mutation", async engine => {
+it.each(["codex", "claude", "pi"] as const)("uses signed owner HTTP and real %s GatewayChannel receipts without replaying a mutation", async engine => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "history-roundtrip-")), hub = await HubServer.start({ stateDir: directory });
   let socket: WebSocket | undefined, channel: GatewayChannel | undefined;
   try {
@@ -39,7 +39,8 @@ it.each(["codex", "claude"] as const)("uses signed owner HTTP and real %s Gatewa
     await writeFile(path.join(transport.options.stateDir, "config.json"), "{}");
     channel = new GatewayChannel(transport); channel.canSteerConversation = async () => true;
     const bridge = { handleAuthorizedMessage: vi.fn(async () => ({ text: "unused" })),
-      getConversationHistory: vi.fn(async (scope: { historyPreview?: true }) => ({ supported: true,
+      getConversationHistory: vi.fn(async (scope: { historyPreview?: true; historyBound?: true }) => ({ supported: true,
+        ...(scope.historyBound ? { bindingRevision: "private_revision" } : {}),
         ...(scope.historyPreview ? { deferred: true as const } : { revision: "revision" }), sourceSessionId: "native", bindingGeneration: "generation", capabilities: { rewind: false, fork: true, anchoredFork: false } })),
       applyConversationHistory: vi.fn(async () => ({ outcome: "applied" as const, sourceSessionId: "native", destinationSessionId: "native_fork" })),
       finalizeConversationHistory: vi.fn(async () => ({ revision: "next_revision" })),
@@ -54,6 +55,25 @@ it.each(["codex", "claude"] as const)("uses signed owner HTTP and real %s Gatewa
     await fetch(`${base}/anchors?botId=bot&historyRead=preview&messageId=m`, { headers });
     expect(bridge.getConversationHistory.mock.calls.map(([scope]) => !!scope.historyPreview))
       .toEqual(engine === "claude" ? [true, true] : [false, false]);
+    // A client with only Claude preview support cannot prepare a rewind.
+    // Both endpoints require the additional explicit opt-in for Codex.
+    const optedIn = await (await fetch(`${base}?botId=bot&historyRead=preview&boundPreview=1`, { headers })).json();
+    if (engine === "pi") expect(optedIn).toEqual(preview);
+    else {
+      expect(optedIn.deferred).toBe(true);
+      expect(optedIn.revision).toBeUndefined();
+      expect(optedIn.sourceTag).toMatch(/^[0-9a-f]{64}$/);
+      expect(optedIn).not.toHaveProperty("sourceSessionId");
+      expect(optedIn).not.toHaveProperty("bindingGeneration");
+      expect(optedIn).not.toHaveProperty("bindingRevision");
+    }
+    await fetch(`${base}/anchors?botId=bot&historyRead=preview&boundPreview=1&messageId=m`, { headers });
+    expect(bridge.getConversationHistory.mock.calls.slice(-2).map(([scope]) => !!scope.historyPreview))
+      .toEqual(engine === "pi" ? [false, false] : [true, true]);
+    const bound = await (await fetch(`${base}?botId=bot&historyRead=prepare&boundPreview=1`, { headers })).json();
+    expect(bound.sourceTag).toBe(optedIn.sourceTag);
+    expect(bound.revision).toBe("revision");
+    expect(bound.deferred).toBeUndefined();
     const prepared = await (await fetch(`${base}?botId=bot&historyRead=prepare`, { headers })).json();
     expect(prepared.revision).toBe("revision");
     expect(prepared.deferred).toBeUndefined();
