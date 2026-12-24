@@ -252,8 +252,6 @@ function isCatalogTrustError(code: string | undefined): boolean {
     code === "catalog_signature_invalid"
     || code === "catalog_signature_context_mismatch"
     || code === "catalog_rollback_rejected"
-    || code === "catalog_schema_invalid"
-    || code === "catalog_invalid_json"
     || code === "catalog_public_key_invalid"
   );
 }
@@ -261,7 +259,7 @@ function isCatalogTrustError(code: string | undefined): boolean {
 function filePackageError(error: unknown): string {
   switch (error instanceof Error ? error.message : undefined) {
     case "local_plugin_invalid": return t("无法读取插件文件。请选择完整的 .tarobird-plugin 或 .html 文件。");
-    case "plugin_catalog_unverified": return t("官方插件目录尚未通过签名校验，请刷新目录后重试。");
+    case "plugin_catalog_unverified": return t("请先刷新官方插件目录，验证完成后再试。");
     case "plugin_catalog_mismatch": return t("插件文件与目录不匹配。请刷新目录或重新获取插件文件。");
     case "local_plugin_too_large": return t("插件包超过大小限制。请选择较小的插件包。");
     case "local_plugin_untrusted": return t("无法验证插件包的来源。请使用官方发布的插件包。");
@@ -363,6 +361,8 @@ export function PluginsView({
       if (applied.refreshError) {
         if (applied.refreshError === "catalog_public_key_unconfigured") {
           setCatalogNotice(userInitiated ? { text: t("当前主机未配置官方目录签名公钥，已使用内置目录。") } : undefined);
+        } else if (applied.refreshError === "catalog_schema_invalid" || applied.refreshError === "catalog_invalid_json") {
+          setCatalogNotice({ text: t("无法读取主机返回的插件目录，请检查 TaroBird 和主机版本。"), error: true });
         } else if (isCatalogTrustError(applied.refreshError)) {
           setCatalogNotice({
             text: applied.source === "cached"
@@ -387,8 +387,12 @@ export function PluginsView({
           });
         }
       }
-    } catch {
+    } catch (error) {
       if (!mountedRef.current) return;
+      if (error instanceof SyntaxError || (error instanceof Error && error.name === "ZodError")) {
+        setCatalogNotice({ text: t("无法读取主机返回的插件目录，请检查 TaroBird 和主机版本。"), error: true });
+        return;
+      }
       const current = activeRegistry.getOfficialCatalogState();
       setCatalogNotice({
         text: current.source === "cached"
@@ -685,7 +689,7 @@ export function PluginsView({
             : code === "plugin_incompatible"
               ? t("当前客户端、主机或运行环境不兼容此插件版本，已阻止安装。")
               : code === "plugin_catalog_unverified"
-                ? t("官方插件目录尚未通过签名校验，请刷新目录后重试。")
+                ? t("请先刷新官方插件目录，验证完成后再试。")
                 : code === "plugin_artifact_unavailable"
                   ? t("无法下载官方插件构建产物，请稍后重试；已安装插件不受影响。")
                   : code === "official_plugin_catalog_unavailable"

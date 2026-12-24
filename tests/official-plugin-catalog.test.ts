@@ -15,6 +15,7 @@ import {
   type OfficialPluginCatalogEntry,
   type OfficialPluginCatalogResponse,
 } from "../src/client-protocol/plugin-catalog.js";
+import { SERVER_CAPABILITIES } from "../src/client-protocol/index.js";
 import { LOCAL_PLUGIN_TRUSTED_PURPOSE } from "../src/client-protocol/local-plugin-package.js";
 import { verifyLocalPluginProof } from "../src/hub/local-plugin-proof.js";
 import { parseMinisignPublicKey, verifyMinisignSignature } from "../src/hub/minisign.js";
@@ -327,6 +328,62 @@ describe("official plugin compatibility evaluation", () => {
       compatible: false,
       reasons: ["runtime_unsupported"],
     });
+  });
+});
+
+describe("official catalog capability compatibility", () => {
+  it("reads full legacy Host lists while bounding the count and each capability", () => {
+    const response: OfficialPluginCatalogResponse = {
+      schemaVersion: 1, source: "remote", catalogVersion: 6, hostVersion: "1.14.0", entries: [],
+      hostCapabilities: [...SERVER_CAPABILITIES],
+    };
+    const registry = new PluginRegistry({ storage: createMemoryStorage() });
+    expect(registry.applyOfficialCatalogResponse(response).runtimeVerified).toBe(true);
+    for (const count of [128, 129]) {
+      const hostCapabilities = Array.from({ length: count }, (_, i) => `feature.${i}`);
+      expect(officialPluginCatalogResponseSchema.safeParse({ ...response, hostCapabilities }).success).toBe(true);
+    }
+    for (const hostCapabilities of [Array(513).fill("extra"), ["x".repeat(129)], [42]]) {
+      expect(officialPluginCatalogResponseSchema.safeParse({ ...response, hostCapabilities }).success).toBe(false);
+    }
+  });
+
+  it("keeps fresh and cached responses readable by legacy clients without dropping late requirements", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "catalog-capabilities-"));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const kp = createTestMinisignKeypair();
+    const required = "plugin.test.tail";
+    const entry = makeTestPluginEntry({
+      id: "tarobird.test", name: "Test", version: "1.0.0", html: "<p>ok</p>",
+      downloadUrl: "https://github.com/cloveric/tarobird-plugins/releases/download/test-v1.0.0/test-1.0.0.html",
+      compatibility: { requiredHostCapabilities: [OFFICIAL_PLUGIN_CATALOG_CAPABILITY, required, "missing"] },
+    });
+    const data = Buffer.from(JSON.stringify({
+      schemaVersion: 1, catalogVersion: 1, publishedAt: "2026-12-02T12:00:00Z",
+      repository: "cloveric/tarobird-plugins", entries: [entry],
+    }));
+    const signature = signMinisign({
+      data, keypair: kp, trustedComment: "catalog:official-v1\tcatalog_version:1\tfile:official-catalog.v1.json",
+    });
+    const hostCapabilities = [...SERVER_CAPABILITIES, required];
+    const service = new OfficialPluginCatalogService({
+      stateDir: dir, pluginArtifactsDir: dir, hostCapabilities,
+      options: {
+        publicKey: kp.encodedPublicKey, hostVersion: "1.14.1",
+        fetchImpl: async url => new Response(String(url).endsWith(".sig") ? signature : data.toString()),
+      },
+    });
+    for (const refresh of [true, false]) {
+      const result = await service.getCatalog({ refresh });
+      expect(result.source).toBe(refresh ? "remote" : "cached");
+      expect(result.entries).toEqual([entry]);
+      expect(result.hostCapabilities.length).toBeLessThanOrEqual(128);
+      expect(result.hostCapabilities).toContain(required);
+      expect(result.hostCapabilities).toContain(OFFICIAL_PLUGIN_CATALOG_CAPABILITY);
+      expect(result.hostCapabilities).not.toContain("missing");
+      expect(officialPluginCatalogResponseSchema.parse(result)).toEqual(result);
+    }
+    expect(hostCapabilities).toEqual([...SERVER_CAPABILITIES, required]);
   });
 });
 

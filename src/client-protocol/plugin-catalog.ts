@@ -102,7 +102,8 @@ export const officialPluginCatalogResponseSchema = z.object({
   catalogVersion: z.number().int().nonnegative(),
   publishedAt: z.string().trim().min(1).max(64).optional(),
   hostVersion: z.string().trim().min(1).max(64),
-  hostCapabilities: z.array(z.string().trim().min(1).max(128)).max(128),
+  // Older Hosts send every handshake capability, including unrelated features.
+  hostCapabilities: z.array(z.string().trim().min(1).max(128)).max(512),
   entries: z.array(officialPluginCatalogEntrySchema).max(200),
   /** Previously minisign-verified official manifests still retained on the Host (both durable
    * per-installed-artifact proofs and recent catalog snapshots) so already-installed official
