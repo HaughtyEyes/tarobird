@@ -99,6 +99,7 @@ class FakeAgyServer {
   promptCapabilities: { image?: boolean; audio?: boolean; embeddedContext?: boolean } = { image: true, audio: false, embeddedContext: true };
   supportsFork = false;
   historyWorkspace = "/tmp/agy-workspace";
+  hideHistorySource = false;
   answerFork = true;
   answerHistoryLoad = true;
   forkSessionId = SESSION_B;
@@ -226,7 +227,7 @@ class FakeAgyServer {
       return;
     }
     if (message.method === "session/list") {
-      this.respond(message, { sessions: [SESSION_A, SESSION_B].map(sessionId => ({ sessionId, cwd: this.historyWorkspace })) });
+      this.respond(message, { sessions: (this.hideHistorySource ? [SESSION_B] : [SESSION_A, SESSION_B]).map(sessionId => ({ sessionId, cwd: this.historyWorkspace })) });
       return;
     }
     if (message.method === "session/fork") {
@@ -462,6 +463,24 @@ describe("Antigravity native conversation history", () => {
       .resolves.toEqual({ outcome: "rejected", reason: "unsupported" });
     expect(harness.children).toHaveLength(1);
     expect(harness.children[0]!.server.clientMessages.map(request => request.method)).toEqual(["initialize"]);
+  });
+
+  it("keeps an unlisted print session blocked until the real source becomes visible in ACP", async () => {
+    let hidden = true;
+    const harness = createHarness(server => { server.supportsFork = true; server.hideHistorySource = hidden; });
+    const adapter = track(await adapterFor(harness));
+    await expect(adapter.getHistoryState(SESSION_A)).resolves.toEqual({
+      head: null, blocked: "source_missing", fork: { whole: true, anchored: false },
+    });
+    await expect(adapter.forkHistory(SESSION_A)).resolves.toEqual({ outcome: "rejected", reason: "source_missing" });
+    for (const { server } of harness.children) {
+      expect(server.clientMessages.map(request => request.method)).toEqual(["initialize", "session/list"]);
+    }
+    hidden = false;
+    const { head } = await adapter.getHistoryState(SESSION_A);
+    expect(head).toEqual(expect.any(String));
+    await expect(adapter.forkHistory(SESSION_A, { expectedHead: head })).resolves.toMatchObject({ outcome: "applied", sessionId: SESSION_B });
+    expect(harness.children.flatMap(({ server }) => server.prompts)).toHaveLength(0);
   });
 
   it("rejects a source outside the scoped workspace before loading or forking", async () => {

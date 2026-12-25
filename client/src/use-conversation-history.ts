@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Conversation, Message } from "../../src/client-protocol/index.js";
 import { numberedForkTitle, type HistoryAction, type HistoryAnchor, type HistoryBoundary, type HistoryClientOperation, type HistoryClientSnapshot } from "../../src/client-protocol/conversation-history.js";
-import { historyPendingSchema, historyReason, historyRecordKey, type HistoryMessageActions, type HistoryPending } from "./conversation-history-state.js";
+import { historyPendingSchema, historyReason as formatHistoryReason, historyRecordKey, type HistoryMessageActions, type HistoryPending } from "./conversation-history-state.js";
 import type { HubConnection } from "./connection.js";
 import { useConnectionSelection } from "./connection-selection.js";
 import { messageExcerpt } from "./MessageReference.js";
@@ -30,6 +30,8 @@ export function useConversationHistory({ connection, conversation, enabled, acti
 }) {
   const id = conversation?.id ?? "", botId = conversation?.botIds[0] ?? "";
   const state = useConnectionSelection(connection, value => ({ status: value.state.status, user: value.state.user, historyAvailable: value.state.historyAvailable, readOnly: value.isReadOnly }));
+  const historyReason = (reason?: Parameters<typeof formatHistoryReason>[0]) =>
+    formatHistoryReason(reason, reason === "source_missing" ? connection.state.bots.find(bot => bot.id === botId)?.engine : undefined);
   const key = historyRecordKey(connection, id);
   const eligible = !!id && conversation?.type === "direct" && conversation.botIds.length === 1 && !conversation.hidden && !conversation.parentId;
   const available = eligible && !!state.historyAvailable && state.user?.role === "owner";

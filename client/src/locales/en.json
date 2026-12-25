@@ -6206,6 +6206,7 @@
   "查看原对话": "Open source conversation",
   "原对话当前不可访问": "Source conversation is currently unavailable",
   "这条记录已排除出上下文，不能再操作原任务。": "This record is excluded from context. Its original task can no longer be controlled.",
+  "Antigravity 暂未列出这条对话。若是旧对话，请在这里正常聊一轮，等回复结束后再分叉。": "Antigravity hasn’t listed this conversation. For older chats, send a regular message here and wait for the reply before forking.",
   "原生会话当前不可访问，请检查 Bot 状态。": "The native session is unavailable. Check the Bot status.",
   "连接状态已变化，请核对后重试。": "The connection state changed. Check it before trying again.",
   "分叉已创建，正在同步列表。": "Fork created. Syncing the conversation list.",

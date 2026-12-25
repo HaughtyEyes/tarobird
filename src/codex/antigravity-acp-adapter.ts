@@ -1092,7 +1092,12 @@ export class AntigravityAcpAdapter implements CodexAdapter {
     } catch (error) {
       const reason = historyRejection(error);
       if (reason === "unsupported") return { head: null };
-      return { head: null, blocked: reason === "busy" || reason === "background_work" || reason === "source_missing" ? reason : "not_ready" };
+      // session/list can omit print-mode sessions until an actual ACP turn.
+      // We already verified whole-fork support during initialization. Keep
+      // that action visible but blocked: a successful load alone is not proof
+      // of the original workspace. Never synthesize a turn to make it appear.
+      if (reason === "source_missing") return { head: null, blocked: reason, fork: { whole: true, anchored: false } };
+      return { head: null, blocked: reason === "busy" || reason === "background_work" ? reason : "not_ready" };
     }
   }
 

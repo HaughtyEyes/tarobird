@@ -206,6 +206,29 @@ test("Pi-shaped capabilities allow whole and point forks without rewind; Kimi-sh
   await page.getByRole("button", { name: "分叉当前对话", exact: true }).click(); await expect(page.getByRole("dialog")).toContainText("新对话会沿用当前会话的上下文，原对话保持不变。"); expect(await posts(page)).toHaveLength(0);
 });
 
+test("an unlisted Antigravity session gives actionable guidance and never auto-forks", async ({ page }) => {
+  await fixture(page, "?whole=1");
+  await page.evaluate(() => {
+    const f = (window as any).historyFixture;
+    f.connection.state.bots[0].engine = "antigravity";
+    delete f.snapshot.revision;
+    f.snapshot.blocked = "source_missing";
+    f.history.refresh();
+  });
+  await expect(page.getByRole("button", { name: "分叉当前对话", exact: true })).toBeDisabled();
+  await expect(page.getByText("Antigravity 暂未列出这条对话。若是旧对话，请在这里正常聊一轮，等回复结束后再分叉。", { exact: true })).toBeVisible();
+  await page.evaluate(() => { const f = (window as any).historyFixture; f.setLocale("en"); f.update(); });
+  await expect(page.getByText(/Antigravity hasn’t listed/)).toBeVisible();
+  await page.evaluate(() => { const f = (window as any).historyFixture; f.setLocale("ja"); f.update(); });
+  await expect(page.getByText(/この会話はまだ Antigravity/)).toBeVisible();
+  await page.evaluate(() => {
+    const f = (window as any).historyFixture;
+    f.setLocale("zh"); delete f.snapshot.blocked; f.snapshot.revision = "visible"; f.history.refresh();
+  });
+  await expect(page.getByRole("button", { name: "分叉当前对话", exact: true })).toBeEnabled();
+  expect(await posts(page)).toHaveLength(0);
+});
+
 test("source_missing without a revision disables attested actions and hides unadvertised support", async ({ page }) => {
   await fixture(page);
   await page.evaluate(() => { const f = (window as any).historyFixture; delete f.snapshot.revision; f.snapshot.blocked = "source_missing"; f.history.refresh(); });

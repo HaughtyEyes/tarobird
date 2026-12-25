@@ -9,7 +9,7 @@ export type HistoryPending = z.infer<typeof historyPendingSchema>;
 export function historyRecordKey(connection: HubConnection, conversationId: string): string {
   return `conversation-history:${JSON.stringify([connection.identity.hubPublicKey, connection.identity.publicKey, connection.state.user?.id ?? "", conversationId])}`;
 }
-export function historyReason(reason?: HistoryClientReason): string {
+export function historyReason(reason?: HistoryClientReason, engine?: string): string {
   switch (reason) {
     case "busy": return t("当前对话正在回复中，请等待结束后再操作。");
     case "background_work": return t("后台任务正在运行中，请等待结束后再操作。");
@@ -21,7 +21,9 @@ export function historyReason(reason?: HistoryClientReason): string {
     case "outcome_unknown": case "uncertain": return t("操作结果尚未确认，请先核对。");
     case "source_changed": case "anchor_unavailable": return t("会话已变化，请重新选择消息。");
     case "not_ready": return t("原生会话尚未就绪，请在发送消息后重试。");
-    case "source_missing": return t("原生会话当前不可访问，请检查 Bot 状态。");
+    case "source_missing": return engine === "antigravity"
+      ? t("Antigravity 暂未列出这条对话。若是旧对话，请在这里正常聊一轮，等回复结束后再分叉。")
+      : t("原生会话当前不可访问，请检查 Bot 状态。");
     case "unsupported": case "wrong_scope": return t("此对话暂不支持这项历史操作。");
     case "request_conflict": return t("操作记录不一致，请先核对已有结果。");
     case "storage_unavailable": return t("无法保存操作记录，请检查主机存储后重试。");
