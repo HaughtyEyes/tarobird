@@ -8,6 +8,8 @@ import { isDesktop, isElectron, openDesktopUrl } from "./desktop-bridge.js";
 import { WorkbenchLibraryContext, type WorkbenchFileRequest, type WorkbenchFileTarget } from "./workbench-library-context.js";
 import { workbenchErrorText } from "./workbench-error.js";
 import { screenOpenRequest, type ScreenOpenRequest } from "./screen-open-request.js";
+import { RemoteScreenIcon } from "./RemoteScreenIcon.js";
+import { useMobileScreenShortcut } from "./MobileScreenShortcut.js";
 import { RemoteScreenPanel } from "./RemoteScreenPanel.js";
 import { isMobileScreenApp } from "./mobile-screen-viewer-transport.js";
 import { annotationDraft, resolveWorkbenchDraft, bindWorkbenchDraft, mergeDesignCommentDraft, workbenchDraftTarget } from "./workbench-draft.js";
@@ -242,15 +244,6 @@ const copiesReadableMessages = () => ["ios", "android"].includes(nativePlatform(
 // Host audio transcription is not a Bot reply, so it never shows Bot typing dots.
 const presence = (message: Message) => message.authorType !== "bot" || isAgentBusRecord(message) || isTranscriptionMessage(message) ? "" : message.status === "streaming" ? " is-working" : message.status === "pending" ? " is-pending" : "";
 const Workbench = lazy(() => import("./Workbench.js").then(module => ({default:module.Workbench})));
-
-function RemoteScreenIcon({ size }: { size: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none"
-    stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
-    <path d="M9 17H4.5A2.5 2.5 0 0 1 2 14.5v-9A2.5 2.5 0 0 1 4.5 3h15A2.5 2.5 0 0 1 22 5.5v6M7 21h5M10 17v4"/>
-    <path d="m13 10 8.7 4.1-3.6 1.5-1.7 3.8z" strokeWidth={1.55} fill="currentColor"/>
-    <path d="m18 16 3.5 4"/>
-  </svg>;
-}
 
 function revealHeaderAction({ currentTarget: strip, target }: FocusEvent<HTMLDivElement>) {
   if (!(target instanceof HTMLButtonElement) || !strip.contains(target)
@@ -2436,6 +2429,8 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
   const opencodeChoice = current?.type === "direct" && activeBot?.engine === "opencode" && !!activeBot.online && !!replying && steeringAvailable && !!steeringCapability.targetId && steeringCapability.sendBehavior === "steer";
   const codexDirect = current?.type === "direct" && current.botIds.length === 1 && activeBot?.engine === "codex";
   const mobileScreenActions = !pane && isMobileScreenApp();
+  const screenShortcut = useMobileScreenShortcut(mobileScreenActions && visible && !mainPageOpen,
+    shell?.hostSwitch?.hosts ?? [{ id: shell?.host.id ?? "local", name: hostName, connection }]);
   const joinedActions = !phone && !pane && !mobileScreenActions && current?.type === "direct";
   const codexSteerScope = codexDirect && !!state.user && !archivedHere && steerTargets.length === 1 && steerTargets[0] === directBotId && (!transcribingActive || !!replying);
   const codexChoiceReady = chatVisible && codexSteerScope && !!activeBot?.online && !!replying && steeringAvailable && !nativeInput;
@@ -3369,6 +3364,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
     {!compactDesktopTitle && collapseSidebarButton}
     {createMenuNode}</div>{sidebarSearchAndList}<WorkspaceFooter hostName={hostName} status={state.status} userId={state.user?.id} archivedCount={archivedChats.length} menuId={`${menuId}-workspace`} menuOpen={menu === "workspace"} trigger={workspaceTrigger} toggleMenu={() => toggleMenu("workspace")} closeMenu={closeMenu} hosts={workspaceHostEntries} selectHost={selectWorkspaceHost} resourcesAvailable={desktopResourcesAvailable} usageAvailable={!!openUsageOverview} open={openWorkspaceTool} updateStatusVisible={updateFooterVisible}/></Sidebar>}{sidebar && <button className="sidebar-backdrop" aria-label={t("关闭会话列表")} onClick={() => setSidebar(false)}/>}</>}
   {(phone || duoLandscape) && <Suspense fallback={<div className="mobile-home loading-screen" data-duo-collapsed={duoLandscape && sidebarEffectivelyCollapsed || undefined} role="status">{t("正在打开 TaroBird…")}</div>}><MobileHome
+    openScreen={screenShortcut.open}
     expanded={duoLandscape ? { collapsed: sidebarEffectivelyCollapsed, railVisible: duoRailVisible, openList: () => { if (wideSidebarCollapsed) toggleWideSidebar(); }, adhd: sidebarAdhdConfig } : undefined}
     showDisconnectedBots={preferences.showDisconnectedBots} changeShowDisconnectedBots={showDisconnectedBots => setPreferences({ ...preferences, showDisconnectedBots })} railCollapsed={preferences.mobileRailCollapsed === true} changeRailCollapsed={mobileRailCollapsed => setPreferences({ ...preferences, mobileRailCollapsed })} density={preferences.layoutDensity} groupByHost={preferences.sidebarGroupByHost} changeGroupByHost={sidebarGroupByHost => setPreferences({ ...preferences, sidebarGroupByHost })} notice={visible && (duoLandscape ? !sidebarEffectivelyCollapsed : sidebar) && (shell?.networkNotice || phone && share.entry) ? <>{shell?.networkNotice}{phone && share.entry}</> : undefined} hosts={shell?.mobileHosts({ conversations, bots: navigationBots, activity, pins, globalPins }) ?? [{ id: "local", name: t("我的主机"), connection, conversations, bots: navigationBots, activity, pins, globalPins }]} registeredHostCount={shell?.registeredHostCount} hostFilter={shell?.hostFilter} hostFilterOptions={shell?.hostFilterOptions} changeHostFilter={shell?.changeMobileHostFilter} activeHostId={shell?.host.id ?? "local"} activeConversation={shell?.activeConversation ?? { hostId: "local", conversationId: selected }} temporaryTasksAvailable={canCreateTemporary} visible={visible && (duoLandscape ? !sidebarEffectivelyCollapsed : sidebar)} scrollPositions={mobileScroll} inboxStore={mobileInboxStore} tab={mobileTab} setTab={setMobileTab} teamwork={shell?.mobileTeamwork}
     archived={(hostId, ids) => { if (shell) shell.conversationsArchived(hostId, ids); else { const next = selectionAfterArchive(selected, ids, conversations, navigationItems({ connection, bots: state.bots, conversations }, preferences.showDisconnectedBots).conversations, activity); if (next !== undefined) { setSelected(next); setFocusTarget(undefined); closeSearch(); } } }}
@@ -3597,6 +3593,7 @@ export function Workspace({ connection, forget, shell, pane }: WorkspaceProps) {
         </span> : phoneStop ? <button key="stop" className="icon-button composer-stop is-live" title={composerStopLabel} aria-label={composerStopLabel} disabled={discussionStopping} onClick={() => report(requestComposerStop())}><CircleStop size={19}/></button> : sendButton}</div></div>}</div></div>}
   </main>
   {terminalEligible && <TerminalPanel connection={connection} conversationId={selected} hostName={hostName} visible={terminalVisible && sideWindowLayout !== "pending"} close={() => setRightMode("side")} onUnauthorized={() => setTerminalAccess({ connection, allowed: false })}/>}
+  {screenShortcut.dialog}
   {screenOpened && <RemoteScreenPanel entry={screenEntry} entryVisible={screenVisible} connection={connection} hostName={hostName} resizeDock={desktopDock} visible={screenVisible && (!!pane || sideWindowLayout !== "pending")} close={() => { closeScreen(); (screenTrigger.current ?? chatMoreTrigger.current)?.focus({ preventScroll: true }); }} openSettings={() => { setSettingsFromMenu(false); setSettingsSection("screen"); setSettings(true); }}/> }
   {workbench.controller ? <Suspense fallback={workbenchLoading}><Workbench id={workbenchId} compact={!!pane && paneWorkbenchCompact} sidePanel={sidePanelStartPage} controller={workbench.controller} pluginRegistry={activePluginRegistry ?? undefined} visible={workbenchVisible && (phone || sideWindowLayout !== "pending")} phone={phone} onManageFiles={() => { setSettingsFromMenu(false); setSettingsSection("workbench"); setSettings(true); }} onOpenPlugins={() => setPluginsOpen(true)} onAnnotate={annotateWorkbench} onDesignCompose={composeDesign} onCompose={dispatchWidgetCompose} onRequestInstallPlugin={(pluginId) => { setPluginInstallId(pluginId); setPluginsOpen(true); }} onClose={sidePanelChrome ? closeSidePanel : returnFromWorkbench}/></Suspense> : !phone && !pane ? workbenchLoading : null}
   {filesEligible && selected && filesBotId && <WorkspaceFilesPanel key={JSON.stringify([rightModeScope, filesBotId])} navigation={phone ? undefined : filesNavigation} id={filesId} tabRow={sidePanelTabRow(filesVisible)} filterRequest={filesFilterRequest?.scope === rightModeScope ? filesFilterRequest : undefined} connection={connection} conversationId={selected} botId={filesBotId} visible={filesVisible && (phone || sideWindowLayout !== "pending")} phone={phone} turnVersion={messages.length + connection.conversationRevision(selected)} onMentionFile={mentionWorkspaceFile} changesMessage={filesChangesMessage} focusChanges={focusedRunChanges ? filesFocus?.token : undefined} onClose={sidePanelChrome ? closeSidePanel : () => { setFilesFocus(undefined); setRightMode("side"); }}/>}

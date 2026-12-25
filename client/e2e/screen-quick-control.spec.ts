@@ -154,3 +154,53 @@ test("a missing target input permission never requests control", async ({ page }
   await expect.poll(async () => (await commands(page)).actions).toContain("ack");
   expect(await controls(page)).toBe(0);
 });
+
+test.describe("phone home screen shortcut", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  const rail = (page: Page) => page.locator('.mh-rail [data-place="screen"]');
+  const targets = (page: Page) => page.evaluate(() => (window as any).screenTargets);
+  const home = async (page: Page, query: string) => {
+    await page.goto(server.resolvedUrls!.local[0] + "e2e/fixtures/screen-mobile.html?rail&theme=app&locale=zh&" + query);
+    await expect(rail(page)).toHaveAccessibleName("屏幕控制");
+    await expect(rail(page)).toBeInViewport();
+  };
+  for (const platform of ["ios", "android"]) {
+    test(platform + " one tap opens the scoped screen, back returns to the unchanged inbox", async ({ page }) => {
+      await home(page, "multi&filter=Studio&platform=" + platform);
+      await rail(page).tap();
+      await expect(button(page, "停止控制")).toBeVisible();
+      expect(await targets(page)).toEqual(["Studio"]);
+      const { opens, actions } = await commands(page);
+      expect(opens).toBe(1);
+      expect(actions.indexOf("ack")).toBeGreaterThanOrEqual(0);
+      expect(actions.indexOf("control")).toBeGreaterThan(actions.indexOf("ack"));
+      expect(actions).not.toContain("input");
+      if (platform === "android") await page.evaluate(() => window.dispatchEvent(new Event("tarocub-native-back", { cancelable: true })));
+      else await button(page, "断开并关闭屏幕").tap();
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+      await expect(page.locator(".mh-host-trigger")).toHaveText("Studio");
+      await expect(rail(page)).toBeVisible();
+      expect(await controls(page)).toBe(1);
+    });
+  }
+  test("all hosts requires choosing the actual computer before requesting control", async ({ page }) => {
+    await home(page, "multi&platform=android&offline=Office");
+    await rail(page).tap();
+    await expect(page.locator(".host-choices button").first()).toBeDisabled();
+    expect(await targets(page)).toEqual([]);
+    await button(page, "Studio").tap();
+    await expect(button(page, "停止控制")).toBeVisible();
+    expect(await targets(page)).toEqual(["Studio"]);
+    expect(await controls(page)).toBe(1);
+  });
+  test("holding the shortcut never connects, a single Host without control stays view-only", async ({ page }) => {
+    await home(page, "platform=ios");
+    await rail(page).click({ delay: 500 });
+    expect(await targets(page)).toEqual([]);
+    await page.evaluate(() => { (window as any).screenMobileFixture.viewOnly = true; });
+    await rail(page).tap();
+    await expect.poll(async () => (await commands(page)).actions).toContain("ack");
+    expect(await targets(page)).toEqual(["Office"]);
+    expect(await controls(page)).toBe(0);
+  });
+});

@@ -196,7 +196,7 @@ test('expanded iPhone landscape keeps the scoped phone inbox and pins beside the
     await page.screenshot({ path: info.outputPath('expanded-inbox.png'), animations: 'disabled' });
     const rail = home.getByRole('navigation', { name: '主导航', exact: true });
     expect(await rail.locator('.mh-rail-item').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))))
-      .toEqual(['按对话', '按 Bot', '最近', '全览', 'TeamWork', '我的']);
+      .toEqual(['按对话', '按 Bot', '最近', '全览', 'TeamWork', '屏幕控制', '我的']);
     const railBox = (await rail.boundingBox())!;
     const chatBox = (await chat.boundingBox())!;
     expect(railBox.x).toBeGreaterThanOrEqual(chatBox.x + chatBox.width);
@@ -206,7 +206,12 @@ test('expanded iPhone landscape keeps the scoped phone inbox and pins beside the
     expect(Math.abs(aligned.x + aligned.width / 2 - (951 - 42))).toBeLessThan(2);
     expect(aligned.y).toBeGreaterThanOrEqual(116);
     await safe(page, 12, 52, 21, 8);
-    expect(railBox.y).toBeGreaterThan(669 / 2);
+    // Seven touch targets now take one extra row above the lower half.
+    const screen = rail.getByRole('button', { name: '屏幕控制', exact: true });
+    await expect(screen).toBeInViewport({ ratio: 1 });
+    expect((await screen.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(railBox.y + 44).toBeGreaterThan(669 / 2);
+    expect(railBox.y + railBox.height).toBeCloseTo(669 - 34, 0);
     await expect(rail).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     const filters = await home.locator('.mh-chip, .mh-list-more').evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
     expect(filters).toHaveLength(5);
@@ -237,6 +242,11 @@ test('expanded iPhone landscape keeps the scoped phone inbox and pins beside the
     await chat.getByRole('button', { name: '收起侧栏', exact: true }).click();
     await expect(home.locator('.mh-header')).toBeHidden();
     await expect(pin).toBeInViewport({ ratio: 1 });
+    await screen.tap();
+    await expect(page.getByRole('complementary', { name: '远程屏幕', exact: true })).toContainText('Mac mini');
+    await page.getByRole('button', { name: '断开并关闭屏幕', exact: true }).click();
+    await expect(home.locator('.mh-header')).toBeHidden();
+    await expect(input).toHaveValue('旋转后继续编辑');
     await mobileNavItem(page, 'byBot').click();
     await expect(host).toBeVisible();
 

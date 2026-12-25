@@ -87,6 +87,7 @@ export type MobileHomeProps = {
   registeredHostCount?: number;
   /** Session Host filter ID for the Messages tab ("" = all hosts). */
   hostFilter?: string;
+  openScreen?: (hostId?: string) => void;
   /** Non-blocked Host choices offered in the Messages header Host switcher. */
   hostFilterOptions?: Array<{ id: string; name: string }>;
   /** Changes the Messages tab Host filter ("" = all hosts). */
@@ -491,6 +492,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
   return (
     <ListAvatarSize.Provider value={mobileListAvatarSizes[props.density ?? 'standard']}><div className="mobile-home" data-tab={tab} data-overview={overview || undefined} data-recent={recent || undefined} data-bulk={bulk?.active || undefined} data-rail={props.expanded ? 'right' : railOpen ? 'open' : 'collapsed'} data-duo-collapsed={props.expanded?.collapsed || undefined}>
       {(props.expanded ? railVisible : railOpen) && <MobileNavRail place={place} go={go} disabled={!!bulk?.active} unread={totalUnread > 0 ? { content: badgeText(totalUnread), label: t('{0} 条未读', String(totalUnread)) } : undefined} teamwork={props.teamwork && { badge: workflowHint }}
+        screen={props.openScreen && (() => props.openScreen?.(scoped ? botScope.hostId : tab === 'me' ? undefined : activeHostFilter || undefined))}
         pins={railPins.length > 0 && <MobileRailPins pins={railPins} list={railPinList} showHostName={totalHosts > 1} disabled={!!bulk?.active} openActions={openActions}/>}/>}
       {!props.expanded && props.changeRailCollapsed && !bulk?.active && <MobileRailToggle collapsed={!railOpen} change={props.changeRailCollapsed}/>}
       {tab !== 'me' && header}
@@ -521,7 +523,7 @@ const MobileHomeContent = memo(function MobileHome(props: MobileHomeProps & { in
         rail={actionPinned === undefined ? undefined : { pinned: actionPinned, change: pinned => railShortcuts.setPinned(actionHost.connection, actionTarget.conversationId, pinned) }} close={() => setActionTarget(undefined)}/>}
     </div></ListAvatarSize.Provider>
   );
-}, (previous, next) => previous.visible === false && next.visible === false);
+}, (previous, next) => !previous.expanded && !next.expanded && previous.visible === false && next.visible === false);
 
 /** The desktop connection pill is hidden on phones. Keep recovery visible even
  * when filtering disconnected Bots leaves a nonempty list of groups.

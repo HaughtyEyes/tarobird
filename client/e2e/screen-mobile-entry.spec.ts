@@ -162,7 +162,13 @@ for (const width of [390, 950]) test(`native phone uses More while keeping wide/
     await expect(screen.locator(".screen-settings")).toBeVisible(); await page.keyboard.press("Escape"); await expect(screen).toBeHidden();
     if (width <= 760) {
       // "Me" has one entry for everything about connections; screen control is on the computer's page there.
-      await openMobileHome(page); await mobileHome(page).getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "我的", exact: true }).click();
+      await openMobileHome(page);
+      const rail = mobileHome(page).getByRole("navigation", { name: "主导航" });
+      await rail.getByRole("button", { name: "屏幕控制", exact: true }).click();
+      await expect(page.getByRole("complementary", { name: "远程屏幕", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "断开并关闭屏幕", exact: true }).click();
+      await expect(page.locator(".screen-control-dialog[open]")).toHaveCount(0);
+      await rail.getByRole("button", { name: "我的", exact: true }).click();
       await expect(mobileHome(page).getByRole("button", { name: "设备与网络", exact: true })).toBeVisible();
       await expect(mobileHome(page).getByRole("button", { name: /^(屏幕控制设置|连接线路|连接状态与线路)/ })).toHaveCount(0);
       await page.screenshot({ path: info.outputPath("me-one-entry.png") });

@@ -182,7 +182,11 @@ function App(){
   }
   return <>{opened?<RemoteScreenPanel entry={entry} connection={connection} hostName={params.get("host")??"Paired fixture computer with a long display name"} visible={visible} standalone close={()=>setOpened(false)} openSettings={params.has("settings")?()=>{fixture.settingsOpened++;}:undefined}/>:<p>Closed fixture viewer</p>}<textarea aria-label="Local chat draft" defaultValue="Local draft stays local"/></>;}
 Object.assign(window,{screenMobileHostClose:(reason:string)=>{for(const [id,group]of groups){clearInterval(group.timer);groups.delete(id);socketListener({id,document:doc,kind:"close",reason});}},screenMobileWithdrawLease:(reason="screen_lease_expired")=>{for(const [id,group]of groups){group.pending=false;event(id,{type:"state",session:{...group.join.session,state:"viewing",reason},streamGeneration:group.generation,serverTime:Date.now()});}},screenMobileFixture:fixture,screenMobileActive:(active:boolean)=>{fixture.active=active;appListener({isActive:active});if(!active)for(const [id,group]of groups){clearInterval(group.timer);groups.delete(id);socketListener({id,document:doc,kind:"close",reason:"screen_inactive"});}}});
-createRoot(document.getElementById("root")!).render(<App/>);
+const root = createRoot(document.getElementById("root")!);
+if (params.has("rail")) {
+  const { RailFixture } = await import("./screen-rail.js");
+  root.render(<RailFixture connection={connection} params={params}/>);
+} else root.render(<App/>);
 await import("../../src/styles.css");await import("../../src/side-conversation.css");
 // Opt-in (?theme=app): the App's theme stack in main.tsx order and its first-run
 // appearance, so layout checks see the real palette tokens. ?viewport=native

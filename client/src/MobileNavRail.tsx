@@ -2,6 +2,7 @@ import { useId, useRef, useState, type MouseEvent as ReactMouseEvent, type React
 import { Bot, ChevronLeft, ChevronRight, History, LayoutGrid, MessageSquare, User } from "lucide-react";
 import { t, useLocale } from "./i18n.js";
 import { TeamworkFlowGlyph } from "./teamwork/TeamworkEntryIcon.js";
+import { RemoteScreenIcon } from "./RemoteScreenIcon.js";
 import "./mobile-nav-rail.css";
 
 /** Every page of the phone home. `bots` is the Bot status page; `byBot` lists
@@ -9,16 +10,17 @@ import "./mobile-nav-rail.css";
 export type MobilePlace = "chats" | "byBot" | "recent" | "overview" | "bots" | "teamwork" | "me";
 export type MobileNavBadge = { kind: string; content: ReactNode; label: string };
 
-type Item = { id: MobilePlace; label: string; icon: ReactNode };
+type Item = { id: MobilePlace | "screen"; label: string; icon: ReactNode };
 const RAIL_ICON = 24;
 const HOLD_MS = 420;
 
 /** Icon-only navigation of the phone home. The icons already name the page, so
  * the title beside them belongs to the Host filter. Holding one shows its name. */
-export function MobileNavRail({ place, go, disabled, unread, teamwork, pins }: {
+export function MobileNavRail({ place, go, disabled, unread, teamwork, pins, screen }: {
   place: MobilePlace;
   go: (place: MobilePlace) => void;
   disabled?: boolean;
+  screen?: () => void;
   unread?: { content: ReactNode; label: string };
   /** Undefined hides the page; `badge` is its most urgent state. */
   teamwork?: { badge?: MobileNavBadge };
@@ -27,7 +29,7 @@ export function MobileNavRail({ place, go, disabled, unread, teamwork, pins }: {
 }) {
   useLocale();
   const id = useId();
-  const [named, setNamed] = useState<MobilePlace>();
+  const [named, setNamed] = useState<Item["id"]>();
   const hold = useRef<number>(undefined);
   const held = useRef(false);
   const release = () => { window.clearTimeout(hold.current); setNamed(undefined); };
@@ -40,6 +42,7 @@ export function MobileNavRail({ place, go, disabled, unread, teamwork, pins }: {
     [
       { id: "overview", label: t("全览"), icon: <LayoutGrid size={RAIL_ICON} strokeWidth={1.75}/> },
       ...(teamwork ? [{ id: "teamwork", label: "TeamWork", icon: <TeamworkFlowGlyph size={RAIL_ICON}/> } as const] : []),
+      ...(screen ? [{ id: "screen", label: t("屏幕控制"), icon: <RemoteScreenIcon size={RAIL_ICON}/> } as const] : []),
     ],
     [{ id: "me", label: t("我的"), icon: <User size={RAIL_ICON} strokeWidth={1.75}/> }],
   ];
@@ -59,7 +62,7 @@ export function MobileNavRail({ place, go, disabled, unread, teamwork, pins }: {
           onPointerUp={release} onPointerLeave={release} onPointerCancel={release}
           onContextMenu={(event: ReactMouseEvent) => event.preventDefault()}
           // Reading a name is not a visit: the click after a hold is ignored.
-          onClick={() => { if (held.current) { held.current = false; return; } go(item.id); }}>
+          onClick={() => { if (held.current) { held.current = false; return; } if (item.id === "screen") screen?.(); else go(item.id); }}>
           <span className="mh-rail-icon" aria-hidden="true">
             {item.icon}
             {item.id === "chats" && unread && <span className="mh-tab-badge">{unread.content}</span>}

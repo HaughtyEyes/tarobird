@@ -4771,6 +4771,7 @@
   "侧边会话已结束，请基于最新主对话重新开始。": "This side session ended. Restart from the latest conversation.",
   "侧边回答未能完成，请重试或重新开始。": "The side answer could not finish. Retry or restart.",
   "侧边对话需要 Bot 在线连接。": "Side conversations require the Bot to be online.",
+  "屏幕控制": "Screen control",
   "屏幕控制设置": "Screen control",
   "关闭屏幕控制设置": "Close screen control",
   "允许远程屏幕、设备授权和查看屏幕": "Remote screen access, devices and viewing",
