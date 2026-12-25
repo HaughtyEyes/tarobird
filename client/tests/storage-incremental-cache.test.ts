@@ -441,6 +441,21 @@ describe("ClientCache incremental history cache & fail-closed invalidations", ()
     } finally { cache.close(); }
   });
 
+  it("does not reuse a stream directory across sibling pin writes, even if the first window writes again", async () => {
+    const first = new ClientCache("directory-writers"), peer = new ClientCache("directory-writers");
+    try {
+      await first.apply(messageEvent("c1", 1, "message.created", botMessage("m1", "c1", 110, "hi", "streaming", 1)));
+      const original = first.directoryWriterEpoch;
+      expect(await first.streamActivity("c1")).toMatchObject({ preview: "hi" });
+      await peer.setPinned("c2", true, "global");
+      expect(await first.streamActivity("c1")).toBeUndefined();
+      await first.apply(messageEvent("c1", 2, "message.updated", botMessage("m1", "c1", 110, "next", "streaming", 2)));
+      expect(first.directoryWriterEpoch).toBeGreaterThan(original);
+      expect(await first.pins("global")).toEqual(["c2"]);
+      expect(await first.streamActivity("c1")).toEqual((await first.activity()).c1);
+    } finally { first.close(); peer.close(); }
+  });
+
   it("performs zero full IDB reads on steady-state creates/streams/updates/reads and matches fresh IDB reads identically", async () => {
     const dbName = "db-incremental-1";
     const cache = new ClientCache(dbName);
@@ -458,10 +473,13 @@ describe("ClientCache incremental history cache & fail-closed invalidations", ()
         v: 1, type: "event", conversationId: "c1", seq: 3, at: 120, kind: "message.stream",
         payload: { messageId: "m2", baseVersion: 1, version: 2, ops: [{ op: "appendText", block: 0, text: " there" }] },
       });
+      expect(await cache.streamActivity("c1")).toEqual((await cache.activity()).c1);
+      expect(await cache.streamActivity("missing")).toBeUndefined();
       await cache.apply(messageEvent("c1", 4, "message.updated", botMessage("m2", "c1", 110, "hi there!", "complete", 3), 130));
       expect((await cache.activity()).c1).toMatchObject({ at: 130, lastMessageAt: 110 });
       // A cache from before the sort projection only recorded content activity.
       delete mockEnv.databases.get(dbName)!.get("activity")!.get("c1")!.lastMessageAt;
+      expect(await cache.streamActivity("c1")).toBeUndefined();
       const backfilled = new Promise<void>(resolve => {
         const unsubscribe = cache.subscribeSortTimeBackfill(() => { unsubscribe(); resolve(); });
       });

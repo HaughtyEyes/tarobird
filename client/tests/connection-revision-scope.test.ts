@@ -335,3 +335,33 @@ it("keeps the visible queue count current without decoding while a send is in fl
   expect(ws.send).toHaveBeenCalledWith(expect.stringContaining("second-window"));
   expect(connection.state.outbox).toBe(1);
 });
+
+it("narrows only uninterrupted text streams and invalidates mixed, local, replay and global changes", async () => {
+  const { connection, receive, reply } = await connected();
+  let seq = 0;
+  const stream = (conversationId: string) => receive({ type: "event", conversationId, seq: ++seq, at: 1, kind: "message.stream",
+    payload: { messageId: "reply", baseVersion: seq, version: seq + 1, ops: [{ op: "appendText", block: 0, text: " delta" }] } });
+  const start = connection.state.cacheRevision;
+  await stream("live"); await vi.advanceTimersByTimeAsync(65);
+  await stream("live"); await vi.advanceTimersByTimeAsync(65);
+  expect(connection.directoryStreamSince(start)).toBe("live");
+  const first = connection.state.cacheRevision;
+  expect(connection.directoryStreamSince(first)).toBeUndefined();
+  await stream("c3"); await vi.advanceTimersByTimeAsync(65);
+  expect(connection.directoryStreamSince(first)).toBe("c3");
+  expect(connection.directoryStreamSince(start)).toBeUndefined();
+  const beforeMix = connection.state.cacheRevision;
+  await stream("c3"); await stream("live"); await vi.advanceTimersByTimeAsync(65);
+  expect(connection.directoryStreamSince(beforeMix)).toBeUndefined();
+  await stream("live"); await reply("live", "complete", ++seq);
+  expect(connection.directoryStreamSince(beforeMix)).toBeUndefined();
+  await stream("live"); connection.refreshConversation("live");
+  expect(connection.directoryStreamSince(connection.state.cacheRevision - 1)).toBeUndefined();
+  await stream("live"); connection.refreshCache();
+  expect(connection.directoryStreamSince(connection.state.cacheRevision - 1)).toBeUndefined();
+  const replay = await connected({ complete: false });
+  await replay.receive({ type: "event", conversationId: "live", seq: 1, at: 1, kind: "message.stream",
+    payload: { messageId: "reply", baseVersion: 1, version: 2, ops: [{ op: "appendText", block: 0, text: "replay" }] } });
+  await replay.receive({ type: "sync.complete" });
+  expect(replay.connection.directoryStreamSince(replay.connection.state.cacheRevision - 1)).toBeUndefined();
+});

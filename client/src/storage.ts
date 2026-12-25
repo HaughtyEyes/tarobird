@@ -55,6 +55,13 @@ type SortTimeBackfill = { after?: string; maxAt: number; seq?: number; lineage?:
 export type ConversationActivity = { preview: string; previewStatus?: ConversationPreviewStatus | null; at: number; lastMessageAt?: number; sortTimeBackfill?: SortTimeBackfill; unread: Record<string, number>; unreadMessageTimes?: Record<string, number>; lastContentSeq: number; attention?: Record<string, MessageAttention>; replies?: Record<string, BotReply>; workingReplies?: Record<string, number> };
 export type TrayReplyAuthor = { conversationId: string; authorId: string; remoteName?: string };
 
+function needsActivityProjection(row: ConversationActivity): boolean {
+  return row.attention === undefined || row.replies === undefined || row.workingReplies === undefined || row.previewStatus === undefined && !!systemRunPreview(row.preview);
+}
+function needsUnreadBackfill(row: ConversationActivity): boolean {
+  return Object.keys(row.unread ?? {}).some(id => row.unreadMessageTimes?.[id] === undefined);
+}
+
 function addUnreadMessage(activity: ConversationActivity, message: Message, seq: number): void {
   activity.unread[message.id] = seq;
   (activity.unreadMessageTimes ??= {})[message.id] = message.createdAt;
@@ -477,14 +484,27 @@ export class ClientCache {
     });
     return this.snapshotLease;
   }
-  private async write(names: StoreNames<Cache>[]) {
+  private directoryEpoch = 0;
+  get directoryWriterEpoch(): number { return this.directoryEpoch; }
+  private async write(names: StoreNames<Cache>[], pins?: "pins") {
     const [db, generation] = await Promise.all([this.db, this.generation]);
     if (this.closed) throw new Error("local_cache_closed");
     const tx = db.transaction([...new Set<StoreNames<Cache>>([...names, "settings"])], "readwrite");
     void tx.done.catch(() => undefined);
     const settings = tx.objectStore("settings");
-    if (await settings.get("cacheGeneration") !== generation || await settings.get("pendingReset")) {
+    // Windows share IDB but can receive different prefixes of the event stream.
+    // Change the marker only on a writer handoff, in the same transaction as
+    // the write. No reliance on delivery/order of BroadcastChannel events.
+    const directory = pins === "pins" || names.includes("activity") || names.includes("conversations");
+    const [current, pending, writer] = await Promise.all([
+      settings.get("cacheGeneration"), settings.get("pendingReset"), directory ? settings.get("directoryWriter") : undefined,
+    ]);
+    if (current !== generation || pending) {
       tx.abort(); await tx.done.catch(() => undefined); throw new Error("local_reset_in_progress");
+    }
+    if (directory && writer !== this.snapshotOwner) {
+      this.directoryEpoch++;
+      await settings.put(this.snapshotOwner, "directoryWriter");
     }
     return tx;
   }
@@ -1144,12 +1164,12 @@ export class ClientCache {
   async pins(scope: PinScope = "group"): Promise<string[]> {
     return parsePinList(await (await this.db).get("settings", scope === "global" ? "globalPins" : "pins"));
   }
-  async savePins(pins: string[]): Promise<void> { const tx = await this.write(["settings"]); await tx.objectStore("settings").put(JSON.stringify(pins), "pins"); await tx.done; }
+  async savePins(pins: string[]): Promise<void> { const tx = await this.write(["settings"], "pins"); await tx.objectStore("settings").put(JSON.stringify(pins), "pins"); await tx.done; }
   /** Update one local pin atomically, so concurrent rows cannot overwrite each other. */
   async setPinned(id: string, pinned: boolean, scope: PinScope = "group", sync?: { at: number; identity: Identity; queuePending: boolean }): Promise<number | undefined> {
     if (!pinConversationId.test(id)) return undefined;
     const key = scope === "global" ? "globalPins" : "pins";
-    const tx = await this.write(["settings"]), settings = tx.objectStore("settings");
+    const tx = await this.write(["settings"], "pins"), settings = tx.objectStore("settings");
     const pins = parsePinList(await settings.get(key));
     const nextPins = pinned
       ? [...new Set([...pins, id])].slice(0, MAX_PIN_LIST)
@@ -1217,7 +1237,7 @@ export class ClientCache {
     authoritative = false,
     options?: { markMigrated?: boolean; clearPending?: readonly PendingPinChange[] },
   ): Promise<{ migrated: boolean; preUpgradePins: PreUpgradePins; pending: PendingPinChange[]; accepted: boolean; cacheChanged: boolean }> {
-    const tx = await this.write(["settings"]), settings = tx.objectStore("settings");
+    const tx = await this.write(["settings"], "pins"), settings = tx.objectStore("settings");
     const current = await settings.get("identity") as Identity | undefined;
     if (current?.deviceId !== identity.deviceId || current.hubPublicKey !== identity.hubPublicKey) {
       await tx.done;
@@ -1883,10 +1903,17 @@ export class ClientCache {
     return !!cursor;
   }
 
+  /** Let the full reader own every migration and sort-time repair. */
+  async streamActivity(id: string): Promise<ConversationActivity | undefined> {
+    const tx = (await this.db).transaction(["activity", "settings"]);
+    const [row, writer] = await Promise.all([tx.objectStore("activity").get(id), tx.objectStore("settings").get("directoryWriter")]);
+    if (writer !== this.snapshotOwner || !row || row.lastMessageAt === undefined || row.sortTimeBackfill || needsActivityProjection(row) || needsUnreadBackfill(row)) return;
+    return row;
+  }
   async activity(): Promise<Record<string, ConversationActivity>> {
     const tx = (await this.db).transaction("activity"), keys = await tx.store.getAllKeys(), values = await tx.store.getAll();
     const result = Object.fromEntries(keys.map((key, i) => [key, values[i]!]));
-    const legacy = keys.filter((key) => result[key]!.attention === undefined || result[key]!.replies === undefined || result[key]!.workingReplies === undefined || result[key]!.previewStatus === undefined && !!systemRunPreview(result[key]!.preview));
+    const legacy = keys.filter((key) => needsActivityProjection(result[key]!));
     if (legacy.length) {
       // One-time projection for an existing cache. Reread inside the write
       // transaction so sync in another tab cannot be overwritten by backfill.
@@ -1901,10 +1928,7 @@ export class ClientCache {
       for (const key of legacy) { result[key] = await this.projectedActivity(update, key, working.get(key) ?? []); await update.objectStore("activity").put(result[key]!, key); }
       await update.done;
     }
-    const needsUnreadTimes = keys.filter(key => {
-      const row = result[key]!;
-      return Object.keys(row.unread ?? {}).some(id => row.unreadMessageTimes?.[id] === undefined);
-    });
+    const needsUnreadTimes = keys.filter(key => needsUnreadBackfill(result[key]!));
     if (needsUnreadTimes.length) {
       // Existing caches (and older tabs) only record unread sequence numbers.
       // Fetch just those messages by ID and reread activity within the write

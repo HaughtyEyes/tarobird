@@ -395,7 +395,7 @@ export class HubConnection {
     }
   }
   /** Request fresh local views of one conversation (pending rows, history fences). */
-  refreshConversation(id: string): void { this.invalidateCachedMessages(id); this.changedConversations.add(id); this.update({}, true, true); }
+  refreshConversation(id: string): void { this.invalidateCachedMessages(id); this.onlyTextStreams = false; this.changedConversations.add(id); this.update({}, true, true); }
   /** Outbox writes change only the durable queue, not cached message history.
    * Notify outbox observers via `outboxRevision` without marking any
    * conversation's message history dirty or advancing `cacheRevision`. */
@@ -435,6 +435,14 @@ export class HubConnection {
   private readonly conversationRevisions = new Map<string, number>();
   private readonly conversationHistoryListeners = new Map<string, Set<() => void>>();
   private readonly changedConversations = new Set<string>();
+  // A reader may skip revisions. Only consecutive plain streams for the same
+  // conversation can reuse an earlier directory, never a mixed batch.
+  private onlyTextStreams = true;
+  private directoryStream?: { id: string; since: number };
+  directoryStreamSince(revision: number): string | undefined {
+    return this.directoryStream && revision >= this.directoryStream.since && revision < this.state.cacheRevision
+      ? this.directoryStream.id : undefined;
+  }
   private readonly urgentConversationRevisions = new Map<string, number>();
   private readonly urgentConversations = new Set<string>();
   /** A board pane only rereads history touched by an event. Global invalidations
@@ -640,6 +648,11 @@ export class HubConnection {
         const listeners = this.conversationHistoryListeners.get(id);
         if (listeners) (historyListeners ??= []).push(listeners);
       }
+      const streamed = this.onlyTextStreams && !globalHistoryChange && !this.syncing && this.changedConversations.size === 1
+        ? this.changedConversations.values().next().value : undefined;
+      if (!streamed) this.directoryStream = undefined;
+      else if (this.directoryStream?.id !== streamed) this.directoryStream = { id: streamed, since: this.state.cacheRevision };
+      this.onlyTextStreams = true;
       this.changedConversations.clear();
       for (const id of this.urgentConversations) this.urgentConversationRevisions.set(id, revision);
       this.urgentConversations.clear();
@@ -648,7 +661,8 @@ export class HubConnection {
     this.listeners.forEach((listener) => listener());
     if (historyListeners) for (const listeners of historyListeners) listeners.forEach((listener) => listener());
   }
-  private eventApplied(conversationId: string, coalesce = false, receiving: () => boolean = () => false, urgent = false): void {
+  private eventApplied(conversationId: string, batch?: "text" | "delete", receiving: () => boolean = () => false, urgent = false): void {
+    if (batch !== "text" || this.syncing) this.onlyTextStreams = false;
     this.changedConversations.add(conversationId);
     if (urgent) this.urgentConversations.add(conversationId);
     const replaying = this.syncing && this.state.status === "online" && (!this.independentSync || this.pendingSync.has(conversationId));
@@ -656,7 +670,7 @@ export class HubConnection {
     // Keep every cache write/cursor durable, but avoid rereading the entire
     // conversation after each one. Flush a short tail even with no next event;
     // ordinary events, receipts and connection transitions flush immediately.
-    if ((replaying || coalesce && !this.closed && this.state.status === "online") && ++this.replayEvents < 32) {
+    if ((replaying || batch && !this.closed && this.state.status === "online") && ++this.replayEvents < 32) {
       if (!replaying && !this.eventRefresh) {
         // Do not insert a full history read between every slow cache write in
         // an already-received burst. The 32-event cap still publishes progress;
@@ -1248,7 +1262,7 @@ export class HubConnection {
             op.op === "appendText" && !op.path || op.op === "replaceBlock" && op.value.type === "text");
           if (deleted) this.groupDiscussionRevision++;
           if (event.kind === "turn.state" && typeof event.payload === "object" && event.payload && !Array.isArray(event.payload) && ("groupDiscussion" in event.payload || "groupSettings" in event.payload)) this.groupDiscussionRevision++;
-          this.eventApplied(event.conversationId, deleted || textStream, () => pendingFrames > 0, userMessage); return;
+          this.eventApplied(event.conversationId, deleted ? "delete" : textStream ? "text" : undefined, () => pendingFrames > 0, userMessage); return;
         }
         if (["snapshot.begin", "snapshot.message", "snapshot.end"].includes(frame.type)) {
           if (!this.syncing) throw new Error("unexpected_snapshot");

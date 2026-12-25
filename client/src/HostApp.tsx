@@ -13,7 +13,7 @@ import { ConversationBulkProvider, ConversationBulkToolbar } from './Conversatio
 import { localControllerMessage, localHostStartFailureMessage } from "./local-controller-message.js";
 import { LocalHostStartButton, LocalHostStartError, type LocalHostStartControl } from "./LocalHostStart.js";
 import { QUIT_HOST_STATUS_EVENT, inspectLocalHost, localHostStopFailureMessage, stopLocalHost, localHostUnused, takeLaunchHostStart, workingBotCount, type LocalHostStopControl } from "./local-host-run.js";
-import { coalescedReader } from "./coalesced-reader.js";
+import { directoryTraySession, observeHostDirectory } from "./host-directory-reader.js";
 import { shareDirectory } from "./share-directory.js";
 import type { OpenNetwork } from "./network-navigation.js";
 import { FolderListOptions } from "./ConversationFolders.js";
@@ -45,7 +45,7 @@ import { LocalHostSetup } from "./local-host-setup.js";
 import { defaultDeviceName } from "./device-presentation.js";
 import { canOfferDesktopJoin, readDesktopJoinIntent, writeDesktopJoinIntent, type DesktopJoinIntent } from "./desktop-join-intent.js";
 import { electronBridge, invoke, isDesktop, isElectron } from "./desktop-bridge.js";
-import { buildTrayActivity, currentTrayConversation, readTrayReplyAuthors, type TrayConversationTarget, type TrayReplyAuthors } from "./windows-tray-activity.js";
+import { buildTrayActivity, currentTrayConversation, type TrayConversationTarget, type TrayReplyAuthors } from "./windows-tray-activity.js";
 import { DesktopUpdateNotice, startDesktopUpdateChecks } from "./DesktopUpdates.js";
 import { maintainSystemPush } from "./system-push.js";
 import { maintainUnifiedPush, migrateLegacyUnifiedPush } from "./unifiedpush.js";
@@ -262,7 +262,7 @@ function DirectoryObserver({ entry, changed, windowsTray }: { entry: ConnectedHo
   const connection = entry.connection!;
   const requestDirectory = useRef<() => void>(() => {});
   const revision = useSyncExternalStore((f) => connection.subscribe(f), () => connection.state.cacheRevision);
-  const readTraySession = () => windowsTray && connection.state.status === "online" && !connection.state.syncProgress ? connection.sessionEpoch : undefined;
+  const readTraySession = () => directoryTraySession(connection, windowsTray);
   const traySession = useSyncExternalStore((f) => connection.subscribe(f), readTraySession);
   const { bots, status, deletedBots, initialLink } = connection.state;
   // Unvisited Hosts have no mounted Workspace, but their chats also appear in the inbox.
@@ -278,19 +278,9 @@ function DirectoryObserver({ entry, changed, windowsTray }: { entry: ConnectedHo
     return () => { disposed = true; stop?.(); };
   }, [connection, status]);
   useEffect(() => {
-    let previousAuthors: TrayReplyAuthors = Object.create(null);
-    const reader = coalescedReader(async () => {
-      const traySession = readTraySession();
-      const [conversations, activity, pins, saved, globalPins] = await Promise.all([connection.cache.conversations(), connection.cache.activity(), connection.cache.pins(), connection.cache.botNames(), connection.cache.pins("global")]);
-      const trayAuthors = traySession === undefined ? undefined : await readTrayReplyAuthors(connection, conversations, activity, previousAuthors).catch(() => undefined);
-      previousAuthors = trayAuthors ?? Object.create(null);
-      return { conversations, activity, pins, globalPins, traySession, trayAuthors,
-        bots: connection.state.bots.length || connection.state.status === "online" ? connection.state.bots : saved.filter(bot => !bot.deletedAt).map((bot) => ({ engine: "", model: "", effort: "", ...bot, online: 0 })),
-      };
-    }, value => changed(entry.host.id, entry.host.registrationId, value));
+    const reader = observeHostDirectory(connection, windowsTray, value => changed(entry.host.id, entry.host.registrationId, value));
     requestDirectory.current = reader.request;
-    const unsubscribe = connection.cache.subscribeSortTimeBackfill(reader.request);
-    return () => { unsubscribe(); reader.close(); requestDirectory.current = () => {}; };
+    return () => { reader.close(); requestDirectory.current = () => {}; };
   }, [connection, entry.host.id, entry.host.registrationId, changed, windowsTray]);
   useEffect(() => requestDirectory.current(), [connection, revision, bots, status, traySession, entry.host.id, entry.host.registrationId, changed]);
   return null;
