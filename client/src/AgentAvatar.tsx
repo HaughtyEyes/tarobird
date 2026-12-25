@@ -2,6 +2,7 @@ import { createContext, useEffect, useId, useLayoutEffect, useRef, useState, typ
 import type { AgentSignal, AgentState } from "./agent-state.js";
 import type { AvatarFace } from "./avatar-face.js";
 import { useAvatarMotion } from "./avatar-motion.js";
+import { observeAgentAvatar } from "./agent-avatar-visibility.js";
 import { t } from "./i18n.js";
 import "./agent-avatar.css";
 import { mergeAgentSignals, useTicketSignals } from "./dispatcher-signal.js";
@@ -56,11 +57,16 @@ export function AgentAvatar({ signal: own, size, className, dispatcher = false, 
     return () => window.clearTimeout(timer);
   }, [enter]);
   const state = signal.state === "idle" ? undefined : signal.state;
+  const wrapper = useRef<HTMLSpanElement>(null);
+  const loops = animated && (state === "working" || state === "ask" || state === "done");
+  useLayoutEffect(() => {
+    if (loops && wrapper.current) return observeAgentAvatar(wrapper.current);
+  }, [loops]);
   const badge = state === "done" || state === "failed" || state === "ask" ? state : undefined;
   const label = badge === "done" ? t("已完成") : badge === "failed" ? t("回复失败") : badge === "ask" ? t("待处理") : undefined;
   const visibleEnter = animated ? enter : undefined;
   return <AgentAvatarContext.Provider value={state && animated ? { state, enter: visibleEnter } : undefined}><RoleStarSuppressed.Provider value={true}>
-    <span className={className} data-folder-drag-avatar={folderDragAvatar ? "true" : undefined} data-shortcut-drag-avatar={shortcutDragAvatar ? "true" : undefined} data-agent-state={state} data-agent-enter={visibleEnter} data-agent-motion={animated ? "on" : "off"} style={state ? { "--agent-avatar": `${size}px`, ...(state === "done" ? { "--agent-phase": restingPhase(rowId) } : {}) } as CSSProperties : undefined}>
+    <span ref={wrapper} className={className} data-folder-drag-avatar={folderDragAvatar ? "true" : undefined} data-shortcut-drag-avatar={shortcutDragAvatar ? "true" : undefined} data-agent-state={state} data-agent-enter={visibleEnter} data-agent-motion={animated ? "on" : "off"} style={state ? { "--agent-avatar": `${size}px`, ...(state === "done" ? { "--agent-phase": restingPhase(rowId) } : {}) } as CSSProperties : undefined}>
       {children}
       {/* A sibling of the picture: row motion transforms only `> .profile-avatar`. */}
       {dispatcher && <RoleStar/>}
